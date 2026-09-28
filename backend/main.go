@@ -2,40 +2,29 @@ package main
 
 import (
 	"log"
-	"net/http"
-	"os"
 
-	"github.com/gin-gonic/gin"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
+	"assistant-backend/internal/config"
+	"assistant-backend/internal/db"
+	"assistant-backend/internal/router"
 )
 
 func main() {
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		dsn = "host=127.0.0.1 user=assistant password=dev_password dbname=assistant port=5432 sslmode=disable"
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("конфигурация: %v", err)
 	}
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	gormDB, err := db.Connect(cfg.DatabaseDSN)
 	if err != nil {
 		log.Fatalf("не удалось подключиться к базе: %v", err)
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		log.Fatalf("не удалось получить соединение: %v", err)
+
+	if err := db.Migrate(gormDB); err != nil {
+		log.Fatalf("не удалось выполнить миграции: %v", err)
 	}
 
-	r := gin.Default()
-
-	r.GET("/health", func(c *gin.Context) {
-		if err := sqlDB.Ping(); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error", "db": "down"})
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "db": "up"})
-	})
-
-	if err := r.Run(":8080"); err != nil {
+	r := router.New(gormDB, cfg)
+	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
 }

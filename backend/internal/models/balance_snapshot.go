@@ -1,0 +1,18 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// BalanceSnapshot — остаток денег клиента на конкретную дату. Одна запись
+// в день на клиента (синк раз в сутки). "Остаток на сегодня" = последняя
+// запись по Date; график за 30 дней = последние 30 записей.
+type BalanceSnapshot struct {
+	BaseModel
+	ClientID       uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:idx_balance_client_date" json:"client_id"`
+	Client         Client    `gorm:"foreignKey:ClientID;constraint:OnDelete:CASCADE" json:"-"`
+	Date           time.Time `gorm:"type:date;not null;uniqueIndex:idx_balance_client_date" json:"date"`
+	BalanceKopecks int64     `gorm:"not null" json:"balance_kopecks"`
+}
