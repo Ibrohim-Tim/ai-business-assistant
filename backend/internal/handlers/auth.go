@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/security"
 )
@@ -81,4 +82,26 @@ func (h *AuthHandler) IssueToken(c *gin.Context) {
 		ClientID:  accessCode.ClientID.String(),
 		ExpiresAt: expiresAt,
 	})
+}
+
+// Logout — POST /v1/auth/logout. Отзывает только текущий токен; токены
+// того же клиента на других устройствах продолжают работать.
+func (h *AuthHandler) Logout(c *gin.Context) {
+	tokenID, ok := middleware.TokenIDFrom(c)
+	if !ok {
+		log.Printf("auth: token id отсутствует в контексте")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
+		return
+	}
+
+	err := h.DB.Model(&models.AuthToken{}).
+		Where("id = ? AND revoked_at IS NULL", tokenID).
+		Update("revoked_at", gorm.Expr("now()")).Error
+	if err != nil {
+		log.Printf("auth: revoke token: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
 }
