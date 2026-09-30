@@ -2,6 +2,7 @@
 package testutil
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
 
@@ -20,6 +22,15 @@ import (
 // Pepper — тестовый pepper (>= 32 символов).
 const Pepper = "test-pepper-0123456789abcdef-0123456789"
 
+// testDBLockKey — ключ advisory-лока Postgres, ЗАРЕЗЕРВИРОВАННЫЙ под
+// сериализацию интеграционных тестов на общей тестовой базе. Не занимать это
+// число под другие advisory-локи: иначе тесты начнут блокировать друг друга
+// или код, не имеющий к ним отношения. Значение — ASCII-коды "testdb".
+const testDBLockKey int64 = 0x746573746462
+
+// lockWaitTimeout — сколько тест ждёт своей очереди на тестовую базу.
+const lockWaitTimeout = 2 * time.Minute
+
 var (
 	dbNameRe     = regexp.MustCompile(`dbname=(\S+)`)
 	testDBNameRe = regexp.MustCompile(`_test$`)
@@ -29,6 +40,13 @@ var (
 // схему и очищает данные. Если переменная не задана — тест падает, а не
 // пропускается. Защита: имя базы должно оканчиваться на _test, иначе
 // TRUNCATE мог бы стереть рабочую базу.
+//
+// Тесты разных пакетов go test запускает параллельно, а база одна и
+// очищается в начале каждого теста. Поэтому NewDB берёт эксклюзивный лок на
+// всё время теста (снимается в t.Cleanup): остальные интеграционные тесты,
+// в том числе из других пакетов и процессов, ждут своей очереди. Вызывать
+// NewDB нужно не более одного раза за тест — повторный вызов в том же тесте
+// будет ждать собственный лок.
 func NewDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -45,6 +63,11 @@ func NewDB(t *testing.T) *gorm.DB {
 	if m == nil || !testDBNameRe.MatchString(m[1]) {
 		t.Fatal("имя тестовой базы (dbname=...) в TEST_DATABASE_URL должно оканчиваться на _test")
 	}
+
+	// Лок берётся ДО подключения пула и регистрирует cleanup первым, а
+	// cleanup'ы идут в обратном порядке: сначала закроется пул теста, и
+	// только потом лок освободится.
+	lockTestDB(t, dsn)
 
 	db, err := appdb.Connect(dsn)
 	if err != nil {
@@ -63,6 +86,32 @@ func NewDB(t *testing.T) *gorm.DB {
 		t.Fatalf("очистка тестовой базы: %v", err)
 	}
 	return db
+}
+
+// lockTestDB берёт session-level advisory-лок на ОТДЕЛЬНОМ соединении,
+// открытом только под лок. Через пул GORM брать лок нельзя: пул может
+// отдать следующий запрос другому физическому соединению, и лок не защитит
+// ничего. Лок живёт, пока жива сессия этого соединения; в t.Cleanup он
+// снимается явно, а закрытие соединения — подстраховка.
+func lockTestDB(t *testing.T, dsn string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), lockWaitTimeout)
+	defer cancel()
+
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("соединение для лока тестовой базы: %v", err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", testDBLockKey); err != nil {
+		_ = conn.Close(context.Background())
+		t.Fatalf("не удалось получить лок тестовой базы за %v: %v", lockWaitTimeout, err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = conn.Exec(bg, "SELECT pg_advisory_unlock($1)", testDBLockKey)
+		_ = conn.Close(bg)
+	})
 }
 
 // loadDotEnv ищет .env вверх от текущей директории до корня модуля
