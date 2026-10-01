@@ -1,0 +1,185 @@
+package reports
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestParsePeriodValid(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		asOf    time.Time
+		key     string
+		from    time.Time
+		to      time.Time
+		partial bool
+	}{
+		{"пусто = текущий месяц", "", date(2026, time.September, 29), "2026-09", date(2026, time.September, 1), date(2026, time.September, 29), true},
+		{"this_month", "this_month", date(2026, time.September, 29), "2026-09", date(2026, time.September, 1), date(2026, time.September, 29), true},
+		{"last_month", "last_month", date(2026, time.September, 29), "2026-08", date(2026, time.August, 1), date(2026, time.August, 31), false},
+		{"конкретный прошлый месяц", "2026-07", date(2026, time.September, 29), "2026-07", date(2026, time.July, 1), date(2026, time.July, 31), false},
+		{"YYYY-MM текущего месяца = this_month", "2026-09", date(2026, time.September, 29), "2026-09", date(2026, time.September, 1), date(2026, time.September, 29), true},
+		{"последний день месяца — уже не partial", "this_month", date(2026, time.September, 30), "2026-09", date(2026, time.September, 1), date(2026, time.September, 30), false},
+		{"last_month через границу года", "last_month", date(2026, time.January, 15), "2025-12", date(2025, time.December, 1), date(2025, time.December, 31), false},
+		{"високосный февраль", "2028-02", date(2028, time.September, 1), "2028-02", date(2028, time.February, 1), date(2028, time.February, 29), false},
+		{"время в as_of отбрасывается", "this_month", time.Date(2026, time.September, 29, 23, 59, 0, 0, time.UTC), "2026-09", date(2026, time.September, 1), date(2026, time.September, 29), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParsePeriod(tc.raw, tc.asOf)
+			if err != nil {
+				t.Fatalf("неожиданная ошибка: %v", err)
+			}
+			if got.Key != tc.key || !got.From.Equal(tc.from) || !got.To.Equal(tc.to) || got.Partial != tc.partial {
+				t.Fatalf("получено %+v, ожидалось key=%s %v…%v partial=%v", got, tc.key, tc.from, tc.to, tc.partial)
+			}
+		})
+	}
+}
+
+func TestParsePeriodInvalid(t *testing.T) {
+	asOf := date(2026, time.September, 29)
+	for _, raw := range []string{
+		"2026-10",     // будущий месяц
+		"2027-01",     // будущий год
+		"2026-13",     // нет такого месяца
+		"2026-9",      // без ведущего нуля
+		"09-2026",     // другой порядок
+		"garbage",     //
+		" 2026-09",    // пробел
+		"2026-09-01",  // дата, а не месяц
+		"1999-12",     // раньше допустимого года
+		"THIS_MONTH",  // регистр значим
+		"last-month",  //
+		"this_month ", //
+	} {
+		t.Run(raw, func(t *testing.T) {
+			if _, err := ParsePeriod(raw, asOf); !errors.Is(err, ErrInvalidPeriod) {
+				t.Fatalf("period=%q: ожидалась ErrInvalidPeriod, получено %v", raw, err)
+			}
+		})
+	}
+}
+
+func TestPreviousHasTheSameLength(t *testing.T) {
+	cases := []struct {
+		name    string
+		raw     string
+		asOf    time.Time
+		key     string
+		from    time.Time
+		to      time.Time
+		partial bool
+	}{
+		{"срез текущего месяца сравнивается со срезом прошлого", "this_month", date(2026, time.September, 29),
+			"2026-08", date(2026, time.August, 1), date(2026, time.August, 29), true},
+		{"целый месяц — с целым прошлым", "last_month", date(2026, time.September, 29),
+			"2026-07", date(2026, time.July, 1), date(2026, time.July, 31), false},
+		{"последний день месяца — целый прошлый", "this_month", date(2026, time.September, 30),
+			"2026-08", date(2026, time.August, 1), date(2026, time.August, 31), false},
+		{"31 марта → февраль обрезается по его последнему дню", "this_month", date(2026, time.March, 31),
+			"2026-02", date(2026, time.February, 1), date(2026, time.February, 28), false},
+		{"30 марта в високосный год → 29 февраля", "this_month", date(2028, time.March, 30),
+			"2028-02", date(2028, time.February, 1), date(2028, time.February, 29), false},
+		{"границей года", "this_month", date(2026, time.January, 10),
+			"2025-12", date(2025, time.December, 1), date(2025, time.December, 10), true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := ParsePeriod(tc.raw, tc.asOf)
+			if err != nil {
+				t.Fatalf("ParsePeriod: %v", err)
+			}
+			got := p.Previous()
+			if got.Key != tc.key || !got.From.Equal(tc.from) || !got.To.Equal(tc.to) || got.Partial != tc.partial {
+				t.Fatalf("получено %+v, ожидалось key=%s %v…%v partial=%v", got, tc.key, tc.from, tc.to, tc.partial)
+			}
+		})
+	}
+}
+
+// Где в прошлом месяце есть такое число, длина периодов совпадает день в день.
+func TestPreviousLengthMatchesWhenDayExists(t *testing.T) {
+	for d := 1; d <= 28; d++ {
+		asOf := date(2026, time.September, d)
+		p, err := ParsePeriod("this_month", asOf)
+		if err != nil {
+			t.Fatalf("ParsePeriod: %v", err)
+		}
+		prev := p.Previous()
+		if DaysBetween(p.From, p.To) != DaysBetween(prev.From, prev.To) {
+			t.Errorf("as_of=%v: длины различаются: %d и %d дн.", asOf, DaysBetween(p.From, p.To), DaysBetween(prev.From, prev.To))
+		}
+	}
+}
+
+func TestTrailingMonths(t *testing.T) {
+	t.Run("шесть месяцев до сентября", func(t *testing.T) {
+		got := TrailingMonths(date(2026, time.September, 29), 6)
+		wantKeys := []string{"2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09"}
+		if len(got) != len(wantKeys) {
+			t.Fatalf("получено %d периодов, ожидалось %d", len(got), len(wantKeys))
+		}
+		for i, p := range got {
+			if p.Key != wantKeys[i] {
+				t.Errorf("период %d: %s, ожидался %s", i, p.Key, wantKeys[i])
+			}
+			wantPartial := i == len(got)-1
+			if p.Partial != wantPartial {
+				t.Errorf("%s: partial=%v, ожидалось %v", p.Key, p.Partial, wantPartial)
+			}
+		}
+		last := got[len(got)-1]
+		if !last.To.Equal(date(2026, time.September, 29)) {
+			t.Errorf("последний месяц должен заканчиваться на as_of, получено %v", last.To)
+		}
+		if !got[0].To.Equal(date(2026, time.April, 30)) {
+			t.Errorf("завершённый месяц должен быть целым, получено %v", got[0].To)
+		}
+	})
+
+	t.Run("через границу года", func(t *testing.T) {
+		got := TrailingMonths(date(2026, time.February, 10), 4)
+		wantKeys := []string{"2025-11", "2025-12", "2026-01", "2026-02"}
+		for i, p := range got {
+			if p.Key != wantKeys[i] {
+				t.Errorf("период %d: %s, ожидался %s", i, p.Key, wantKeys[i])
+			}
+		}
+	})
+
+	t.Run("месяцы идут подряд без пропусков", func(t *testing.T) {
+		got := TrailingMonths(date(2026, time.September, 29), 22)
+		for i := 1; i < len(got); i++ {
+			if want := got[i-1].From.AddDate(0, 1, 0); !got[i].From.Equal(want) {
+				t.Errorf("между %s и %s разрыв", got[i-1].Key, got[i].Key)
+			}
+		}
+	})
+}
+
+func TestDaysBetween(t *testing.T) {
+	asOf := date(2026, time.September, 29)
+	cases := []struct {
+		name     string
+		from, to time.Time
+		want     int
+	}{
+		{"просрочка СтройАльянса", date(2026, time.July, 29), asOf, 62},
+		{"просрочка ИП Крылова", date(2026, time.August, 25), asOf, 35},
+		{"тот же день", asOf, asOf, 0},
+		{"до срока оплаты", asOf, date(2026, time.October, 3), 4},
+		{"срок в будущем для просрочки — отрицательное", date(2026, time.October, 10), asOf, -11},
+		{"время суток не влияет", time.Date(2026, time.July, 29, 23, 0, 0, 0, time.UTC), time.Date(2026, time.September, 29, 1, 0, 0, 0, time.UTC), 62},
+		{"через границу года", date(2025, time.December, 31), date(2026, time.January, 2), 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DaysBetween(tc.from, tc.to); got != tc.want {
+				t.Fatalf("DaysBetween = %d, ожидалось %d", got, tc.want)
+			}
+		})
+	}
+}
