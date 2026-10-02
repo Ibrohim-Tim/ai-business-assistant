@@ -11,6 +11,7 @@ import (
 	"assistant-backend/internal/handlers"
 	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/ratelimit"
+	"assistant-backend/internal/reports"
 )
 
 const (
@@ -55,6 +56,17 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 	protected := v1.Group("", middleware.RequireAuth(db, cfg.AuthHashPepper))
 	protected.POST("/auth/logout", authHandler.Logout)
 	protected.GET("/me", (&handlers.MeHandler{DB: db}).Me)
+
+	// Отчёты: подгруппа от protected, поэтому RequireAuth наследуется. Клиент
+	// берётся только из контекста токена (см. handlers.serve).
+	reportsHandler := &handlers.ReportsHandler{Service: &reports.Service{DB: db}}
+	reportsGroup := protected.Group("/reports")
+	reportsGroup.GET("/balance", reportsHandler.Balance)
+	reportsGroup.GET("/receivables", reportsHandler.Receivables)
+	reportsGroup.GET("/payables", reportsHandler.Payables)
+	reportsGroup.GET("/deadlines", reportsHandler.Deadlines)
+	reportsGroup.GET("/expenses", reportsHandler.Expenses)
+	reportsGroup.GET("/profit", reportsHandler.Profit)
 
 	return r
 }
