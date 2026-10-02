@@ -3,6 +3,7 @@ package reports
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -182,6 +183,68 @@ func TestTrailingMonths(t *testing.T) {
 			if want := got[i-1].From.AddDate(0, 1, 0); !got[i].From.Equal(want) {
 				t.Errorf("между %s и %s разрыв", got[i-1].Key, got[i].Key)
 			}
+		}
+	})
+}
+
+func TestMonthsEndingAt(t *testing.T) {
+	asOf := date(2026, time.September, 29)
+
+	t.Run("прошлый месяц: все точки целые, ряд кончается на нём", func(t *testing.T) {
+		end, err := ParsePeriod("2025-10", asOf)
+		if err != nil {
+			t.Fatalf("ParsePeriod: %v", err)
+		}
+		got := MonthsEndingAt(end, asOf, 6)
+		wantKeys := []string{"2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10"}
+		if len(got) != len(wantKeys) {
+			t.Fatalf("получено %d периодов, ожидалось %d", len(got), len(wantKeys))
+		}
+		for i, p := range got {
+			if p.Key != wantKeys[i] || p.Partial {
+				t.Errorf("период %d: %s partial=%v, ожидался %s и partial=false", i, p.Key, p.Partial, wantKeys[i])
+			}
+		}
+		if last := got[len(got)-1]; !last.To.Equal(date(2025, time.October, 31)) {
+			t.Errorf("последний месяц должен быть целым, получено %v", last.To)
+		}
+	})
+
+	t.Run("текущий месяц: то же, что TrailingMonths", func(t *testing.T) {
+		end, err := ParsePeriod("this_month", asOf)
+		if err != nil {
+			t.Fatalf("ParsePeriod: %v", err)
+		}
+		got := MonthsEndingAt(end, asOf, 6)
+		if want := TrailingMonths(asOf, 6); !reflect.DeepEqual(got, want) {
+			t.Fatalf("MonthsEndingAt(this_month) = %+v, TrailingMonths = %+v", got, want)
+		}
+		if last := got[5]; last.Key != "2026-09" || !last.Partial || !last.To.Equal(asOf) {
+			t.Errorf("последний месяц %+v, ожидался 2026-09 partial до as_of", last)
+		}
+	})
+
+	t.Run("через границу года", func(t *testing.T) {
+		end, err := ParsePeriod("2026-02", date(2026, time.March, 10))
+		if err != nil {
+			t.Fatalf("ParsePeriod: %v", err)
+		}
+		got := MonthsEndingAt(end, date(2026, time.March, 10), 4)
+		wantKeys := []string{"2025-11", "2025-12", "2026-01", "2026-02"}
+		for i, p := range got {
+			if p.Key != wantKeys[i] {
+				t.Errorf("период %d: %s, ожидался %s", i, p.Key, wantKeys[i])
+			}
+		}
+	})
+
+	t.Run("n = 1 — только выбранный месяц, n = 0 — пусто", func(t *testing.T) {
+		end, _ := ParsePeriod("last_month", asOf)
+		if got := MonthsEndingAt(end, asOf, 1); len(got) != 1 || got[0].Key != "2026-08" {
+			t.Errorf("n=1: %+v", got)
+		}
+		if got := MonthsEndingAt(end, asOf, 0); got == nil || len(got) != 0 {
+			t.Errorf("n=0: %+v, ожидался пустой непустой-nil срез", got)
 		}
 	})
 }

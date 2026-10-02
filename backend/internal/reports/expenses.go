@@ -139,23 +139,26 @@ func (s *Service) Expenses(ctx context.Context, clientID uuid.UUID, rawPeriod st
 	return report, nil
 }
 
-// changeBps — изменение change относительно base в базисных пунктах, целыми.
-// Половины округляются ОТ нуля симметрично для роста и падения: +0,5 б. п. →
-// +1, −0,5 б. п. → −1. nil, если base == 0 (процент не определён).
-func changeBps(change, base int64) *int {
-	if base == 0 {
+// ratioBps — отношение num к den в базисных пунктах, целыми. Половины
+// округляются ОТ нуля симметрично для положительных и отрицательных значений
+// (+312,5 → 313, −312,5 → −313). Знак результата — знак num/den, при
+// отрицательном den он переворачивается. nil, если den == 0: отношение не
+// определено. Эта проверка живёт здесь, в ядре, поэтому защищает всех, кто
+// зовёт ratioBps напрямую (маржа в profit), и changeBps тоже.
+func ratioBps(num, den int64) *int {
+	if den == 0 {
 		return nil
 	}
-	num, den := change*10_000, base
-	if den < 0 {
-		num, den = -num, -den
+	n, d := num*10_000, den
+	if d < 0 {
+		n, d = -n, -d
 	}
-	q, r := num/den, num%den // деление в Go усекает к нулю, остаток — знака num
+	q, r := n/d, n%d // деление в Go усекает к нулю, остаток — знака n
 	if r < 0 {
 		r = -r
 	}
-	if r*2 >= den {
-		if num >= 0 {
+	if r*2 >= d {
+		if n >= 0 {
 			q++
 		} else {
 			q--
@@ -163,6 +166,12 @@ func changeBps(change, base int64) *int {
 	}
 	out := int(q)
 	return &out
+}
+
+// changeBps — изменение change относительно base в базисных пунктах
+// (3333 = +33,33%); nil, если base == 0 (процент не определён).
+func changeBps(change, base int64) *int {
+	return ratioBps(change, base)
 }
 
 // checkPeriodSyntax отвергает заведомо неверный period, не зная as_of:

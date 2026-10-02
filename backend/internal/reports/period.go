@@ -82,10 +82,19 @@ func (p Period) Previous() Period {
 // (обрезанный по as_of, с Partial, пока месяц не закончился).
 func TrailingMonths(asOf time.Time, n int) []Period {
 	asOf = day(asOf)
-	current := monthStart(asOf)
+	return MonthsEndingAt(monthPeriod(monthStart(asOf), asOf), asOf, n)
+}
+
+// MonthsEndingAt — n месяцев по возрастанию, последний — месяц периода end
+// (его задаёт end.From). Месяцы, закончившиеся до as_of, целые; месяц as_of
+// обрезается по as_of и помечается Partial, пока не закончился. Ряд графика
+// заканчивается на выбранном периоде, а не всегда на месяце as_of.
+func MonthsEndingAt(end Period, asOf time.Time, n int) []Period {
+	asOf = day(asOf)
+	last := monthStart(end.From)
 	out := make([]Period, 0, n)
 	for i := n - 1; i >= 0; i-- {
-		out = append(out, monthPeriod(current.AddDate(0, -i, 0), asOf))
+		out = append(out, monthPeriod(last.AddDate(0, -i, 0), asOf))
 	}
 	return out
 }
