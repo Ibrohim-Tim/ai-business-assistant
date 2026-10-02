@@ -1,6 +1,7 @@
 package reports
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -112,6 +113,31 @@ func TestPreviousLengthMatchesWhenDayExists(t *testing.T) {
 		if DaysBetween(p.From, p.To) != DaysBetween(prev.From, prev.To) {
 			t.Errorf("as_of=%v: длины различаются: %d и %d дн.", asOf, DaysBetween(p.From, p.To), DaysBetween(prev.From, prev.To))
 		}
+	}
+}
+
+func TestPeriodViewJSON(t *testing.T) {
+	p, err := ParsePeriod("this_month", date(2026, time.September, 29))
+	if err != nil {
+		t.Fatalf("ParsePeriod: %v", err)
+	}
+
+	raw, err := json.Marshal(p.View())
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	want := `{"key":"2026-09","from":"2026-09-01","to":"2026-09-29","partial":true}`
+	if string(raw) != want {
+		t.Fatalf("период в JSON:\n%s\nожидалось:\n%s", raw, want)
+	}
+
+	raw, err = json.Marshal(p.Previous().View())
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	want = `{"key":"2026-08","from":"2026-08-01","to":"2026-08-29","partial":true}`
+	if string(raw) != want {
+		t.Fatalf("предыдущий период в JSON:\n%s\nожидалось:\n%s", raw, want)
 	}
 }
 

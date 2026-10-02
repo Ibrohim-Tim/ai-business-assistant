@@ -96,6 +96,20 @@ func DaysBetween(from, to time.Time) int {
 	return int(day(to).Sub(day(from)).Hours() / 24)
 }
 
+// PeriodView — период в JSON ответов отчётов: клиент подписывает им экран
+// («с 1 по 29 августа») и по Partial понимает, что месяц ещё не закончился.
+type PeriodView struct {
+	Key     string `json:"key"`
+	From    Date   `json:"from"`
+	To      Date   `json:"to"`
+	Partial bool   `json:"partial"`
+}
+
+// View возвращает период в виде для JSON.
+func (p Period) View() PeriodView {
+	return PeriodView{Key: p.Key, From: newDate(p.From), To: newDate(p.To), Partial: p.Partial}
+}
+
 func monthPeriod(first, asOf time.Time) Period {
 	end := lastOfMonth(first)
 	to := end
