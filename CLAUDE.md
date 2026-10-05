@@ -12,6 +12,7 @@
 - Секреты только через .env, в git не попадают.
 - Данные одного клиента не должны быть доступны другому: проверка токена на каждом запросе.
 - Без Telegram-бота в MVP, единственный клиент — Flutter-приложение.
+- В сообщениях коммитов и описаниях PR не добавлять строки атрибуции (`Co-Authored-By: Claude …`, `Generated with Claude Code`): они не нужны.
 
 ## Порядок работ
 См. раздел «Порядок разработки» в ТЗ. Шаги 1–4 готовы: авторизация по токену и auth-middleware (`POST /v1/auth/logout`, `GET /v1/me`), модели данных, синтетический демо-датасет (`backend/internal/demodata` + сидер `backend/cmd/seeddemo`), шесть отчётов `GET /v1/reports/{balance,receivables,payables,deadlines,expenses,profit}` (логика в `backend/internal/reports`, HTTP в `backend/internal/handlers/reports.go`; форматы ответов — в ТЗ, раздел «Эндпойнты → Отчёты»). Сейчас: шаг 5 — `POST /assistant/ask` и `GET /assistant/daily-insight`.
