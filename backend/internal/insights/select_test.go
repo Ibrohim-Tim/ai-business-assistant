@@ -72,7 +72,7 @@ func TestSelectFollowsThePriorityTable(t *testing.T) {
 	}
 }
 
-// Для КАЖДОГО из 1024 подмножеств строк таблицы выбранным оказывается
+// Для КАЖДОГО из 1023 непустых подмножеств строк таблицы выбранным оказывается
 // строка с наименьшим рангом из присутствующих, а остальные идут по рангам.
 func TestSelectOnEverySubsetOfTheTable(t *testing.T) {
 	n := len(priorityTable)
