@@ -1,0 +1,368 @@
+package insights
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+)
+
+// maxCardRunes — предел главного предложения карточки после подстановки.
+const maxCardRunes = 300
+
+// LLMRequest — запрос к языковой модели. Строится только из смысла флага
+// (Meaning) и шаблона с плейсхолдерами: чисел, имён, сумм и дат в нём нет по
+// построению, потому что построителю их неоткуда взять.
+type LLMRequest struct {
+	System string
+	User   string
+}
+
+// Formulator — модель, которая перефразирует главное предложение карточки.
+// Реализация (клиент Qwen) подключается отдельно; nil у Narrator означает режим
+// «только шаблоны».
+type Formulator interface {
+	Formulate(ctx context.Context, req LLMRequest) (string, error)
+}
+
+// systemPrompt не содержит ни одной цифры (это проверяет тест): всё, что в
+// запросе похоже на число, должно быть либо плейсхолдером, либо словом.
+const systemPrompt = "Ты помогаешь владельцу малого бизнеса: переписываешь заготовленную фразу карточки живым деловым языком. " +
+	"Верни только текст карточки: одно или два предложения, не длиннее трёхсот знаков, безличные, без обращения на «вы». " +
+	"В поле base в фигурных скобках стоят места для данных. Сохрани каждое из них в точности как есть, вместе со скобками, " +
+	"и ничего не подставляй вместо них; слова вокруг них переписывай так, чтобы они сочетались с подстановкой. " +
+	"Не пиши цифры, проценты, суммы, даты, названия компаний и категорий, числительные и слова вроде «вдвое». " +
+	"Не добавляй новых фактов и советов. Не меняй смысл и направление: рост остаётся ростом, снижение снижением. " +
+	"Поле tone: alarm — спокойно, но с акцентом на срочности; notice — нейтрально; forecast — осторожно, это предположение, а не факт. " +
+	"Не используй кавычки, списки и разметку."
+
+type requestBody struct {
+	Rule         string   `json:"rule"`
+	Tier         string   `json:"tier,omitempty"`
+	Tone         string   `json:"tone"`
+	CategoryKind string   `json:"category_kind,omitempty"`
+	Direction    string   `json:"direction,omitempty"`
+	New          bool     `json:"new,omitempty"`
+	Gone         bool     `json:"gone,omitempty"`
+	Partial      bool     `json:"partial,omitempty"`
+	Base         string   `json:"base"`
+	Keep         []string `json:"keep"`
+}
+
+// ruleLabel и tierLabel — имена правила и уровня для LLM без цифр: «cash_gap_30d»
+// и «over_60» несли бы число в запрос, а граница строится на том, что чисел в
+// запросе нет совсем.
+func ruleLabel(r Rule) string {
+	if r == RuleCashGap {
+		return "cash_gap"
+	}
+	return string(r)
+}
+
+func tierLabel(t Tier) string {
+	switch t {
+	case TierOver60:
+		return "very_late"
+	case TierOver30:
+		return "late"
+	}
+	return string(t)
+}
+
+// BuildRequest собирает запрос из смысла и шаблона. Это единственное место, где
+// формируется то, что уходит в LLM.
+func BuildRequest(m Meaning, template string) LLMRequest {
+	keep := placeholdersIn(template)
+	if keep == nil {
+		keep = []string{}
+	}
+	body := requestBody{
+		Rule: ruleLabel(m.Rule), Tier: tierLabel(m.Tier), Tone: string(m.Tone),
+		Direction: string(m.Direction), New: m.New, Gone: m.Gone, Partial: m.Partial,
+		Base: template, Keep: keep,
+	}
+	if m.CategoryKind != "" {
+		body.CategoryKind = string(kindOrOther(m.CategoryKind))
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		panic(fmt.Sprintf("insights: запрос не сериализуется: %v", err)) // строки и булевы значения
+	}
+	return LLMRequest{System: systemPrompt, User: string(raw)}
+}
+
+// Rejection — причина, по которой ответ LLM не прошёл проверку. В лог идёт
+// только причина, не текст ответа.
+type Rejection string
+
+const (
+	RejectEmpty              Rejection = "empty"
+	RejectUnbalanced         Rejection = "unbalanced_braces"
+	RejectUnknownPlaceholder Rejection = "unknown_placeholder"
+	RejectForbiddenChars     Rejection = "forbidden_chars"
+	RejectDigits             Rejection = "digits"
+	RejectLatin              Rejection = "latin"
+	RejectNumeral            Rejection = "numeral"
+	RejectDirection          Rejection = "direction"
+	RejectMissingPlaceholder Rejection = "missing_placeholder"
+	RejectTooLong            Rejection = "too_long"
+)
+
+func (r Rejection) Error() string { return "ответ LLM отклонён: " + string(r) }
+
+// Слова и основы, которые в ответе LLM недопустимы. Это подстраховка от брака, а
+// не основная защита: основная в том, что LLM не получает ни чисел, ни имён, и
+// число в тексте может появиться только из подстановки кода. Списки ловят
+// частые случаи, но не все.
+var (
+	numeralWords = setOf(
+		"один", "одна", "одно", "одни", "одного", "одной", "одному",
+		"два", "две", "двух", "двум", "двумя", "двое",
+		"три", "трех", "трём", "трем", "тремя", "трое",
+		"четыре", "четырех", "четырём", "четырем", "четырьмя", "четверо",
+		"пять", "пяти", "пятью", "шесть", "шести", "шестью", "семь", "семи",
+		"восемь", "восьми", "восемью", "девять", "девяти", "девятью", "десять", "десяти", "десятью",
+		"сто", "ста", "двести", "триста", "четыреста", "пятьсот",
+		"вдвое", "втрое", "вчетверо", "дважды", "трижды",
+		"руб", "рубль", "рубля", "рублей", "рублях", "тыс", "млн", "млрд", "коп", "копеек", "копейка", "копейки",
+	)
+	// Основы длинных числительных и родственных слов (сравнение по началу слова).
+	// У «пятьдесят…восемьдесят» именительный падеж и сочетательная форма пишутся
+	// по-разному, поэтому в списке обе.
+	numeralPrefixes = []string{
+		"процент", "тысяч", "миллион", "миллиард", "полтор", "половин", "сотн", "дюжин",
+		"одиннадцат", "двенадцат", "тринадцат", "четырнадцат", "пятнадцат", "шестнадцат", "семнадцат", "восемнадцат", "девятнадцат",
+		"двадцат", "тридцат", "сорок",
+		"пятьдесят", "пятидесят", "шестьдесят", "шестидесят", "семьдесят", "семидесят", "восемьдесят", "восьмидесят",
+		"девяност",
+	}
+	// Основы слов направления (ё заменяется на е, сравнение по началу слова).
+	upStems   = []string{"вырос", "выраст", "рост", "растут", "растет", "увелич", "подорож", "скач", "больше", "повыс", "взлет", "появил"}
+	downStems = []string{"снизил", "сниж", "упал", "упад", "падени", "падает", "сократ", "сокращ", "уменьш", "меньше", "дешевл", "спад", "провал", "прекрат", "исчез"}
+)
+
+func setOf(words ...string) map[string]bool {
+	m := make(map[string]bool, len(words))
+	for _, w := range words {
+		m[strings.ReplaceAll(w, "ё", "е")] = true
+	}
+	return m
+}
+
+// words — слова текста в нижнем регистре, ё заменена на е.
+func words(s string) []string {
+	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
+	for i, w := range f {
+		f[i] = strings.ReplaceAll(w, "ё", "е")
+	}
+	return f
+}
+
+func hasPrefixAny(w string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(w, strings.ReplaceAll(p, "ё", "е")) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateOutput проверяет ответ LLM и возвращает его текст с плейсхолдерами
+// (подставляет значения вызывающий код). Любое нарушение — Rejection, и вызывающий
+// код берёт шаблон.
+func ValidateOutput(out string, p Phrase) (string, error) {
+	text := strings.TrimSpace(out)
+	if text == "" {
+		return "", RejectEmpty
+	}
+
+	// Плейсхолдеры: только из набора шаблона, скобки сбалансированы.
+	allowed := map[string]bool{}
+	for _, ph := range placeholdersIn(p.Template) {
+		allowed[ph] = true
+	}
+	present := map[string]bool{}
+	for _, tok := range placeholderRe.FindAllString(text, -1) {
+		if !allowed[tok] {
+			return "", RejectUnknownPlaceholder
+		}
+		present[tok] = true
+	}
+	// Дальше проверяется только то, что написала LLM, без самих плейсхолдеров (они
+	// пишутся латиницей).
+	body := placeholderRe.ReplaceAllString(text, " ")
+	if strings.ContainsAny(body, "{}") {
+		return "", RejectUnbalanced
+	}
+
+	// Одна строка, без разметки, ссылок, кавычек, валют и процентов.
+	lower := strings.ToLower(body)
+	if strings.Contains(lower, "http") || strings.Contains(lower, "www.") || strings.Contains(lower, "://") {
+		return "", RejectForbiddenChars
+	}
+	for _, r := range body {
+		if unicode.IsControl(r) || unicode.IsSymbol(r) || strings.ContainsRune("*#<>[]`_|~\"«»„“”'%/\\", r) {
+			return "", RejectForbiddenChars
+		}
+	}
+	for _, r := range body {
+		if unicode.IsDigit(r) {
+			return "", RejectDigits
+		}
+	}
+	for _, r := range body {
+		if unicode.Is(unicode.Latin, r) {
+			return "", RejectLatin
+		}
+	}
+	for _, w := range words(body) {
+		if numeralWords[w] || hasPrefixAny(w, numeralPrefixes) {
+			return "", RejectNumeral
+		}
+	}
+
+	// Направление: слова противоположного смысла недопустимы.
+	var opposite []string
+	switch p.Meaning.Direction {
+	case DirectionUp:
+		opposite = downStems
+	case DirectionDown:
+		opposite = upStems
+	}
+	for _, w := range words(body) {
+		if hasPrefixAny(w, opposite) {
+			return "", RejectDirection
+		}
+	}
+
+	for _, ph := range placeholdersIn(p.Template) {
+		if !present[ph] {
+			return "", RejectMissingPlaceholder
+		}
+	}
+	if utf8.RuneCountInString(substitute(text, p.Values)) > maxCardRunes {
+		return "", RejectTooLong
+	}
+	return text, nil
+}
+
+// Source — откуда взят текст главного предложения.
+type Source string
+
+const (
+	SourceTemplate Source = "template"
+	SourceLLM      Source = "llm"
+)
+
+const phraseCacheMax = 512
+
+// Narrator превращает результат Evaluate в тексты карточки. Формулировки LLM
+// кэшируются по телу запроса: в нём нет ничего клиентского, поэтому одна и та же
+// формулировка безопасно переиспользуется между клиентами.
+type Narrator struct {
+	formulator Formulator // nil — только шаблоны
+
+	mu    sync.Mutex
+	cache map[[32]byte]string // проверенный текст с плейсхолдерами
+}
+
+// NewNarrator создаёт Narrator; f == nil — режим «только шаблоны».
+func NewNarrator(f Formulator) *Narrator {
+	return &Narrator{formulator: f, cache: map[[32]byte]string{}}
+}
+
+func (n *Narrator) cacheGet(key [32]byte) (string, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	v, ok := n.cache[key]
+	return v, ok
+}
+
+func (n *Narrator) cachePut(key [32]byte, text string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.cache) >= phraseCacheMax {
+		n.cache = map[[32]byte]string{} // простая граница размера: формулировки дёшево получить заново
+	}
+	n.cache[key] = text
+}
+
+// phrase выдаёт главное предложение: формулировку LLM, если она есть и прошла
+// проверку, иначе шаблон. Сбой LLM не ошибка: ответ всё равно есть.
+func (n *Narrator) phrase(ctx context.Context, p Phrase) (string, Source) {
+	if n.formulator == nil {
+		return p.Text(), SourceTemplate
+	}
+	req := BuildRequest(p.Meaning, p.Template)
+	key := sha256.Sum256([]byte(req.System + "\x00" + req.User))
+
+	if cached, ok := n.cacheGet(key); ok {
+		return substitute(cached, p.Values), SourceLLM
+	}
+	out, err := n.formulator.Formulate(ctx, req)
+	if err != nil {
+		log.Printf("insights: LLM недоступна, берём шаблон: %v", err)
+		return p.Text(), SourceTemplate
+	}
+	valid, err := ValidateOutput(out, p)
+	if err != nil {
+		log.Printf("insights: формулировка LLM отклонена (%v), берём шаблон", err)
+		return p.Text(), SourceTemplate
+	}
+	n.cachePut(key, valid)
+	return substitute(valid, p.Values), SourceLLM
+}
+
+// Variant — вариант оформления карточки на клиенте.
+type Variant string
+
+const (
+	VariantAlert Variant = "alert" // есть отклонение
+	VariantCalm  Variant = "calm"  // всё стабильно
+	VariantInfo  Variant = "info"  // нет данных или не всё проверено
+)
+
+// CardText — тексты карточки «Обзора».
+type CardText struct {
+	Status  Status
+	Variant Variant
+	Main    string // главное предложение
+	Source  Source
+	Notes   []string // что не учтено, оговорка прогноза, оговорки правил
+	Others  []string // остальные флаги: тексты по шаблонам, без LLM
+}
+
+// Card собирает тексты карточки. LLM участвует только в главном предложении
+// карточки с флагом; всё остальное пишет код.
+func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
+	card := CardText{Status: ev.Status(), Source: SourceTemplate}
+	switch card.Status {
+	case StatusFlag:
+		card.Variant = VariantAlert
+		card.Main, card.Source = n.phrase(ctx, PhraseFor(*ev.Chosen))
+		if s := ScopeNote(*ev.Chosen); s != "" {
+			card.Notes = append(card.Notes, s)
+		}
+		if s := ForecastNote(*ev.Chosen); s != "" {
+			card.Notes = append(card.Notes, s)
+		}
+	case StatusAllClear:
+		card.Variant = VariantCalm
+		card.Main = StatusText(ev)
+	default:
+		card.Variant = VariantInfo
+		card.Main = StatusText(ev)
+	}
+	for _, c := range ev.Caveats {
+		card.Notes = append(card.Notes, CaveatLines(c)...)
+	}
+	for _, f := range ev.Others {
+		card.Others = append(card.Others, PhraseFor(f).Text())
+	}
+	return card
+}

@@ -1,0 +1,367 @@
+package insights
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"assistant-backend/internal/format"
+)
+
+// Тон формулировки: подсказка LLM, как говорить об этом флаге.
+type Tone string
+
+const (
+	ToneAlarm    Tone = "alarm"    // спокойно, но с акцентом на срочности
+	ToneNotice   Tone = "notice"   // нейтрально
+	ToneForecast Tone = "forecast" // осторожно: это предположение, а не факт
+)
+
+// Direction — в какую сторону движется показатель; нужна, чтобы перепутанное
+// «выросли»/«снизились» в ответе LLM не прошло проверку.
+type Direction string
+
+const (
+	DirectionUp   Direction = "up"
+	DirectionDown Direction = "down"
+)
+
+// Meaning — всё, что о флаге знает LLM: смысл без единого числа и имени.
+// Это единственный вход построителя запроса, фактов в нём нет по построению.
+type Meaning struct {
+	Rule         Rule
+	Tier         Tier
+	Tone         Tone
+	CategoryKind format.Kind // только у category_change; закрытый список
+	Direction    Direction
+	New          bool
+	Gone         bool
+	Partial      bool
+}
+
+// Phrase — главное предложение карточки: шаблон с плейсхолдерами (он же запасной
+// текст, если LLM не нужна или ответ не прошёл проверку), значения плейсхолдеров
+// (остаются у кода и в LLM не уходят) и смысл для запроса.
+//
+// Служебные слова (предлоги, «примерно», «меньше чем») живут в шаблоне, а в
+// значении плейсхолдера только факт: LLM видит лишь токен и не знает, что в него
+// подставится, поэтому не должна гадать о грамматике вокруг него. Единственное
+// исключение — кавычки « » вокруг имён: в ответе LLM кавычки запрещены (проверка
+// их не пропускает), так что в шаблоне, который LLM переписывает, им места нет.
+type Phrase struct {
+	Template string
+	Values   map[string]string
+	Meaning  Meaning
+}
+
+// Text — шаблон с подставленными значениями.
+func (p Phrase) Text() string { return substitute(p.Template, p.Values) }
+
+var placeholderRe = regexp.MustCompile(`\{[^{}]*\}`)
+
+// placeholdersIn — плейсхолдеры текста без повторов, в порядке появления.
+func placeholdersIn(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, tok := range placeholderRe.FindAllString(s, -1) {
+		if !seen[tok] {
+			seen[tok] = true
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+// substitute подставляет значения вместо плейсхолдеров. Плейсхолдер без значения
+// — ошибка программирования (шаблон и значения собирает один и тот же код).
+func substitute(s string, values map[string]string) string {
+	return placeholderRe.ReplaceAllStringFunc(s, func(tok string) string {
+		v, ok := values[tok]
+		if !ok {
+			panic(fmt.Sprintf("insights: нет значения для плейсхолдера %s", tok))
+		}
+		return v
+	})
+}
+
+func factsAs[T Facts](f Flag) T {
+	v, ok := f.Facts.(T)
+	if !ok {
+		panic(fmt.Sprintf("insights: у флага %s/%q факты типа %T", f.Rule, f.Tier, f.Facts))
+	}
+	return v
+}
+
+// monthOfKey — месяц из ключа «YYYY-MM»; ключи приходят из наших же отчётов.
+func monthOfKey(key string) time.Month {
+	t, err := time.Parse("2006-01", key)
+	if err != nil {
+		panic(fmt.Sprintf("insights: нечитаемый ключ месяца %q", key))
+	}
+	return t.Month()
+}
+
+// kindOrOther — вид категории из закрытого списка; всё остальное — безопасное other.
+func kindOrOther(k format.Kind) format.Kind {
+	for _, known := range format.AllKinds {
+		if k == known {
+			return k
+		}
+	}
+	return format.KindOther
+}
+
+// PhraseFor строит главное предложение карточки для флага. Имена (контрагента,
+// категории) идут только в значения плейсхолдеров, никогда в смысл.
+func PhraseFor(f Flag) Phrase {
+	switch f.Rule {
+	case RuleReceivableOverdue:
+		return receivablePhrase(f)
+	case RuleCashGap:
+		return cashGapPhrase(f)
+	case RuleRunway:
+		return runwayPhrase(f)
+	case RuleProfitDecline:
+		return profitDeclinePhrase(f)
+	case RuleCategoryChange:
+		return categoryPhrase(f)
+	case RuleSeasonalOutlook:
+		return seasonalPhrase(f)
+	}
+	panic(fmt.Sprintf("insights: нет текста для правила %q", f.Rule))
+}
+
+func receivablePhrase(f Flag) Phrase {
+	facts := factsAs[ReceivableOverdueFacts](f)
+	tpl, tone := "Дебитор {counterparty} задерживает оплату: {days} просрочки, {amount}.", ToneNotice
+	if f.Tier == TierOver60 {
+		tpl, tone = "Дебитор {counterparty} не платит уже {days} — просрочено {amount}.", ToneAlarm
+	}
+	return Phrase{
+		Template: tpl,
+		Values: map[string]string{
+			"{counterparty}": f.Subject,
+			"{days}":         format.Days(facts.MaxDaysOverdue),
+			"{amount}":       format.RublesShort(facts.AmountKopecks),
+		},
+		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
+	}
+}
+
+func cashGapPhrase(f Flag) Phrase {
+	facts := factsAs[CashGapFacts](f)
+	tpl, tone := "Если дебиторы не заплатят, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneNotice
+	if f.Tier == TierWithReceivables {
+		tpl, tone = "Даже если дебиторы заплатят в срок, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneAlarm
+	}
+	return Phrase{
+		Template: tpl,
+		Values: map[string]string{
+			"{date}":      format.DayMonth(facts.FirstGapDate.Time()),
+			"{shortfall}": format.RublesShort(-facts.MinBalanceKopecks),
+		},
+		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
+	}
+}
+
+func runwayPhrase(f Flag) Phrase {
+	facts := factsAs[RunwayFacts](f)
+	m := Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice}
+	if f.Tier == TierCritical {
+		m.Tone = ToneAlarm
+	}
+	critical := f.Tier == TierCritical
+
+	switch {
+	case facts.BalanceKopecks <= 0:
+		m.Tone = ToneAlarm
+		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m}
+	case facts.Days == 0:
+		// Запаса меньше суток: числа в предложении нет, это отдельная формулировка.
+		m.Tone = ToneAlarm
+		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m}
+	}
+	tpl := "Денег на счёте хватит примерно на {days} при нынешних расходах."
+	if critical {
+		tpl = "Денег на счёте хватит примерно на {days} при нынешних расходах — это критически мало."
+	}
+	return Phrase{Template: tpl, Values: map[string]string{"{days}": format.Days(facts.Days)}, Meaning: m}
+}
+
+func profitDeclinePhrase(f Flag) Phrase {
+	facts := factsAs[ProfitDeclineFacts](f)
+	return Phrase{
+		Template: "Прибыль снижается {months} подряд: с {from} {inFromMonth} до {to} {inToMonth}.",
+		Values: map[string]string{
+			"{months}":      format.Months(facts.Declines),
+			"{from}":        format.RublesShort(facts.FromKopecks),
+			"{to}":          format.RublesShort(facts.ToKopecks),
+			"{inFromMonth}": format.MonthIn(monthOfKey(facts.FromMonth)),
+			"{inToMonth}":   format.MonthIn(monthOfKey(facts.ToMonth)),
+		},
+		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice, Direction: DirectionDown},
+	}
+}
+
+func categoryPhrase(f Flag) Phrase {
+	facts := factsAs[CategoryChangeFacts](f)
+	m := Meaning{
+		Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice,
+		CategoryKind: kindOrOther(facts.Kind),
+		New:          facts.New, Gone: facts.Gone, Partial: facts.Partial,
+		Direction: DirectionUp,
+	}
+	if facts.Gone || facts.CurrentKopecks < facts.PreviousKopecks {
+		m.Direction = DirectionDown
+	}
+
+	values := map[string]string{
+		"{category}": "«" + f.Subject + "»",
+		"{amount}":   format.RublesShort(facts.CurrentKopecks),
+		"{previous}": format.RublesShort(facts.PreviousKopecks),
+	}
+	if facts.ChangeBps != nil {
+		bps := *facts.ChangeBps
+		if bps < 0 {
+			bps = -bps
+		}
+		values["{change}"] = format.Percent(bps)
+	}
+
+	var tpl string
+	switch {
+	case facts.New:
+		tpl = "Появилась новая статья расходов {category}: {amount}."
+	case facts.Gone:
+		tpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."
+	case f.Tier == TierSpike && facts.Partial:
+		tpl = "Расходы по статье {category} уже {amount} — это резкий скачок против полного прошлого месяца ({previous})."
+	case f.Tier == TierSpike:
+		tpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."
+	case m.Direction == DirectionUp && facts.Partial:
+		tpl = "Расходы по статье {category} уже {amount} — на {change} больше, чем за весь прошлый месяц ({previous})."
+	case m.Direction == DirectionUp:
+		tpl = "Расходы по статье {category} выросли на {change}: {amount} против {previous} месяцем ранее."
+	default:
+		tpl = "Расходы по статье {category} снизились на {change}: {amount} против {previous} месяцем ранее."
+	}
+	// В значения попадают только плейсхолдеры, которые есть в шаблоне.
+	used := map[string]string{}
+	for _, ph := range placeholdersIn(tpl) {
+		used[ph] = values[ph]
+	}
+	return Phrase{Template: tpl, Values: used, Meaning: m}
+}
+
+func seasonalPhrase(f Flag) Phrase {
+	facts := factsAs[SeasonalOutlookFacts](f)
+	prev := facts.TargetMonth - 1
+	if prev < time.January {
+		prev = time.December
+	}
+	values := map[string]string{
+		"{inMonth}":     format.MonthIn(facts.TargetMonth),
+		"{toPrevMonth}": format.MonthTo(prev),
+		"{change}":      format.Percent(int(f.Weight)), // вес — средний спад в б.п.
+	}
+	tpl := "В следующем месяце возможен сезонный спад выручки: {inMonth} прошлого года она упала на {change} {toPrevMonth}."
+	if len(facts.Years) > 1 {
+		tpl = "В следующем месяце возможен сезонный спад выручки: {inMonth} она падала каждый год за последние {years}, в среднем на {change} {toPrevMonth}."
+		values["{years}"] = format.Count(int64(len(facts.Years)), "год", "года", "лет")
+	}
+	return Phrase{
+		Template: tpl, Values: values,
+		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneForecast, Direction: DirectionDown},
+	}
+}
+
+// --- Тексты, которые пишет только код: LLM их не видит и не меняет. ---
+
+// ScopeNote — что правило не учитывает; называется рядом с карточкой всегда,
+// когда флаг основан на неполной картине. Пусто для правил без такого ограничения.
+func ScopeNote(f Flag) string {
+	switch f.Rule {
+	case RuleCashGap:
+		return "Учтены только известные платежи (кредиторка и налоги с известной суммой); зарплата, аренда, закупки и поступления от продаж не учтены."
+	case RuleRunway:
+		return "Расчёт по средним расходам за последние 3 месяца; поступления и выплаты собственнику не учтены."
+	}
+	return ""
+}
+
+// ForecastNote — оговорка прогнозного флага: это предположение, а не факт.
+// Пусто для остальных флагов (признак берётся из таблицы приоритетов). При
+// нескольких годах называет единогласие: именно оно отличает сезон от разового
+// события, и гарантировать его должен код, а не перефразировка LLM.
+func ForecastNote(f Flag) string {
+	if !f.IsForecast() {
+		return ""
+	}
+	facts := factsAs[SeasonalOutlookFacts](f)
+	if len(facts.Years) > 1 {
+		return fmt.Sprintf("Это прогноз по данным за последние %s (спад был в каждом из них), а не факт.",
+			format.Count(int64(len(facts.Years)), "год", "года", "лет"))
+	}
+	return "Это прогноз по данным прошлого года, а не факт."
+}
+
+// CaveatLines — строки оговорки под карточкой.
+func CaveatLines(c Caveat) []string {
+	switch c.Kind {
+	case CaveatUndatedReceivables:
+		facts := factsOfCaveat[UndatedReceivablesFacts](c)
+		return []string{fmt.Sprintf("Долги без срока оплаты (%s) в расчёт просрочки не входят.", format.RublesShort(facts.AmountKopecks))}
+	case CaveatIncompleteCashGapInputs:
+		facts := factsOfCaveat[IncompleteCashGapFacts](c)
+		var lines []string
+		if facts.UnknownAmountDeadlines > 0 {
+			lines = append(lines, fmt.Sprintf("В расчёт кассового разрыва не вошли: %s без известной суммы.",
+				format.Count(int64(facts.UnknownAmountDeadlines), "срок платежа", "срока платежа", "сроков платежей")))
+		}
+		if facts.UndatedPayablesCount > 0 {
+			lines = append(lines, fmt.Sprintf("Кредиторка без срока оплаты (%s) в расчёт не вошла.", format.RublesShort(facts.UndatedPayablesKopecks)))
+		}
+		if facts.UndatedReceivablesCount > 0 {
+			lines = append(lines, fmt.Sprintf("Дебиторка без срока оплаты (%s) в расчёт не вошла.", format.RublesShort(facts.UndatedReceivablesKopecks)))
+		}
+		return lines
+	}
+	panic(fmt.Sprintf("insights: нет текста для оговорки %q", c.Kind))
+}
+
+func factsOfCaveat[T Facts](c Caveat) T {
+	v, ok := c.Facts.(T)
+	if !ok {
+		panic(fmt.Sprintf("insights: у оговорки %s/%s факты типа %T", c.Rule, c.Kind, c.Facts))
+	}
+	return v
+}
+
+// areaOf — название области для строки «не проверялось».
+var areaOf = map[Rule]string{
+	RuleReceivableOverdue: "просроченная дебиторка",
+	RuleCashGap:           "кассовый разрыв",
+	RuleRunway:            "запас хода",
+	RuleProfitDecline:     "динамика прибыли",
+	RuleCategoryChange:    "изменения расходов",
+}
+
+// StatusText — текст карточки без флага. LLM здесь не участвует.
+func StatusText(ev Evaluation) string {
+	switch ev.Status() {
+	case StatusNoData:
+		return "Данных пока нет: синхронизация ещё не прошла."
+	case StatusAllClear:
+		return "Всё стабильно: ничего тревожного не найдено."
+	case StatusInconclusive:
+		var areas []string
+		for _, r := range ev.NotEvaluated {
+			if a, ok := areaOf[r]; ok {
+				areas = append(areas, a)
+			}
+		}
+		return "Из проверенного ничего тревожного не найдено. Не проверялось: " + strings.Join(areas, ", ") + "."
+	}
+	return ""
+}
