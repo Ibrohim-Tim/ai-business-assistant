@@ -62,12 +62,10 @@ func SeasonalOutlook(cur reports.ProfitReport, priorYears []reports.ProfitReport
 	if cur.AsOf == nil {
 		return Result{}
 	}
-	asOf := cur.AsOf.Time()
-	daysInMonth := time.Date(asOf.Year(), asOf.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	if daysInMonth-asOf.Day() >= seasonalWindowDays {
+	target, inWindow := seasonalTarget(cur.AsOf.Time())
+	if !inWindow {
 		return Result{Evaluated: true}
 	}
-	target := time.Date(asOf.Year(), asOf.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 
 	var years []SeasonalYear
 	seen := map[int]bool{}
@@ -111,4 +109,28 @@ func SeasonalOutlook(cur reports.ProfitReport, priorYears []reports.ProfitReport
 	facts := SeasonalOutlookFacts{TargetMonth: target.Month(), Years: years}
 	res.Flags = []Flag{NewFlag(RuleSeasonalOutlook, TierNone, "", dropSum/int64(len(years)), facts)}
 	return res
+}
+
+// seasonalTarget возвращает целевой месяц прогноза (следующий за месяцем asOf)
+// и признак: asOf в последних 10 днях своего месяца.
+func seasonalTarget(asOf time.Time) (target time.Time, inWindow bool) {
+	daysInMonth := time.Date(asOf.Year(), asOf.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	target = time.Date(asOf.Year(), asOf.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+	return target, daysInMonth-asOf.Day() < seasonalWindowDays
+}
+
+// SeasonalPriorPeriods — периоды (YYYY-MM) отчётов о прибыли, которые нужны
+// SeasonalOutlook: целевой месяц каждого из последних years прошлых лет, от
+// нового к старому. Вне окна пусто: отчёты не нужны. Список живёт здесь, чтобы
+// тот, кто собирает отчёты, не повторял логику окна.
+func SeasonalPriorPeriods(asOf time.Time, years int) []string {
+	target, inWindow := seasonalTarget(asOf)
+	if !inWindow {
+		return nil
+	}
+	periods := make([]string, 0, years)
+	for k := 1; k <= years; k++ {
+		periods = append(periods, target.AddDate(-k, 0, 0).Format("2006-01"))
+	}
+	return periods
 }

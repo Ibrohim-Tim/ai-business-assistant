@@ -171,10 +171,7 @@ func yearAgoChanges(cur reports.ExpensesReport, yearAgo *reports.ExpensesReport)
 	if yearAgo == nil {
 		return nil
 	}
-	want := ""
-	if t, err := time.Parse("2006-01", cur.Period.Key); err == nil {
-		want = t.AddDate(-1, 0, 0).Format("2006-01")
-	}
+	want, _ := sameMonthLastYear(cur.Period.Key)
 	if yearAgo.Period == nil || yearAgo.Period.Key != want || yearAgo.Period.Partial {
 		got := "<nil>"
 		if yearAgo.Period != nil {
@@ -210,4 +207,14 @@ func ratioBps(delta, base int64) int {
 		return int((n + base/2) / base)
 	}
 	return -int((-n + base/2) / base)
+}
+
+// sameMonthLastYear — ключ того же месяца годом раньше («2026-09» → «2025-09»).
+// Нечитаемый ключ даёт пустую строку и false.
+func sameMonthLastYear(key string) (string, bool) {
+	t, err := time.Parse("2006-01", key)
+	if err != nil {
+		return "", false
+	}
+	return t.AddDate(-1, 0, 0).Format("2006-01"), true
 }

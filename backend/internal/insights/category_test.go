@@ -397,3 +397,25 @@ func TestCategoryChangeOnDemoDataset(t *testing.T) {
 		t.Errorf("демо 2024-12: ожидалось «не оценено», есть %+v", res)
 	}
 }
+
+// Тот же месяц годом раньше: ключ сдвигается на год, нечитаемый ключ не угадывается.
+func TestSameMonthLastYear(t *testing.T) {
+	cases := []struct {
+		key  string
+		want string
+		ok   bool
+	}{
+		{"2026-09", "2025-09", true},
+		{"2026-01", "2025-01", true},
+		{"2028-02", "2027-02", true}, // високосный февраль
+		{"2026-12", "2025-12", true},
+		{"мусор", "", false},
+		{"", "", false},
+		{"2026-13", "", false},
+	}
+	for _, c := range cases {
+		if got, ok := sameMonthLastYear(c.key); got != c.want || ok != c.ok {
+			t.Errorf("sameMonthLastYear(%q) = %q, %v; ожидалось %q, %v", c.key, got, ok, c.want, c.ok)
+		}
+	}
+}
