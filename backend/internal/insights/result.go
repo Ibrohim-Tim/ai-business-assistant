@@ -23,6 +23,11 @@ const (
 	// CaveatUndatedReceivables: у части дебиторки не указан срок оплаты,
 	// просрочку по ней посчитать нельзя.
 	CaveatUndatedReceivables CaveatKind = "undated_receivables"
+
+	// CaveatIncompleteCashGapInputs: правило кассового разрыва не смогло
+	// учесть часть данных (срок без суммы, долг без срока оплаты) и считало по
+	// остальным; «разрыва нет» при этом не значит «денег хватит».
+	CaveatIncompleteCashGapInputs CaveatKind = "incomplete_cash_gap_inputs"
 )
 
 // Caveat — оговорка правила. Как и у флага, числа типизированы, готового
