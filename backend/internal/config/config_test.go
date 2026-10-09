@@ -1,0 +1,132 @@
+package config
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// setEnv задаёт минимально нужное окружение и очищает все LLM_* переменные.
+func setEnv(t *testing.T, llm map[string]string) {
+	t.Helper()
+	t.Setenv("AUTH_HASH_PEPPER", strings.Repeat("p", 32))
+	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT"} {
+		t.Setenv(name, "")
+	}
+	for k, v := range llm {
+		t.Setenv(k, v)
+	}
+}
+
+func load(t *testing.T, llm map[string]string) LLMConfig {
+	t.Helper()
+	setEnv(t, llm)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return cfg.LLM
+}
+
+func loadErr(t *testing.T, llm map[string]string) error {
+	t.Helper()
+	setEnv(t, llm)
+	_, err := Load()
+	return err
+}
+
+// Без настроек модель выключена: режим «только шаблоны», значения по умолчанию на месте.
+func TestLLMDefaultsToTemplatesOnly(t *testing.T) {
+	c := load(t, nil)
+	if c.Enabled() || c.Provider != ProviderNone {
+		t.Errorf("без настроек модель должна быть выключена: %+v", c)
+	}
+	if c.BaseURL != "https://ai.api.cloud.yandex.net/v1" || c.AuthScheme != "Bearer" || c.Timeout != 15*time.Second {
+		t.Errorf("значения по умолчанию: %v", c)
+	}
+}
+
+func TestLLMEnabledByKey(t *testing.T) {
+	// Ключ есть, провайдер не указан — openai_compat.
+	c := load(t, map[string]string{"LLM_API_KEY": "k", "LLM_MODEL": "gpt://f/aliceai-llm"})
+	if !c.Enabled() || c.Provider != ProviderOpenAICompat || c.Model != "gpt://f/aliceai-llm" {
+		t.Errorf("ключ + модель: %v", c)
+	}
+
+	// Ключа нет — только шаблоны, и это не ошибка (даже при openai_compat и без модели).
+	c = load(t, map[string]string{"LLM_PROVIDER": "openai_compat"})
+	if c.Enabled() {
+		t.Errorf("без ключа модель не должна включаться: %v", c)
+	}
+
+	// Провайдер none выключает модель, даже если ключ задан.
+	c = load(t, map[string]string{"LLM_PROVIDER": "none", "LLM_API_KEY": "k"})
+	if c.Enabled() {
+		t.Errorf("none при ключе: %v", c)
+	}
+}
+
+// Имя модели: явное или «Алиса AI» из LLM_PROJECT; без обоих при включённой модели — ошибка.
+func TestLLMModelName(t *testing.T) {
+	c := load(t, map[string]string{"LLM_API_KEY": "k", "LLM_PROJECT": "b1gfolder"})
+	if c.Model != "gpt://b1gfolder/aliceai-llm" || c.Project != "b1gfolder" {
+		t.Errorf("имя по умолчанию: %v", c)
+	}
+	c = load(t, map[string]string{"LLM_API_KEY": "k", "LLM_PROJECT": "b1gfolder", "LLM_MODEL": "gpt://b1gfolder/yandexgpt/latest"})
+	if c.Model != "gpt://b1gfolder/yandexgpt/latest" {
+		t.Errorf("явная модель не должна заменяться: %v", c)
+	}
+	// Ollama: проекта нет, модель задана явно.
+	c = load(t, map[string]string{"LLM_API_KEY": "ollama", "LLM_BASE_URL": "http://127.0.0.1:11434/v1", "LLM_MODEL": "qwen3"})
+	if c.Project != "" || c.Model != "qwen3" || c.BaseURL != "http://127.0.0.1:11434/v1" {
+		t.Errorf("Ollama: %v", c)
+	}
+	if err := loadErr(t, map[string]string{"LLM_API_KEY": "k"}); err == nil {
+		t.Error("включённая модель без LLM_MODEL и LLM_PROJECT должна давать ошибку")
+	}
+}
+
+func TestLLMAuthSchemeAndTimeout(t *testing.T) {
+	for in, want := range map[string]string{"Bearer": "Bearer", "bearer": "Bearer", "Api-Key": "Api-Key", "API-KEY": "Api-Key"} {
+		if c := load(t, map[string]string{"LLM_AUTH_SCHEME": in}); c.AuthScheme != want {
+			t.Errorf("схема %q → %q, ожидалось %q", in, c.AuthScheme, want)
+		}
+	}
+	if c := load(t, map[string]string{"LLM_TIMEOUT": "30s"}); c.Timeout != 30*time.Second {
+		t.Errorf("таймаут: %v", c.Timeout)
+	}
+	for name, env := range map[string]map[string]string{
+		"провайдер":      {"LLM_PROVIDER": "gigachat"},
+		"схема":          {"LLM_AUTH_SCHEME": "Basic"},
+		"таймаут":        {"LLM_TIMEOUT": "быстро"},
+		"нулевой":        {"LLM_TIMEOUT": "0s"},
+		"отрицательный":  {"LLM_TIMEOUT": "-5s"},
+		"слишком долгий": {"LLM_TIMEOUT": "10m"},
+	} {
+		if err := loadErr(t, env); err == nil {
+			t.Errorf("%s: ожидалась ошибка", name)
+		}
+	}
+}
+
+// Ключ не попадает в печать настроек ни в одном формате и ни в самом Config.
+func TestLLMKeyIsNeverPrinted(t *testing.T) {
+	const key = "СЕКРЕТНЫЙ-КЛЮЧ-xyz"
+	setEnv(t, map[string]string{"LLM_API_KEY": key, "LLM_MODEL": "m"})
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{
+		fmt.Sprintf("%v", cfg.LLM), fmt.Sprintf("%+v", cfg.LLM), fmt.Sprintf("%#v", cfg.LLM), fmt.Sprintf("%s", cfg.LLM),
+		fmt.Sprintf("%v", cfg), fmt.Sprintf("%+v", cfg),
+	} {
+		if strings.Contains(out, key) {
+			t.Errorf("ключ попал в печать: %s", out)
+		}
+	}
+	if s := cfg.LLM.String(); !strings.Contains(s, "***") {
+		t.Errorf("печать должна показывать, что ключ задан: %s", s)
+	}
+}

@@ -5,6 +5,7 @@ import (
 
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/db"
+	"assistant-backend/internal/llm"
 	"assistant-backend/internal/router"
 )
 
@@ -12,6 +13,19 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("конфигурация: %v", err)
+	}
+
+	// Настройка модели проверяется на старте: ошибка в адресе или схеме не должна
+	// всплыть только на первом запросе. Обработчики карточки подключат формулировщик
+	// на следующем шаге; сейчас фиксируем режим.
+	formulator, err := llm.FromConfig(cfg.LLM)
+	if err != nil {
+		log.Fatalf("LLM: %v", err)
+	}
+	if formulator == nil {
+		log.Print("LLM: режим «только шаблоны»")
+	} else {
+		log.Printf("LLM: %v", cfg.LLM) // печатается без ключа
 	}
 
 	gormDB, err := db.Connect(cfg.DatabaseDSN)

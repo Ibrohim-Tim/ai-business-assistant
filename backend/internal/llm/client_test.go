@@ -1,0 +1,494 @@
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode"
+
+	"assistant-backend/internal/config"
+	"assistant-backend/internal/insights"
+	"assistant-backend/internal/reports"
+)
+
+const (
+	testKey     = "СЕКРЕТНЫЙ-КЛЮЧ-xyz"
+	testProject = "b1gtestfolder"
+	testModel   = "gpt://b1gtestfolder/aliceai-llm"
+)
+
+var testRequest = insights.LLMRequest{
+	System: "системная инструкция",
+	User:   `{"rule":"runway","tone":"notice","base":"Денег хватит {days}.","keep":["{days}"]}`,
+}
+
+// captured — что сервер увидел в запросе.
+type captured struct {
+	mu     sync.Mutex
+	method string
+	path   string
+	header http.Header
+	body   []byte
+	hits   int
+}
+
+func (c *captured) record(r *http.Request) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.method, c.path, c.header = r.Method, r.URL.Path, r.Header.Clone()
+	c.body, _ = io.ReadAll(r.Body)
+	c.hits++
+}
+
+func okBody(content, finish string) string {
+	b, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "finish_reason": finish}},
+	})
+	return string(b)
+}
+
+func newClient(t *testing.T, baseURL string, mutate ...func(*Config)) *Client {
+	t.Helper()
+	cfg := Config{BaseURL: baseURL, APIKey: testKey, Model: testModel, Project: testProject, Timeout: 2 * time.Second}
+	for _, m := range mutate {
+		m(&cfg)
+	}
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return c
+}
+
+// serve поднимает сервер, который записывает запрос и отвечает заданным статусом и телом.
+func serve(t *testing.T, status int, body string) (*httptest.Server, *captured) {
+	t.Helper()
+	got := &captured{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.record(r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, got
+}
+
+// assertSafeError: в ошибке нет ключа, тел запроса и ответа.
+func assertSafeError(t *testing.T, name string, err error, forbidden ...string) {
+	t.Helper()
+	if err == nil {
+		t.Errorf("%s: ожидалась ошибка", name)
+		return
+	}
+	text := err.Error()
+	for _, bad := range append([]string{testKey, testRequest.System, testRequest.User, "gpt://"}, forbidden...) {
+		if strings.Contains(text, bad) {
+			t.Errorf("%s: в тексте ошибки %q есть %q", name, text, bad)
+		}
+	}
+}
+
+// --- успех, запрос и заголовки ---
+
+func TestFormulateSuccessAndRequestShape(t *testing.T) {
+	srv, got := serve(t, 200, okBody("Готовая формулировка {days}.", "stop"))
+	c := newClient(t, srv.URL+"/v1")
+
+	text, err := c.Formulate(context.Background(), testRequest)
+	if err != nil || text != "Готовая формулировка {days}." {
+		t.Fatalf("результат %q, ошибка %v", text, err)
+	}
+	if got.method != "POST" || got.path != "/v1/chat/completions" {
+		t.Errorf("запрос %s %s", got.method, got.path)
+	}
+	for header, want := range map[string]string{
+		"Authorization":  "Bearer " + testKey,
+		"OpenAI-Project": testProject,
+		"Content-Type":   "application/json",
+	} {
+		if v := got.header.Get(header); v != want {
+			t.Errorf("заголовок %s = %q, ожидалось %q", header, v, want)
+		}
+	}
+
+	// В теле ровно четыре поля: model, messages, temperature, max_tokens.
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(got.body, &body); err != nil {
+		t.Fatalf("тело запроса: %v", err)
+	}
+	if len(body) != 4 {
+		t.Errorf("в теле запроса %d полей, ожидалось 4: %s", len(body), got.body)
+	}
+	for _, field := range []string{"model", "messages", "temperature", "max_tokens"} {
+		if _, ok := body[field]; !ok {
+			t.Errorf("в теле запроса нет поля %s: %s", field, got.body)
+		}
+	}
+	var parsed struct {
+		Model       string
+		Messages    []struct{ Role, Content string }
+		Temperature float64
+		MaxTokens   int `json:"max_tokens"`
+	}
+	_ = json.Unmarshal(got.body, &parsed)
+	if parsed.Model != testModel || parsed.Temperature != 0 || parsed.MaxTokens != 200 {
+		t.Errorf("значения полей: %+v", parsed)
+	}
+	if len(parsed.Messages) != 2 ||
+		parsed.Messages[0].Role != "system" || parsed.Messages[0].Content != testRequest.System ||
+		parsed.Messages[1].Role != "user" || parsed.Messages[1].Content != testRequest.User {
+		t.Errorf("сообщения: %+v", parsed.Messages)
+	}
+}
+
+func TestAuthSchemeAndProjectHeader(t *testing.T) {
+	srv, got := serve(t, 200, okBody("ок", "stop"))
+
+	c := newClient(t, srv.URL, func(c *Config) { c.AuthScheme = AuthAPIKey })
+	if _, err := c.Formulate(context.Background(), testRequest); err != nil {
+		t.Fatal(err)
+	}
+	if v := got.header.Get("Authorization"); v != "Api-Key "+testKey {
+		t.Errorf("Authorization = %q", v)
+	}
+
+	// Без проекта (Ollama) заголовка OpenAI-Project нет вовсе.
+	c = newClient(t, srv.URL, func(c *Config) { c.Project = "" })
+	if _, err := c.Formulate(context.Background(), testRequest); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.header.Values("OpenAI-Project")) != 0 {
+		t.Errorf("заголовок OpenAI-Project не должен отправляться: %v", got.header)
+	}
+	if v := got.header.Get("Authorization"); v != "Bearer "+testKey {
+		t.Errorf("схема по умолчанию: %q", v)
+	}
+}
+
+func TestBaseURLWithTrailingSlash(t *testing.T) {
+	srv, got := serve(t, 200, okBody("ок", "stop"))
+	if _, err := newClient(t, srv.URL+"/v1/").Formulate(context.Background(), testRequest); err != nil {
+		t.Fatal(err)
+	}
+	if got.path != "/v1/chat/completions" {
+		t.Errorf("путь %q", got.path)
+	}
+}
+
+// --- ошибки ---
+
+func TestNon2xxIsAStatusErrorWithoutBodies(t *testing.T) {
+	const secretMessage = "МОЙ-ПРИВАТНЫЙ-ТЕКСТ-ОШИБКИ"
+	cases := []struct {
+		name       string
+		status     int
+		body       string
+		wantStatus int
+		wantCode   string
+	}{
+		{"401 с кодом", 401, `{"error":{"message":"` + secretMessage + `","type":"auth","code":"invalid_api_key"}}`, 401, "invalid_api_key"},
+		{"429 с числовым кодом", 429, `{"code":8,"message":"` + secretMessage + `"}`, 429, "8"},
+		{"500 с html", 500, "<html>" + secretMessage + "</html>", 500, ""},
+		{"400 с небезопасным кодом", 400, `{"error":{"code":"ключ: ` + testKey + `","message":"` + secretMessage + `"}}`, 400, ""},
+		{"404 пусто", 404, "", 404, ""},
+	}
+	for _, c := range cases {
+		srv, _ := serve(t, c.status, c.body)
+		_, err := newClient(t, srv.URL).Formulate(context.Background(), testRequest)
+		var se *StatusError
+		if !errors.As(err, &se) || se.Status != c.wantStatus || se.Code != c.wantCode {
+			t.Errorf("%s: ошибка %v", c.name, err)
+			continue
+		}
+		assertSafeError(t, c.name, err, secretMessage, "<html>")
+	}
+}
+
+func TestBadResponses(t *testing.T) {
+	huge := `{"choices":[{"message":{"content":"` + strings.Repeat("а", maxResponseBytes) + `"}}]}`
+	cases := []struct {
+		name string
+		body string
+		want error
+	}{
+		{"пустой content", okBody("", "stop"), ErrEmpty},
+		{"content из пробелов", okBody("  \n\t ", "stop"), ErrEmpty},
+		{"content null", `{"choices":[{"message":{"content":null},"finish_reason":"stop"}]}`, ErrEmpty},
+		{"нет content", `{"choices":[{"message":{},"finish_reason":"stop"}]}`, ErrEmpty},
+		{"нет choices", `{"choices":[]}`, ErrNoChoices},
+		{"поля choices нет", `{"id":"x"}`, ErrNoChoices},
+		{"оборван по длине", okBody("Начало формулировки без конца", "length"), ErrLength},
+		{"оборван и пустой", okBody("", "length"), ErrLength},
+		{"не JSON", "это не JSON, а секретный текст", ErrBadResponse},
+		{"content не строка", `{"choices":[{"message":{"content":["a"]}}]}`, ErrBadResponse},
+		{"слишком большой ответ", huge, ErrBadResponse},
+		// Валидный JSON, за которым идёт мегабайт пробелов: без проверки размера
+		// такой ответ принялся бы, обрезанный JSON ошибкой был бы сам по себе.
+		{"валидный JSON и лишний мегабайт", okBody("ок", "stop") + strings.Repeat(" ", maxResponseBytes), ErrBadResponse},
+	}
+	for _, c := range cases {
+		srv, _ := serve(t, 200, c.body)
+		_, err := newClient(t, srv.URL, func(cfg *Config) { cfg.Timeout = 10 * time.Second }).Formulate(context.Background(), testRequest)
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: ошибка %v, ожидалась %v", c.name, err, c.want)
+			continue
+		}
+		assertSafeError(t, c.name, err, "секретный текст", "Начало формулировки")
+	}
+
+	// Другие причины остановки сами по себе ошибкой не являются.
+	for _, finish := range []string{"stop", "", "content_filter"} {
+		srv, _ := serve(t, 200, okBody("ок", finish))
+		if text, err := newClient(t, srv.URL).Formulate(context.Background(), testRequest); err != nil || text != "ок" {
+			t.Errorf("finish_reason=%q: %q, %v", finish, text, err)
+		}
+	}
+}
+
+func TestTimeoutAndCancel(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(400 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(slow.Close)
+
+	started := time.Now()
+	_, err := newClient(t, slow.URL, func(c *Config) { c.Timeout = 80 * time.Millisecond }).Formulate(context.Background(), testRequest)
+	if !errors.Is(err, ErrTimeout) || time.Since(started) > time.Second {
+		t.Errorf("таймаут клиента: %v за %v", err, time.Since(started))
+	}
+	assertSafeError(t, "таймаут", err, slow.URL)
+
+	// Дедлайн контекста вызывающего тоже таймаут, явная отмена — отмена.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	_, err = newClient(t, slow.URL).Formulate(ctx, testRequest)
+	if !errors.Is(err, ErrTimeout) {
+		t.Errorf("дедлайн контекста: %v", err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	go func() { time.Sleep(60 * time.Millisecond); cancel2() }()
+	_, err = newClient(t, slow.URL).Formulate(ctx2, testRequest)
+	if !errors.Is(err, ErrCanceled) {
+		t.Errorf("отмена: %v", err)
+	}
+}
+
+func TestNetworkErrorHidesTheAddress(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close() // порт больше никто не слушает
+	_, err := newClient(t, url).Formulate(context.Background(), testRequest)
+	if !errors.Is(err, ErrNetwork) {
+		t.Fatalf("ошибка %v", err)
+	}
+	assertSafeError(t, "сеть", err, url, "127.0.0.1")
+}
+
+// Редиректы не выполняются: ключ не уходит на другой адрес.
+func TestRedirectIsNotFollowed(t *testing.T) {
+	target, targetGot := serve(t, 200, okBody("ок", "stop"))
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/chat/completions", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirector.Close)
+
+	_, err := newClient(t, redirector.URL).Formulate(context.Background(), testRequest)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Status != http.StatusTemporaryRedirect {
+		t.Errorf("ошибка %v", err)
+	}
+	if targetGot.hits != 0 {
+		t.Errorf("на адрес перенаправления ушло %d запросов с ключом", targetGot.hits)
+	}
+}
+
+// --- TLS ---
+
+// Системная проверка сертификатов: самоподписанный сервер не принимается, а в
+// транспорте нет InsecureSkipVerify.
+func TestTLSUsesSystemVerification(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, okBody("ок", "stop"))
+	}))
+	t.Cleanup(tlsSrv.Close)
+
+	c := newClient(t, tlsSrv.URL)
+	if tr, ok := c.http.Transport.(*http.Transport); !ok || (tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify) {
+		t.Fatalf("транспорт клиента: %#v", c.http.Transport)
+	}
+	if _, err := c.Formulate(context.Background(), testRequest); !errors.Is(err, ErrNetwork) {
+		t.Errorf("сертификат тестового сервера не должен приниматься системой: %v", err)
+	}
+
+	// С доверенным сертификатом тот же сервер работает: дело именно в проверке.
+	c.http = tlsSrv.Client()
+	if text, err := c.Formulate(context.Background(), testRequest); err != nil || text != "ок" {
+		t.Errorf("доверенный сертификат: %q, %v", text, err)
+	}
+}
+
+// --- правило про http ---
+
+func TestCheckBaseURL(t *testing.T) {
+	accept := []string{
+		"https://ai.api.cloud.yandex.net/v1", "https://example.com", "https://8.8.8.8/v1",
+		"http://127.0.0.1:11434/v1", "http://127.5.4.3", "http://localhost:11434/v1", "http://LOCALHOST/v1", "http://[::1]:8080/v1",
+		"http://10.0.0.5/v1", "http://10.255.255.255", "http://192.168.1.5:8000/v1",
+		"http://172.16.0.1", "http://172.20.1.1", "http://172.31.255.255",
+	}
+	for _, u := range accept {
+		if err := CheckBaseURL(u); err != nil {
+			t.Errorf("%s: ожидалось разрешено, ошибка %v", u, err)
+		}
+	}
+	reject := []string{
+		"http://example.com/v1", "http://ai.api.cloud.yandex.net/v1", "http://8.8.8.8", "http://11.0.0.1",
+		"http://172.15.255.255", "http://172.32.0.1", "http://192.169.0.1", "http://192.167.0.1", "http://9.255.255.255",
+		"http://169.254.169.254/v1", "http://[fc00::1]/v1", "http://[2001:db8::1]/v1", "http://home.local/v1",
+		"ftp://127.0.0.1", "ws://127.0.0.1", "127.0.0.1:11434/v1", "", "https://", "http://",
+		"https://user:pass@example.com/v1", "https://example.com/v1?key=1", "https://example.com/v1#frag", "https://example.com/v1?",
+		"not a url",
+	}
+	for _, u := range reject {
+		if err := CheckBaseURL(u); err == nil {
+			t.Errorf("%s: ожидалась ошибка", u)
+		}
+	}
+	// Текст ошибки не повторяет адрес: в нём могут быть учётные данные.
+	if err := CheckBaseURL("https://user:SECRETPASS@example.com/v1"); err == nil || strings.Contains(err.Error(), "SECRETPASS") {
+		t.Errorf("ошибка выдаёт пароль из адреса: %v", err)
+	}
+}
+
+func TestNewValidatesTheConfig(t *testing.T) {
+	good := Config{BaseURL: "https://ai.api.cloud.yandex.net/v1", APIKey: "k", Model: "m", Timeout: time.Second}
+	if _, err := New(good); err != nil {
+		t.Fatalf("корректный конфиг: %v", err)
+	}
+	for name, mutate := range map[string]func(*Config){
+		"нет ключа":       func(c *Config) { c.APIKey = "" },
+		"нет модели":      func(c *Config) { c.Model = "" },
+		"нулевой таймаут": func(c *Config) { c.Timeout = 0 },
+		"плохая схема":    func(c *Config) { c.AuthScheme = "Basic" },
+		"http в интернет": func(c *Config) { c.BaseURL = "http://example.com/v1" },
+		"плохой адрес":    func(c *Config) { c.BaseURL = "ftp://x" },
+	} {
+		cfg := good
+		mutate(&cfg)
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s: ожидалась ошибка", name)
+		}
+	}
+}
+
+func TestConfigNeverPrintsTheKey(t *testing.T) {
+	cfg := Config{BaseURL: "https://x.test/v1", APIKey: testKey, Model: "m", Timeout: time.Second}
+	for _, out := range []string{cfg.String(), cfg.GoString()} {
+		if strings.Contains(out, testKey) || !strings.Contains(out, "***") {
+			t.Errorf("печать конфигурации: %s", out)
+		}
+	}
+}
+
+// --- подключение к окружению ---
+
+func TestFromConfig(t *testing.T) {
+	// Выключена: возвращается именно nil-интерфейс, иначе Narrator не перешёл бы в режим шаблонов.
+	f, err := FromConfig(config.LLMConfig{Provider: config.ProviderNone, APIKey: "k"})
+	if err != nil || f != nil {
+		t.Errorf("none: %v, %v", f, err)
+	}
+	f, err = FromConfig(config.LLMConfig{Provider: config.ProviderOpenAICompat})
+	if err != nil || f != nil {
+		t.Errorf("без ключа: %v, %v", f, err)
+	}
+
+	f, err = FromConfig(config.LLMConfig{
+		Provider: config.ProviderOpenAICompat, APIKey: "k", BaseURL: "https://ai.api.cloud.yandex.net/v1",
+		Model: "m", AuthScheme: "Api-Key", Timeout: time.Second,
+	})
+	if err != nil || f == nil {
+		t.Fatalf("включена: %v, %v", f, err)
+	}
+	if c := f.(*Client); c.cfg.AuthScheme != AuthAPIKey || c.endpoint != "https://ai.api.cloud.yandex.net/v1/chat/completions" {
+		t.Errorf("клиент: %+v", c)
+	}
+
+	if _, err := FromConfig(config.LLMConfig{Provider: config.ProviderOpenAICompat, APIKey: "k", BaseURL: "http://example.com/v1", Model: "m", Timeout: time.Second}); err == nil {
+		t.Error("http в интернет должен отвергаться при создании клиента")
+	}
+}
+
+// --- вместе с Narrator: что реально уходит по сети ---
+
+func TestNarratorOverTheWire(t *testing.T) {
+	const name = "Яблонеград"
+	srv, got := serve(t, 200, okBody("{counterparty} не платит уже {days}, а это {amount} просрочки.", "stop"))
+	narrator := insights.NewNarrator(newClient(t, srv.URL+"/v1"))
+
+	asOf := reports.Date(time.Date(2026, time.September, 15, 0, 0, 0, 0, time.UTC))
+	flag := insights.NewFlag(insights.RuleReceivableOverdue, insights.TierOver60, name, 64_000_000,
+		insights.ReceivableOverdueFacts{AmountKopecks: 64_000_000, MaxDaysOverdue: 62, InvoicesCount: 1})
+	card := narrator.Card(context.Background(), insights.Evaluation{AsOf: &asOf, Chosen: &flag})
+
+	if card.Source != insights.SourceLLM || !strings.Contains(card.Main, name) || !strings.Contains(card.Main, "62") {
+		t.Fatalf("карточка: %+v", card)
+	}
+
+	// По сети ушли смысл и шаблон: ни имени, ни сумм, ни чисел в сообщениях.
+	var sent struct {
+		Messages []struct{ Content string }
+	}
+	if err := json.Unmarshal(got.body, &sent); err != nil || len(sent.Messages) != 2 {
+		t.Fatalf("тело запроса: %s", got.body)
+	}
+	for _, m := range sent.Messages {
+		if strings.Contains(m.Content, name) {
+			t.Errorf("в сообщении имя клиента: %s", m.Content)
+		}
+		for _, r := range m.Content {
+			if unicode.IsDigit(r) {
+				t.Errorf("в сообщении цифра: %s", m.Content)
+				break
+			}
+		}
+	}
+}
+
+// Сбой сети и ответа не ломает карточку: шаблон, и в лог не попадают ключ и тела.
+func TestNarratorFallsBackWhenTheServiceFails(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	const secretBody = "ТЕЛО-ОТВЕТА-С-СЕКРЕТОМ"
+	srv, _ := serve(t, 401, `{"error":{"code":"invalid_api_key","message":"`+secretBody+`"}}`)
+	narrator := insights.NewNarrator(newClient(t, srv.URL))
+
+	asOf := reports.Date(time.Date(2026, time.September, 15, 0, 0, 0, 0, time.UTC))
+	flag := insights.NewFlag(insights.RuleReceivableOverdue, insights.TierOver60, "ООО «Тест»", 1,
+		insights.ReceivableOverdueFacts{AmountKopecks: 64_000_000, MaxDaysOverdue: 62, InvoicesCount: 1})
+	card := narrator.Card(context.Background(), insights.Evaluation{AsOf: &asOf, Chosen: &flag})
+
+	if card.Source != insights.SourceTemplate || !strings.Contains(card.Main, "ООО «Тест»") {
+		t.Errorf("карточка при сбое: %+v", card)
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, "401") || strings.Contains(logged, testKey) || strings.Contains(logged, secretBody) || strings.Contains(logged, "gpt://") {
+		t.Errorf("лог при сбое: %q", logged)
+	}
+}
