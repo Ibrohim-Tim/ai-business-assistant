@@ -11,26 +11,26 @@ func plain(s string) string { return strings.ReplaceAll(s, nbsp, " ") }
 
 func TestMonthForms(t *testing.T) {
 	want := []struct{ in, to, genitive string }{
-		{"в январе", "к январю", "января"},
-		{"в феврале", "к февралю", "февраля"},
-		{"в марте", "к марту", "марта"},
-		{"в апреле", "к апрелю", "апреля"},
-		{"в мае", "к маю", "мая"},
-		{"в июне", "к июню", "июня"},
-		{"в июле", "к июлю", "июля"},
-		{"в августе", "к августу", "августа"},
-		{"в сентябре", "к сентябрю", "сентября"},
-		{"в октябре", "к октябрю", "октября"},
-		{"в ноябре", "к ноябрю", "ноября"},
-		{"в декабре", "к декабрю", "декабря"},
+		{"январе", "январю", "января"},
+		{"феврале", "февралю", "февраля"},
+		{"марте", "марту", "марта"},
+		{"апреле", "апрелю", "апреля"},
+		{"мае", "маю", "мая"},
+		{"июне", "июню", "июня"},
+		{"июле", "июлю", "июля"},
+		{"августе", "августу", "августа"},
+		{"сентябре", "сентябрю", "сентября"},
+		{"октябре", "октябрю", "октября"},
+		{"ноябре", "ноябрю", "ноября"},
+		{"декабре", "декабрю", "декабря"},
 	}
 	for i, w := range want {
 		m := time.Month(i + 1)
-		if got := plain(MonthIn(m)); got != w.in {
-			t.Errorf("MonthIn(%d) = %q, ожидалось %q", m, got, w.in)
+		if got := MonthPrepositional(m); got != w.in {
+			t.Errorf("MonthPrepositional(%d) = %q, ожидалось %q", m, got, w.in)
 		}
-		if got := plain(MonthTo(m)); got != w.to {
-			t.Errorf("MonthTo(%d) = %q, ожидалось %q", m, got, w.to)
+		if got := MonthDative(m); got != w.to {
+			t.Errorf("MonthDative(%d) = %q, ожидалось %q", m, got, w.to)
 		}
 		if got := plain(DayMonth(time.Date(2026, m, 7, 0, 0, 0, 0, time.UTC))); got != "7 "+w.genitive {
 			t.Errorf("DayMonth(%d) = %q, ожидалось %q", m, got, "7 "+w.genitive)
@@ -38,15 +38,18 @@ func TestMonthForms(t *testing.T) {
 	}
 }
 
-// Предлог и день связаны неразрывным пробелом: «в» и «10» не остаются в конце строки.
-func TestMonthFormsUseNonBreakingSpace(t *testing.T) {
-	for name, s := range map[string]string{
-		"MonthIn":  MonthIn(time.April),
-		"MonthTo":  MonthTo(time.April),
-		"DayMonth": DayMonth(time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC)),
-	} {
-		if !strings.Contains(s, nbsp) || strings.Contains(s, " ") {
-			t.Errorf("%s = %q: нужен неразрывный пробел и никакого обычного", name, s)
+// День и месяц связаны неразрывным пробелом: «10» не остаётся в конце строки.
+// Голые падежи месяца — одно слово, без пробелов и предлогов.
+func TestMonthFormsSpacing(t *testing.T) {
+	d := DayMonth(time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC))
+	if !strings.Contains(d, nbsp) || strings.Contains(d, " ") {
+		t.Errorf("DayMonth = %q: нужен неразрывный пробел и никакого обычного", d)
+	}
+	for m := time.January; m <= time.December; m++ {
+		for name, s := range map[string]string{"MonthPrepositional": MonthPrepositional(m), "MonthDative": MonthDative(m)} {
+			if strings.ContainsAny(s, " "+nbsp) {
+				t.Errorf("%s(%d) = %q: должно быть одно слово без предлога", name, m, s)
+			}
 		}
 	}
 	if got := plain(DayMonth(time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC))); got != "10 октября" {
@@ -57,8 +60,8 @@ func TestMonthFormsUseNonBreakingSpace(t *testing.T) {
 func TestMonthFormsPanicOutOfRange(t *testing.T) {
 	for _, m := range []time.Month{0, 13, -1} {
 		for name, f := range map[string]func(){
-			"MonthIn": func() { MonthIn(m) },
-			"MonthTo": func() { MonthTo(m) },
+			"MonthPrepositional": func() { MonthPrepositional(m) },
+			"MonthDative":        func() { MonthDative(m) },
 		} {
 			func() {
 				defer func() {

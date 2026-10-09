@@ -133,9 +133,6 @@ func TestPlaceholderValuesAreBareFacts(t *testing.T) {
 	forbiddenStart := []string{"примерно ", "меньше ", "в ", "на ", "к ", "с ", "до "}
 	for _, c := range txFlags(txIdentity) {
 		for ph, v := range PhraseFor(c.flag).Values {
-			if ph == "{inMonth}" || ph == "{inFromMonth}" || ph == "{inToMonth}" || ph == "{toPrevMonth}" {
-				continue // месяцы с предлогом: отдельное решение, см. комментарий к Phrase
-			}
 			for _, bad := range forbiddenStart {
 				if strings.HasPrefix(txNorm(v), bad) {
 					t.Errorf("%s: значение %s = %q начинается со служебного слова %q", c.name, ph, v, bad)
@@ -274,5 +271,39 @@ func TestPhraseNormalizesCategoryKind(t *testing.T) {
 	})
 	if got := PhraseFor(f).Meaning.CategoryKind; got != format.KindOther {
 		t.Errorf("вид в смысле %q, ожидалось other", got)
+	}
+}
+
+// Предлог связан с месяцем неразрывным пробелом: «в» и «к» не остаются в конце
+// строки. Обычного пробела перед месяцем в готовом тексте нет, а ответ модели с
+// обычными пробелами по-прежнему проходит проверку.
+func TestMonthPrepositionsAreBoundToTheMonth(t *testing.T) {
+	nb := string(rune(0xA0))
+	cases := map[string][]string{
+		"прибыль падает":          {"в" + nb + "апреле", "в" + nb + "августе"},
+		"сезонный спад, один год": {"в" + nb + "январе", "к" + nb + "декабрю"},
+		"сезонный спад, два года": {"в" + nb + "январе", "к" + nb + "декабрю"},
+	}
+	for _, c := range txFlags(txIdentity) {
+		bound, ok := cases[c.name]
+		if !ok {
+			continue
+		}
+		p := PhraseFor(c.flag)
+		text := p.Text()
+		for _, b := range bound {
+			if !strings.Contains(text, b) {
+				t.Errorf("%s: в тексте нет %q с неразрывным пробелом: %q", c.name, b, text)
+			}
+			if plain := strings.Replace(b, nb, " ", 1); strings.Contains(text, plain) {
+				t.Errorf("%s: перед месяцем остался обычный пробел (%q): %q", c.name, plain, text)
+			}
+		}
+		if _, err := ValidateOutput(txNorm(p.Template), p); err != nil {
+			t.Errorf("%s: ответ с обычными пробелами не прошёл проверку: %v", c.name, err)
+		}
+		if _, err := ValidateOutput(p.Template, p); err != nil {
+			t.Errorf("%s: шаблон с неразрывными пробелами не прошёл проверку: %v", c.name, err)
+		}
 	}
 }

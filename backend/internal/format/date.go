@@ -21,11 +21,13 @@ func monthIndex(m time.Month) int {
 	return int(m) - 1
 }
 
-// MonthIn — «в апреле». Предлог связан с названием неразрывным пробелом.
-func MonthIn(m time.Month) string { return "в" + nbsp + monthsPrepositional[monthIndex(m)] }
+// MonthPrepositional — название месяца в предложном падеже без предлога:
+// «апреле» (для «в апреле»). Предлог пишет шаблон, в значении только факт.
+func MonthPrepositional(m time.Month) string { return monthsPrepositional[monthIndex(m)] }
 
-// MonthTo — «к декабрю».
-func MonthTo(m time.Month) string { return "к" + nbsp + monthsDative[monthIndex(m)] }
+// MonthDative — название месяца в дательном падеже без предлога: «декабрю»
+// (для «к декабрю»).
+func MonthDative(m time.Month) string { return monthsDative[monthIndex(m)] }
 
 // DayMonth — «10 октября»: день и месяц в родительном падеже.
 func DayMonth(t time.Time) string {

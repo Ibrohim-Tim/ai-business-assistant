@@ -9,6 +9,11 @@ import (
 	"assistant-backend/internal/format"
 )
 
+// nbsp связывает предлог с месяцем: «в» и «к» не остаются в конце строки.
+// Связка живёт только в шаблонах: если модель перепишет предложение, она,
+// скорее всего, поставит обычный пробел.
+const nbsp = "\u00a0"
+
 // Тон формулировки: подсказка LLM, как говорить об этом флаге.
 type Tone string
 
@@ -46,7 +51,8 @@ type Meaning struct {
 //
 // Служебные слова (предлоги, «примерно», «меньше чем») живут в шаблоне, а в
 // значении плейсхолдера только факт: LLM видит лишь токен и не знает, что в него
-// подставится, поэтому не должна гадать о грамматике вокруг него. Единственное
+// подставится, поэтому не должна гадать о грамматике вокруг него. Даже месяц —
+// голое слово в нужном падеже, а «в» и «к» стоят в шаблоне. Единственное
 // исключение — кавычки « » вокруг имён: в ответе LLM кавычки запрещены (проверка
 // их не пропускает), так что в шаблоне, который LLM переписывает, им места нет.
 type Phrase struct {
@@ -192,13 +198,13 @@ func runwayPhrase(f Flag) Phrase {
 func profitDeclinePhrase(f Flag) Phrase {
 	facts := factsAs[ProfitDeclineFacts](f)
 	return Phrase{
-		Template: "Прибыль снижается {months} подряд: с {from} {inFromMonth} до {to} {inToMonth}.",
+		Template: "Прибыль снижается {months} подряд: с {from} в" + nbsp + "{fromMonth} до {to} в" + nbsp + "{toMonth}.",
 		Values: map[string]string{
-			"{months}":      format.Months(facts.Declines),
-			"{from}":        format.RublesShort(facts.FromKopecks),
-			"{to}":          format.RublesShort(facts.ToKopecks),
-			"{inFromMonth}": format.MonthIn(monthOfKey(facts.FromMonth)),
-			"{inToMonth}":   format.MonthIn(monthOfKey(facts.ToMonth)),
+			"{months}":    format.Months(facts.Declines),
+			"{from}":      format.RublesShort(facts.FromKopecks),
+			"{to}":        format.RublesShort(facts.ToKopecks),
+			"{fromMonth}": format.MonthPrepositional(monthOfKey(facts.FromMonth)),
+			"{toMonth}":   format.MonthPrepositional(monthOfKey(facts.ToMonth)),
 		},
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice, Direction: DirectionDown},
 	}
@@ -261,13 +267,13 @@ func seasonalPhrase(f Flag) Phrase {
 		prev = time.December
 	}
 	values := map[string]string{
-		"{inMonth}":     format.MonthIn(facts.TargetMonth),
-		"{toPrevMonth}": format.MonthTo(prev),
-		"{change}":      format.Percent(int(f.Weight)), // вес — средний спад в б.п.
+		"{month}":     format.MonthPrepositional(facts.TargetMonth),
+		"{prevMonth}": format.MonthDative(prev),
+		"{change}":    format.Percent(int(f.Weight)), // вес — средний спад в б.п.
 	}
-	tpl := "В следующем месяце возможен сезонный спад выручки: {inMonth} прошлого года она упала на {change} {toPrevMonth}."
+	tpl := "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} прошлого года она упала на {change} к" + nbsp + "{prevMonth}."
 	if len(facts.Years) > 1 {
-		tpl = "В следующем месяце возможен сезонный спад выручки: {inMonth} она падала каждый год за последние {years}, в среднем на {change} {toPrevMonth}."
+		tpl = "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} она падала каждый год за последние {years}, в среднем на {change} к" + nbsp + "{prevMonth}."
 		values["{years}"] = format.Count(int64(len(facts.Years)), "год", "года", "лет")
 	}
 	return Phrase{
