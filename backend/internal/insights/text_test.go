@@ -284,11 +284,13 @@ func TestMonthPrepositionsAreBoundToTheMonth(t *testing.T) {
 		"сезонный спад, один год": {"в" + nb + "январе", "к" + nb + "декабрю"},
 		"сезонный спад, два года": {"в" + nb + "январе", "к" + nb + "декабрю"},
 	}
+	checked := map[string]bool{}
 	for _, c := range txFlags(txIdentity) {
 		bound, ok := cases[c.name]
 		if !ok {
 			continue
 		}
+		checked[c.name] = true
 		p := PhraseFor(c.flag)
 		text := p.Text()
 		for _, b := range bound {
@@ -304,6 +306,13 @@ func TestMonthPrepositionsAreBoundToTheMonth(t *testing.T) {
 		}
 		if _, err := ValidateOutput(p.Template, p); err != nil {
 			t.Errorf("%s: шаблон с неразрывными пробелами не прошёл проверку: %v", c.name, err)
+		}
+	}
+	// Если названия случаев разойдутся с набором txFlags, цикл молча пропустит их
+	// и тест ничего не проверит: поэтому все три случая обязаны быть пройдены.
+	for name := range cases {
+		if !checked[name] {
+			t.Errorf("случай %q не найден среди формулировок: тест его не проверил", name)
 		}
 	}
 }
