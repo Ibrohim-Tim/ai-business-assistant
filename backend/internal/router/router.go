@@ -1,6 +1,7 @@
 package router
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -9,6 +10,8 @@ import (
 
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/handlers"
+	"assistant-backend/internal/insights"
+	"assistant-backend/internal/llm"
 	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/ratelimit"
 	"assistant-backend/internal/reports"
@@ -18,6 +21,11 @@ const (
 	authFailureLimitMax      = 10
 	authFailureLimitWindow   = 15 * time.Minute
 	authFailureLimitBlockFor = 15 * time.Minute
+
+	// Ассистент: 30 запросов в час на клиента; модель ждём не дольше пяти секунд.
+	assistantRateLimitMax    = 30
+	assistantRateLimitWindow = time.Hour
+	assistantModelDeadline   = 5 * time.Second
 )
 
 func New(db *gorm.DB, cfg config.Config) *gin.Engine {
@@ -67,6 +75,24 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 	reportsGroup.GET("/deadlines", reportsHandler.Deadlines)
 	reportsGroup.GET("/expenses", reportsHandler.Expenses)
 	reportsGroup.GET("/profit", reportsHandler.Profit)
+
+	// Ассистент. Формулировщик из конфигурации: без ключа его нет (nil), и карточки
+	// строятся из шаблонов. Адрес и схему main проверил при старте, поэтому ошибка
+	// здесь невозможна, а не «неверная настройка пользователя».
+	formulator, err := llm.FromConfig(cfg.LLM)
+	if err != nil {
+		panic(fmt.Sprintf("router: настройка LLM: %v", err))
+	}
+	assistantHandler := &handlers.AssistantHandler{
+		Reports:       &reports.Service{DB: db},
+		Narrator:      insights.NewNarrator(formulator),
+		ModelDeadline: assistantModelDeadline,
+	}
+	// Квота считается по клиенту из токена и хранится в памяти процесса: сервер
+	// рассчитан на один экземпляр.
+	assistantLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
+	assistantGroup := protected.Group("/assistant", middleware.RateLimitPerClient(assistantLimiter))
+	assistantGroup.GET("/daily-insight", assistantHandler.DailyInsight)
 
 	return r
 }

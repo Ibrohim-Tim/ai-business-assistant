@@ -92,11 +92,11 @@ func TestRequestContainsNothingFromTheClient(t *testing.T) {
 		return "Грушевка"
 	}
 	allowedKeys := map[string]bool{"rule": true, "tier": true, "tone": true, "category_kind": true, "direction": true,
-		"new": true, "gone": true, "partial": true, "base": true, "keep": true}
+		"new": true, "gone": true, "partial": true, "base": true, "keep": true, "must_include": true}
 
 	for _, c := range txFlags(rename) {
 		p := PhraseFor(c.flag)
-		req := BuildRequest(p.Meaning, p.Template)
+		req := BuildRequest(p.Meaning, p.Template, p.Anchors)
 		all := req.System + "\n" + req.User
 
 		if txContainsDigit(all) {
@@ -144,11 +144,11 @@ func TestRequestIsTheSameForTheSameMeaning(t *testing.T) {
 	a := NewFlag(RuleReceivableOverdue, TierOver60, "Первый", 1, ReceivableOverdueFacts{AmountKopecks: rub(640_000), MaxDaysOverdue: 62})
 	b := NewFlag(RuleReceivableOverdue, TierOver60, "Второй", 9, ReceivableOverdueFacts{AmountKopecks: rub(12_000), MaxDaysOverdue: 91})
 	pa, pb := PhraseFor(a), PhraseFor(b)
-	if !reflect.DeepEqual(BuildRequest(pa.Meaning, pa.Template), BuildRequest(pb.Meaning, pb.Template)) {
+	if !reflect.DeepEqual(BuildRequest(pa.Meaning, pa.Template, pa.Anchors), BuildRequest(pb.Meaning, pb.Template, pb.Anchors)) {
 		t.Error("у клиентов с одинаковым смыслом запросы разные")
 	}
 	other := PhraseFor(NewFlag(RuleReceivableOverdue, TierOver30, "Второй", 9, ReceivableOverdueFacts{}))
-	if reflect.DeepEqual(BuildRequest(pa.Meaning, pa.Template), BuildRequest(other.Meaning, other.Template)) {
+	if reflect.DeepEqual(BuildRequest(pa.Meaning, pa.Template, pa.Anchors), BuildRequest(other.Meaning, other.Template, other.Anchors)) {
 		t.Error("разный смысл дал одинаковые запросы")
 	}
 }
@@ -156,7 +156,7 @@ func TestRequestIsTheSameForTheSameMeaning(t *testing.T) {
 func TestRequestCategoryKind(t *testing.T) {
 	body := func(m Meaning) map[string]any {
 		var b map[string]any
-		if err := json.Unmarshal([]byte(BuildRequest(m, "x").User), &b); err != nil {
+		if err := json.Unmarshal([]byte(BuildRequest(m, "x", nil).User), &b); err != nil {
 			t.Fatal(err)
 		}
 		return b
@@ -178,9 +178,9 @@ func TestValidateOutputAccepts(t *testing.T) {
 	p := txPhrase(t, "дебитор больше 60 дней")
 	for _, out := range []string{
 		"{counterparty} не платит уже {days}: набежало {amount} просрочки.",
-		"  {amount} просрочки у {counterparty}, срок оплаты вышел {days} назад.  ",
+		"  {counterparty} не платит, срок оплаты вышел {days} назад: {amount} просрочки.  ",
 		"Дебитор {counterparty} не платит давно — {days}, долг {amount}.",
-		"{counterparty}, {days}, {amount}",
+		"{counterparty}, не платит: {days}, {amount}",
 		// слова, которые похожи на числительные, но ими не являются
 		"{counterparty} не платит {days}: статья, стоимость, состояние, сотрудник, семье, десятки, рубеж, копировать, {amount}.",
 		// без направления у правила слова роста и снижения допустимы
@@ -312,7 +312,7 @@ func TestNarratorUsesValidatedRephrase(t *testing.T) {
 		t.Errorf("формулировка LLM: %+v", card)
 	}
 	p := PhraseFor(f)
-	if fm.calls() != 1 || !reflect.DeepEqual(fm.reqs[0], BuildRequest(p.Meaning, p.Template)) {
+	if fm.calls() != 1 || !reflect.DeepEqual(fm.reqs[0], BuildRequest(p.Meaning, p.Template, p.Anchors)) {
 		t.Errorf("запрос к LLM: %+v", fm.reqs)
 	}
 	if fm.ctxs[0].Value(ctxKey{}) != "marker" {
@@ -449,6 +449,9 @@ func TestCardAssembly(t *testing.T) {
 	if card.Variant != VariantAlert || len(card.Notes) != 2 || card.Notes[0] != ScopeNote(cashGap) || !strings.Contains(txNorm(card.Notes[1]), "200 тыс. ₽") {
 		t.Errorf("карточка кассового разрыва: %+v", card)
 	}
+	if card.Rule != RuleCashGap || card.Tone != ToneAlarm {
+		t.Errorf("правило и тон карточки: %q и %q, ожидались cash_gap_30d и alarm", card.Rule, card.Tone)
+	}
 	if want := []string{PhraseFor(other).Text()}; !reflect.DeepEqual(card.Others, want) {
 		t.Errorf("остальные флаги %q, ожидалось %q", card.Others, want)
 	}
@@ -462,6 +465,9 @@ func TestCardAssembly(t *testing.T) {
 	if len(card.Notes) != 1 || card.Notes[0] != ForecastNote(seasonal) {
 		t.Errorf("карточка прогноза: %+v", card)
 	}
+	if card.Rule != RuleSeasonalOutlook || card.Tone != ToneForecast {
+		t.Errorf("правило и тон прогноза: %q и %q", card.Rule, card.Tone)
+	}
 
 	// Без флага LLM не участвует вовсе; оговорки показываются и здесь.
 	before := fm.calls()
@@ -470,6 +476,9 @@ func TestCardAssembly(t *testing.T) {
 	card = n.Card(ctx, calm)
 	if card.Status != StatusAllClear || card.Variant != VariantCalm || card.Main != "Всё стабильно: ничего тревожного не найдено." || len(card.Notes) != 1 {
 		t.Errorf("всё стабильно: %+v", card)
+	}
+	if card.Rule != "" || card.Tone != "" {
+		t.Errorf("без флага правило и тон пусты: %q и %q", card.Rule, card.Tone)
 	}
 	card = n.Card(ctx, Evaluation{AsOf: &asOf, NotEvaluated: []Rule{RuleRunway}})
 	if card.Status != StatusInconclusive || card.Variant != VariantInfo || !strings.Contains(card.Main, "запас хода") {
@@ -573,5 +582,366 @@ func TestLLMLabelsHaveNoDigits(t *testing.T) {
 	}
 	if ruleLabel(RuleRunway) != "runway" || tierLabel(TierCritical) != "critical" || tierLabel(TierNone) != "" {
 		t.Error("метки без цифр должны остаться как есть")
+	}
+}
+
+// --- обязательные обороты (якоря) ---
+
+// Фразы, где перефразировка уже меняла смысл или ломала грамматику; у остальных
+// якорей нет. Якоря записаны как в шаблоне (с плейсхолдерами у месяцев).
+var anchoredPhrases = map[string][][]string{
+	"прибыль падает":                       {{"с {from} в {fromMonth}"}, {"до {to} в {toMonth}"}},
+	"сезонный спад, один год":              {{"в {month}"}, {"к {prevMonth}"}},
+	"сезонный спад, два года":              {{"в {month}"}, {"к {prevMonth}"}},
+	"дебитор больше 60 дней":               {{"не плат", "не оплат", "не оплач"}},
+	"разрыв даже при оплате дебиторами":    {{"даже если", "даже при"}},
+	"категория: скачок, месяц не закончен": {{"полн"}},
+}
+
+func TestAnchorsOnlyOnTheDangerousPhrases(t *testing.T) {
+	for _, c := range txFlags(txIdentity) {
+		p := PhraseFor(c.flag)
+		want, anchored := anchoredPhrases[c.name]
+		if anchored != (len(p.Anchors) > 0) || (anchored && !reflect.DeepEqual(p.Anchors, want)) {
+			t.Errorf("%s: якоря %v, ожидались %v", c.name, p.Anchors, want)
+		}
+	}
+}
+
+// Настоящие примеры из живого прогона: ответ модели, у которого смысл съехал, не
+// проходит; вариант с оборотом проходит.
+func TestValidateOutputAnchorsOnRealModelAnswers(t *testing.T) {
+	cases := []struct {
+		name     string
+		phrase   string
+		drifted  string // ответ модели из прогона, смысл которого съехал
+		accepted []string
+	}{
+		{
+			"дебитор больше 60 дней", "дебитор больше 60 дней",
+			"Дебитор {counterparty} просрочил платёж — задолженность накопилась за {days}, сумма: {amount}.",
+			[]string{
+				"Дебитор {counterparty} не платит уже {days}: просрочено {amount}.",
+				"Дебитор {counterparty} не оплатил долг уже {days}, это {amount}.",
+				"{counterparty} не оплачивает счёт {days}, сумма {amount}.",
+			},
+		},
+		{
+			"разрыв даже с дебиторами", "разрыв даже при оплате дебиторами",
+			"При своевременной оплате дебиторами средств на покрытие платежей не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.",
+			[]string{
+				"Даже если дебиторы заплатят в срок, денег не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.",
+				"Даже при своевременной оплате дебиторами денег не хватит: остаток уйдёт в минус {date}, нехватка {shortfall}.",
+			},
+		},
+		{
+			"скачок, месяц не закончен", "категория: скачок, месяц не закончен",
+			"Расходы по статье {category} уже {amount} — резкий скачок по сравнению с прошлым месяцем ({previous}).",
+			[]string{
+				"Расходы по статье {category} уже {amount} — резкий скачок против полного прошлого месяца ({previous}).",
+				"Расходы по статье {category} уже {amount}: скачок по сравнению с полным прошлым месяцем ({previous}).",
+			},
+		},
+	}
+	for _, c := range cases {
+		p := txPhrase(t, c.phrase)
+		if text, err := ValidateOutput(c.drifted, p); err != RejectMissingAnchor || text != "" {
+			t.Errorf("%s: ответ со съехавшим смыслом: %q, %v; ожидался отказ missing_anchor", c.name, text, err)
+		}
+		for _, ok := range c.accepted {
+			if _, err := ValidateOutput(ok, p); err != nil {
+				t.Errorf("%s: ответ с оборотом %q отклонён: %v", c.name, ok, err)
+			}
+		}
+	}
+}
+
+// Сравнение после нормализации: регистр, ё=е, неразрывный и двойной пробел.
+func TestValidateOutputAnchorNormalization(t *testing.T) {
+	nb := string(rune(0xA0))
+	p := txPhrase(t, "разрыв даже при оплате дебиторами")
+	for _, out := range []string{
+		"ДАЖЕ ЕСЛИ дебиторы заплатят, не хватит: {date}, {shortfall}.",
+		"Даже" + nb + "если дебиторы заплатят, не хватит: {date}, {shortfall}.",
+		"Даже   если дебиторы заплатят, не хватит: {date}, {shortfall}.",
+		"даже при оплате дебиторами не хватит: {date}, {shortfall}.",
+	} {
+		if _, err := ValidateOutput(out, p); err != nil {
+			t.Errorf("ответ %q отклонён: %v", out, err)
+		}
+	}
+	if got := normalizeForAnchors("  ЁЛКА" + nb + "Ёж \n  Ещё "); got != "елка еж еще" {
+		t.Errorf("нормализация: %q", got)
+	}
+
+	// Основа считается с начала слова.
+	for text, want := range map[string]bool{
+		"полного месяца":  true,
+		"за полный месяц": true,
+		"наполненный":     false,
+		"неполный":        false,
+		"они не платят":   true,
+		"он не платит":    true,
+		"дне платит":      false, // «не плат» начинается внутри слова «дне»
+	} {
+		stem := "полн"
+		if strings.Contains(text, "плат") {
+			stem = "не плат"
+		}
+		if got := containsStem(text, stem); got != want {
+			t.Errorf("containsStem(%q, %q) = %v, ожидалось %v", text, stem, got, want)
+		}
+	}
+}
+
+// Фразы без якорей по-прежнему принимают любую допустимую перефразировку.
+func TestValidateOutputWithoutAnchorsIsUnchanged(t *testing.T) {
+	p := txPhrase(t, "запас хода warning")
+	if len(p.Anchors) != 0 {
+		t.Fatalf("у запаса хода якорей быть не должно: %v", p.Anchors)
+	}
+	if _, err := ValidateOutput("При текущих расходах средств на счёте хватит {days}.", p); err != nil {
+		t.Errorf("перефразировка без якорей отклонена: %v", err)
+	}
+}
+
+// Якоря уходят в запрос, чтобы модель знала требование, и только они: у фраз без
+// якорей поля нет.
+func TestRequestCarriesTheAnchors(t *testing.T) {
+	body := func(name string) map[string]any {
+		p := txPhrase(t, name)
+		var b map[string]any
+		if err := json.Unmarshal([]byte(BuildRequest(p.Meaning, p.Template, p.Anchors).User), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	got, ok := body("дебитор больше 60 дней")["must_include"].([]any)
+	if !ok || len(got) != 1 || !reflect.DeepEqual(got[0], []any{"не плат", "не оплат", "не оплач"}) {
+		t.Errorf("must_include у «не платит»: %v", body("дебитор больше 60 дней")["must_include"])
+	}
+	if _, present := body("запас хода warning")["must_include"]; present {
+		t.Error("у фразы без якорей не должно быть поля must_include")
+	}
+	if !strings.Contains(systemPrompt, "must_include") {
+		t.Error("системная инструкция не объясняет поле must_include")
+	}
+}
+
+// Из КАЖДОЙ группы нужна хотя бы одна основа; одной группы из двух недостаточно.
+func TestValidateOutputRequiresEveryAnchorGroup(t *testing.T) {
+	p := Phrase{
+		Template: "{amount}",
+		Values:   map[string]string{"{amount}": "x"},
+		Anchors:  [][]string{{"аа", "бб"}, {"вв"}},
+	}
+	for out, want := range map[string]error{
+		"{amount} аа вв": nil,
+		"{amount} бб вв": nil,
+		"{amount} аа":    RejectMissingAnchor,
+		"{amount} вв":    RejectMissingAnchor,
+		"{amount} гг":    RejectMissingAnchor,
+	} {
+		if _, err := ValidateOutput(out, p); err != want {
+			t.Errorf("ответ %q: %v, ожидалось %v", out, err, want)
+		}
+	}
+}
+
+// В лог причина попадает строкой, поэтому её значение закреплено: оно не должно
+// совпадать с другой причиной и должно быть читаемым.
+func TestRejectionReasonsAreDistinctStrings(t *testing.T) {
+	all := []Rejection{
+		RejectEmpty, RejectUnbalanced, RejectUnknownPlaceholder, RejectForbiddenChars, RejectDigits,
+		RejectLatin, RejectNumeral, RejectDirection, RejectMissingAnchor, RejectMissingPlaceholder, RejectTooLong,
+	}
+	seen := map[string]bool{}
+	for _, r := range all {
+		if seen[string(r)] {
+			t.Errorf("причина %q повторяется", r)
+		}
+		seen[string(r)] = true
+	}
+	if string(RejectMissingAnchor) != "missing_anchor" {
+		t.Errorf("причина отсутствующего оборота: %q", RejectMissingAnchor)
+	}
+}
+
+// Narrator при отказе по якорю берёт шаблон, а в лог пишет причину, не текст ответа.
+func TestNarratorLogsTheAnchorReasonOnly(t *testing.T) {
+	buf := txCaptureLog(t)
+	drifted := "Дебитор {counterparty} просрочил платёж — задолженность накопилась за {days}, сумма: {amount}."
+	fm := &txFormulator{out: drifted}
+	f := txRecv("ООО «Тест»", 62, rub(640_000))
+
+	card := NewNarrator(fm).Card(context.Background(), txEvalWith(&f))
+	if card.Source != SourceTemplate || !strings.Contains(txNorm(card.Main), "не платит уже 62 дня") {
+		t.Errorf("при съехавшем смысле ожидался шаблон: %+v", card)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "missing_anchor") || strings.Contains(out, "просрочил платёж") || strings.Contains(out, "накопилась") {
+		t.Errorf("лог: %q", out)
+	}
+}
+
+// Пары «предлог + плейсхолдер» у месяцев: настоящий ответ модели из прогона (№17),
+// где «к {prevMonth}» заменили на «по сравнению с {prevMonth}», отклоняется.
+func TestValidateOutputMonthPairAnchors(t *testing.T) {
+	nb := string(rune(0xA0))
+	seasonal := txPhrase(t, "сезонный спад, один год")
+	driftedReal := "В следующем месяце возможен сезонный спад выручки — в {month} прошлого года она снизилась по сравнению с {prevMonth} на {change}."
+	if text, err := ValidateOutput(driftedReal, seasonal); err != RejectMissingAnchor || text != "" {
+		t.Fatalf("ответ из прогона (№17): %q, %v; ожидался отказ missing_anchor", text, err)
+	}
+
+	for _, out := range []string{
+		"В следующем месяце возможен сезонный спад выручки: в {month} прошлого года она упала на {change} к {prevMonth}.",
+		"Возможен сезонный спад выручки — В {month} прошлого года она снизилась на {change} К {prevMonth}.",
+		"Возможен сезонный спад выручки — в" + nb + "{month} прошлого года она снизилась на {change} к" + nb + "{prevMonth}.",
+		"Возможен сезонный спад выручки — в   {month} прошлого года она снизилась на {change} к    {prevMonth}.",
+	} {
+		if _, err := ValidateOutput(out, seasonal); err != nil {
+			t.Errorf("допустимый ответ %q отклонён: %v", out, err)
+		}
+	}
+
+	for name, out := range map[string]string{
+		"нет предлога перед месяцем":   "Возможен сезонный спад выручки — {month} прошлого года она упала на {change} к {prevMonth}.",
+		"другой предлог перед месяцем": "Возможен сезонный спад выручки — на {month} прошлого года она упала на {change} к {prevMonth}.",
+		"предлог внутри слова":         "Возможен сезонный спад выручки — в {month} прошлого года она упала на {change} вк {prevMonth}.",
+		"плейсхолдеры порознь":         "Возможен сезонный спад выручки: {month}, {prevMonth}, {change}.",
+		"предлог после плейсхолдера":   "Возможен сезонный спад выручки — {month} в прошлого года она упала на {change} {prevMonth} к.",
+	} {
+		if _, err := ValidateOutput(out, seasonal); err != RejectMissingAnchor {
+			t.Errorf("%s: ответ %q: %v, ожидался missing_anchor", name, out, err)
+		}
+	}
+
+	// Профит: «в {fromMonth}» и «в {toMonth}».
+	profit := txPhrase(t, "прибыль падает")
+	for _, out := range []string{
+		"Прибыль снижается {months} подряд, с {from} в {fromMonth} до {to} в {toMonth}.",
+		"Прибыль снижается {months} подряд: С {from} В" + nb + "{fromMonth} ДО {to} В {toMonth}.",
+	} {
+		if _, err := ValidateOutput(out, profit); err != nil {
+			t.Errorf("допустимый ответ %q отклонён: %v", out, err)
+		}
+	}
+	for name, out := range map[string]string{
+		"месяц начала с другим предлогом": "Прибыль снижается {months} подряд: с {from} с {fromMonth} до {to} в {toMonth}.",
+		"месяц конца с другим предлогом":  "Прибыль снижается {months} подряд: с {from} в {fromMonth} до {to} по {toMonth}.",
+		"оба предлога потеряны":           "Прибыль снижается {months} подряд: {fromMonth} — {from}, {toMonth} — {to}.",
+		// Все обороты на месте, но суммы привязаны не к своим месяцам.
+		"месяцы поменяны местами": "Прибыль снижается {months} подряд: с {from} в {toMonth} до {to} в {fromMonth}.",
+		// Направление перевёрнуто: «с конца до начала».
+		"направление перевёрнуто": "Прибыль снижается {months} подряд: с {to} в {toMonth} до {from} в {fromMonth}.",
+		"суммы перепутаны":        "Прибыль снижается {months} подряд: с {to} в {fromMonth} до {from} в {toMonth}.",
+	} {
+		if _, err := ValidateOutput(out, profit); err != RejectMissingAnchor {
+			t.Errorf("%s: ответ %q: %v, ожидался missing_anchor", name, out, err)
+		}
+	}
+}
+
+// Якорь можно записать в любом регистре: нормализуются обе стороны, в том числе
+// плейсхолдеры внутри якоря.
+func TestAnchorsAreNormalizedAtComparison(t *testing.T) {
+	p := Phrase{
+		Template: "{m}", Values: map[string]string{"{m}": "x"},
+		Anchors: [][]string{{"НЕ ПЛАТ", "Ёлка"}, {"К {M}"}},
+	}
+	for out, want := range map[string]error{
+		"не платит к {m}":  nil,
+		"Не Платит К {m}":  nil,
+		"ёлка к {m}":       nil,
+		"Елка К {m}":       nil,
+		"не платит {m}":    RejectMissingAnchor, // нет «к {m}»
+		"к {m} платит":     RejectMissingAnchor, // нет первой группы
+		"не платит вк {m}": RejectMissingAnchor, // «к» внутри слова
+	} {
+		if _, err := ValidateOutput(out, p); err != want {
+			t.Errorf("ответ %q: %v, ожидалось %v", out, err, want)
+		}
+	}
+}
+
+// В запрос якоря уходят в исходном виде, как в шаблоне (с регистром плейсхолдеров), а
+// не нормализованными.
+func TestRequestCarriesPairAnchorsAsInTheTemplate(t *testing.T) {
+	p := txPhrase(t, "сезонный спад, один год")
+	var body struct {
+		MustInclude [][]string `json:"must_include"`
+	}
+	if err := json.Unmarshal([]byte(BuildRequest(p.Meaning, p.Template, p.Anchors).User), &body); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"в {month}"}, {"к {prevMonth}"}}; !reflect.DeepEqual(body.MustInclude, want) {
+		t.Errorf("must_include %v, ожидалось %v", body.MustInclude, want)
+	}
+	// Плейсхолдеры якоря существуют в шаблоне, иначе якорь не мог бы совпасть.
+	for _, c := range txFlags(txIdentity) {
+		p := PhraseFor(c.flag)
+		for _, group := range p.Anchors {
+			for _, stem := range group {
+				for _, ph := range placeholdersIn(stem) {
+					if !strings.Contains(p.Template, ph) {
+						t.Errorf("%s: в якоре %q плейсхолдер %s, которого нет в шаблоне", c.name, stem, ph)
+					}
+				}
+			}
+		}
+	}
+}
+
+// --- фразы только по шаблону (TemplateOnly) ---
+
+// Две фразы, для которых замер на живом API показал, что модель стабильно ломает
+// плейсхолдер; у остальных признака нет.
+var templateOnlyPhrases = map[string]bool{
+	"запас хода warning":      true,
+	"сезонный спад, один год": true,
+}
+
+func TestTemplateOnlyIsSetOnlyOnTheMeasuredPhrases(t *testing.T) {
+	seen := 0
+	for _, c := range txFlags(txIdentity) {
+		got := PhraseFor(c.flag).TemplateOnly
+		if want := templateOnlyPhrases[c.name]; got != want {
+			t.Errorf("%s: TemplateOnly = %v, ожидалось %v", c.name, got, want)
+		}
+		if got {
+			seen++
+		}
+	}
+	if seen != len(templateOnlyPhrases) {
+		t.Errorf("признак стоит у %d фраз, ожидалось %d: названия случаев разошлись с набором txFlags", seen, len(templateOnlyPhrases))
+	}
+}
+
+// Для таких фраз модель не вызывается ни разу, а карточка равна шаблону; для
+// остальных (контроль) вызывается, и ответ модели принимается.
+func TestTemplateOnlyPhrasesNeverCallTheModel(t *testing.T) {
+	for _, c := range txFlags(txIdentity) {
+		if !templateOnlyPhrases[c.name] {
+			continue
+		}
+		fm := &txFormulator{out: "ответ, который не должен быть использован {days}"}
+		flag := c.flag
+		card := NewNarrator(fm).Card(context.Background(), txEvalWith(&flag))
+
+		if fm.calls() != 0 {
+			t.Errorf("%s: модель вызвана %d раз, ожидалось 0", c.name, fm.calls())
+		}
+		if card.Source != SourceTemplate || card.Main != PhraseFor(flag).Text() {
+			t.Errorf("%s: карточка %q (%s), ожидался шаблон %q", c.name, card.Main, card.Source, PhraseFor(flag).Text())
+		}
+	}
+
+	// Контроль: у фразы без признака модель вызывается, иначе тест выше ничего не доказывал бы.
+	fm := &txFormulator{out: txValidRephrase}
+	flag := txFlagByName(t, "дебитор больше 60 дней")
+	card := NewNarrator(fm).Card(context.Background(), txEvalWith(&flag))
+	if fm.calls() != 1 || card.Source != SourceLLM {
+		t.Errorf("контроль: вызовов %d, источник %s; ожидались 1 и llm", fm.calls(), card.Source)
 	}
 }

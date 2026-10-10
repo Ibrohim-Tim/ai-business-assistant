@@ -38,6 +38,7 @@ const systemPrompt = "Ты помогаешь владельцу малого б
 	"и ничего не подставляй вместо них; слова вокруг них переписывай так, чтобы они сочетались с подстановкой. " +
 	"Не пиши цифры, проценты, суммы, даты, названия компаний и категорий, числительные и слова вроде «вдвое». " +
 	"Не добавляй новых фактов и советов. Не меняй смысл и направление: рост остаётся ростом, снижение снижением. " +
+	"Поле must_include, если оно есть, — списки основ слов: в ответе должен встретиться оборот с основой слова из каждого списка, иначе смысл фразы сдвигается. " +
 	"Поле tone: alarm — спокойно, но с акцентом на срочности; notice — нейтрально; forecast — осторожно, это предположение, а не факт. " +
 	"Не используй кавычки, списки и разметку."
 
@@ -52,6 +53,8 @@ type requestBody struct {
 	Partial      bool     `json:"partial,omitempty"`
 	Base         string   `json:"base"`
 	Keep         []string `json:"keep"`
+	// MustInclude — группы основ слов: в ответе нужен оборот с основой из каждой.
+	MustInclude [][]string `json:"must_include,omitempty"`
 }
 
 // ruleLabel и tierLabel — имена правила и уровня для LLM без цифр: «cash_gap_30d»
@@ -76,7 +79,7 @@ func tierLabel(t Tier) string {
 
 // BuildRequest собирает запрос из смысла и шаблона. Это единственное место, где
 // формируется то, что уходит в LLM.
-func BuildRequest(m Meaning, template string) LLMRequest {
+func BuildRequest(m Meaning, template string, anchors [][]string) LLMRequest {
 	keep := placeholdersIn(template)
 	if keep == nil {
 		keep = []string{}
@@ -84,7 +87,7 @@ func BuildRequest(m Meaning, template string) LLMRequest {
 	body := requestBody{
 		Rule: ruleLabel(m.Rule), Tier: tierLabel(m.Tier), Tone: string(m.Tone),
 		Direction: string(m.Direction), New: m.New, Gone: m.Gone, Partial: m.Partial,
-		Base: template, Keep: keep,
+		Base: template, Keep: keep, MustInclude: anchors,
 	}
 	if m.CategoryKind != "" {
 		body.CategoryKind = string(kindOrOther(m.CategoryKind))
@@ -109,6 +112,7 @@ const (
 	RejectLatin              Rejection = "latin"
 	RejectNumeral            Rejection = "numeral"
 	RejectDirection          Rejection = "direction"
+	RejectMissingAnchor      Rejection = "missing_anchor"
 	RejectMissingPlaceholder Rejection = "missing_placeholder"
 	RejectTooLong            Rejection = "too_long"
 )
@@ -240,6 +244,23 @@ func ValidateOutput(out string, p Phrase) (string, error) {
 		}
 	}
 
+	// Обязательные обороты: из каждой группы нужна хотя бы одна основа слова.
+	// Ищем в тексте вместе с плейсхолдерами: для «к {prevMonth}» важен сам плейсхолдер
+	// после предлога. Нормализуются обе стороны, поэтому якорь можно записать как в шаблоне.
+	normalized := normalizeForAnchors(text)
+	for _, group := range p.Anchors {
+		found := false
+		for _, stem := range group {
+			if containsStem(normalized, normalizeForAnchors(stem)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return "", RejectMissingAnchor
+		}
+	}
+
 	for _, ph := range placeholdersIn(p.Template) {
 		if !present[ph] {
 			return "", RejectMissingPlaceholder
@@ -249,6 +270,36 @@ func ValidateOutput(out string, p Phrase) (string, error) {
 		return "", RejectTooLong
 	}
 	return text, nil
+}
+
+// normalizeForAnchors приводит текст к виду, в котором сравниваются основы:
+// строчные буквы, «е» вместо «ё», любые пробелы (в том числе неразрывный) сведены
+// к одному обычному.
+func normalizeForAnchors(s string) string {
+	s = strings.ReplaceAll(strings.ToLower(s), "ё", "е")
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// containsStem — основа или оборот встречается в тексте с начала слова (внутри
+// слова не считается: «полн» не находится в «наполненный», «к {m}» не находится в
+// «вк {m}»). Обе строки уже нормализованы.
+func containsStem(text, stem string) bool {
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], stem)
+		if i < 0 {
+			return false
+		}
+		i += from
+		if i == 0 {
+			return true
+		}
+		if prev, _ := utf8.DecodeLastRuneInString(text[:i]); !unicode.IsLetter(prev) {
+			return true
+		}
+		_, width := utf8.DecodeRuneInString(text[i:])
+		from = i + width
+	}
+	return false
 }
 
 // Source — откуда взят текст главного предложения.
@@ -295,10 +346,10 @@ func (n *Narrator) cachePut(key [32]byte, text string) {
 // phrase выдаёт главное предложение: формулировку LLM, если она есть и прошла
 // проверку, иначе шаблон. Сбой LLM не ошибка: ответ всё равно есть.
 func (n *Narrator) phrase(ctx context.Context, p Phrase) (string, Source) {
-	if n.formulator == nil {
+	if n.formulator == nil || p.TemplateOnly {
 		return p.Text(), SourceTemplate
 	}
-	req := BuildRequest(p.Meaning, p.Template)
+	req := BuildRequest(p.Meaning, p.Template, p.Anchors)
 	key := sha256.Sum256([]byte(req.System + "\x00" + req.User))
 
 	if cached, ok := n.cacheGet(key); ok {
@@ -331,10 +382,14 @@ const (
 type CardText struct {
 	Status  Status
 	Variant Variant
-	Main    string // главное предложение
-	Source  Source
-	Notes   []string // что не учтено, оговорка прогноза, оговорки правил
-	Others  []string // остальные флаги: тексты по шаблонам, без LLM
+	// Rule и Tone — правило выбранного флага и тон его формулировки; пусты, когда
+	// флага нет. Клиент выбирает по ним оформление, текст не разбирая.
+	Rule   Rule
+	Tone   Tone
+	Main   string // главное предложение
+	Source Source
+	Notes  []string // что не учтено, оговорка прогноза, оговорки правил
+	Others []string // остальные флаги: тексты по шаблонам, без LLM
 }
 
 // Card собирает тексты карточки. LLM участвует только в главном предложении
@@ -344,7 +399,9 @@ func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
 	switch card.Status {
 	case StatusFlag:
 		card.Variant = VariantAlert
-		card.Main, card.Source = n.phrase(ctx, PhraseFor(*ev.Chosen))
+		phrase := PhraseFor(*ev.Chosen)
+		card.Rule, card.Tone = ev.Chosen.Rule, phrase.Meaning.Tone
+		card.Main, card.Source = n.phrase(ctx, phrase)
 		if s := ScopeNote(*ev.Chosen); s != "" {
 			card.Notes = append(card.Notes, s)
 		}

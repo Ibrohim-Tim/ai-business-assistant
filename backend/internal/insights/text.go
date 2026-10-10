@@ -59,6 +59,22 @@ type Phrase struct {
 	Template string
 	Values   map[string]string
 	Meaning  Meaning
+	// Anchors — обязательные обороты, без которых смысл фразы съезжает. Список
+	// групп: в ответе модели должна встретиться основа слова или оборот из КАЖДОЙ
+	// группы (любой из группы подходит). Записываются как в шаблоне и в таком же
+	// виде уходят в запрос; при сравнении с ответом нормализуются обе стороны
+	// (строчные буквы, «е» вместо «ё», любые пробелы как один). Допускаются
+	// плейсхолдеры: «к {prevMonth}» закрепляет предлог за значением в дательном
+	// падеже, иначе получится «по сравнению с декабрю». Только у фраз, где
+	// перефразировка уже меняла смысл или ломала грамматику; у остальных пусто.
+	Anchors [][]string
+	// TemplateOnly — для фразы модель не вызывается, берётся шаблон. Решение по
+	// замеру, а не принципиальное: на живом API (aliceai-llm, 2026-10-10, по 6-8
+	// повторов подряд) модель стабильно ломала плейсхолдер этой фразы (роняла
+	// {change} или писала имя {days} без скобок), и ответ каждый раз отклонялся
+	// валидатором. Вызов модели был бы лишней задержкой и расходом. Пересмотреть
+	// после смены модели или инструкции: повторить замер и снять признак.
+	TemplateOnly bool
 }
 
 // Text — шаблон с подставленными значениями.
@@ -141,8 +157,11 @@ func PhraseFor(f Flag) Phrase {
 func receivablePhrase(f Flag) Phrase {
 	facts := factsAs[ReceivableOverdueFacts](f)
 	tpl, tone := "Дебитор {counterparty} задерживает оплату: {days} просрочки, {amount}.", ToneNotice
+	var anchors [][]string
 	if f.Tier == TierOver60 {
 		tpl, tone = "Дебитор {counterparty} не платит уже {days} — просрочено {amount}.", ToneAlarm
+		// «Не платит уже N дней» нельзя заменять на «задолженность накопилась за N дней».
+		anchors = [][]string{{"не плат", "не оплат", "не оплач"}}
 	}
 	return Phrase{
 		Template: tpl,
@@ -152,14 +171,18 @@ func receivablePhrase(f Flag) Phrase {
 			"{amount}":       format.RublesShort(facts.AmountKopecks),
 		},
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
+		Anchors: anchors,
 	}
 }
 
 func cashGapPhrase(f Flag) Phrase {
 	facts := factsAs[CashGapFacts](f)
 	tpl, tone := "Если дебиторы не заплатят, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneNotice
+	var anchors [][]string
 	if f.Tier == TierWithReceivables {
 		tpl, tone = "Даже если дебиторы заплатят в срок, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneAlarm
+		// Уступка «даже если» — суть тира: «при своевременной оплате» её теряет.
+		anchors = [][]string{{"даже если", "даже при"}}
 	}
 	return Phrase{
 		Template: tpl,
@@ -168,6 +191,7 @@ func cashGapPhrase(f Flag) Phrase {
 			"{shortfall}": format.RublesShort(-facts.MinBalanceKopecks),
 		},
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
+		Anchors: anchors,
 	}
 }
 
@@ -192,7 +216,10 @@ func runwayPhrase(f Flag) Phrase {
 	if critical {
 		tpl = "Денег на счёте хватит примерно на {days} при нынешних расходах — это критически мало."
 	}
-	return Phrase{Template: tpl, Values: map[string]string{"{days}": format.Days(facts.Days)}, Meaning: m}
+	return Phrase{
+		Template: tpl, Values: map[string]string{"{days}": format.Days(facts.Days)}, Meaning: m,
+		TemplateOnly: !critical, // замер: «warning» модель не проходит (см. Phrase.TemplateOnly)
+	}
 }
 
 func profitDeclinePhrase(f Flag) Phrase {
@@ -207,6 +234,10 @@ func profitDeclinePhrase(f Flag) Phrase {
 			"{toMonth}":   format.MonthPrepositional(monthOfKey(facts.ToMonth)),
 		},
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice, Direction: DirectionDown},
+		// Падеж месяца задаёт предлог, а порядок сумм и месяцев задаёт «с … до …»: каждая
+		// сумма привязана к своему месяцу, поэтому месяцы не поменять местами и
+		// направление («с начала до конца») не перевернуть.
+		Anchors: [][]string{{"с {from} в {fromMonth}"}, {"до {to} в {toMonth}"}},
 	}
 }
 
@@ -236,6 +267,7 @@ func categoryPhrase(f Flag) Phrase {
 	}
 
 	var tpl string
+	var anchors [][]string
 	switch {
 	case facts.New:
 		tpl = "Появилась новая статья расходов {category}: {amount}."
@@ -243,6 +275,8 @@ func categoryPhrase(f Flag) Phrase {
 		tpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."
 	case f.Tier == TierSpike && facts.Partial:
 		tpl = "Расходы по статье {category} уже {amount} — это резкий скачок против полного прошлого месяца ({previous})."
+		// Сравнение идёт с ВЕСЬ прошлым месяцем; без слова «полного» оно читается как срез к срезу.
+		anchors = [][]string{{"полн"}}
 	case f.Tier == TierSpike:
 		tpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."
 	case m.Direction == DirectionUp && facts.Partial:
@@ -257,7 +291,7 @@ func categoryPhrase(f Flag) Phrase {
 	for _, ph := range placeholdersIn(tpl) {
 		used[ph] = values[ph]
 	}
-	return Phrase{Template: tpl, Values: used, Meaning: m}
+	return Phrase{Template: tpl, Values: used, Meaning: m, Anchors: anchors}
 }
 
 func seasonalPhrase(f Flag) Phrase {
@@ -272,6 +306,7 @@ func seasonalPhrase(f Flag) Phrase {
 		"{change}":    format.Percent(int(f.Weight)), // вес — средний спад в б.п.
 	}
 	tpl := "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} прошлого года она упала на {change} к" + nbsp + "{prevMonth}."
+	templateOnly := len(facts.Years) <= 1 // замер: вариант «один год» модель не проходит (см. Phrase.TemplateOnly)
 	if len(facts.Years) > 1 {
 		tpl = "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} она падала каждый год за последние {years}, в среднем на {change} к" + nbsp + "{prevMonth}."
 		values["{years}"] = format.Count(int64(len(facts.Years)), "год", "года", "лет")
@@ -279,6 +314,10 @@ func seasonalPhrase(f Flag) Phrase {
 	return Phrase{
 		Template: tpl, Values: values,
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneForecast, Direction: DirectionDown},
+		// Падеж месяца задаёт предлог: «к {prevMonth}» нельзя заменить на «по
+		// сравнению с {prevMonth}» (значение остаётся в дательном падеже).
+		Anchors:      [][]string{{"в {month}"}, {"к {prevMonth}"}},
+		TemplateOnly: templateOnly,
 	}
 }
 
