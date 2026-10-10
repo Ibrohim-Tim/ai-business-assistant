@@ -3,15 +3,20 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unicode"
@@ -292,8 +297,8 @@ func TestNetworkErrorHidesTheAddress(t *testing.T) {
 	url := srv.URL
 	srv.Close() // порт больше никто не слушает
 	_, err := newClient(t, url).Formulate(context.Background(), testRequest)
-	if !errors.Is(err, ErrNetwork) {
-		t.Fatalf("ошибка %v", err)
+	if !errors.Is(err, ErrConnRefused) || !errors.Is(err, ErrNetwork) {
+		t.Fatalf("ошибка %v, ожидался отказ в соединении", err)
 	}
 	assertSafeError(t, "сеть", err, url, "127.0.0.1")
 }
@@ -330,7 +335,7 @@ func TestTLSUsesSystemVerification(t *testing.T) {
 	if tr, ok := c.http.Transport.(*http.Transport); !ok || (tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify) {
 		t.Fatalf("транспорт клиента: %#v", c.http.Transport)
 	}
-	if _, err := c.Formulate(context.Background(), testRequest); !errors.Is(err, ErrNetwork) {
+	if _, err := c.Formulate(context.Background(), testRequest); !errors.Is(err, ErrTLS) {
 		t.Errorf("сертификат тестового сервера не должен приниматься системой: %v", err)
 	}
 
@@ -490,5 +495,157 @@ func TestNarratorFallsBackWhenTheServiceFails(t *testing.T) {
 	logged := buf.String()
 	if !strings.Contains(logged, "401") || strings.Contains(logged, testKey) || strings.Contains(logged, secretBody) || strings.Contains(logged, "gpt://") {
 		t.Errorf("лог при сбое: %q", logged)
+	}
+}
+
+// --- подвиды сетевой ошибки ---
+
+// netSubtypes — все подвиды; ни один не равен общему классу и не вложен в другой.
+var netSubtypes = []error{ErrDNS, ErrConnRefused, ErrTLS, ErrConnReset}
+
+// assertSubtype: ошибка относится к классу ErrNetwork и ровно к одному подвиду
+// (want == nil — «прочее»: класс есть, подвида нет).
+func assertSubtype(t *testing.T, name string, got, want error) {
+	t.Helper()
+	if !errors.Is(got, ErrNetwork) {
+		t.Errorf("%s: %v не относится к классу ErrNetwork", name, got)
+		return
+	}
+	for _, sub := range netSubtypes {
+		if is := errors.Is(got, sub); is != (sub == want) {
+			t.Errorf("%s: errors.Is(%q, %q) = %v", name, got, sub, is)
+		}
+	}
+}
+
+// Классификация идёт по типам ошибок, а не по тексту: на входе синтетические
+// ошибки с типами, как их отдаёт настоящий http.Client (внутри url.Error), с
+// текстами, которые подсказали бы другую причину.
+func TestTransportErrorSubtypes(t *testing.T) {
+	wrap := func(inner error) error {
+		return &neturl.Error{Op: "Post", URL: "https://secret-host.example/v1/chat/completions", Err: inner}
+	}
+	op := func(inner error) error { return &net.OpError{Op: "dial", Net: "tcp", Err: inner} }
+	sys := func(call string, errno syscall.Errno) error { return &os.SyscallError{Syscall: call, Err: errno} }
+
+	cases := []struct {
+		name string
+		err  error
+		want error // nil — «прочее»
+	}{
+		{"dns: хост не найден", wrap(op(&net.DNSError{Err: "no such host", Name: "secret-host.example", IsNotFound: true})), ErrDNS},
+		{"dns: временный сбой", wrap(op(&net.DNSError{Err: "server misbehaving", Name: "secret-host.example", IsTemporary: true})), ErrDNS},
+		{"отказ в соединении", wrap(op(sys("connect", syscall.ECONNREFUSED))), ErrConnRefused},
+		{"tls: неизвестный центр сертификации", wrap(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), ErrTLS},
+		{"tls: имя хоста не совпало", wrap(&tls.CertificateVerificationError{Err: x509.HostnameError{Host: "secret-host.example"}}), ErrTLS},
+		{"tls: сертификат просрочен", wrap(x509.CertificateInvalidError{Reason: x509.Expired}), ErrTLS},
+		// Те же ошибки без обёртки CertificateVerificationError: у каждого типа своя ветка.
+		// Проверка сертификата не прошла по причине, которой нет в нашем списке типов.
+		{"tls: проверка сертификата, иная причина", wrap(&tls.CertificateVerificationError{Err: errors.New("причина вне списка")}), ErrTLS},
+		{"tls: голый неизвестный центр", wrap(x509.UnknownAuthorityError{}), ErrTLS},
+		{"tls: голое несовпадение имени", wrap(x509.HostnameError{Host: "secret-host.example"}), ErrTLS},
+		{"tls: оповещение от сервера", wrap(op(tls.AlertError(42))), ErrTLS},
+		{"tls: ответ не по протоколу TLS", wrap(tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), ErrTLS},
+		{"сброс соединения", wrap(op(sys("read", syscall.ECONNRESET))), ErrConnReset},
+		{"обрыв соединения при записи", wrap(op(sys("write", syscall.EPIPE))), ErrConnReset},
+		{"соединение прервано", wrap(op(sys("read", syscall.ECONNABORTED))), ErrConnReset},
+		{"закрыто без ответа (EOF)", wrap(io.EOF), ErrConnReset},
+		{"обрыв тела (unexpected EOF)", io.ErrUnexpectedEOF, ErrConnReset},
+		{"сеть недоступна: прочее", wrap(op(sys("connect", syscall.ENETUNREACH))), nil},
+		{"хост недоступен: прочее", wrap(op(sys("connect", syscall.EHOSTUNREACH))), nil},
+		{"неизвестная ошибка: прочее", wrap(errors.New("что-то совсем другое")), nil},
+		// Текст не используется: слова про DNS в обычной ошибке не делают её DNS-ошибкой.
+		{"текст про dns без типа: прочее", wrap(errors.New("lookup secret-host.example: no such host")), nil},
+		{"текст про отказ без типа: прочее", wrap(errors.New("dial tcp 10.0.0.1:443: connect: connection refused")), nil},
+	}
+	for _, c := range cases {
+		got := transportError(c.err)
+		assertSubtype(t, c.name, got, c.want)
+		assertSafeError(t, c.name, got, "secret-host", "dial", "lookup", "tcp", "10.0.0.1", "no such host", "connection refused")
+	}
+
+	// Отмена и таймаут идут раньше подвидов: таймаут DNS остаётся таймаутом.
+	if got := transportError(wrap(op(&net.DNSError{Err: "i/o timeout", Name: "secret-host.example", IsTimeout: true}))); !errors.Is(got, ErrTimeout) || errors.Is(got, ErrNetwork) {
+		t.Errorf("таймаут DNS: %v", got)
+	}
+	if got := transportError(wrap(context.Canceled)); !errors.Is(got, ErrCanceled) || errors.Is(got, ErrNetwork) {
+		t.Errorf("отмена: %v", got)
+	}
+}
+
+// Подвиды на настоящих сбоях сети. Ни в одном тексте нет адреса сервера, порта и
+// слов исходной ошибки Go.
+func TestRealNetworkFailuresAreClassifiedWithoutTheAddress(t *testing.T) {
+	forbidden := []string{"127.0.0.1", "localhost", "dial", "lookup", "tcp", "connect:", "EOF", "refused"}
+
+	// Порт, на котором никто не слушает.
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL
+	closed.Close()
+
+	// Сервер, закрывающий соединение без ответа.
+	hangup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		conn.Close()
+	}))
+	t.Cleanup(hangup.Close)
+
+	// Сервер, обрывающий тело ответа 200 на середине.
+	truncated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"choices":[`)
+	}))
+	t.Cleanup(truncated.Close)
+
+	// Сервер с сертификатом, которому системные корни не доверяют.
+	selfSigned := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(selfSigned.Close)
+
+	cases := []struct {
+		name string
+		url  string
+		want error
+	}{
+		{"порт закрыт", closedURL, ErrConnRefused},
+		{"закрыто без ответа", hangup.URL, ErrConnReset},
+		{"тело оборвано", truncated.URL, ErrConnReset},
+		{"сертификат не принят", selfSigned.URL, ErrTLS},
+		// .invalid зарезервирован и никогда не разрешается; без сети результат может быть и таймаутом.
+		{"имя не найдено", "https://secret-host.invalid", ErrDNS},
+	}
+	for _, c := range cases {
+		client := newClient(t, c.url, func(cfg *Config) { cfg.Timeout = 3 * time.Second })
+		_, err := client.Formulate(context.Background(), testRequest)
+		if c.want == ErrDNS && errors.Is(err, ErrTimeout) {
+			t.Logf("%s: в окружении нет DNS, получен таймаут вместо DNS-ошибки; случай проверен синтетически", c.name)
+			continue
+		}
+		assertSubtype(t, c.name, err, c.want)
+		assertSafeError(t, c.name, err, append(forbidden, "secret-host", "invalid")...)
+	}
+}
+
+// В логе продакшена виден подвид, а не общая «сетевая ошибка»: именно так различают
+// недоступный сервер, сломанный DNS и сертификат.
+func TestNarratorLogShowsTheNetworkSubtype(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	url := closed.URL
+	closed.Close()
+	narrator := insights.NewNarrator(newClient(t, url))
+
+	asOf := reports.Date(time.Date(2026, time.September, 15, 0, 0, 0, 0, time.UTC))
+	flag := insights.NewFlag(insights.RuleReceivableOverdue, insights.TierOver60, "ООО «Тест»", 1,
+		insights.ReceivableOverdueFacts{AmountKopecks: 64_000_000, MaxDaysOverdue: 62, InvoicesCount: 1})
+	card := narrator.Card(context.Background(), insights.Evaluation{AsOf: &asOf, Chosen: &flag})
+
+	logged := buf.String()
+	if card.Source != insights.SourceTemplate || !strings.Contains(logged, "соединение отклонено") ||
+		strings.Contains(logged, "127.0.0.1") || strings.Contains(logged, testKey) {
+		t.Errorf("карточка %q (%s), лог %q", card.Main, card.Source, logged)
 	}
 }

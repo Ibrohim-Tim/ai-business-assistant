@@ -10,6 +10,8 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"assistant-backend/internal/config"
@@ -49,6 +52,17 @@ var (
 	ErrNoChoices   = errors.New("llm: в ответе нет choices")
 	ErrEmpty       = errors.New("llm: пустой ответ")
 	ErrLength      = errors.New("llm: ответ оборван по длине (finish_reason=length)")
+)
+
+// Подвиды сетевой ошибки. Каждый оборачивает ErrNetwork, поэтому
+// errors.Is(err, ErrNetwork) верно для любого из них, а errors.Is(err, ErrDNS)
+// различает причину. Тексты фиксированы и не содержат ни адреса, ни слов
+// исходной ошибки: в них были бы адрес запроса и имя хоста.
+var (
+	ErrDNS         = fmt.Errorf("%w: не найден адрес сервера (dns)", ErrNetwork)
+	ErrConnRefused = fmt.Errorf("%w: соединение отклонено", ErrNetwork)
+	ErrTLS         = fmt.Errorf("%w: ошибка TLS (сертификат или рукопожатие)", ErrNetwork)
+	ErrConnReset   = fmt.Errorf("%w: соединение сброшено или оборвано", ErrNetwork)
 )
 
 // StatusError — сервер ответил не 2xx. Только статус и короткий код ошибки (если
@@ -280,7 +294,10 @@ func (c *Client) Formulate(ctx context.Context, req insights.LLMRequest) (string
 }
 
 // transportError сводит ошибку сети к фиксированному тексту: исходная содержит
-// адрес запроса и не нужна вызывающему.
+// адрес запроса и не нужна вызывающему. Причина определяется только по ТИПУ ошибки
+// (errors.As и errors.Is), а не по её тексту. Порядок важен: отмена и таймаут
+// раньше всего (таймаут DNS остаётся таймаутом), затем TLS (его ошибки приходят
+// внутри общих сетевых), затем DNS, отказ в соединении и сброс.
 func transportError(err error) error {
 	var netErr net.Error
 	switch {
@@ -288,8 +305,41 @@ func transportError(err error) error {
 		return ErrCanceled
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return ErrTimeout
+	case isTLSError(err):
+		return ErrTLS
+	case isDNSError(err):
+		return ErrDNS
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return ErrConnRefused
+	case isResetError(err):
+		return ErrConnReset
 	}
 	return ErrNetwork
+}
+
+func isDNSError(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr)
+}
+
+// isTLSError — не принят сертификат или не удалось рукопожатие.
+func isTLSError(err error) bool {
+	var (
+		verify  *tls.CertificateVerificationError
+		unknown x509.UnknownAuthorityError
+		host    x509.HostnameError
+		invalid x509.CertificateInvalidError
+		header  tls.RecordHeaderError
+		alert   tls.AlertError
+	)
+	return errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &host) ||
+		errors.As(err, &invalid) || errors.As(err, &header) || errors.As(err, &alert)
+}
+
+// isResetError — соединение закрыто или оборвано посреди обмена.
+func isResetError(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE)
 }
 
 var safeCode = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,64}$`)
