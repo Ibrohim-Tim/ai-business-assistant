@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -406,6 +407,35 @@ func TestConfigNeverPrintsTheKey(t *testing.T) {
 		if strings.Contains(out, testKey) || !strings.Contains(out, "***") {
 			t.Errorf("печать конфигурации: %s", out)
 		}
+	}
+}
+
+// Ключ не попадает в печать ни одним fmt-глаголом: ни у Config, ни у самого клиента
+// (fmt печатает приватные поля рефлексией, не вызывая String, поэтому клиенту нужны
+// свои String и GoString), ни у клиента внутри интерфейса и вложенной структуры.
+func TestKeyIsNeverPrintedByFmt(t *testing.T) {
+	cfg := Config{BaseURL: "https://x.test/v1", APIKey: testKey, Model: "m", Timeout: time.Second}
+	client, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var viaInterface insights.Formulator = client
+	wrapped := struct{ C *Client }{client}
+
+	values := map[string]any{"Config": cfg, "*Config": &cfg, "*Client": client, "Formulator": viaInterface, "struct{*Client}": wrapped}
+	for name, v := range values {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+			if out := fmt.Sprintf(verb, v); strings.Contains(out, testKey) {
+				t.Errorf("%s %s: ключ попал в печать: %s", name, verb, out)
+			}
+		}
+	}
+	stringer, ok := any(client).(fmt.Stringer)
+	if !ok {
+		t.Fatal("у *Client нет String")
+	}
+	if out := stringer.String(); !strings.Contains(out, "***") || !strings.Contains(out, "x.test") {
+		t.Errorf("печать клиента: %s", out)
 	}
 }
 

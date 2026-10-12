@@ -107,6 +107,13 @@ type Client struct {
 
 var _ insights.Formulator = (*Client)(nil)
 
+// String не показывает ключ. Без этого fmt печатал бы приватное поле cfg рефлексией,
+// не вызывая Config.String, и ключ попал бы в лог через любой %v клиента.
+func (c *Client) String() string { return "llm.Client{" + c.endpoint + ", " + c.cfg.String() + "}" }
+
+// GoString — то же для %#v.
+func (c *Client) GoString() string { return c.String() }
+
 // FromConfig создаёт клиента по настройкам окружения. Если LLM выключена (нет
 // ключа или провайдер none), возвращает nil, nil: Narrator с nil работает в
 // режиме «только шаблоны». Возвращается именно nil-интерфейс, а не типизированный
