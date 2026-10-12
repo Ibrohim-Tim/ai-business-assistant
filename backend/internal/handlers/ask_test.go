@@ -1,0 +1,254 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"assistant-backend/internal/insights"
+	"assistant-backend/internal/models"
+	"assistant-backend/internal/reports"
+	"assistant-backend/internal/testutil"
+)
+
+func postAsk(r http.Handler, client uuid.UUID, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, askPath, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if client != uuid.Nil {
+		req.Header.Set("X-Test-Client", client.String())
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func askHandler(db *gorm.DB, model insights.Formulator) *AssistantHandler {
+	return &AssistantHandler{Reports: &reports.Service{DB: db}, Narrator: insights.NewNarrator(model), ModelDeadline: 2 * time.Second}
+}
+
+func decodeAsk(t *testing.T, w *httptest.ResponseRecorder) AskResponse {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		t.Fatalf("статус %d, ожидался 200; тело: %s", w.Code, w.Body.String())
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control %q, ожидался no-store", cc)
+	}
+	var resp AskResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("тело %q не разбирается: %v", w.Body.String(), err)
+	}
+	return resp
+}
+
+func TestAskRejectsBadRequests(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	model := &fakeModel{out: "x"}
+	r := assistantEngine(askHandler(db, model))
+
+	tooBig := `{"report":"balance","period":"` + strings.Repeat("a", 2000) + `"}`
+	cases := []struct {
+		name, body string
+		status     int
+		code       string
+	}{
+		{"пустое тело", ``, 400, "invalid_request"},
+		{"не JSON", `report=balance`, 400, "invalid_request"},
+		{"массив", `["balance"]`, 400, "invalid_request"},
+		{"строка вместо объекта", `"balance"`, 400, "invalid_request"},
+		{"неверный тип поля", `{"report":5}`, 400, "invalid_request"},
+		{"неизвестное поле", `{"report":"balance","client_id":"` + uuid.NewString() + `"}`, 400, "invalid_request"},
+		{"два объекта", `{"report":"balance"}{"report":"receivables"}`, 400, "invalid_request"},
+		{"мусор после объекта", `{"report":"balance"} x`, 400, "invalid_request"},
+		{"тело больше килобайта", tooBig, 400, "invalid_request"},
+		{"неверный отчёт важнее неверного периода", `{"report":"nope","period":"x"}`, 400, "invalid_report"},
+		{"отчёта нет", `{}`, 400, "invalid_report"},
+		{"пустой отчёт", `{"report":""}`, 400, "invalid_report"},
+		{"неизвестный отчёт", `{"report":"cashflow"}`, 400, "invalid_report"},
+		{"регистр имеет значение", `{"report":"Balance"}`, 400, "invalid_report"},
+		{"пробелы вокруг имени", `{"report":" balance"}`, 400, "invalid_report"},
+		{"period у отчёта без периода", `{"report":"balance","period":"this_month"}`, 400, "invalid_period"},
+		{"period у дебиторки", `{"report":"receivables","period":"2026-09"}`, 400, "invalid_period"},
+		{"отчёт допустим, находок ещё нет", `{"report":"payables"}`, 501, "not_implemented"},
+		{"расходы ещё не реализованы", `{"report":"expenses","period":"this_month"}`, 501, "not_implemented"},
+		{"прибыль ещё не реализована", `{"report":"profit"}`, 501, "not_implemented"},
+		{"сроки ещё не реализованы", `{"report":"deadlines"}`, 501, "not_implemented"},
+	}
+	for _, c := range cases {
+		w := postAsk(r, client, c.body)
+		want := `{"error":"` + c.code + `"}`
+		if w.Code != c.status || w.Body.String() != want {
+			t.Errorf("%s: статус %d, тело %q; ожидались %d и %s", c.name, w.Code, w.Body.String(), c.status, want)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q, ожидался no-store", c.name, cc)
+		}
+	}
+	if model.callCount() != 0 {
+		t.Errorf("модель вызвана %d раз на отклонённых запросах", model.callCount())
+	}
+}
+
+func TestAskResponseShape(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	r := assistantEngine(askHandler(db, nil))
+
+	w := postAsk(r, client, `{"report":"receivables"}`)
+	resp := decodeAsk(t, w)
+
+	var raw map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &raw)
+	var keys []string
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if want := []string{"as_of", "findings", "notes", "report", "source", "status"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("поля ответа %v, ожидались %v", keys, want)
+	}
+	if resp.Status != "ok" || resp.Report != "receivables" || resp.Source != "template" || resp.AsOf == nil || *resp.AsOf != "2026-09-29" {
+		t.Errorf("ответ %+v", resp)
+	}
+	if len(resp.Findings) != 1 || resp.Findings[0].Kind != "receivable_overdue" ||
+		norm(resp.Findings[0].Text) != "Дебитор Первый не платит уже 100 дней — просрочено 640 тыс. ₽." {
+		t.Errorf("находки %+v", resp.Findings)
+	}
+	if _, ok := raw["notes"].([]any); !ok {
+		t.Errorf("notes = %v, ожидался пустой список, а не null", raw["notes"])
+	}
+
+	// period при отчёте без периода пустая строка допустима: поле просто не задано.
+	if w := postAsk(r, client, `{"report":"balance","period":""}`); w.Code != http.StatusOK {
+		t.Errorf("пустой period: статус %d, тело %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAskBalanceWithShortHistory(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := testutil.CreateClient(t, db, "Клиент", "Тест").ID
+	asOf := time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC)
+	for i, v := range []int64{150, 120, 90} {
+		row := &models.BalanceSnapshot{ClientID: client, Date: asOf.AddDate(0, 0, i-2), BalanceKopecks: v * 100_000}
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := assistantEngine(askHandler(db, nil))
+	resp := decodeAsk(t, postAsk(r, client, `{"report":"balance"}`))
+	if resp.Status != "ok" || len(resp.Findings) != 2 || resp.Findings[0].Kind != "balance_change" || resp.Findings[1].Kind != "balance_low" {
+		t.Fatalf("ответ %+v", resp)
+	}
+	if got := norm(resp.Findings[0].Text); got != "Изменение остатка за месяц неизвестно: нет данных на дату месяц назад. Сейчас 90 тыс. ₽." {
+		t.Errorf("текст %q", got)
+	}
+}
+
+func TestAskNoDataClient(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := testutil.CreateClient(t, db, "Пустой", "Тест").ID
+	r := assistantEngine(askHandler(db, &fakeModel{out: "x"}))
+	for _, report := range []string{"balance", "receivables"} {
+		w := postAsk(r, client, `{"report":"`+report+`"}`)
+		resp := decodeAsk(t, w)
+		if resp.Status != "no_data" || resp.AsOf != nil || len(resp.Findings) != 1 || resp.Findings[0].Kind != "no_data" ||
+			resp.Findings[0].Text != "Данных пока нет: синхронизация ещё не прошла." || resp.Source != "template" {
+			t.Errorf("%s: %+v", report, resp)
+		}
+		if !strings.Contains(w.Body.String(), `"as_of":null`) || !strings.Contains(w.Body.String(), `"notes":[]`) {
+			t.Errorf("%s: тело %s", report, w.Body.String())
+		}
+	}
+}
+
+// Два клиента с одним смыслом: модель вызвана один раз, имена и суммы у каждого свои.
+func TestAskSameMeaningOneModelCallOwnNumbers(t *testing.T) {
+	db := testutil.NewDB(t)
+	a := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	b := seedOverdueClient(t, db, "Второй", 12_000, 91)
+	model := &fakeModel{out: "{counterparty} не платит уже {days}, а это {amount} просрочки."}
+	r := assistantEngine(askHandler(db, model))
+
+	respA := decodeAsk(t, postAsk(r, a, `{"report":"receivables"}`))
+	respB := decodeAsk(t, postAsk(r, b, `{"report":"receivables"}`))
+
+	if got := norm(respA.Findings[0].Text); got != "Первый не платит уже 100 дней, а это 640 тыс. ₽ просрочки." {
+		t.Errorf("клиент A: %q", got)
+	}
+	if got := norm(respB.Findings[0].Text); got != "Второй не платит уже 91 день, а это 12 тыс. ₽ просрочки." {
+		t.Errorf("клиент B: %q", got)
+	}
+	if model.callCount() != 1 {
+		t.Errorf("модель вызвана %d раз, ожидался один", model.callCount())
+	}
+	if respA.Source != "llm" || respB.Source != "llm" {
+		t.Errorf("source: %q и %q", respA.Source, respB.Source)
+	}
+	for _, leak := range []string{"Первый", "640"} {
+		if strings.Contains(respB.Findings[0].Text, leak) {
+			t.Errorf("данные клиента A в ответе клиента B: %q", respB.Findings[0].Text)
+		}
+	}
+}
+
+// Клиент берётся только из токена: в теле его нет, а чужой идентификатор отвергается.
+func TestAskIgnoresAnyClientInTheBody(t *testing.T) {
+	db := testutil.NewDB(t)
+	a := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	b := seedOverdueClient(t, db, "Второй", 12_000, 91)
+	r := assistantEngine(askHandler(db, nil))
+
+	w := postAsk(r, a, `{"report":"receivables","client_id":"`+b.String()+`"}`)
+	if w.Code != http.StatusBadRequest || w.Body.String() != `{"error":"invalid_request"}` {
+		t.Errorf("чужой client_id в теле: статус %d, тело %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAskErrorsAreInternalErrors(t *testing.T) {
+	quietLog(t)
+	r := assistantEngine(&AssistantHandler{Reports: failingReports{}, Narrator: insights.NewNarrator(nil)})
+
+	assertInternalError(t, postAsk(r, uuid.New(), `{"report":"balance"}`))
+	assertInternalError(t, postAsk(r, uuid.Nil, `{"report":"balance"}`)) // без клиента: закрываемся 500, тело не разбираем
+	assertInternalError(t, postAsk(r, uuid.Nil, `мусор`))
+}
+
+func TestAskDefaultModelDeadline(t *testing.T) {
+	quietLog(t)
+	db := testutil.NewDB(t)
+	a := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	h := askHandler(db, &fakeModel{block: true})
+	h.ModelDeadline = 0
+	r := assistantEngine(h)
+
+	started := time.Now()
+	resp := decodeAsk(t, postAsk(r, a, `{"report":"receivables"}`))
+	if took := time.Since(started); took > defaultModelDeadline+time.Second {
+		t.Errorf("ответ занял %v при дедлайне %v", took, defaultModelDeadline)
+	}
+	if resp.Source != "template" || len(resp.Findings) != 1 {
+		t.Errorf("ответ %+v", resp)
+	}
+}
+
+// Если дедлайн не задан, действует defaultModelDeadline (пять секунд), а не запасной
+// секундный из insights: модель, ответившая за полторы секунды, успевает.
+func TestAskUnsetModelDeadlineIsTheDefaultOne(t *testing.T) {
+	db := testutil.NewDB(t)
+	a := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	h := askHandler(db, &fakeModel{out: "{counterparty} не платит уже {days}, а это {amount} просрочки.", delay: 1500 * time.Millisecond})
+	h.ModelDeadline = 0
+	resp := decodeAsk(t, postAsk(assistantEngine(h), a, `{"report":"receivables"}`))
+	if resp.Source != "llm" {
+		t.Errorf("source %q: модель с задержкой 1,5 с не уложилась в дедлайн по умолчанию", resp.Source)
+	}
+}

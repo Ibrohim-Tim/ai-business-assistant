@@ -26,7 +26,10 @@ import (
 	"assistant-backend/internal/testutil"
 )
 
-const insightPath = "/v1/assistant/daily-insight"
+const (
+	insightPath = "/v1/assistant/daily-insight"
+	askPath     = "/v1/assistant/ask"
+)
 
 // fakeModel — подставная модель: считает вызовы и отдаёт заданный ответ либо ждёт
 // отмены контекста (медленная модель).
@@ -35,6 +38,8 @@ type fakeModel struct {
 	calls int
 	out   string
 	block bool
+	// delay — сколько модель «думает» до ответа (прерывается отменой контекста).
+	delay time.Duration
 }
 
 func (f *fakeModel) Formulate(ctx context.Context, req insights.LLMRequest) (string, error) {
@@ -43,6 +48,13 @@ func (f *fakeModel) Formulate(ctx context.Context, req insights.LLMRequest) (str
 	f.mu.Unlock()
 	if err := ctx.Err(); err != nil { // как настоящий клиент: отменённый контекст не обслуживается
 		return "", err
+	}
+	if f.delay > 0 {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(f.delay):
+		}
 	}
 	if f.block {
 		select {
@@ -91,6 +103,7 @@ func assistantEngine(h *AssistantHandler) *gin.Engine {
 		c.Next()
 	})
 	r.GET(insightPath, h.DailyInsight)
+	r.POST(askPath, h.Ask)
 	return r
 }
 

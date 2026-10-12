@@ -46,6 +46,11 @@ func serve[T any](c *gin.Context, name string, compute func(ctx context.Context,
 
 	report, err := compute(c.Request.Context(), clientID)
 	if err != nil {
+		var bad *requestError
+		if errors.As(err, &bad) {
+			c.JSON(bad.status, gin.H{"error": bad.code})
+			return
+		}
 		if errors.Is(err, reports.ErrInvalidPeriod) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_period"})
 			return
@@ -57,6 +62,16 @@ func serve[T any](c *gin.Context, name string, compute func(ctx context.Context,
 
 	c.JSON(http.StatusOK, report)
 }
+
+// requestError — ошибка в запросе клиента: serve отвечает статусом и кодом без
+// подробностей. Так тело запроса разбирается внутри compute, уже после проверки
+// клиента из токена.
+type requestError struct {
+	status int
+	code   string
+}
+
+func (e *requestError) Error() string { return e.code }
 
 // Balance — GET /v1/reports/balance.
 func (h *ReportsHandler) Balance(c *gin.Context) {

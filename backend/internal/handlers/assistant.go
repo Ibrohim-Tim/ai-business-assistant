@@ -2,6 +2,10 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -91,4 +95,92 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// maxAskBody — предел тела POST /assistant/ask: в нём два короткие поля.
+const maxAskBody = 1 << 10
+
+// askRequest — тело POST /assistant/ask. Неизвестные поля отвергаются.
+type askRequest struct {
+	Report string `json:"report"`
+	Period string `json:"period"`
+}
+
+// AskResponse — ответ ассистента на вопрос к отчёту: готовые тексты и закрытые
+// списки, сумм, имён и дат отдельными полями нет (as_of — единственная дата).
+type AskResponse struct {
+	Status   string            `json:"status"`
+	Report   string            `json:"report"`
+	Findings []AskFindingReply `json:"findings"`
+	Source   string            `json:"source"`
+	Notes    []string          `json:"notes"`
+	AsOf     *string           `json:"as_of"`
+}
+
+// AskFindingReply — одна находка: вид из закрытого списка и текст.
+type AskFindingReply struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}
+
+func badRequest(code string) error { return &requestError{status: http.StatusBadRequest, code: code} }
+
+// decodeAskRequest строго разбирает тело: один объект, только известные поля, не
+// больше maxAskBody. Любая неисправность — invalid_request, без подробностей.
+func decodeAskRequest(c *gin.Context) (askRequest, error) {
+	var req askRequest
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxAskBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return askRequest{}, badRequest("invalid_request")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // после объекта ничего нет
+		return askRequest{}, badRequest("invalid_request")
+	}
+	return req, nil
+}
+
+// Ask — POST /v1/assistant/ask. Тело только {report, period}; клиент берётся из токена.
+// Находки считает код, модель формулирует только главную (первую); остальные — шаблоны.
+func (h *AssistantHandler) Ask(c *gin.Context) {
+	serve(c, "ask", func(ctx context.Context, clientID uuid.UUID) (AskResponse, error) {
+		req, err := decodeAskRequest(c)
+		if err != nil {
+			return AskResponse{}, err
+		}
+		report := insights.AskReport(req.Report)
+		switch {
+		case !report.Valid():
+			return AskResponse{}, badRequest("invalid_report")
+		case !report.HasPeriod() && req.Period != "":
+			return AskResponse{}, badRequest("invalid_period")
+		case !report.Implemented():
+			return AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}
+		}
+
+		deadline := h.ModelDeadline
+		if deadline <= 0 {
+			deadline = defaultModelDeadline
+		}
+		answer, err := h.Narrator.Ask(ctx, h.Reports, clientID, report, deadline)
+		if err != nil {
+			return AskResponse{}, err
+		}
+
+		resp := AskResponse{
+			Status:   string(answer.Status),
+			Report:   string(answer.Report),
+			Findings: make([]AskFindingReply, 0, len(answer.Findings)),
+			Source:   string(answer.Source),
+			Notes:    nonNil(answer.Notes),
+		}
+		for _, f := range answer.Findings {
+			resp.Findings = append(resp.Findings, AskFindingReply{Kind: string(f.Kind), Text: f.Text})
+		}
+		if answer.AsOf != nil {
+			asOf := answer.AsOf.Time().Format("2006-01-02")
+			resp.AsOf = &asOf
+		}
+		return resp, nil
+	})
 }

@@ -164,17 +164,25 @@ func runRule(rule Rule, f func() Result) (res Result) {
 // «недостаточно данных». Паника правила, напротив, не роняет остальные правила
 // (runRule); Select не обёрнут: паника там — повреждённые флаги.
 func Evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation, error) {
+	ev, _, err := evaluate(ctx, src, clientID)
+	return ev, err
+}
+
+// evaluate — то же, что Evaluate, и отдаёт «живые» отчёты, по которым считались
+// правила: находки /ask строятся из них, а не запрашиваются заново (иначе as_of
+// мог бы разойтись с картиной правил).
+func evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation, liveReports, error) {
 	live, err := collectLive(ctx, src, clientID)
 	if err != nil {
-		return Evaluation{}, err
+		return Evaluation{}, liveReports{}, err
 	}
 	if !live.sameAsOf() {
 		if live, err = collectLive(ctx, src, clientID); err != nil {
-			return Evaluation{}, err
+			return Evaluation{}, liveReports{}, err
 		}
 	}
 	if live.balance.AsOf == nil {
-		return Evaluation{}, nil
+		return Evaluation{}, live, nil
 	}
 	asOf := *live.balance.AsOf
 
@@ -184,14 +192,14 @@ func Evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation,
 		if p.Partial && live.expenses.Comparison != nil {
 			r, err := src.Expenses(ctx, clientID, live.expenses.Comparison.Period.Key)
 			if err != nil {
-				return Evaluation{}, err
+				return Evaluation{}, liveReports{}, err
 			}
 			prevMonth = &r
 		}
 		if key, ok := sameMonthLastYear(p.Key); ok {
 			r, err := src.Expenses(ctx, clientID, key)
 			if err != nil {
-				return Evaluation{}, err
+				return Evaluation{}, liveReports{}, err
 			}
 			yearAgo = &r
 		}
@@ -202,7 +210,7 @@ func Evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation,
 	for _, period := range SeasonalPriorPeriods(asOf.Time(), seasonalPriorYears) {
 		r, err := src.Profit(ctx, clientID, period)
 		if err != nil {
-			return Evaluation{}, err
+			return Evaluation{}, liveReports{}, err
 		}
 		priors = append(priors, r)
 	}
@@ -229,5 +237,22 @@ func Evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation,
 		ev.Caveats = append(ev.Caveats, res.Caveats...)
 	}
 	ev.Chosen, ev.Others = Select(flags)
-	return ev, nil
+	return ev, live, nil
+}
+
+// allFlags — выбранный флаг и остальные в порядке приоритета.
+func (e Evaluation) allFlags() []Flag {
+	if e.Chosen == nil {
+		return nil
+	}
+	return append([]Flag{*e.Chosen}, e.Others...)
+}
+
+func (e Evaluation) evaluated(rule Rule) bool {
+	for _, r := range e.Evaluated {
+		if r == rule {
+			return true
+		}
+	}
+	return false
 }

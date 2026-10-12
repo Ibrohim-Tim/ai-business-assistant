@@ -43,7 +43,8 @@ const systemPrompt = "Ты помогаешь владельцу малого б
 	"Не используй кавычки, списки и разметку."
 
 type requestBody struct {
-	Rule         string   `json:"rule"`
+	Rule         string   `json:"rule,omitempty"`
+	Finding      string   `json:"finding,omitempty"`
 	Tier         string   `json:"tier,omitempty"`
 	Tone         string   `json:"tone"`
 	CategoryKind string   `json:"category_kind,omitempty"`
@@ -85,7 +86,7 @@ func BuildRequest(m Meaning, template string, anchors [][]string) LLMRequest {
 		keep = []string{}
 	}
 	body := requestBody{
-		Rule: ruleLabel(m.Rule), Tier: tierLabel(m.Tier), Tone: string(m.Tone),
+		Rule: ruleLabel(m.Rule), Finding: string(m.Finding), Tier: tierLabel(m.Tier), Tone: string(m.Tone),
 		Direction: string(m.Direction), New: m.New, Gone: m.Gone, Partial: m.Partial,
 		Base: template, Keep: keep, MustInclude: anchors,
 	}

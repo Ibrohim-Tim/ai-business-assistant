@@ -22,7 +22,7 @@ const (
 	authFailureLimitWindow   = 15 * time.Minute
 	authFailureLimitBlockFor = 15 * time.Minute
 
-	// Ассистент: 30 запросов в час на клиента; модель ждём не дольше пяти секунд.
+	// Ассистент: 30 запросов в час на клиента на каждый маршрут; модель ждём не дольше пяти секунд.
 	assistantRateLimitMax    = 30
 	assistantRateLimitWindow = time.Hour
 	assistantModelDeadline   = 5 * time.Second
@@ -88,11 +88,14 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 		Narrator:      insights.NewNarrator(formulator),
 		ModelDeadline: assistantModelDeadline,
 	}
+	// У каждого маршрута своя корзина квоты: исчерпанная у одного не блокирует другой.
 	// Квота считается по клиенту из токена и хранится в памяти процесса: сервер
 	// рассчитан на один экземпляр.
-	assistantLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
-	assistantGroup := protected.Group("/assistant", middleware.RateLimitPerClient(assistantLimiter))
-	assistantGroup.GET("/daily-insight", assistantHandler.DailyInsight)
+	insightLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
+	askLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
+	assistantGroup := protected.Group("/assistant")
+	assistantGroup.GET("/daily-insight", middleware.RateLimitPerClient(insightLimiter), assistantHandler.DailyInsight)
+	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
 
 	return r
 }

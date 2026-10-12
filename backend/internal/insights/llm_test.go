@@ -91,7 +91,7 @@ func TestRequestContainsNothingFromTheClient(t *testing.T) {
 		}
 		return "Грушевка"
 	}
-	allowedKeys := map[string]bool{"rule": true, "tier": true, "tone": true, "category_kind": true, "direction": true,
+	allowedKeys := map[string]bool{"rule": true, "tier": true, "tone": true, "category_kind": true, "direction": true, "finding": true,
 		"new": true, "gone": true, "partial": true, "base": true, "keep": true, "must_include": true}
 
 	for _, c := range txFlags(rename) {
