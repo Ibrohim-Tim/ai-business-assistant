@@ -24,7 +24,7 @@ func askRun(t *testing.T, src Reports, report AskReport, f Formulator) Answer {
 	} else {
 		n = NewNarrator(f)
 	}
-	a, err := n.Ask(context.Background(), src, uuid.New(), report, time.Second)
+	a, err := n.Ask(context.Background(), src, uuid.New(), report, "", time.Second)
 	if err != nil {
 		t.Fatalf("Ask(%s): %v", report, err)
 	}
@@ -241,16 +241,16 @@ func TestAskReportsErrorsAndMisuse(t *testing.T) {
 	n := NewNarrator(nil)
 	f := evHealthy(evD29)
 	f.fail["Balance"] = errors.New("база недоступна")
-	if _, err := n.Ask(context.Background(), f, uuid.New(), ReportBalance, time.Second); err == nil {
+	if _, err := n.Ask(context.Background(), f, uuid.New(), ReportBalance, "", time.Second); err == nil {
 		t.Error("ошибка отчёта должна возвращаться ошибкой, а не пустым ответом")
 	}
 	for _, r := range []AskReport{ReportExpenses, ReportProfit} {
-		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), r, time.Second); !errors.Is(err, ErrReportNotImplemented) {
+		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), r, "", time.Second); !errors.Is(err, ErrReportNotImplemented) {
 			t.Errorf("%s: ошибка %v, ожидалась ErrReportNotImplemented", r, err)
 		}
 	}
 	txPanics(t, "неизвестный отчёт", func() {
-		_, _ = n.Ask(context.Background(), evHealthy(evD29), uuid.New(), AskReport("nope"), time.Second)
+		_, _ = n.Ask(context.Background(), evHealthy(evD29), uuid.New(), AskReport("nope"), "", time.Second)
 	})
 }
 
@@ -455,5 +455,67 @@ func TestAnswerListsAreNeverNil(t *testing.T) {
 		if a.Notes == nil || a.Findings == nil {
 			t.Errorf("%s: Notes=%v Findings=%v", name, a.Notes, a.Findings)
 		}
+	}
+}
+
+// Порог изменения и порог скачка — одни и те же константы, что в правиле category_change:
+// итоговые находки /ask используют их же, а не копии.
+func TestAskThresholdsAreTheRuleConstants(t *testing.T) {
+	if askNoChangeBps != categoryChangeBps || categoryChangeBps != 1500 {
+		t.Errorf("порог изменения: ask=%d, правило=%d, в ТЗ 1500", askNoChangeBps, categoryChangeBps)
+	}
+	if categorySpikeBps != 10_000 {
+		t.Errorf("порог скачка = %d б.п., в ТЗ рост на 100%% и больше (10000)", categorySpikeBps)
+	}
+}
+
+// Границы классификации в копейках, выраженные через сами константы.
+func TestClassifyBoundariesUseTheConstants(t *testing.T) {
+	const base = int64(1_000_000)
+	changeEdge := base * categoryChangeBps / 10_000 // ровно 15%
+	spikeEdge := base * categorySpikeBps / 10_000   // ровно +100%
+	cases := []struct {
+		name string
+		cur  int64
+		want Tier
+		ok   bool
+	}{
+		{"ровно 15% — не флаг", base + changeEdge, "", false},
+		{"15% плюс копейка — изменение", base + changeEdge + 1, TierChange, true},
+		{"минус ровно 15% — не флаг", base - changeEdge, "", false},
+		{"минус 15% и копейка — изменение", base - changeEdge - 1, TierChange, true},
+		{"удвоение без копейки — ещё изменение", base + spikeEdge - 1, TierChange, true},
+		{"ровно удвоение — скачок", base + spikeEdge, TierSpike, true},
+		{"больше чем удвоение — скачок", base + spikeEdge + 1, TierSpike, true},
+	}
+	for _, c := range cases {
+		got, ok := classify(c.cur, base)
+		if ok != c.ok || (ok && got.tier != c.want) {
+			t.Errorf("%s: classify(%d, %d) = %+v, %v; ожидалось %q, %v", c.name, c.cur, base, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// period передаётся только отчётам с периодом; для остальных непустой period — ошибка вызова.
+func TestAskPeriodArgument(t *testing.T) {
+	txCaptureLog(t)
+	n := NewNarrator(nil)
+	ctx := context.Background()
+	for _, r := range []AskReport{ReportBalance, ReportReceivables, ReportPayables, ReportDeadlines} {
+		r := r
+		txPanics(t, "period у "+string(r), func() { _, _ = n.Ask(ctx, evHealthy(evD29), uuid.New(), r, "this_month", time.Second) })
+	}
+	// У отчётов с периодом любое значение (формат проверил вызывающий) доходит до ответа
+	// «пока не реализовано».
+	for _, r := range []AskReport{ReportExpenses, ReportProfit} {
+		for _, period := range []string{"", "this_month", "last_month", "2026-07"} {
+			if _, err := n.Ask(ctx, evHealthy(evD29), uuid.New(), r, period, time.Second); !errors.Is(err, ErrReportNotImplemented) {
+				t.Errorf("%s/%q: ошибка %v, ожидалась ErrReportNotImplemented", r, period, err)
+			}
+		}
+	}
+	// Реализованные отчёты без периода работают как раньше.
+	if a, err := n.Ask(ctx, evHealthy(evD29), uuid.New(), ReportBalance, "", time.Second); err != nil || a.Status != AnswerOK {
+		t.Errorf("balance без period: %+v, %v", a, err)
 	}
 }

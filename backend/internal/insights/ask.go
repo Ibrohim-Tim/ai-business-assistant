@@ -126,11 +126,15 @@ func ruleFinding(f Flag) finding {
 }
 
 // Ask строит ответ для отчёта report: считает находки кодом и формулирует главную
-// через модель с дедлайном modelDeadline (остальные берёт из шаблонов). Сбой получения
+// через модель с дедлайном modelDeadline (остальные берёт из шаблонов). period — только у
+// отчётов с периодом (HasPeriod), у остальных пустой; формат period уже проверен вызывающим. Сбой получения
 // отчётов — ошибка; сбой модели ответ не ломает, берётся шаблон.
-func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, report AskReport, modelDeadline time.Duration) (Answer, error) {
+func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, report AskReport, period string, modelDeadline time.Duration) (Answer, error) {
 	if !report.Valid() {
 		panic("insights: Ask вызван с неизвестным типом отчёта " + string(report))
+	}
+	if period != "" && !report.HasPeriod() {
+		panic("insights: Ask вызван с period для отчёта без периода " + string(report))
 	}
 	if !report.Implemented() {
 		return Answer{}, ErrReportNotImplemented

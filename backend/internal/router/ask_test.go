@@ -154,3 +154,35 @@ func TestAsk_DemoClientDeadlines(t *testing.T) {
 		t.Errorf("статус %d, тело %s", w.Code, got)
 	}
 }
+
+// Период проверяется под токеном и до данных: верный даёт 501, неверный 400; запрос без
+// токена до проверки периода не доходит.
+func TestAsk_PeriodValidation(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	r := newRouter(db)
+
+	for _, c := range []struct {
+		body   string
+		status int
+		want   string
+	}{
+		{`{"report":"expenses","period":"this_month"}`, 501, `{"error":"not_implemented"}`},
+		{`{"report":"expenses","period":"2026-07"}`, 501, `{"error":"not_implemented"}`},
+		{`{"report":"profit","period":"last_month"}`, 501, `{"error":"not_implemented"}`},
+		{`{"report":"profit"}`, 501, `{"error":"not_implemented"}`},
+		{`{"report":"expenses","period":"2026-13"}`, 400, `{"error":"invalid_period"}`},
+		{`{"report":"profit","period":"THIS_MONTH"}`, 400, `{"error":"invalid_period"}`},
+		{`{"report":"expenses","period":"this_month "}`, 400, `{"error":"invalid_period"}`},
+		{`{"report":"balance","period":"this_month"}`, 400, `{"error":"invalid_period"}`},
+		{`{"report":"nope","period":"garbage"}`, 400, `{"error":"invalid_report"}`},
+	} {
+		w := post(r, askURL, token, c.body)
+		if w.Code != c.status || w.Body.String() != c.want {
+			t.Errorf("%s: статус %d, тело %q; ожидалось %d %s", c.body, w.Code, w.Body.String(), c.status, c.want)
+		}
+	}
+	if w := post(r, askURL, "", `{"report":"expenses","period":"garbage"}`); w.Code != 401 {
+		t.Errorf("без токена: статус %d, ожидался 401 до проверки периода", w.Code)
+	}
+}

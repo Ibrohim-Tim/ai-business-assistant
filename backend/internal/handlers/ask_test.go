@@ -375,3 +375,77 @@ func TestAskDeadlinesTitlesStayWithTheClient(t *testing.T) {
 		t.Errorf("название клиента A в ответе клиента B: %q", respB.Findings[0].Text)
 	}
 }
+
+// Таблица периодов (ТЗ, план expenses): формат period проверяется до обращения к данным;
+// верный период у ещё не реализованных отчётов даёт 501, неверный — 400 invalid_period;
+// у отчётов без периода любой непустой period — 400 invalid_period. Порядок проверок:
+// тело, report, period.
+func TestAskPeriodValidationTable(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	model := &fakeModel{out: "x"}
+	r := assistantEngine(askHandler(db, model))
+
+	const (
+		notImplemented = 501
+		bad            = 400
+	)
+	type c struct {
+		name, body string
+		status     int
+		code       string
+	}
+	var cases []c
+	for _, report := range []string{"expenses", "profit"} {
+		for _, p := range []string{
+			``, `"period":""`, `"period":"this_month"`, `"period":"last_month"`, `"period":"2026-09"`, `"period":"2026-01"`,
+			`"period":"2000-01"`, `"period":"2031-01"`, `"period":"9999-12"`,
+		} {
+			body := `{"report":"` + report + `"`
+			if p != `` {
+				body += `,` + p
+			}
+			body += `}`
+			cases = append(cases, c{report + " " + p, body, notImplemented, "not_implemented"})
+		}
+		for _, p := range []string{
+			"2026-9", "2026-13", "2026-00", "26-09", "09-2026", "2026-09-01", "2026/09", "202609",
+			" 2026-09", "2026-09 ", "this_month ", " this_month", "THIS_MONTH", "This_Month", "LAST_MONTH",
+			"last-month", "this month", "next_month", "garbage", "null", "-", "1999-12", "0000-01", "10000-01", "+2026-09",
+		} {
+			cases = append(cases, c{report + " период " + p, `{"report":"` + report + `","period":"` + p + `"}`, bad, "invalid_period"})
+		}
+		cases = append(cases, c{report + " период с переводом строки", `{"report":"` + report + `","period":"2026-09\n"}`, bad, "invalid_period"})
+	}
+	for _, report := range []string{"balance", "receivables", "payables", "deadlines"} {
+		for _, p := range []string{"this_month", "last_month", "2026-09", "2026-13", "garbage", " "} {
+			cases = append(cases, c{report + " период " + p, `{"report":"` + report + `","period":"` + p + `"}`, bad, "invalid_period"})
+		}
+	}
+	// Порядок: тело, затем report, затем period.
+	cases = append(cases,
+		c{"неверный report важнее неверного period", `{"report":"nope","period":"garbage"}`, bad, "invalid_report"},
+		c{"пустой report важнее period", `{"report":"","period":"garbage"}`, bad, "invalid_report"},
+		c{"неверное тело важнее неверного report", `{"report":5,"period":"garbage"}`, bad, "invalid_request"},
+		c{"неизвестное поле важнее period", `{"report":"expenses","period":"garbage","x":1}`, bad, "invalid_request"},
+		c{"period не строка", `{"report":"expenses","period":5}`, bad, "invalid_request"},
+		c{"period null как отсутствующий", `{"report":"expenses","period":null}`, notImplemented, "not_implemented"},
+		c{"period null у отчёта без периода — отсутствует", `{"report":"balance","period":null}`, 200, ""},
+	)
+	for _, tc := range cases {
+		w := postAsk(r, client, tc.body)
+		if w.Code != tc.status {
+			t.Errorf("%s: статус %d, тело %s; ожидался %d", tc.name, w.Code, w.Body.String(), tc.status)
+			continue
+		}
+		if tc.code != "" && w.Body.String() != `{"error":"`+tc.code+`"}` {
+			t.Errorf("%s: тело %q, ожидалось код %s", tc.name, w.Body.String(), tc.code)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q", tc.name, cc)
+		}
+	}
+	if model.callCount() != 0 {
+		t.Errorf("модель вызвана %d раз на запросах с периодом", model.callCount())
+	}
+}

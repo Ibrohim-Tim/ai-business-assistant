@@ -72,7 +72,7 @@ type ProfitReport struct {
 // транзакции REPEATABLE READ, то есть из одного снимка БД: несколько запросов
 // не должны разойтись, если синхронизация запишет данные посередине.
 func (s *Service) Profit(ctx context.Context, clientID uuid.UUID, rawPeriod string) (ProfitReport, error) {
-	if err := checkPeriodSyntax(rawPeriod); err != nil {
+	if err := CheckPeriodSyntax(rawPeriod); err != nil {
 		return ProfitReport{}, err
 	}
 

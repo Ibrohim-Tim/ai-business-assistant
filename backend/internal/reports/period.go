@@ -58,6 +58,15 @@ func ParsePeriod(raw string, asOf time.Time) (Period, error) {
 	return monthPeriod(first, asOf), nil
 }
 
+// CheckPeriodSyntax отвергает заведомо неверный period, не зная as_of:
+// проверка формата не должна зависеть от того, есть ли у клиента данные. Месяц позже
+// as_of отсюда не виден (as_of неизвестен), его отвергает ParsePeriod, когда as_of известен.
+func CheckPeriodSyntax(raw string) error {
+	farFuture := time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
+	_, err := ParsePeriod(raw, farFuture)
+	return err
+}
+
 // Previous — предыдущий период ТОЙ ЖЕ длины для честного сравнения: для
 // незаконченного месяца это тот же срез (с 1-го по то же число) прошлого
 // месяца, для целого месяца — целый прошлый месяц. Если в прошлом месяце

@@ -3,7 +3,6 @@ package reports
 import (
 	"context"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -57,7 +56,7 @@ type ExpensesReport struct {
 func (s *Service) Expenses(ctx context.Context, clientID uuid.UUID, rawPeriod string) (ExpensesReport, error) {
 	report := ExpensesReport{Categories: []ExpenseCategory{}}
 
-	if err := checkPeriodSyntax(rawPeriod); err != nil {
+	if err := CheckPeriodSyntax(rawPeriod); err != nil {
 		return ExpensesReport{}, err
 	}
 	asOf, hasAsOf, err := s.AsOf(ctx, clientID)
@@ -172,12 +171,4 @@ func ratioBps(num, den int64) *int {
 // (3333 = +33,33%); nil, если base == 0 (процент не определён).
 func changeBps(change, base int64) *int {
 	return ratioBps(change, base)
-}
-
-// checkPeriodSyntax отвергает заведомо неверный period, не зная as_of:
-// проверка формата не должна зависеть от того, есть ли у клиента данные.
-func checkPeriodSyntax(raw string) error {
-	farFuture := time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
-	_, err := ParsePeriod(raw, farFuture)
-	return err
 }

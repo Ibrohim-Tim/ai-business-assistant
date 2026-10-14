@@ -14,6 +14,10 @@ import (
 // базисным пунктам: ровно 15% не флаг.
 const categoryChangeBps = 1500
 
+// categorySpikeBps — скачок: рост на 100% и больше (удвоение). Сравнение точное, по
+// суммам в копейках, как и порог изменения.
+const categorySpikeBps = 10_000
+
 // CategoryChangeFacts — факты флага category_change. Название категории в них
 // не входит (оно в Flag.Subject и в запросы к LLM не уходит): наружу идёт
 // только вид категории.
@@ -56,7 +60,10 @@ func classify(cur, base int64) (categoryChange, bool) {
 		return categoryChange{tier: TierSpike, dir: -1, gone: true}, true
 	}
 	delta := cur - base
-	if delta >= base {
+	// Сюда доходят только cur > 0 и base > 0 (остальное разобрано выше), поэтому при снижении
+	// |delta| < base, и «abs64(delta)» дал бы тот же результат: модуль здесь не нужен, а мутант с
+	// ним (S5 в группе периода и порогов) эквивалентен.
+	if delta*10_000 >= categorySpikeBps*base {
 		return categoryChange{tier: TierSpike, dir: 1}, true
 	}
 	if abs64(delta)*10_000 > categoryChangeBps*base {

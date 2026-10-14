@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"assistant-backend/internal/insights"
+	"assistant-backend/internal/reports"
 )
 
 // defaultModelDeadline — сколько карточка ждёт модель, если дедлайн не задан.
@@ -154,6 +155,9 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 			return AskResponse{}, badRequest("invalid_report")
 		case !report.HasPeriod() && req.Period != "":
 			return AskResponse{}, badRequest("invalid_period")
+		case report.HasPeriod() && reports.CheckPeriodSyntax(req.Period) != nil:
+			// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.
+			return AskResponse{}, badRequest("invalid_period")
 		case !report.Implemented():
 			return AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}
 		}
@@ -162,7 +166,7 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 		if deadline <= 0 {
 			deadline = defaultModelDeadline
 		}
-		answer, err := h.Narrator.Ask(ctx, h.Reports, clientID, report, deadline)
+		answer, err := h.Narrator.Ask(ctx, h.Reports, clientID, report, req.Period, deadline)
 		if err != nil {
 			return AskResponse{}, err
 		}

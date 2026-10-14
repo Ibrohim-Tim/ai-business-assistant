@@ -272,3 +272,95 @@ func TestDaysBetween(t *testing.T) {
 		})
 	}
 }
+
+// CheckPeriodSyntax отвергает только формат: будущий месяц ему не виден (as_of неизвестен).
+func TestCheckPeriodSyntax(t *testing.T) {
+	valid := []string{
+		"", "this_month", "last_month", "2026-09", "2026-01", "2026-12", "2000-01", "2031-01",
+		"9999-12", // синтаксис верен; «месяц позже as_of» решает отчёт, когда as_of известен
+	}
+	for _, raw := range valid {
+		if err := CheckPeriodSyntax(raw); err != nil {
+			t.Errorf("period=%q: ошибка %v, ожидалось принять", raw, err)
+		}
+	}
+	invalid := []string{
+		"2026-9", "2026-13", "2026-00", "26-09", "09-2026", "2026-09-01", "2026/09", "202609",
+		" 2026-09", "2026-09 ", "2026-09\n", "this_month ", " this_month", "THIS_MONTH", "This_Month", "LAST_MONTH",
+		"last-month", "this month", "next_month", "garbage", "-", "null",
+		"1999-12", "1999-01", "0000-01", "0001-01", "10000-01", "+2026-09", "2026-+9",
+	}
+	for _, raw := range invalid {
+		if err := CheckPeriodSyntax(raw); !errors.Is(err, ErrInvalidPeriod) {
+			t.Errorf("period=%q: ошибка %v, ожидалась ErrInvalidPeriod", raw, err)
+		}
+	}
+}
+
+// Месяц позже месяца as_of синтаксис не отвергает, а ParsePeriod с реальным as_of отвергает:
+// границы года и месяца.
+func TestFutureMonthIsRejectedOnlyWithAsOf(t *testing.T) {
+	asOf := date(2026, time.September, 29)
+	cases := []struct {
+		raw   string
+		valid bool
+	}{
+		{"2026-09", true}, {"2026-10", false}, {"2026-12", false}, {"2027-01", false}, {"2026-08", true},
+		{"2025-12", true}, {"2000-01", true},
+	}
+	for _, c := range cases {
+		if err := CheckPeriodSyntax(c.raw); err != nil {
+			t.Errorf("синтаксис %q отвергнут: %v", c.raw, err)
+		}
+		_, err := ParsePeriod(c.raw, asOf)
+		if (err == nil) != c.valid {
+			t.Errorf("ParsePeriod(%q, 2026-09-29): ошибка %v, ожидалось валидно=%v", c.raw, err, c.valid)
+		}
+	}
+	// В январе as_of месяц этого же года, начиная с самого января, допустим, февраль нет.
+	jan := date(2026, time.January, 3)
+	if _, err := ParsePeriod("2026-01", jan); err != nil {
+		t.Errorf("текущий январь отвергнут: %v", err)
+	}
+	if _, err := ParsePeriod("2026-02", jan); !errors.Is(err, ErrInvalidPeriod) {
+		t.Errorf("февраль при as_of в январе принят: %v", err)
+	}
+	if p, err := ParsePeriod("last_month", jan); err != nil || p.Key != "2025-12" || p.Partial {
+		t.Errorf("last_month в январе: %+v, %v", p, err)
+	}
+}
+
+// last_month для каждого месяца года, как литералы (не вычисляются тем же кодом): важны
+// марты, где «минус 30 дней» ушло бы в январь, и граница года.
+func TestLastMonthForEveryMonth(t *testing.T) {
+	cases := []struct {
+		asOf time.Time
+		key  string
+	}{
+		{date(2026, time.January, 15), "2025-12"},
+		{date(2026, time.February, 15), "2026-01"},
+		{date(2026, time.March, 1), "2026-02"},
+		{date(2026, time.March, 31), "2026-02"},
+		{date(2028, time.March, 1), "2028-02"}, // високосный: в феврале 29 дней
+		{date(2026, time.April, 15), "2026-03"},
+		{date(2026, time.May, 15), "2026-04"},
+		{date(2026, time.June, 15), "2026-05"},
+		{date(2026, time.July, 15), "2026-06"},
+		{date(2026, time.August, 15), "2026-07"},
+		{date(2026, time.September, 15), "2026-08"},
+		{date(2026, time.October, 15), "2026-09"},
+		{date(2026, time.November, 15), "2026-10"},
+		{date(2026, time.December, 15), "2026-11"},
+	}
+	for _, c := range cases {
+		p, err := ParsePeriod("last_month", c.asOf)
+		if err != nil || p.Key != c.key || p.Partial {
+			t.Errorf("last_month при as_of %s: %+v, %v; ожидался %s, целый месяц", c.asOf.Format("2006-01-02"), p, err, c.key)
+		}
+		// Тот же месяц, названный ключом, даёт тот же период.
+		q, err := ParsePeriod(c.key, c.asOf)
+		if err != nil || q.Key != p.Key || !q.From.Equal(p.From) || !q.To.Equal(p.To) {
+			t.Errorf("ключ %s при as_of %s: %+v, %v; ожидалось как last_month %+v", c.key, c.asOf.Format("2006-01-02"), q, err, p)
+		}
+	}
+}
