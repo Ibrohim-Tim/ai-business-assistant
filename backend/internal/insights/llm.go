@@ -132,6 +132,8 @@ const (
 	RejectForbiddenWord      Rejection = "forbidden_word"
 	RejectMissingPlaceholder Rejection = "missing_placeholder"
 	RejectTooLong            Rejection = "too_long"
+	RejectStutter            Rejection = "stutter"
+	RejectDoubledUnit        Rejection = "doubled_unit"
 )
 
 func (r Rejection) Error() string { return "ответ LLM отклонён: " + string(r) }
@@ -287,6 +289,11 @@ func ValidateOutput(out string, p Phrase) (string, error) {
 		if !present[ph] {
 			return "", RejectMissingPlaceholder
 		}
+	}
+	// Повторы видны только после подстановки: «в {days} дней» — три слова, а читается
+	// «в 35 дней дней» (единица уже внутри значения).
+	if rej := checkRepeats(text, p.Values); rej != "" {
+		return "", rej
 	}
 	if utf8.RuneCountInString(substitute(text, p.Values)) > maxCardRunes {
 		return "", RejectTooLong
@@ -444,4 +451,106 @@ func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
 		card.Others = append(card.Others, PhraseFor(f).Text())
 	}
 	return card
+}
+
+// unitFamilies — единицы, которые могут стоять внутри значения плейсхолдера
+// («35 дней», «185 тыс. ₽», «33%», «4 месяца», «2 года»). Основы сравниваются с началом
+// слова. Семейства не смешиваются: после «35 дней» запрещены только слова про дни, а не
+// про месяцы или деньги.
+var unitFamilies = [][]string{
+	{"дн", "день", "суток"},
+	{"руб", "₽", "тыс", "млн", "миллион", "копе"},
+	{"процент", "%"},
+	{"месяц"},
+	{"год", "лет"},
+}
+
+// repeatToken — слово текста после подстановки. value — номер значения, из которого оно
+// пришло (0 — слово написала модель); breaks — после слова знак препинания или тире,
+// поэтому следующее слово не считается соседним.
+type repeatToken struct {
+	word   string
+	value  int
+	breaks bool
+}
+
+// tokenizeForRepeats режет текст модели на слова, подставляя значения плейсхолдеров как
+// их собственные слова. Токен без букв и цифр (тире) только разрывает соседство.
+func tokenizeForRepeats(text string, values map[string]string) (tokens []repeatToken, valueWords map[int][]string) {
+	valueWords = map[int][]string{}
+	add := func(raw string, value int) {
+		// «33%» и «185 тыс. ₽» читаются как отдельные слова «33», «%» и «₽».
+		raw = strings.NewReplacer("%", " %", "₽", " ₽").Replace(raw)
+		for _, field := range strings.Fields(raw) {
+			word := strings.ToLower(strings.TrimFunc(field, func(r rune) bool {
+				return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '₽' && r != '%'
+			}))
+			word = strings.ReplaceAll(word, "ё", "е")
+			trailing, _ := utf8.DecodeLastRuneInString(field)
+			breaks := strings.ContainsRune(",.;:!?…—–-", trailing)
+			if word == "" {
+				if len(tokens) > 0 {
+					tokens[len(tokens)-1].breaks = true
+				}
+				continue
+			}
+			tokens = append(tokens, repeatToken{word: word, value: value, breaks: breaks})
+			if value != 0 {
+				valueWords[value] = append(valueWords[value], word)
+			}
+		}
+	}
+	next, last := 0, 0
+	for _, loc := range placeholderRe.FindAllStringIndex(text, -1) {
+		add(text[last:loc[0]], 0)
+		next++
+		add(values[text[loc[0]:loc[1]]], next)
+		last = loc[1]
+	}
+	add(text[last:], 0)
+	return tokens, valueWords
+}
+
+// checkRepeats находит два вида ошибки после подстановки значений: то же слово подряд
+// (stutter) и слово той же единицы сразу после значения, в котором единица уже есть
+// (doubled_unit: «35 дней» и дальше «дней», «дня»; «185 тыс. ₽» и дальше «рублей»).
+func checkRepeats(text string, values map[string]string) Rejection {
+	tokens, valueWords := tokenizeForRepeats(text, values)
+	for i := 1; i < len(tokens); i++ {
+		prev, cur := tokens[i-1], tokens[i]
+		if prev.breaks {
+			continue
+		}
+		if prev.word == cur.word && !(prev.value != 0 && prev.value == cur.value) {
+			return RejectStutter
+		}
+		if prev.value != 0 && cur.value == 0 && sameUnit(valueWords[prev.value], cur.word) {
+			return RejectDoubledUnit
+		}
+	}
+	return ""
+}
+
+// sameUnit — слово word из того же семейства единиц, что и любое слово значения.
+func sameUnit(valueWords []string, word string) bool {
+	for _, family := range unitFamilies {
+		if !startsWithAny(word, family) {
+			continue
+		}
+		for _, vw := range valueWords {
+			if startsWithAny(vw, family) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func startsWithAny(word string, stems []string) bool {
+	for _, stem := range stems {
+		if strings.HasPrefix(word, stem) {
+			return true
+		}
+	}
+	return false
 }
