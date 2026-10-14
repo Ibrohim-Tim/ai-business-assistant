@@ -3,7 +3,10 @@ package insights
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -37,7 +40,7 @@ func (r AskReport) HasPeriod() bool { return r == ReportExpenses || r == ReportP
 
 // Implemented — для отчёта уже есть находки. Остальные добавляются по одному.
 func (r AskReport) Implemented() bool {
-	return r == ReportBalance || r == ReportReceivables || r == ReportPayables
+	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines
 }
 
 // ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
@@ -57,8 +60,17 @@ const (
 	FindingPayablesOverdue      FindingKind = "payables_overdue"
 	FindingPayablesDueSoon      FindingKind = "payables_due_soon"
 	FindingPayablesClear        FindingKind = "payables_clear"
-	FindingNone                 FindingKind = "none"
-	FindingNoData               FindingKind = "no_data"
+
+	FindingDeadlineToday         FindingKind = "deadline_today"
+	FindingDeadlineSoon          FindingKind = "deadline_soon"
+	FindingDeadlineFar           FindingKind = "deadline_far"
+	FindingDeadlineSameDay       FindingKind = "deadline_same_day"
+	FindingDeadlineAmount        FindingKind = "deadline_amount"
+	FindingDeadlineAmountPartial FindingKind = "deadline_amount_partial"
+	FindingDeadlineAmountUnknown FindingKind = "deadline_amount_unknown"
+	FindingDeadlineEmpty         FindingKind = "deadline_empty"
+	FindingNone                  FindingKind = "none"
+	FindingNoData                FindingKind = "no_data"
 )
 
 // AnswerStatus — итог ответа.
@@ -144,6 +156,8 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		b = receivablesFindings(ev)
 	case ReportPayables:
 		b = payablesFindings(ev, live)
+	case ReportDeadlines:
+		b = deadlinesFindings(live)
 	}
 	answer.Notes = append(answer.Notes, b.notes...)
 
@@ -448,6 +462,242 @@ func payablesClearPhrase() Phrase {
 		// «недел» — предмет и срок, без них фраза говорила бы больше, чем проверено.
 		Anchors:      [][]string{{"нет", "отсутств"}, {"просроч"}, {"недел"}, payeeAnchors},
 		Forbidden:    payablesClearForbidden,
+		TemplateOnly: true,
+	}
+}
+
+// --- deadlines ---
+
+// deadlinesNearDays — «ближайшая неделя»: окно отчёта 0…7 дней, то есть сегодня и ещё семь
+// дней (восемь календарных дней), как у кредиторки (due_within_7d). В шаблонах цифр нет:
+// шаблон целиком уходит в запрос к модели.
+const deadlinesNearDays = 7
+
+// deadlineTitleRunes — предел названия срока в ответе. Название пишет клиент: длинное
+// сокращается с честной оговоркой, иначе фраза не уложилась бы в предел карточки.
+const deadlineTitleRunes = 80
+
+// pastDeadlinesNote — постоянная оговорка: отчёт показывает только сроки не раньше as_of
+// (статуса «выполнен» нет), поэтому про просроченные сроки он молчит, и ответ тоже.
+const pastDeadlinesNote = "Прошедшие сроки в этот отчёт не входят."
+
+var (
+	// deadlineTimeForbidden — слова, которые меняют время или статус срока: отчёт знает
+	// только будущие сроки, «просрочен» и «был назад» ему неоткуда взять.
+	// «истек» целиком нельзя: оно совпало бы с «истекает» («сегодня истекает срок») и с
+	// замером 2026-10-14 отклонило бы все 8 ответов по «сегодня». Прошедшее время — «истекл»,
+	// «истекш», «истёк» перед знаком препинания или тире.
+	deadlineTimeForbidden = []string{"просроч", "прошл", "прошел", "прошед", "истекл", "истекш", "истек.", "истек,", "истек:", "истек;", "истек —", "назад", "опозд", "вчера", "завтра", "послезавтра"}
+	// У фраз «срок есть» не должно появляться отрицание...
+	deadlineAffirmedForbidden = append(append([]string{}, deadlineTimeForbidden...), "нет", "отсутств")
+	// ...а у суммы — смена направления платежа и итог там, где суммы известны не у всех.
+	deadlineAmountForbidden = append(append([]string{}, deadlineAffirmedForbidden...),
+		"нечего", "получ", "поступ", "дебитор", "клиент", "покупател", "всего", "итого", "суммарн", "в сумме", "общ")
+	deadlinePartialForbidden = append(append([]string{}, deadlineAmountForbidden...),
+		"нужно", "необходимо", "придется", "должн", "обязан")
+	paymentAnchors = []string{"заплат", "оплат", "платеж", "выплат", "уплат"}
+)
+
+// cleanDeadlineTitle приводит название срока к одной строке: переводы строк и любые
+// пробельные и управляющие символы сводятся к одному пробелу; невидимые символы форматирования
+// Unicode (категория Cf: нулевой пробел U+200B, переопределение направления U+202E, BOM,
+// мягкий перенос, изоляты) убираются совсем: они ничего не показывают, но ломают
+// сравнение слов и могут перевернуть строку на экране. Склейка эмодзи ZWJ (U+200D) тоже
+// убирается, составной эмодзи распадается на части: безопасность важнее. Название длиннее
+// deadlineTitleRunes сокращается по рунам и помечается «…». Пустое название (и состоящее
+// только из невидимых символов) заменяется словами «без названия».
+func cleanDeadlineTitle(raw string) (title string, truncated bool) {
+	var b strings.Builder
+	pendingSpace := false
+	for _, r := range raw {
+		if unicode.Is(unicode.Cf, r) {
+			continue
+		}
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			pendingSpace = b.Len() > 0
+			continue
+		}
+		if pendingSpace {
+			b.WriteRune(' ')
+			pendingSpace = false
+		}
+		b.WriteRune(r)
+	}
+	title = b.String()
+	if title == "" {
+		return "без названия", false
+	}
+	if runes := []rune(title); len(runes) > deadlineTitleRunes {
+		return strings.TrimRight(string(runes[:deadlineTitleRunes-1]), " ") + "…", true
+	}
+	return title, false
+}
+
+// deadlinesFindings: ближайшая дата (сегодня, в течение недели, несколько сроков в один
+// день, дальше недели) и отдельной находкой сумма срока. Только ближайшая дата. Названия
+// сроков подставляет код, модели они не уходят. Пока сумма известна не у всех сроков
+// даты, говорим «известно платежей на», а не «нужно заплатить».
+func deadlinesFindings(live liveReports) built {
+	out := built{}
+	items := live.deadlines.Items
+	finish := func() built { // постоянная оговорка идёт последней
+		out.notes = append(out.notes, pastDeadlinesNote)
+		return out
+	}
+
+	if len(items) == 0 {
+		out.findings = []finding{{kind: FindingDeadlineEmpty, phrase: deadlineEmptyPhrase()}}
+		return finish()
+	}
+	// Ближайший срок выбираем по дате, а не по порядку строк и не по is_nearest: отчёт
+	// отдаёт их по хронологии, но ответ не должен зависеть от того, что это так.
+	first := items[0]
+	for _, it := range items[1:] {
+		if it.DueDate.Time().Before(first.DueDate.Time()) {
+			first = it
+		}
+	}
+	// Дней нет или они отрицательные (отчёт такого не отдаёт: прошедшие сроки в него не входят):
+	// ничего не утверждаем, иначе получилось бы «через -1 день». Ниже days >= 0.
+	if first.DaysUntilDue == nil || *first.DaysUntilDue < 0 {
+		return finish()
+	}
+
+	var group []reports.DeadlineItem
+	for _, it := range items {
+		if it.DueDate.Time().Equal(first.DueDate.Time()) {
+			group = append(group, it)
+		}
+	}
+	days, date := *first.DaysUntilDue, format.DayMonth(first.DueDate.Time())
+
+	title, truncated := cleanDeadlineTitle(first.Title)
+	switch {
+	case len(group) > 1:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineSameDay, phrase: deadlineSameDayPhrase(date)})
+	// days >= 0 гарантировано защитой выше, поэтому «days == 0» и «days <= 0» здесь равны: мутант
+	// с «<=» эквивалентен и тестами не ловится, а удалять нечего.
+	case days == 0:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineToday, phrase: deadlineTodayPhrase(title)})
+	case days <= deadlinesNearDays:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineSoon, phrase: deadlineSoonPhrase(title, days)})
+	default:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineFar, phrase: deadlineFarPhrase(title, date)})
+	}
+	if truncated && len(group) == 1 {
+		out.notes = append(out.notes, fmt.Sprintf("Название срока сокращено до %d знаков.", deadlineTitleRunes))
+	}
+
+	var sum int64
+	known := 0
+	for _, it := range group {
+		if it.AmountKopecks != nil {
+			sum += *it.AmountKopecks
+			known++
+		}
+	}
+	switch {
+	case known == 0:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineAmountUnknown, phrase: deadlineAmountUnknownPhrase()})
+	case sum == 0:
+		// Известная сумма нулевая: «нужно заплатить 0 ₽» было бы странным утверждением.
+	case known == len(group):
+		out.findings = append(out.findings, finding{kind: FindingDeadlineAmount, phrase: deadlineAmountPhrase(sum)})
+	default:
+		out.findings = append(out.findings, finding{kind: FindingDeadlineAmountPartial, phrase: deadlineAmountPartialPhrase(sum)})
+		out.notes = append(out.notes, fmt.Sprintf("Для %d из %d сроков сумма не указана.", len(group)-known, len(group)))
+	}
+	return finish()
+}
+
+func deadlineTodayPhrase(title string) Phrase {
+	return Phrase{
+		Template:  "Сегодня срок: {title}.",
+		Values:    map[string]string{"{title}": title},
+		Meaning:   Meaning{Finding: FindingDeadlineToday, Tone: ToneAlarm},
+		Anchors:   [][]string{{"сегодня"}},
+		Forbidden: append(append([]string{}, deadlineAffirmedForbidden...), "через"),
+	}
+}
+
+// Только по шаблону. Решение по замеру на живом API (aliceai-llm, 2026-10-14, ×20, дважды):
+// принято 5 и 10 из 20 при пороге 12; отказы — doubled_unit («через {days} дней» при
+// значении «3 дня»), а принятые ответы («остаётся через {days}») читаются неверно.
+// Пересмотреть после смены модели или инструкции.
+func deadlineSoonPhrase(title string, days int) Phrase {
+	return Phrase{
+		Template:     "Ближайший срок — {title}, он наступает через {days}.",
+		Values:       map[string]string{"{title}": title, "{days}": format.Days(days)},
+		Meaning:      Meaning{Finding: FindingDeadlineSoon, Tone: ToneNotice},
+		Anchors:      [][]string{{"через", "остал", "остает"}, {"срок"}},
+		Forbidden:    append(append([]string{}, deadlineAffirmedForbidden...), "сегодня"),
+		TemplateOnly: true,
+	}
+}
+
+func deadlineSameDayPhrase(date string) Phrase {
+	return Phrase{
+		Template: "На {date} приходится сразу несколько сроков.",
+		Values:   map[string]string{"{date}": date},
+		Meaning:  Meaning{Finding: FindingDeadlineSameDay, Tone: ToneNotice},
+		Anchors:  [][]string{{"несколько"}, {"срок"}},
+		// «один» не нужен: числительное отсекает раньше проверка numeral.
+		Forbidden: append(append([]string{}, deadlineAffirmedForbidden...), "единств"),
+	}
+}
+
+// deadlineFarPhrase: «из вашего списка» не даёт фразе спорить с кредиторкой: кредиторка
+// может иметь платежи на неделе, а этот список — сроки отчётности и налогов. Якоря держат
+// отрицание, неделю и список; «есть срок» — обратный смысл.
+func deadlineFarPhrase(title, date string) Phrase {
+	return Phrase{
+		Template:  "В ближайшую неделю сроков из вашего списка нет, ближайший — {title}, {date}.",
+		Values:    map[string]string{"{title}": title, "{date}": date},
+		Meaning:   Meaning{Finding: FindingDeadlineFar, Tone: ToneNotice},
+		Anchors:   [][]string{{"нет", "не предстоит", "отсутств", "не наступ"}, {"недел"}, {"списк"}},
+		Forbidden: append(append([]string{}, deadlineTimeForbidden...), "есть", "имеется", "имеются", "сегодня"),
+	}
+}
+
+// Сумма срока — вторая находка, поэтому сейчас всегда по шаблону; якоря и запреты нужны,
+// если когда-нибудь её пустят через модель (там «всего» и «нужно заплатить» были бы
+// заявлением о полноте).
+func deadlineAmountPhrase(sum int64) Phrase {
+	return Phrase{
+		Template:  "К этой дате нужно заплатить {amount}.",
+		Values:    map[string]string{"{amount}": format.RublesShort(sum)},
+		Meaning:   Meaning{Finding: FindingDeadlineAmount, Tone: ToneNotice},
+		Anchors:   [][]string{paymentAnchors, {"дат", "срок", "этого", "этому", "этой"}},
+		Forbidden: deadlineAmountForbidden,
+	}
+}
+
+func deadlineAmountPartialPhrase(sum int64) Phrase {
+	return Phrase{
+		Template:  "Известно платежей на {amount}.",
+		Values:    map[string]string{"{amount}": format.RublesShort(sum)},
+		Meaning:   Meaning{Finding: FindingDeadlineAmountPartial, Tone: ToneNotice},
+		Anchors:   [][]string{{"извест"}, paymentAnchors},
+		Forbidden: deadlinePartialForbidden,
+	}
+}
+
+func deadlineAmountUnknownPhrase() Phrase {
+	return Phrase{
+		Template:     "Сумма платежа пока неизвестна.",
+		Values:       map[string]string{},
+		Meaning:      Meaning{Finding: FindingDeadlineAmountUnknown, Tone: ToneNotice},
+		TemplateOnly: true,
+	}
+}
+
+// deadlineEmptyPhrase: «в списке нет сроков» — про данные, а не про мир: список может
+// быть просто не заполнен, поэтому «сроков нет» не говорим.
+func deadlineEmptyPhrase() Phrase {
+	return Phrase{
+		Template:     "В списке сроков ничего нет.",
+		Values:       map[string]string{},
+		Meaning:      Meaning{Finding: FindingDeadlineEmpty, Tone: ToneNotice},
 		TemplateOnly: true,
 	}
 }

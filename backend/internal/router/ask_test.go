@@ -142,3 +142,15 @@ func TestAsk_DemoClientPayables(t *testing.T) {
 		t.Errorf("статус %d, тело %s", w.Code, got)
 	}
 }
+
+// Сроки демо-клиента на 29.09.2026: ближайший дальше недели, сумма неизвестна.
+func TestAsk_DemoClientDeadlines(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	w := post(newRouter(db), askURL, token, `{"report":"deadlines"}`)
+	// Независимая сверка по сид-данным: ближайший срок 2026-10-26 (+27 дней), сумма не указана.
+	const want = `{"status":"ok","report":"deadlines","findings":[{"kind":"deadline_far","text":"В ближайшую неделю сроков из вашего списка нет, ближайший — РСВ и 6-НДФЛ за 9 месяцев (25.10 — воскресенье), 26 октября."},{"kind":"deadline_amount_unknown","text":"Сумма платежа пока неизвестна."}],"source":"template","notes":["Прошедшие сроки в этот отчёт не входят."],"as_of":"2026-09-29"}`
+	if got := plainSpaces(w.Body.String()); w.Code != http.StatusOK || got != want {
+		t.Errorf("статус %d, тело %s", w.Code, got)
+	}
+}

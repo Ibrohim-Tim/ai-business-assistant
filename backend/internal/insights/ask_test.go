@@ -244,7 +244,7 @@ func TestAskReportsErrorsAndMisuse(t *testing.T) {
 	if _, err := n.Ask(context.Background(), f, uuid.New(), ReportBalance, time.Second); err == nil {
 		t.Error("ошибка отчёта должна возвращаться ошибкой, а не пустым ответом")
 	}
-	for _, r := range []AskReport{ReportDeadlines, ReportExpenses, ReportProfit} {
+	for _, r := range []AskReport{ReportExpenses, ReportProfit} {
 		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), r, time.Second); !errors.Is(err, ErrReportNotImplemented) {
 			t.Errorf("%s: ошибка %v, ожидалась ErrReportNotImplemented", r, err)
 		}
@@ -270,7 +270,7 @@ func TestAskReportKinds(t *testing.T) {
 			t.Errorf("%s: HasPeriod = %v", r, r.HasPeriod())
 		}
 	}
-	for r, want := range map[AskReport]bool{ReportBalance: true, ReportReceivables: true, ReportPayables: true, ReportDeadlines: false, ReportExpenses: false, ReportProfit: false} {
+	for r, want := range map[AskReport]bool{ReportBalance: true, ReportReceivables: true, ReportPayables: true, ReportDeadlines: true, ReportExpenses: false, ReportProfit: false} {
 		if r.Implemented() != want {
 			t.Errorf("%s: Implemented = %v", r, r.Implemented())
 		}

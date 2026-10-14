@@ -81,7 +81,7 @@ func TestAskRejectsBadRequests(t *testing.T) {
 		{"период у кредиторки", `{"report":"payables","period":"this_month"}`, 400, "invalid_period"},
 		{"расходы ещё не реализованы", `{"report":"expenses","period":"this_month"}`, 501, "not_implemented"},
 		{"прибыль ещё не реализована", `{"report":"profit"}`, 501, "not_implemented"},
-		{"сроки ещё не реализованы", `{"report":"deadlines"}`, 501, "not_implemented"},
+		{"период у сроков", `{"report":"deadlines","period":"this_month"}`, 400, "invalid_period"},
 	}
 	for _, c := range cases {
 		w := postAsk(r, client, c.body)
@@ -312,5 +312,66 @@ func TestAskPayablesFlippedModelAnswerFallsBackToTemplate(t *testing.T) {
 	resp := decodeAsk(t, postAsk(r, a, `{"report":"payables"}`))
 	if resp.Source != "template" || norm(resp.Findings[0].Text) != "Компания просрочила платежи контрагентам: 640 тыс. ₽." {
 		t.Errorf("ответ %+v", resp)
+	}
+}
+
+// seedDeadlineClient — клиент с одним сроком; название пишет клиент.
+func seedDeadlineClient(t *testing.T, db *gorm.DB, title string, daysAhead int, rubles *int64) uuid.UUID {
+	t.Helper()
+	client := testutil.CreateClient(t, db, "Клиент "+title, "Тест")
+	asOf := time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC)
+	due := asOf.AddDate(0, 0, daysAhead)
+	var amount *int64
+	if rubles != nil {
+		v := *rubles * 100
+		amount = &v
+	}
+	rows := []any{
+		&models.BalanceSnapshot{ClientID: client.ID, Date: asOf, BalanceKopecks: 100_000_000},
+		&models.Deadline{ClientID: client.ID, Title: title, DueDate: due, AmountKopecks: amount},
+	}
+	for _, row := range rows {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatalf("запись данных клиента: %v", err)
+		}
+	}
+	return client.ID
+}
+
+// Названия срока в ответ идут как есть (после очистки), в модель не уходят; два клиента
+// с одним смыслом делят одну формулировку модели, но не названия.
+func TestAskDeadlinesTitlesStayWithTheClient(t *testing.T) {
+	db := testutil.NewDB(t)
+	sum := int64(120_000)
+	a := seedDeadlineClient(t, db, "Аванс Яблонеград\n1 раз", 0, &sum)
+	b := seedDeadlineClient(t, db, "РСВ Грушевка", 0, nil)
+	model := &fakeModel{out: "Сегодня истекает срок: {title}."}
+	r := assistantEngine(askHandler(db, model))
+
+	respA := decodeAsk(t, postAsk(r, a, `{"report":"deadlines"}`))
+	respB := decodeAsk(t, postAsk(r, b, `{"report":"deadlines"}`))
+
+	if got := norm(respA.Findings[0].Text); got != "Сегодня истекает срок: Аванс Яблонеград 1 раз." {
+		t.Errorf("клиент A: %q", got)
+	}
+	if got := norm(respB.Findings[0].Text); got != "Сегодня истекает срок: РСВ Грушевка." {
+		t.Errorf("клиент B: %q", got)
+	}
+	if model.callCount() != 1 || respA.Source != "llm" {
+		t.Errorf("вызовов модели %d, source %q", model.callCount(), respA.Source)
+	}
+	if len(respA.Findings) != 2 || respA.Findings[1].Kind != "deadline_amount" || norm(respA.Findings[1].Text) != "К этой дате нужно заплатить 120 тыс. ₽." {
+		t.Errorf("сумма: %+v", respA.Findings)
+	}
+	if len(respB.Findings) != 2 || respB.Findings[1].Kind != "deadline_amount_unknown" {
+		t.Errorf("неизвестная сумма: %+v", respB.Findings)
+	}
+	for _, resp := range []AskResponse{respA, respB} {
+		if len(resp.Notes) == 0 || resp.Notes[len(resp.Notes)-1] != "Прошедшие сроки в этот отчёт не входят." {
+			t.Errorf("нет постоянной оговорки: %q", resp.Notes)
+		}
+	}
+	if strings.Contains(respB.Findings[0].Text, "Яблонеград") {
+		t.Errorf("название клиента A в ответе клиента B: %q", respB.Findings[0].Text)
 	}
 }
