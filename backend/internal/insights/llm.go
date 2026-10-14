@@ -32,15 +32,25 @@ type Formulator interface {
 
 // systemPrompt не содержит ни одной цифры (это проверяет тест): всё, что в
 // запросе похоже на число, должно быть либо плейсхолдером, либо словом.
-const systemPrompt = "Ты помогаешь владельцу малого бизнеса: переписываешь заготовленную фразу карточки живым деловым языком. " +
+const promptHead = "Ты помогаешь владельцу малого бизнеса: переписываешь заготовленную фразу карточки живым деловым языком. " +
 	"Верни только текст карточки: одно или два предложения, не длиннее трёхсот знаков, безличные, без обращения на «вы». " +
 	"В поле base в фигурных скобках стоят места для данных. Сохрани каждое из них в точности как есть, вместе со скобками, " +
 	"и ничего не подставляй вместо них; слова вокруг них переписывай так, чтобы они сочетались с подстановкой. " +
 	"Не пиши цифры, проценты, суммы, даты, названия компаний и категорий, числительные и слова вроде «вдвое». " +
-	"Не добавляй новых фактов и советов. Не меняй смысл и направление: рост остаётся ростом, снижение снижением. " +
-	"Поле must_include, если оно есть, — списки основ слов: в ответе должен встретиться оборот с основой слова из каждого списка, иначе смысл фразы сдвигается. " +
+	"Не добавляй новых фактов и советов. Не меняй смысл и направление: рост остаётся ростом, снижение снижением. "
+
+// debtNote — объяснение поля debt. Добавляется в инструкцию только к запросам, где это
+// поле есть: даже одно лишнее предложение в общей инструкции заметно сдвигало ответы
+// модели у других фраз (замер 2026-10-12: «дебитор больше 60 дней» падал с 16 из 16 до
+// 0 из 16), поэтому у фраз без debt текст инструкции остаётся прежним до байта.
+const debtNote = "Поле debt, если оно есть: we_owe — это долг компании перед контрагентами, не превращай его в долг контрагентов перед компанией. "
+
+const promptTail = "Поле must_include, если оно есть, — списки основ слов: в ответе должен встретиться оборот с основой слова из каждого списка, иначе смысл фразы сдвигается. " +
 	"Поле tone: alarm — спокойно, но с акцентом на срочности; notice — нейтрально; forecast — осторожно, это предположение, а не факт. " +
 	"Не используй кавычки, списки и разметку."
+
+// systemPrompt — инструкция для запросов без поля debt.
+const systemPrompt = promptHead + promptTail
 
 type requestBody struct {
 	Rule         string   `json:"rule,omitempty"`
@@ -49,6 +59,7 @@ type requestBody struct {
 	Tone         string   `json:"tone"`
 	CategoryKind string   `json:"category_kind,omitempty"`
 	Direction    string   `json:"direction,omitempty"`
+	Debt         string   `json:"debt,omitempty"`
 	New          bool     `json:"new,omitempty"`
 	Gone         bool     `json:"gone,omitempty"`
 	Partial      bool     `json:"partial,omitempty"`
@@ -87,7 +98,7 @@ func BuildRequest(m Meaning, template string, anchors [][]string) LLMRequest {
 	}
 	body := requestBody{
 		Rule: ruleLabel(m.Rule), Finding: string(m.Finding), Tier: tierLabel(m.Tier), Tone: string(m.Tone),
-		Direction: string(m.Direction), New: m.New, Gone: m.Gone, Partial: m.Partial,
+		Direction: string(m.Direction), Debt: string(m.Debt), New: m.New, Gone: m.Gone, Partial: m.Partial,
 		Base: template, Keep: keep, MustInclude: anchors,
 	}
 	if m.CategoryKind != "" {
@@ -97,7 +108,11 @@ func BuildRequest(m Meaning, template string, anchors [][]string) LLMRequest {
 	if err != nil {
 		panic(fmt.Sprintf("insights: запрос не сериализуется: %v", err)) // строки и булевы значения
 	}
-	return LLMRequest{System: systemPrompt, User: string(raw)}
+	system := systemPrompt
+	if m.Debt != "" {
+		system = promptHead + debtNote + promptTail
+	}
+	return LLMRequest{System: system, User: string(raw)}
 }
 
 // Rejection — причина, по которой ответ LLM не прошёл проверку. В лог идёт
@@ -114,6 +129,7 @@ const (
 	RejectNumeral            Rejection = "numeral"
 	RejectDirection          Rejection = "direction"
 	RejectMissingAnchor      Rejection = "missing_anchor"
+	RejectForbiddenWord      Rejection = "forbidden_word"
 	RejectMissingPlaceholder Rejection = "missing_placeholder"
 	RejectTooLong            Rejection = "too_long"
 )
@@ -249,6 +265,11 @@ func ValidateOutput(out string, p Phrase) (string, error) {
 	// Ищем в тексте вместе с плейсхолдерами: для «к {prevMonth}» важен сам плейсхолдер
 	// после предлога. Нормализуются обе стороны, поэтому якорь можно записать как в шаблоне.
 	normalized := normalizeForAnchors(text)
+	for _, stem := range p.Forbidden {
+		if containsStem(normalized, normalizeForAnchors(stem)) {
+			return "", RejectForbiddenWord
+		}
+	}
 	for _, group := range p.Anchors {
 		found := false
 		for _, stem := range group {

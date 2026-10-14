@@ -91,7 +91,7 @@ func TestRequestContainsNothingFromTheClient(t *testing.T) {
 		}
 		return "Грушевка"
 	}
-	allowedKeys := map[string]bool{"rule": true, "tier": true, "tone": true, "category_kind": true, "direction": true, "finding": true,
+	allowedKeys := map[string]bool{"rule": true, "tier": true, "tone": true, "category_kind": true, "direction": true, "finding": true, "debt": true,
 		"new": true, "gone": true, "partial": true, "base": true, "keep": true, "must_include": true}
 
 	for _, c := range txFlags(rename) {
@@ -943,5 +943,53 @@ func TestTemplateOnlyPhrasesNeverCallTheModel(t *testing.T) {
 	card := NewNarrator(fm).Card(context.Background(), txEvalWith(&flag))
 	if fm.calls() != 1 || card.Source != SourceLLM {
 		t.Errorf("контроль: вызовов %d, источник %s; ожидались 1 и llm", fm.calls(), card.Source)
+	}
+}
+
+// --- запрещённые обороты ---
+
+func TestForbiddenWords(t *testing.T) {
+	p := Phrase{
+		Template: "Платежи контрагентам: {amount} {m}.", Values: map[string]string{"{amount}": "1 ₽", "{m}": "апрель"},
+		Forbidden: []string{"Дебитор", "вам долж", "Ёлк", "к {m}"},
+	}
+	for _, bad := range []string{
+		"Дебиторы просрочили платежи: {amount} {m}.", // регистр
+		"ДЕБИТОР не платит: {amount} {m}.",           // регистр, начало слова
+		"Платежи есть, вам долж ны {amount} {m}.",    // неразрывный пробел внутри оборота (долж ны) не склеивает слова
+		"Вам  должны {amount} {m}.",                  // двойной пробел внутри оборота
+		"Вам должны {amount} {m}.",                   // неразрывный пробел между словами
+		"Ёлки просрочены: {amount} {m}.",
+		"Елки просрочены: {amount} {m}.",       // ё и е равны с обеих сторон             // ё и е равны
+		"Платежи к {m} выросли: {amount} {m}.", // оборот с плейсхолдером
+	} {
+		if _, err := ValidateOutput(bad, p); err != RejectForbiddenWord {
+			t.Errorf("%q: причина %v, ожидалась forbidden_word", bad, err)
+		}
+	}
+	for _, good := range []string{
+		"Платежи недебиторские: {amount} {m}.", // основа внутри слова не считается
+		"Платежи вк {m}: {amount} {m}.",        // оборот внутри слова не считается
+		"Платежи контрагентам: {amount} {m}.",
+	} {
+		if _, err := ValidateOutput(good, p); err != nil {
+			t.Errorf("%q отклонён: %v", good, err)
+		}
+	}
+	if string(RejectForbiddenWord) != "forbidden_word" {
+		t.Errorf("причина отказа %q", RejectForbiddenWord)
+	}
+}
+
+// Запрещённое слово отклоняет раньше, чем нехватка якоря: это более серьёзный отказ,
+// и в логе остаётся именно он.
+func TestForbiddenWordComesBeforeMissingAnchor(t *testing.T) {
+	p := Phrase{Template: "Платежи: {amount}.", Values: map[string]string{"{amount}": "1"},
+		Anchors: [][]string{{"неделя"}}, Forbidden: []string{"дебитор"}}
+	if _, err := ValidateOutput("Дебиторы: {amount}.", p); err != RejectForbiddenWord {
+		t.Errorf("причина %v", err)
+	}
+	if _, err := ValidateOutput("Платежи: {amount}.", p); err != RejectMissingAnchor {
+		t.Errorf("причина %v", err)
 	}
 }

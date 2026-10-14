@@ -131,3 +131,14 @@ func TestDailyInsight_ExhaustedQuotaDoesNotBlockAsk(t *testing.T) {
 		t.Errorf("/ask после исчерпания daily-insight: статус %d, тело %s", w.Code, w.Body.String())
 	}
 }
+
+// Кредиторка демо-клиента на 29.09.2026: по шаблонам, без имён контрагентов в ответе.
+func TestAsk_DemoClientPayables(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	w := post(newRouter(db), askURL, token, `{"report":"payables"}`)
+	const want = `{"status":"ok","report":"payables","findings":[{"kind":"payables_due_soon","text":"В ближайшую неделю предстоят платежи контрагентам: 380 тыс. ₽."}],"source":"template","notes":[],"as_of":"2026-09-29"}`
+	if got := plainSpaces(w.Body.String()); w.Code != http.StatusOK || got != want {
+		t.Errorf("статус %d, тело %s", w.Code, got)
+	}
+}

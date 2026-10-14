@@ -36,7 +36,9 @@ func (r AskReport) Valid() bool {
 func (r AskReport) HasPeriod() bool { return r == ReportExpenses || r == ReportProfit }
 
 // Implemented — для отчёта уже есть находки. Остальные добавляются по одному.
-func (r AskReport) Implemented() bool { return r == ReportBalance || r == ReportReceivables }
+func (r AskReport) Implemented() bool {
+	return r == ReportBalance || r == ReportReceivables || r == ReportPayables
+}
 
 // ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
 var ErrReportNotImplemented = errors.New("insights: находки для этого отчёта ещё не реализованы")
@@ -52,6 +54,9 @@ const (
 	FindingBalanceChange        FindingKind = "balance_change"
 	FindingBalanceLow           FindingKind = "balance_low"
 	FindingReceivablesNoOverdue FindingKind = "receivables_no_overdue"
+	FindingPayablesOverdue      FindingKind = "payables_overdue"
+	FindingPayablesDueSoon      FindingKind = "payables_due_soon"
+	FindingPayablesClear        FindingKind = "payables_clear"
 	FindingNone                 FindingKind = "none"
 	FindingNoData               FindingKind = "no_data"
 )
@@ -137,6 +142,8 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		b = balanceFindings(ev, live)
 	case ReportReceivables:
 		b = receivablesFindings(ev)
+	case ReportPayables:
+		b = payablesFindings(ev, live)
 	}
 	answer.Notes = append(answer.Notes, b.notes...)
 
@@ -315,5 +322,132 @@ func noOverduePhrase() Phrase {
 		// срок («просрочки нет» вообще было бы шире, чем проверяет правило) и предмет
 		// (не «нет оплаты за месяц»).
 		Anchors: [][]string{{"нет", "отсутств"}, {"месяц"}, {"долг", "просроч"}},
+	}
+}
+
+// --- payables ---
+
+// Кредиторка — это «мы должны». Перепутать направление («нам должны») опаснее, чем
+// в других отчётах, поэтому направление закреплено четырьмя слоями: Meaning.Debt уходит
+// в запрос, якоря требуют получателя платежа в дательном падеже («платежи
+// контрагентам»), Forbidden отсекает обратный смысл, а тесты проверяют перевёрнутые
+// формулировки.
+var (
+	payeeAnchors = []string{"контрагентам", "поставщикам", "кредиторам"}
+	// payablesForbidden — слова обратного смысла: субъект платежа или получатель
+	// меняются местами («дебиторы», «вам должны», «поступят»). Родительный падеж
+	// («платежи контрагентов») двусмыслен, поэтому тоже запрещён.
+	payablesForbidden = []string{
+		"дебитор", "покупател", "клиент", "нам долж", "вам долж", "нам не", "вам не",
+		"поступ", "получ", "контрагенты", "контрагентов", "поставщики", "поставщиков", "кредиторы", "кредиторов",
+	}
+	// Фразы о том, что платежи есть, не должны превращаться в «платежей нет»...
+	payablesAffirmedForbidden = append(append([]string{}, payablesForbidden...), "нет", "отсутств", "нечего")
+	// ...а фраза «платежей нет» — в «есть просроченные»: «нет» в ней присутствует и
+	// при обратном смысле («есть просроченные, а в неделю платежей нет»).
+	payablesClearForbidden = append(append([]string{}, payablesForbidden...),
+		"есть", "имеется", "имеются", "просроченные", "просроченная", "просрочены", "просрочена", "просрочено",
+		"просрочил", "накопил", "появил")
+)
+
+// payablesFindings: просроченная кредиторка; кассовый разрыв, если правило сработало;
+// платежи в ближайшую неделю; если ничего из этого нет — «просроченных нет и в
+// ближайшую неделю платежей нет». Порог существенности не применяется: тревога
+// возможна и при мелкой просрочке. Кредиторка без срока оплаты — оговорка кода.
+func payablesFindings(ev Evaluation, live liveReports) built {
+	var out built
+	p := live.payables
+
+	overdue := p.OverdueKopecks != nil && *p.OverdueKopecks > 0
+	if overdue {
+		out.findings = append(out.findings, finding{kind: FindingPayablesOverdue, phrase: payablesOverduePhrase(*p.OverdueKopecks)})
+	}
+	for _, f := range ev.allFlags() {
+		if f.Rule != RuleCashGap {
+			continue
+		}
+		out.findings = append(out.findings, ruleFinding(f))
+		if note := ScopeNote(f); note != "" {
+			out.notes = append(out.notes, note)
+		}
+		out.notes = append(out.notes, caveatNotes(ev, RuleCashGap)...)
+	}
+	dueSoon := p.DueWithin7dKopecks != nil && *p.DueWithin7dKopecks > 0
+	if dueSoon {
+		out.findings = append(out.findings, finding{kind: FindingPayablesDueSoon, phrase: payablesDueSoonPhrase(*p.DueWithin7dKopecks)})
+	}
+	if len(out.findings) == 0 && p.OverdueKopecks != nil && p.DueWithin7dKopecks != nil {
+		out.findings = append(out.findings, finding{kind: FindingPayablesClear, phrase: payablesClearPhrase()})
+	}
+
+	var undated int64
+	for _, it := range p.Items {
+		if it.DueDate == nil {
+			undated += it.AmountKopecks
+		}
+	}
+	if undated > 0 {
+		out.notes = append(out.notes, "Кредиторка без срока оплаты ("+format.RublesShort(undated)+") в расчёт не вошла.")
+	}
+	out.notes = dedupe(out.notes)
+	return out
+}
+
+// dedupe убирает повторы строк, сохраняя порядок первых вхождений: ту же оговорку о
+// кредиторке без срока пишет и правило кассового разрыва.
+func dedupe(lines []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range lines {
+		if !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func payablesOverduePhrase(overdue int64) Phrase {
+	return Phrase{
+		Template:  "Компания просрочила платежи контрагентам: {amount}.",
+		Values:    map[string]string{"{amount}": format.RublesShort(overdue)},
+		Meaning:   Meaning{Finding: FindingPayablesOverdue, Tone: ToneAlarm, Debt: DebtWeOwe},
+		Anchors:   [][]string{{"просроч", "задерж"}, payeeAnchors},
+		Forbidden: payablesAffirmedForbidden,
+	}
+}
+
+// payablesDueSoonPhrase: «ближайшая неделя» — это окно отчёта due_within_7d, то есть
+// сегодня и ещё семь дней (дни 0…7, восемь календарных дней). Цифр в шаблоне нет:
+// шаблон целиком уходит в запрос к модели.
+func payablesDueSoonPhrase(due int64) Phrase {
+	return Phrase{
+		Template:  "В ближайшую неделю предстоят платежи контрагентам: {amount}.",
+		Values:    map[string]string{"{amount}": format.RublesShort(due)},
+		Meaning:   Meaning{Finding: FindingPayablesDueSoon, Tone: ToneNotice, Debt: DebtWeOwe},
+		Anchors:   [][]string{{"недел", "ближайш"}, {"платеж", "оплат", "заплат", "выплат"}, payeeAnchors},
+		Forbidden: payablesAffirmedForbidden,
+	}
+}
+
+// payablesClearPhrase не обещает «платить нечего»: сказано только про просрочку и про
+// платежи со сроком в ближайшую неделю (окно 0…7 дней, как у payablesDueSoonPhrase);
+// кредиторка без срока в это не входит и называется оговоркой.
+//
+// Только по шаблону. Решение по замеру на живом API (aliceai-llm, 2026-10-12, 8 повторов):
+// все 8 ответов принял валидатор, но каждый выбросил «со сроком» («платежей не
+// предвидится»), то есть заявил больше, чем проверил код: кредиторка без срока в расчёт
+// не входит. «Со срока» держит ни якорь, ни запрет, поэтому пересказ здесь небезопасен.
+// Пересмотреть после смены модели или инструкции.
+func payablesClearPhrase() Phrase {
+	return Phrase{
+		Template: "Просроченных платежей контрагентам нет, и со сроком в ближайшую неделю платежей тоже нет.",
+		Values:   map[string]string{},
+		Meaning:  Meaning{Finding: FindingPayablesClear, Tone: ToneNotice, Debt: DebtWeOwe},
+		// Отрицание держит смысл («есть просроченные» — обратный вывод); «просроч» и
+		// «недел» — предмет и срок, без них фраза говорила бы больше, чем проверено.
+		Anchors:      [][]string{{"нет", "отсутств"}, {"просроч"}, {"недел"}, payeeAnchors},
+		Forbidden:    payablesClearForbidden,
+		TemplateOnly: true,
 	}
 }

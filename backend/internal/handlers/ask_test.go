@@ -78,7 +78,7 @@ func TestAskRejectsBadRequests(t *testing.T) {
 		{"пробелы вокруг имени", `{"report":" balance"}`, 400, "invalid_report"},
 		{"period у отчёта без периода", `{"report":"balance","period":"this_month"}`, 400, "invalid_period"},
 		{"period у дебиторки", `{"report":"receivables","period":"2026-09"}`, 400, "invalid_period"},
-		{"отчёт допустим, находок ещё нет", `{"report":"payables"}`, 501, "not_implemented"},
+		{"период у кредиторки", `{"report":"payables","period":"this_month"}`, 400, "invalid_period"},
 		{"расходы ещё не реализованы", `{"report":"expenses","period":"this_month"}`, 501, "not_implemented"},
 		{"прибыль ещё не реализована", `{"report":"profit"}`, 501, "not_implemented"},
 		{"сроки ещё не реализованы", `{"report":"deadlines"}`, 501, "not_implemented"},
@@ -250,5 +250,67 @@ func TestAskUnsetModelDeadlineIsTheDefaultOne(t *testing.T) {
 	resp := decodeAsk(t, postAsk(assistantEngine(h), a, `{"report":"receivables"}`))
 	if resp.Source != "llm" {
 		t.Errorf("source %q: модель с задержкой 1,5 с не уложилась в дедлайн по умолчанию", resp.Source)
+	}
+}
+
+// seedPayableClient — клиент с одной просроченной кредиторкой.
+func seedPayableClient(t *testing.T, db *gorm.DB, name string, rubles int64, daysOverdue int) uuid.UUID {
+	t.Helper()
+	client := testutil.CreateClient(t, db, "Клиент "+name, "Тест")
+	asOf := time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC)
+	due := asOf.AddDate(0, 0, -daysOverdue)
+	rows := []any{
+		&models.BalanceSnapshot{ClientID: client.ID, Date: asOf, BalanceKopecks: 100_000_000},
+		&models.Payable{ClientID: client.ID, CounterpartyName: name, AmountKopecks: rubles * 100, DueDate: &due},
+	}
+	for _, row := range rows {
+		if err := db.Create(row).Error; err != nil {
+			t.Fatalf("запись данных клиента: %v", err)
+		}
+	}
+	return client.ID
+}
+
+// Кредиторка: два клиента с одним смыслом получают одну формулировку модели (один
+// вызов), каждый со своей суммой и без чужих имён; имя контрагента в ответ не попадает.
+func TestAskPayablesSameMeaningOneModelCallOwnAmounts(t *testing.T) {
+	db := testutil.NewDB(t)
+	a := seedPayableClient(t, db, "Первый", 640_000, 10)
+	b := seedPayableClient(t, db, "Второй", 12_000, 3)
+	model := &fakeModel{out: "У компании просрочены платежи контрагентам на {amount}."}
+	r := assistantEngine(askHandler(db, model))
+
+	respA := decodeAsk(t, postAsk(r, a, `{"report":"payables"}`))
+	respB := decodeAsk(t, postAsk(r, b, `{"report":"payables"}`))
+
+	if got := norm(respA.Findings[0].Text); got != "У компании просрочены платежи контрагентам на 640 тыс. ₽." {
+		t.Errorf("клиент A: %q", got)
+	}
+	if got := norm(respB.Findings[0].Text); got != "У компании просрочены платежи контрагентам на 12 тыс. ₽." {
+		t.Errorf("клиент B: %q", got)
+	}
+	if model.callCount() != 1 || respA.Source != "llm" || respB.Source != "llm" {
+		t.Errorf("вызовов модели %d, source %q и %q", model.callCount(), respA.Source, respB.Source)
+	}
+	if respA.Report != "payables" || respA.Findings[0].Kind != "payables_overdue" || respA.AsOf == nil || *respA.AsOf != "2026-09-29" {
+		t.Errorf("ответ %+v", respA)
+	}
+	for _, leak := range []string{"Первый", "Второй", "640"} {
+		if strings.Contains(respB.Findings[0].Text, leak) {
+			t.Errorf("данные клиента A в ответе клиента B: %q", respB.Findings[0].Text)
+		}
+	}
+}
+
+// Модель ответила «вам должны»: отказ валидатора, берётся шаблон с правильным направлением.
+func TestAskPayablesFlippedModelAnswerFallsBackToTemplate(t *testing.T) {
+	quietLog(t)
+	db := testutil.NewDB(t)
+	a := seedPayableClient(t, db, "Первый", 640_000, 10)
+	r := assistantEngine(askHandler(db, &fakeModel{out: "Вам должны {amount}, контрагентам платежи просрочены."}))
+
+	resp := decodeAsk(t, postAsk(r, a, `{"report":"payables"}`))
+	if resp.Source != "template" || norm(resp.Findings[0].Text) != "Компания просрочила платежи контрагентам: 640 тыс. ₽." {
+		t.Errorf("ответ %+v", resp)
 	}
 }
