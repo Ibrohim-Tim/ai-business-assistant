@@ -167,6 +167,10 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 			return AskResponse{}, err
 		}
 
+		// nonNil и make ниже — защита контракта (в JSON списки всегда [], не null), а не
+		// логика: Narrator.Ask уже возвращает непустые списки (TestAnswerListsAreNeverNil),
+		// поэтому мутации «убрать nonNil» и «Findings: nil» не меняют ответ ни в одном
+		// достижимом состоянии. Это известные эквивалентные мутанты (H9, H10).
 		resp := AskResponse{
 			Status:   string(answer.Status),
 			Report:   string(answer.Report),
