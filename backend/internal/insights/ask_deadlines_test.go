@@ -160,7 +160,7 @@ func TestDeadlinesZeroKnownAmountSaysNothingAboutPayment(t *testing.T) {
 
 // --- название срока пишет клиент ---
 
-func TestCleanDeadlineTitle(t *testing.T) {
+func TestCleanClientTextForDeadlineTitles(t *testing.T) {
 	long := strings.Repeat("а", 200)
 	cases := []struct {
 		name, in, want string
@@ -193,7 +193,7 @@ func TestCleanDeadlineTitle(t *testing.T) {
 		{"только пробелы", " \n\t ", "без названия", false},
 	}
 	for _, c := range cases {
-		got, trunc := cleanDeadlineTitle(c.in)
+		got, trunc := cleanClientText(c.in, deadlineTitleRunes, deadlineNoTitle)
 		if got != c.want || trunc != c.truncated {
 			t.Errorf("%s: %q (усечено=%v), ожидалось %q (усечено=%v)", c.name, got, trunc, c.want, c.truncated)
 		}
@@ -208,7 +208,7 @@ func TestCleanDeadlineTitle(t *testing.T) {
 	}
 	// Усечение по рунам: эмодзи занимает четыре байта, но одну руну, и не режется посередине.
 	emojis := strings.Repeat("💰", 100)
-	got, trunc := cleanDeadlineTitle(emojis)
+	got, trunc := cleanClientText(emojis, deadlineTitleRunes, deadlineNoTitle)
 	if !trunc || !utf8.ValidString(got) || utf8.RuneCountInString(got) != 80 || !strings.HasSuffix(got, "…") {
 		t.Errorf("эмодзи: %q (%d рун)", got, utf8.RuneCountInString(got))
 	}

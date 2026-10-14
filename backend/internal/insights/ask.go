@@ -477,6 +477,9 @@ const deadlinesNearDays = 7
 // сокращается с честной оговоркой, иначе фраза не уложилась бы в предел карточки.
 const deadlineTitleRunes = 80
 
+// deadlineNoTitle — вместо пустого названия срока.
+const deadlineNoTitle = "без названия"
+
 // pastDeadlinesNote — постоянная оговорка: отчёт показывает только сроки не раньше as_of
 // (статуса «выполнен» нет), поэтому про просроченные сроки он молчит, и ответ тоже.
 const pastDeadlinesNote = "Прошедшие сроки в этот отчёт не входят."
@@ -498,15 +501,19 @@ var (
 	paymentAnchors = []string{"заплат", "оплат", "платеж", "выплат", "уплат"}
 )
 
-// cleanDeadlineTitle приводит название срока к одной строке: переводы строк и любые
-// пробельные и управляющие символы сводятся к одному пробелу; невидимые символы форматирования
-// Unicode (категория Cf: нулевой пробел U+200B, переопределение направления U+202E, BOM,
-// мягкий перенос, изоляты) убираются совсем: они ничего не показывают, но ломают
-// сравнение слов и могут перевернуть строку на экране. Склейка эмодзи ZWJ (U+200D) тоже
-// убирается, составной эмодзи распадается на части: безопасность важнее. Название длиннее
-// deadlineTitleRunes сокращается по рунам и помечается «…». Пустое название (и состоящее
-// только из невидимых символов) заменяется словами «без названия».
-func cleanDeadlineTitle(raw string) (title string, truncated bool) {
+// cleanClientText приводит свободный текст клиента (название срока, название статьи
+// расходов) к одной строке: переводы строк и любые пробельные и управляющие символы
+// сводятся к одному пробелу; невидимые символы форматирования Unicode (категория Cf:
+// нулевой пробел U+200B, переопределение направления U+202E, BOM, мягкий перенос, изоляты)
+// убираются совсем: они ничего не показывают, но ломают сравнение слов и могут перевернуть
+// строку на экране. Склейка эмодзи ZWJ (U+200D) тоже убирается, составной эмодзи
+// распадается на части: безопасность важнее. Текст длиннее maxRunes сокращается по рунам
+// (вместе с «…» ровно maxRunes) и помечается усечённым. Пустой текст (и состоящий только
+// из невидимых символов) заменяется на fallback. maxRunes меньше двух — ошибка вызова.
+func cleanClientText(raw string, maxRunes int, fallback string) (text string, truncated bool) {
+	if maxRunes < 2 {
+		panic(fmt.Sprintf("insights: cleanClientText вызван с maxRunes = %d", maxRunes))
+	}
 	var b strings.Builder
 	pendingSpace := false
 	for _, r := range raw {
@@ -523,14 +530,14 @@ func cleanDeadlineTitle(raw string) (title string, truncated bool) {
 		}
 		b.WriteRune(r)
 	}
-	title = b.String()
-	if title == "" {
-		return "без названия", false
+	text = b.String()
+	if text == "" {
+		return fallback, false
 	}
-	if runes := []rune(title); len(runes) > deadlineTitleRunes {
-		return strings.TrimRight(string(runes[:deadlineTitleRunes-1]), " ") + "…", true
+	if runes := []rune(text); len(runes) > maxRunes {
+		return strings.TrimRight(string(runes[:maxRunes-1]), " ") + "…", true
 	}
-	return title, false
+	return text, false
 }
 
 // deadlinesFindings: ближайшая дата (сегодня, в течение недели, несколько сроков в один
@@ -571,7 +578,7 @@ func deadlinesFindings(live liveReports) built {
 	}
 	days, date := *first.DaysUntilDue, format.DayMonth(first.DueDate.Time())
 
-	title, truncated := cleanDeadlineTitle(first.Title)
+	title, truncated := cleanClientText(first.Title, deadlineTitleRunes, deadlineNoTitle)
 	switch {
 	case len(group) > 1:
 		out.findings = append(out.findings, finding{kind: FindingDeadlineSameDay, phrase: deadlineSameDayPhrase(date)})
