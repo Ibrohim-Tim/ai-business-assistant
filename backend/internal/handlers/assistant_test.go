@@ -295,3 +295,29 @@ func TestDailyInsightErrorsAreInternalErrors(t *testing.T) {
 	assertInternalError(t, getInsight(r, uuid.New()))
 	assertInternalError(t, getInsight(r, uuid.Nil))
 }
+
+// Дебитор с просрочкой 31–60 дней: карточка только по шаблону, модель не вызывается;
+// 61 день и больше по-прежнему идёт через модель.
+func TestDailyInsightOver30IsTemplateOnly(t *testing.T) {
+	db := testutil.NewDB(t)
+	over30 := seedOverdueClient(t, db, "Первый", 185_000, 35)
+	over60 := seedOverdueClient(t, db, "Второй", 640_000, 62)
+	model := &fakeModel{out: "{counterparty} не платит уже {days}, а это {amount} просрочки."}
+	r := assistantEngine(&AssistantHandler{
+		Reports: &reports.Service{DB: db}, Narrator: insights.NewNarrator(model), ModelDeadline: 2 * time.Second,
+	})
+
+	resp := decodeInsight(t, getInsight(r, over30))
+	if resp.Source != "template" || resp.Rule != "receivable_overdue" ||
+		norm(resp.Main) != "Дебитор Первый задерживает оплату: 35 дней просрочки, 185 тыс. ₽." {
+		t.Errorf("уровень 30: %+v", resp)
+	}
+	if model.callCount() != 0 {
+		t.Errorf("модель вызвана %d раз для уровня «больше 30 дней»", model.callCount())
+	}
+
+	resp = decodeInsight(t, getInsight(r, over60))
+	if resp.Source != "llm" || model.callCount() != 1 {
+		t.Errorf("уровень 60: источник %q, вызовов модели %d; ожидались llm и 1", resp.Source, model.callCount())
+	}
+}

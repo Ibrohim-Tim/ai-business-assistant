@@ -895,11 +895,12 @@ func TestRequestCarriesPairAnchorsAsInTheTemplate(t *testing.T) {
 
 // --- фразы только по шаблону (TemplateOnly) ---
 
-// Две фразы, для которых замер на живом API показал, что модель стабильно ломает
-// плейсхолдер; у остальных признака нет.
+// Фразы карточки, для которых замер на живом API показал, что модель стабильно ломает
+// плейсхолдер или повторяет единицу («35 дней дней»); у остальных признака нет.
 var templateOnlyPhrases = map[string]bool{
 	"запас хода warning":      true,
 	"сезонный спад, один год": true,
+	"дебитор больше 30 дней":  true,
 }
 
 func TestTemplateOnlyIsSetOnlyOnTheMeasuredPhrases(t *testing.T) {
@@ -991,5 +992,21 @@ func TestForbiddenWordComesBeforeMissingAnchor(t *testing.T) {
 	}
 	if _, err := ValidateOutput("Платежи: {amount}.", p); err != RejectMissingAnchor {
 		t.Errorf("причина %v", err)
+	}
+}
+
+// Признак стоит именно на уровне «больше 30 дней» одного правила: соседний уровень «больше
+// 60 дней» формулируется моделью, как и раньше.
+func TestOverdueTemplateOnlyIsPerTier(t *testing.T) {
+	over30 := PhraseFor(txFlagByName(t, "дебитор больше 30 дней"))
+	over60 := PhraseFor(txFlagByName(t, "дебитор больше 60 дней"))
+	if !over30.TemplateOnly || over60.TemplateOnly {
+		t.Errorf("TemplateOnly: уровень 30 = %v, уровень 60 = %v; ожидались true и false", over30.TemplateOnly, over60.TemplateOnly)
+	}
+	// Тот же дебитор, но другое правило (кассовый разрыв, запас хода) признак не получает.
+	for _, name := range []string{"разрыв даже при оплате дебиторами", "разрыв без оплаты дебиторами", "запас хода critical"} {
+		if PhraseFor(txFlagByName(t, name)).TemplateOnly {
+			t.Errorf("%s: признак TemplateOnly не должен стоять", name)
+		}
 	}
 }
