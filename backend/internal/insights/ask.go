@@ -46,6 +46,12 @@ func (r AskReport) Implemented() bool {
 // ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
 var ErrReportNotImplemented = errors.New("insights: находки для этого отчёта ещё не реализованы")
 
+// ErrBadAskArguments — Ask вызван с аргументами, которых вызывающий не должен был передавать:
+// неизвестный report или непустой period у отчёта без периода. Это ошибка вызова, а не запроса
+// клиента (handler отсекает такие запросы раньше, с кодами 400); вызывающий отвечает на неё
+// как на внутреннюю: 500 без подробностей.
+var ErrBadAskArguments = errors.New("insights: неверные аргументы Ask")
+
 // FindingKind — вид находки, закрытый список. Находка по сработавшему правилу
 // называется идентификатором правила (rule_*, cash_gap_30d, runway, ...), остальные
 // имеют свои идентификаторы. По виду клиент выбирает оформление; идентификаторы
@@ -131,10 +137,10 @@ func ruleFinding(f Flag) finding {
 // отчётов — ошибка; сбой модели ответ не ломает, берётся шаблон.
 func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, report AskReport, period string, modelDeadline time.Duration) (Answer, error) {
 	if !report.Valid() {
-		panic("insights: Ask вызван с неизвестным типом отчёта " + string(report))
+		return Answer{}, fmt.Errorf("%w: неизвестный тип отчёта %q", ErrBadAskArguments, string(report))
 	}
 	if period != "" && !report.HasPeriod() {
-		panic("insights: Ask вызван с period для отчёта без периода " + string(report))
+		return Answer{}, fmt.Errorf("%w: period %q у отчёта без периода %s", ErrBadAskArguments, period, report)
 	}
 	if !report.Implemented() {
 		return Answer{}, ErrReportNotImplemented

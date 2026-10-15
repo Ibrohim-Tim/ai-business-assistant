@@ -249,9 +249,11 @@ func TestAskReportsErrorsAndMisuse(t *testing.T) {
 			t.Errorf("%s: ошибка %v, ожидалась ErrReportNotImplemented", r, err)
 		}
 	}
-	txPanics(t, "неизвестный отчёт", func() {
-		_, _ = n.Ask(context.Background(), evHealthy(evD29), uuid.New(), AskReport("nope"), "", time.Second)
-	})
+	for _, bad := range []AskReport{"nope", "", "Balance", " balance"} {
+		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), bad, "", time.Second); !errors.Is(err, ErrBadAskArguments) {
+			t.Errorf("report %q: ошибка %v, ожидалась ErrBadAskArguments", bad, err)
+		}
+	}
 }
 
 func TestAskReportKinds(t *testing.T) {
@@ -503,7 +505,9 @@ func TestAskPeriodArgument(t *testing.T) {
 	ctx := context.Background()
 	for _, r := range []AskReport{ReportBalance, ReportReceivables, ReportPayables, ReportDeadlines} {
 		r := r
-		txPanics(t, "period у "+string(r), func() { _, _ = n.Ask(ctx, evHealthy(evD29), uuid.New(), r, "this_month", time.Second) })
+		if _, err := n.Ask(ctx, evHealthy(evD29), uuid.New(), r, "this_month", time.Second); !errors.Is(err, ErrBadAskArguments) {
+			t.Errorf("period у %s: ошибка %v, ожидалась ErrBadAskArguments", r, err)
+		}
 	}
 	// У отчётов с периодом любое значение (формат проверил вызывающий) доходит до ответа
 	// «пока не реализовано».

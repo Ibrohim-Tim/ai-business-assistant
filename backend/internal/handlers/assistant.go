@@ -162,33 +162,40 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 			return AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}
 		}
 
-		deadline := h.ModelDeadline
-		if deadline <= 0 {
-			deadline = defaultModelDeadline
-		}
-		answer, err := h.Narrator.Ask(ctx, h.Reports, clientID, report, req.Period, deadline)
-		if err != nil {
-			return AskResponse{}, err
-		}
-
-		// nonNil и make ниже — защита контракта (в JSON списки всегда [], не null), а не
-		// логика: Narrator.Ask уже возвращает непустые списки (TestAnswerListsAreNeverNil),
-		// поэтому мутации «убрать nonNil» и «Findings: nil» не меняют ответ ни в одном
-		// достижимом состоянии. Это известные эквивалентные мутанты (H9, H10).
-		resp := AskResponse{
-			Status:   string(answer.Status),
-			Report:   string(answer.Report),
-			Findings: make([]AskFindingReply, 0, len(answer.Findings)),
-			Source:   string(answer.Source),
-			Notes:    nonNil(answer.Notes),
-		}
-		for _, f := range answer.Findings {
-			resp.Findings = append(resp.Findings, AskFindingReply{Kind: string(f.Kind), Text: f.Text})
-		}
-		if answer.AsOf != nil {
-			asOf := answer.AsOf.Time().Format("2006-01-02")
-			resp.AsOf = &asOf
-		}
-		return resp, nil
+		return h.answer(ctx, clientID, report, req.Period)
 	})
+}
+
+// answer вызывает Narrator.Ask и собирает ответ. Report и period вызывающий уже проверил;
+// ErrBadAskArguments отсюда с клиента не достижим, но если случится, serve ответит на него
+// как на любую внутреннюю ошибку (500 без подробностей), а текст уйдёт только в лог.
+func (h *AssistantHandler) answer(ctx context.Context, clientID uuid.UUID, report insights.AskReport, period string) (AskResponse, error) {
+	deadline := h.ModelDeadline
+	if deadline <= 0 {
+		deadline = defaultModelDeadline
+	}
+	answer, err := h.Narrator.Ask(ctx, h.Reports, clientID, report, period, deadline)
+	if err != nil {
+		return AskResponse{}, err
+	}
+
+	// nonNil и make ниже — защита контракта (в JSON списки всегда [], не null), а не
+	// логика: Narrator.Ask уже возвращает непустые списки (TestAnswerListsAreNeverNil),
+	// поэтому мутации «убрать nonNil» и «Findings: nil» не меняют ответ ни в одном
+	// достижимом состоянии. Это известные эквивалентные мутанты (H9, H10).
+	resp := AskResponse{
+		Status:   string(answer.Status),
+		Report:   string(answer.Report),
+		Findings: make([]AskFindingReply, 0, len(answer.Findings)),
+		Source:   string(answer.Source),
+		Notes:    nonNil(answer.Notes),
+	}
+	for _, f := range answer.Findings {
+		resp.Findings = append(resp.Findings, AskFindingReply{Kind: string(f.Kind), Text: f.Text})
+	}
+	if answer.AsOf != nil {
+		asOf := answer.AsOf.Time().Format("2006-01-02")
+		resp.AsOf = &asOf
+	}
+	return resp, nil
 }

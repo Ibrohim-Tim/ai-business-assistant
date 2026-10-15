@@ -1,15 +1,20 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -447,5 +452,51 @@ func TestAskPeriodValidationTable(t *testing.T) {
 	}
 	if model.callCount() != 0 {
 		t.Errorf("модель вызвана %d раз на запросах с периодом", model.callCount())
+	}
+}
+
+// Ошибка вызова Ask (в handler с клиента недостижима) отвечается как внутренняя: 500 с общим
+// телом, без подробностей и без значений из запроса; сам текст остаётся в логе serve.
+func TestAskBadArgumentsAreInternalErrors(t *testing.T) {
+	db := testutil.NewDB(t)
+	client := seedOverdueClient(t, db, "Первый", 640_000, 100)
+	h := askHandler(db, nil)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set(clientIDContextKey, client)
+		c.Next()
+	})
+	r.POST("/bad-report", func(c *gin.Context) {
+		serve(c, "ask", func(ctx context.Context, id uuid.UUID) (AskResponse, error) {
+			return h.answer(ctx, id, insights.AskReport("секретный-отчёт"), "")
+		})
+	})
+	r.POST("/bad-period", func(c *gin.Context) {
+		serve(c, "ask", func(ctx context.Context, id uuid.UUID) (AskResponse, error) {
+			return h.answer(ctx, id, insights.ReportBalance, "секретный-период")
+		})
+	})
+
+	for path, secret := range map[string]string{"/bad-report": "секретный-отчёт", "/bad-period": "секретный-период"} {
+		var logged bytes.Buffer
+		log.SetOutput(&logged)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		log.SetOutput(os.Stderr)
+
+		if w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal_error"}` {
+			t.Errorf("%s: статус %d, тело %q; ожидались 500 и общее тело", path, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), secret) || strings.Contains(w.Body.String(), "аргумент") {
+			t.Errorf("%s: в теле утекли подробности: %q", path, w.Body.String())
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q", path, cc)
+		}
+		if out := logged.String(); !strings.Contains(out, "reports ask:") || !strings.Contains(out, "неверные аргументы Ask") || !strings.Contains(out, secret) {
+			t.Errorf("%s: в логе нет текста ошибки: %q", path, out)
+		}
 	}
 }
