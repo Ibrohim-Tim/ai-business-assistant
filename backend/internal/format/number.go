@@ -10,6 +10,7 @@
 package format
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -64,6 +65,23 @@ func Percent(bps int) string {
 		return mag // знак при округлении до нуля не нужен: не "минус ноль процентов"
 	}
 	return sign(int64(bps)) + mag
+}
+
+// PercentExact — Percent для изменения, которое уже превысило порог thresholdBps: обычное
+// округление до целого процента показало бы у сработавшей находки ровно порог («выросли на 15%»
+// при 15,04% и пороге «строго больше 15%»). Если bps по модулю строго больше порога, а
+// обычный Percent показывает число не больше порога, выводится точное значение с двумя знаками
+// после запятой («15,04%», «15,49%»); иначе обычный Percent. Знак как у Percent. Порог —
+// положительное целое число процентов в базисных пунктах (кратное 100): другое — ошибка вызова.
+func PercentExact(bps, thresholdBps int) string {
+	if thresholdBps <= 0 || thresholdBps%100 != 0 {
+		panic(fmt.Sprintf("format: порог %d б.п. не положителен или не кратен 100", thresholdBps))
+	}
+	mag := abs(int64(bps))
+	if mag > int64(thresholdBps) && divRound(mag, 100)*100 <= int64(thresholdBps) {
+		return sign(int64(bps)) + strconv.FormatInt(mag/100, 10) + "," + fmt.Sprintf("%02d", mag%100) + "%"
+	}
+	return Percent(bps)
 }
 
 // SignedPercent — как Percent, но рост помечен плюсом: "+33%", "−38%", "0%".

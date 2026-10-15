@@ -7,6 +7,8 @@ import (
 )
 
 var (
+	monthsNominative    = [12]string{"январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"}
+	monthsInstrumental  = [12]string{"январём", "февралём", "мартом", "апрелем", "маем", "июнем", "июлем", "августом", "сентябрём", "октябрём", "ноябрём", "декабрём"}
 	monthsPrepositional = [12]string{"январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"}
 	monthsDative        = [12]string{"январю", "февралю", "марту", "апрелю", "маю", "июню", "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю"}
 	monthsGenitive      = [12]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
@@ -28,6 +30,15 @@ func MonthPrepositional(m time.Month) string { return monthsPrepositional[monthI
 // MonthDative — название месяца в дательном падеже без предлога: «декабрю»
 // (для «к декабрю»).
 func MonthDative(m time.Month) string { return monthsDative[monthIndex(m)] }
+
+// MonthNominative — название месяца в именительном падеже: «сентябрь» («период: сентябрь 2026»).
+func MonthNominative(m time.Month) string { return monthsNominative[monthIndex(m)] }
+
+// MonthGenitive — название месяца в родительном падеже без числа: «сентября» («1–29 сентября»).
+func MonthGenitive(m time.Month) string { return monthsGenitive[monthIndex(m)] }
+
+// MonthInstrumental — название месяца в творительном падеже без предлога: «августом» (для «с августом»).
+func MonthInstrumental(m time.Month) string { return monthsInstrumental[monthIndex(m)] }
 
 // DayMonth — «10 октября»: день и месяц в родительном падеже.
 func DayMonth(t time.Time) string {
