@@ -262,6 +262,11 @@ func profitDeclinePhrase(f Flag) Phrase {
 		// сумма привязана к своему месяцу, поэтому месяцы не поменять местами и
 		// направление («с начала до конца») не перевернуть.
 		Anchors: [][]string{{"с {from} в {fromMonth}"}, {"до {to} в {toMonth}"}},
+		// Только по шаблону. Решение по замеру на живом API (aliceai-llm, 2026-10-15, ×20):
+		// принято 3 из 20, все 17 отказов — doubled_unit: модель пишет «{months} месяцев» при
+		// значении «4 месяца» (до правила такие ответы принимались и читались «4 месяца
+		// месяцев»); единственная принятая формулировка почти дословно повторяет шаблон.
+		TemplateOnly: true,
 	}
 }
 
@@ -330,7 +335,6 @@ func seasonalPhrase(f Flag) Phrase {
 		"{change}":    format.Percent(int(f.Weight)), // вес — средний спад в б.п.
 	}
 	tpl := "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} прошлого года она упала на {change} к" + nbsp + "{prevMonth}."
-	templateOnly := len(facts.Years) <= 1 // замер: вариант «один год» модель не проходит (см. Phrase.TemplateOnly)
 	if len(facts.Years) > 1 {
 		tpl = "В следующем месяце возможен сезонный спад выручки: в" + nbsp + "{month} она падала каждый год за последние {years}, в среднем на {change} к" + nbsp + "{prevMonth}."
 		values["{years}"] = format.Count(int64(len(facts.Years)), "год", "года", "лет")
@@ -340,8 +344,13 @@ func seasonalPhrase(f Flag) Phrase {
 		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneForecast, Direction: DirectionDown},
 		// Падеж месяца задаёт предлог: «к {prevMonth}» нельзя заменить на «по
 		// сравнению с {prevMonth}» (значение остаётся в дательном падеже).
-		Anchors:      [][]string{{"в {month}"}, {"к {prevMonth}"}},
-		TemplateOnly: templateOnly,
+		Anchors: [][]string{{"в {month}"}, {"к {prevMonth}"}},
+		// Только по шаблону в обоих вариантах. «Один год» модель не проходила (замер
+		// 2026-10-10: ломала плейсхолдер). «Два года» проходила (замер 2026-10-15: 20 из 20),
+		// но принятые ответы читаются неоднозначно: «падение, в среднем к декабрю на 39%» —
+		// падение к декабрю или относительно декабря, а исходное «упала на 39% к декабрю»
+		// однозначно. Выгоды от модели нет.
+		TemplateOnly: true,
 	}
 }
 

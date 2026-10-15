@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode"
 
 	"assistant-backend/internal/demodata"
@@ -896,10 +897,13 @@ func TestRequestCarriesPairAnchorsAsInTheTemplate(t *testing.T) {
 // --- фразы только по шаблону (TemplateOnly) ---
 
 // Фразы карточки, для которых замер на живом API показал, что модель стабильно ломает
-// плейсхолдер или повторяет единицу («35 дней дней»); у остальных признака нет.
+// плейсхолдер, повторяет единицу («35 дней дней») или читается неоднозначно; у остальных
+// признака нет.
 var templateOnlyPhrases = map[string]bool{
 	"запас хода warning":      true,
 	"сезонный спад, один год": true,
+	"сезонный спад, два года": true,
+	"прибыль падает":          true,
 	"дебитор больше 30 дней":  true,
 }
 
@@ -1007,6 +1011,29 @@ func TestOverdueTemplateOnlyIsPerTier(t *testing.T) {
 	for _, name := range []string{"разрыв даже при оплате дебиторами", "разрыв без оплаты дебиторами", "запас хода critical"} {
 		if PhraseFor(txFlagByName(t, name)).TemplateOnly {
 			t.Errorf("%s: признак TemplateOnly не должен стоять", name)
+		}
+	}
+}
+
+// «Прибыль падает» и «сезонный спад» формулируются только шаблоном при любой длине серии и
+// любом числе лет, а не только на тех значениях, что стоят в наборе txFlags.
+func TestProfitAndSeasonalAreTemplateOnlyForAnyInput(t *testing.T) {
+	for declines := 1; declines <= 12; declines++ {
+		f := NewFlag(RuleProfitDecline, TierNone, "", 1, ProfitDeclineFacts{
+			Declines: declines, FromMonth: "2026-01", ToMonth: "2026-08", FromKopecks: 43_229_000, ToKopecks: 34_304_800,
+		})
+		if !PhraseFor(f).TemplateOnly {
+			t.Errorf("прибыль падает, серия %d: TemplateOnly = false", declines)
+		}
+	}
+	for years := 1; years <= 5; years++ {
+		var ys []SeasonalYear
+		for i := 0; i < years; i++ {
+			ys = append(ys, SeasonalYear{Year: 2025 - i, PreviousIncomeKopecks: 260_000_000, IncomeKopecks: 158_000_000, ChangeBps: -3923})
+		}
+		f := NewFlag(RuleSeasonalOutlook, TierNone, "", 3923, SeasonalOutlookFacts{TargetMonth: time.January, Years: ys})
+		if !PhraseFor(f).TemplateOnly {
+			t.Errorf("сезонный спад, лет %d: TemplateOnly = false", years)
 		}
 	}
 }
