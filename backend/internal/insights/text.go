@@ -219,6 +219,12 @@ func cashGapPhrase(f Flag) Phrase {
 	}
 }
 
+// runwayForbidden — призыв к действиям, которого нет в шаблоне запаса хода. Замер на живом API
+// (aliceai-llm, 2026-10-15) принял ответ «…при нынешних расходах — ситуация требует немедленных
+// действий»: валидатор его не отклонял, а инструкция модели запрещает советы. Основы взяты из
+// самого дефекта; по корпусу принятых ответов запаса хода (29 штук) отклоняется только он.
+var runwayForbidden = []string{"немедленн", "действий"}
+
 func runwayPhrase(f Flag) Phrase {
 	facts := factsAs[RunwayFacts](f)
 	m := Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice}
@@ -230,11 +236,11 @@ func runwayPhrase(f Flag) Phrase {
 	switch {
 	case facts.BalanceKopecks <= 0:
 		m.Tone = ToneAlarm
-		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m}
+		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}
 	case facts.Days == 0:
 		// Запаса меньше суток: числа в предложении нет, это отдельная формулировка.
 		m.Tone = ToneAlarm
-		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m}
+		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}
 	}
 	tpl := "Денег на счёте хватит примерно на {days} при нынешних расходах."
 	if critical {
@@ -242,6 +248,7 @@ func runwayPhrase(f Flag) Phrase {
 	}
 	return Phrase{
 		Template: tpl, Values: map[string]string{"{days}": format.Days(facts.Days)}, Meaning: m,
+		Forbidden:    runwayForbidden,
 		TemplateOnly: !critical, // замер: «warning» модель не проходит (см. Phrase.TemplateOnly)
 	}
 }
