@@ -40,7 +40,7 @@ func (r AskReport) HasPeriod() bool { return r == ReportExpenses || r == ReportP
 
 // Implemented — для отчёта уже есть находки. Остальные добавляются по одному.
 func (r AskReport) Implemented() bool {
-	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines
+	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines || r == ReportExpenses
 }
 
 // ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
@@ -75,8 +75,15 @@ const (
 	FindingDeadlineAmountPartial FindingKind = "deadline_amount_partial"
 	FindingDeadlineAmountUnknown FindingKind = "deadline_amount_unknown"
 	FindingDeadlineEmpty         FindingKind = "deadline_empty"
-	FindingNone                  FindingKind = "none"
-	FindingNoData                FindingKind = "no_data"
+
+	FindingExpensesChange     FindingKind = "expenses_change"
+	FindingExpensesOtherShare FindingKind = "expenses_other_share"
+	FindingExpensesNone       FindingKind = "expenses_none"
+	FindingExpensesNoneBase   FindingKind = "expenses_none_with_base"
+	FindingExpensesNoBase     FindingKind = "expenses_no_base"
+	FindingExpensesStable     FindingKind = "expenses_stable"
+	FindingNone               FindingKind = "none"
+	FindingNoData             FindingKind = "no_data"
 )
 
 // AnswerStatus — итог ответа.
@@ -117,6 +124,8 @@ const askNoChangeBps = categoryChangeBps
 type finding struct {
 	kind   FindingKind
 	phrase Phrase
+	// trunc — в тексте находки показано усечённое название статьи расходов (оговорка в notes).
+	trunc bool
 }
 
 // built — находки отчёта и оговорки, которые пишет только код.
@@ -144,6 +153,9 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 	}
 	if !report.Implemented() {
 		return Answer{}, ErrReportNotImplemented
+	}
+	if report == ReportExpenses {
+		return n.askExpenses(ctx, src, clientID, period, modelDeadline)
 	}
 
 	ev, live, err := evaluate(ctx, src, clientID)
@@ -176,11 +188,17 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		answer.Findings = []AnswerFinding{{Kind: FindingNone, Text: StatusText(ev)}}
 		return answer, nil
 	}
-	if len(b.findings) > maxFindings {
-		b.findings = b.findings[:maxFindings]
-	}
+	n.fillFindings(ctx, &answer, b.findings, modelDeadline)
+	return answer, nil
+}
 
-	for i, f := range b.findings {
+// fillFindings кладёт в ответ не больше maxFindings находок: первую формулирует модель (со
+// своим дедлайном), остальные берутся из шаблонов.
+func (n *Narrator) fillFindings(ctx context.Context, answer *Answer, findings []finding, modelDeadline time.Duration) {
+	if len(findings) > maxFindings {
+		findings = findings[:maxFindings]
+	}
+	for i, f := range findings {
 		if i == 0 {
 			if modelDeadline <= 0 {
 				modelDeadline = time.Second
@@ -194,7 +212,6 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		}
 		answer.Findings = append(answer.Findings, AnswerFinding{Kind: f.kind, Text: f.phrase.Text()})
 	}
-	return answer, nil
 }
 
 // caveatNotes — строки оговорок правила rule из результата Evaluate.

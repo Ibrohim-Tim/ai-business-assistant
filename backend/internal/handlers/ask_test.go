@@ -84,7 +84,6 @@ func TestAskRejectsBadRequests(t *testing.T) {
 		{"period у отчёта без периода", `{"report":"balance","period":"this_month"}`, 400, "invalid_period"},
 		{"period у дебиторки", `{"report":"receivables","period":"2026-09"}`, 400, "invalid_period"},
 		{"период у кредиторки", `{"report":"payables","period":"this_month"}`, 400, "invalid_period"},
-		{"расходы ещё не реализованы", `{"report":"expenses","period":"this_month"}`, 501, "not_implemented"},
 		{"прибыль ещё не реализована", `{"report":"profit"}`, 501, "not_implemented"},
 		{"период у сроков", `{"report":"deadlines","period":"this_month"}`, 400, "invalid_period"},
 	}
@@ -411,7 +410,15 @@ func TestAskPeriodValidationTable(t *testing.T) {
 				body += `,` + p
 			}
 			body += `}`
-			cases = append(cases, c{report + " " + p, body, notImplemented, "not_implemented"})
+			switch {
+			case report == "profit":
+				cases = append(cases, c{report + " " + p, body, notImplemented, "not_implemented"})
+			case p == `"period":"2031-01"` || p == `"period":"9999-12"`:
+				// формат верен, но месяц позже as_of: отвергает сам отчёт
+				cases = append(cases, c{report + " " + p, body, bad, "invalid_period"})
+			default:
+				cases = append(cases, c{report + " " + p, body, 200, ""})
+			}
 		}
 		for _, p := range []string{
 			"2026-9", "2026-13", "2026-00", "26-09", "09-2026", "2026-09-01", "2026/09", "202609",
@@ -434,7 +441,7 @@ func TestAskPeriodValidationTable(t *testing.T) {
 		c{"неверное тело важнее неверного report", `{"report":5,"period":"garbage"}`, bad, "invalid_request"},
 		c{"неизвестное поле важнее period", `{"report":"expenses","period":"garbage","x":1}`, bad, "invalid_request"},
 		c{"period не строка", `{"report":"expenses","period":5}`, bad, "invalid_request"},
-		c{"period null как отсутствующий", `{"report":"expenses","period":null}`, notImplemented, "not_implemented"},
+		c{"period null как отсутствующий", `{"report":"expenses","period":null}`, 200, ""},
 		c{"period null у отчёта без периода — отсутствует", `{"report":"balance","period":null}`, 200, ""},
 	)
 	for _, tc := range cases {
