@@ -179,10 +179,12 @@ func (h *AssistantHandler) answer(ctx context.Context, clientID uuid.UUID, repor
 		return AskResponse{}, err
 	}
 
-	// nonNil и make ниже — защита контракта (в JSON списки всегда [], не null), а не
-	// логика: Narrator.Ask уже возвращает непустые списки (TestAnswerListsAreNeverNil),
-	// поэтому мутации «убрать nonNil» и «Findings: nil» не меняют ответ ни в одном
-	// достижимом состоянии. Это известные эквивалентные мутанты (H9, H10).
+	return askResponseOf(answer), nil
+}
+
+// askResponseOf собирает тело ответа из ответа Narrator.Ask. В JSON списки notes и findings
+// всегда [], а не null, даже если пришли пустыми или nil.
+func askResponseOf(answer insights.Answer) AskResponse {
 	resp := AskResponse{
 		Status:   string(answer.Status),
 		Report:   string(answer.Report),
@@ -197,5 +199,5 @@ func (h *AssistantHandler) answer(ctx context.Context, clientID uuid.UUID, repor
 		asOf := answer.AsOf.Time().Format("2006-01-02")
 		resp.AsOf = &asOf
 	}
-	return resp, nil
+	return resp
 }
