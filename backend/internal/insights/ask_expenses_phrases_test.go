@@ -198,8 +198,8 @@ func goneFlag(subject string, previous int64, partial bool) Flag {
 	})
 }
 
-// Исчезнувшая статья в /ask только по шаблону (замер 0 из 8), при любых названии, сумме и месяце;
-// фраза «Обзора» остаётся прежней и идёт через модель.
+// Исчезнувшая статья только по шаблону (замер 0 из 8, карточка и /ask), при любых названии, сумме и
+// месяце: признак стоит в общей categoryPhrase.
 func TestAskGoneCategoryIsTemplateOnlyForAnyInput(t *testing.T) {
 	for _, subject := range []string{"Аренда", "Прочее", "", strings.Repeat("в", 80), "Налоги и сборы"} {
 		for _, previous := range []int64{1, 5_000_000, 9_000_000_000_000} {
@@ -208,8 +208,8 @@ func TestAskGoneCategoryIsTemplateOnlyForAnyInput(t *testing.T) {
 				if p, _ := askCategoryPhrase(f); !p.TemplateOnly {
 					t.Errorf("/ask %q, %d, partial=%v: TemplateOnly = false", subject, previous, partial)
 				}
-				if PhraseFor(f).TemplateOnly {
-					t.Errorf("«Обзор» %q, %d, partial=%v: TemplateOnly = true, фраза «Обзора» не меняется", subject, previous, partial)
+				if !PhraseFor(f).TemplateOnly {
+					t.Errorf("«Обзор» %q, %d, partial=%v: TemplateOnly = false, фраза общая с /ask", subject, previous, partial)
 				}
 			}
 		}

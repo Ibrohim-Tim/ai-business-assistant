@@ -455,6 +455,9 @@ func payablesOverduePhrase(overdue int64) Phrase {
 		Meaning:   Meaning{Finding: FindingPayablesOverdue, Tone: ToneAlarm, Debt: DebtWeOwe},
 		Anchors:   [][]string{{"просроч", "задерж"}, payeeAnchors},
 		Forbidden: payablesAffirmedForbidden,
+		// Только по шаблону: замер 2026-10-15 принял 20 из 20, но в каждом ответе модель дописала
+		// «Требуется срочное урегулирование…» — совет, которого нет в шаблоне, а валидатор его не видит.
+		TemplateOnly: true,
 	}
 }
 

@@ -252,7 +252,7 @@ func TestValidateOutputRejectsNumerals(t *testing.T) {
 func TestValidateOutputDirectionGuard(t *testing.T) {
 	up := txPhrase(t, "категория: рост")
 	down := txPhrase(t, "категория: снижение")
-	tail := " {category}, {change}, {amount}, {previous}"
+	tail := " {category}, {change}, {amount}, {previous} месяцем ранее,"
 
 	for _, w := range []string{"снизились", "упали", "сократились", "уменьшились", "стало меньше", "спад", "прекратились", "исчезли", "падение"} {
 		if _, err := ValidateOutput("Расходы по статье"+tail+" "+w, up); err != RejectDirection {
@@ -275,7 +275,7 @@ func TestValidateOutputDirectionGuard(t *testing.T) {
 // Плейсхолдеры пишутся латиницей, но проверка латиницы их не видит.
 func TestValidateOutputIgnoresPlaceholderNamesForLatin(t *testing.T) {
 	p := txPhrase(t, "категория: рост")
-	if _, err := ValidateOutput("Расходы по статье {category} выросли на {change}: {amount} против {previous}.", p); err != nil {
+	if _, err := ValidateOutput("Расходы по статье {category} выросли на {change}: {amount} против {previous} месяцем ранее.", p); err != nil {
 		t.Errorf("плейсхолдеры приняты как латиница: %v", err)
 	}
 }
@@ -597,6 +597,9 @@ var anchoredPhrases = map[string][][]string{
 	"дебитор больше 60 дней":               {{"не плат", "не оплат", "не оплач"}},
 	"разрыв даже при оплате дебиторами":    {{"даже если", "даже при"}},
 	"категория: скачок, месяц не закончен": {{"полн"}},
+	"категория: рост":                      {{"ранее", "назад", "прошл", "предыдущ"}},
+	"категория: снижение":                  {{"ранее", "назад", "прошл", "предыдущ"}},
+	"категория: рост, месяц не закончен":   {{"весь", "полн"}},
 }
 
 func TestAnchorsOnlyOnTheDangerousPhrases(t *testing.T) {
@@ -905,6 +908,8 @@ var templateOnlyPhrases = map[string]bool{
 	"сезонный спад, два года": true,
 	"прибыль падает":          true,
 	"дебитор больше 30 дней":  true,
+	"запас хода меньше суток": true,
+	"категория: исчезла":      true,
 }
 
 func TestTemplateOnlyIsSetOnlyOnTheMeasuredPhrases(t *testing.T) {

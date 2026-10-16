@@ -238,9 +238,11 @@ func runwayPhrase(f Flag) Phrase {
 		m.Tone = ToneAlarm
 		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}
 	case facts.Days == 0:
-		// Запаса меньше суток: числа в предложении нет, это отдельная формулировка.
+		// Запаса меньше суток: числа в предложении нет, это отдельная формулировка. Только по шаблону:
+		// замер 2026-10-15 принял 2 из 8 (6 отказов forbidden_word), в обоих принятых «требуется срочное
+		// решение» (совет, которого нет в шаблоне).
 		m.Tone = ToneAlarm
-		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}
+		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}
 	}
 	tpl := "Денег на счёте хватит примерно на {days} при нынешних расходах."
 	if critical {
@@ -317,18 +319,32 @@ func categoryPhrase(f Flag) Phrase {
 		tpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."
 	case m.Direction == DirectionUp && facts.Partial:
 		tpl = "Расходы по статье {category} уже {amount} — на {change} больше, чем за весь прошлый месяц ({previous})."
+		// Рост в неполном месяце сравнивается с ВЕСЬ прошлым месяцем; без этого слова фраза читается
+		// как сравнение среза со срезом (замер 2026-10-15: 15 из 20 ответов писали «за прошлый месяц»).
+		anchors = [][]string{{"весь", "полн"}}
 	case m.Direction == DirectionUp:
 		tpl = "Расходы по статье {category} выросли на {change}: {amount} против {previous} месяцем ранее."
+		anchors = [][]string{previousMonthAnchors}
 	default:
 		tpl = "Расходы по статье {category} снизились на {change}: {amount} против {previous} месяцем ранее."
+		anchors = [][]string{previousMonthAnchors}
 	}
 	// В значения попадают только плейсхолдеры, которые есть в шаблоне.
 	used := map[string]string{}
 	for _, ph := range placeholdersIn(tpl) {
 		used[ph] = values[ph]
 	}
-	return Phrase{Template: tpl, Values: used, Meaning: m, Anchors: anchors}
+	return Phrase{
+		Template: tpl, Values: used, Meaning: m, Anchors: anchors,
+		// Исчезнувшая статья только по шаблону: замер 2026-10-15 принял 0 из 8 (все отказы direction),
+		// в /ask 0 из 8 в тот же день.
+		TemplateOnly: facts.Gone,
+	}
 }
+
+// previousMonthAnchors — база сравнения названа: без неё принимались тексты «…против 100 тыс. ₽
+// месяцем.» (замер 2026-10-15: 2 из 20), где не сказано, что это прошлый месяц.
+var previousMonthAnchors = []string{"ранее", "назад", "прошл", "предыдущ"}
 
 func seasonalPhrase(f Flag) Phrase {
 	facts := factsAs[SeasonalOutlookFacts](f)

@@ -314,7 +314,8 @@ func expensesStablePhrase() Phrase {
 // askCategoryPhrase — фраза категории для /ask: та же, что в «Обзоре», но название очищено
 // (одна строка, без невидимых символов, до 60 знаков), вид статьи для модели всегда other,
 // процент не равен порогу (PercentExact), а фраза требует слова «статья» и не терпит слов
-// доходов. «Обзор» остаётся на прежней фразе.
+// доходов. Якоря «ранее» и «весь/полн» и признак TemplateOnly у исчезнувшей статьи задаёт
+// categoryPhrase: они общие с «Обзором».
 func askCategoryPhrase(f Flag) (Phrase, bool) {
 	name, truncated := cleanCategoryName(f.Subject)
 	cleaned := f
@@ -329,16 +330,6 @@ func askCategoryPhrase(f Flag) (Phrase, bool) {
 		}
 	}
 	p.Anchors = append(append([][]string(nil), p.Anchors...), categoryAnchors)
-	// Рост в неполном месяце сравнивается с ВЕСЬ прошлым месяцем; без этого слова фраза читается как
-	// сравнение среза со срезом. У скачка то же требует categoryPhrase.
-	if facts.Partial && !facts.New && !facts.Gone && f.Tier != TierSpike {
-		p.Anchors = append(p.Anchors, []string{"весь", "полн"})
-	}
-	// Исчезнувшая статья: только шаблон по замеру, 0 из 8 принято (direction) (живой API, 2026-10-15).
-	// Признак стоит только в /ask: фраза «Обзора» (categoryPhrase) не меняется.
-	if facts.Gone {
-		p.TemplateOnly = true
-	}
 	p.Forbidden = incomeWords
 	return p, truncated
 }

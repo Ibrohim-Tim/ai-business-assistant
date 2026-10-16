@@ -277,26 +277,27 @@ func seedPayableClient(t *testing.T, db *gorm.DB, name string, rubles int64, day
 
 // Кредиторка: два клиента с одним смыслом получают одну формулировку модели (один
 // вызов), каждый со своей суммой и без чужих имён; имя контрагента в ответ не попадает.
+// Смысл «срок в ближайшую неделю»: просрочка идёт только по шаблону и модель не вызывает.
 func TestAskPayablesSameMeaningOneModelCallOwnAmounts(t *testing.T) {
 	db := testutil.NewDB(t)
-	a := seedPayableClient(t, db, "Первый", 640_000, 10)
-	b := seedPayableClient(t, db, "Второй", 12_000, 3)
-	model := &fakeModel{out: "У компании просрочены платежи контрагентам на {amount}."}
+	a := seedPayableClient(t, db, "Первый", 640_000, -5)
+	b := seedPayableClient(t, db, "Второй", 12_000, -3)
+	model := &fakeModel{out: "На ближайшую неделю запланированы платежи контрагентам на {amount}."}
 	r := assistantEngine(askHandler(db, model))
 
 	respA := decodeAsk(t, postAsk(r, a, `{"report":"payables"}`))
 	respB := decodeAsk(t, postAsk(r, b, `{"report":"payables"}`))
 
-	if got := norm(respA.Findings[0].Text); got != "У компании просрочены платежи контрагентам на 640 тыс. ₽." {
+	if got := norm(respA.Findings[0].Text); got != "На ближайшую неделю запланированы платежи контрагентам на 640 тыс. ₽." {
 		t.Errorf("клиент A: %q", got)
 	}
-	if got := norm(respB.Findings[0].Text); got != "У компании просрочены платежи контрагентам на 12 тыс. ₽." {
+	if got := norm(respB.Findings[0].Text); got != "На ближайшую неделю запланированы платежи контрагентам на 12 тыс. ₽." {
 		t.Errorf("клиент B: %q", got)
 	}
 	if model.callCount() != 1 || respA.Source != "llm" || respB.Source != "llm" {
 		t.Errorf("вызовов модели %d, source %q и %q", model.callCount(), respA.Source, respB.Source)
 	}
-	if respA.Report != "payables" || respA.Findings[0].Kind != "payables_overdue" || respA.AsOf == nil || *respA.AsOf != "2026-09-29" {
+	if respA.Report != "payables" || respA.Findings[0].Kind != "payables_due_soon" || respA.AsOf == nil || *respA.AsOf != "2026-09-29" {
 		t.Errorf("ответ %+v", respA)
 	}
 	for _, leak := range []string{"Первый", "Второй", "640"} {
@@ -310,11 +311,11 @@ func TestAskPayablesSameMeaningOneModelCallOwnAmounts(t *testing.T) {
 func TestAskPayablesFlippedModelAnswerFallsBackToTemplate(t *testing.T) {
 	quietLog(t)
 	db := testutil.NewDB(t)
-	a := seedPayableClient(t, db, "Первый", 640_000, 10)
-	r := assistantEngine(askHandler(db, &fakeModel{out: "Вам должны {amount}, контрагентам платежи просрочены."}))
+	a := seedPayableClient(t, db, "Первый", 640_000, -5)
+	r := assistantEngine(askHandler(db, &fakeModel{out: "Вам должны {amount}, контрагентам платежи на неделю."}))
 
 	resp := decodeAsk(t, postAsk(r, a, `{"report":"payables"}`))
-	if resp.Source != "template" || norm(resp.Findings[0].Text) != "Компания просрочила платежи контрагентам: 640 тыс. ₽." {
+	if resp.Source != "template" || norm(resp.Findings[0].Text) != "В ближайшую неделю предстоят платежи контрагентам: 640 тыс. ₽." {
 		t.Errorf("ответ %+v", resp)
 	}
 }

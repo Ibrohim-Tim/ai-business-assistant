@@ -263,10 +263,21 @@ func TestPayablesRequestsHaveNoClientDataAndNoForbiddenStems(t *testing.T) {
 	for name, build := range scenarios {
 		model := &txFormulator{out: "ответ"}
 		askRun(t, build(), ReportPayables, model)
-		if model.calls() != 1 {
-			t.Fatalf("%s: модель вызвана %d раз", name, model.calls())
+		var req LLMRequest
+		if name == "overdue" {
+			// Просрочка только по шаблону (модель не вызывается): границу данных проверяем на самом
+			// запросе, который ушёл бы к модели.
+			if model.calls() != 0 {
+				t.Fatalf("%s: модель вызвана %d раз, ожидалось 0", name, model.calls())
+			}
+			p := payablesPhrases()[name]
+			req = BuildRequest(p.Meaning, p.Template, p.Anchors)
+		} else {
+			if model.calls() != 1 {
+				t.Fatalf("%s: модель вызвана %d раз", name, model.calls())
+			}
+			req = model.reqs[0]
 		}
-		req := model.reqs[0]
 		all := req.System + "\n" + req.User
 		if txContainsDigit(all) {
 			t.Errorf("%s: в запросе цифра: %s", name, req.User)
@@ -409,8 +420,9 @@ func TestPayablesNotesOrderAndContent(t *testing.T) {
 }
 
 // «Платежей нет» формулируется только шаблоном: модель в замере выбрасывала «со сроком»
-// и заявляла больше, чем проверил код. Модель не вызывается, а остальные две фразы
-// кредиторки по-прежнему идут через неё.
+// и заявляла больше, чем проверил код. «Просрочено» тоже только по шаблону (замер 2026-10-15:
+// все принятые ответы дописывали совет). Модель не вызывается для обеих, а «срок в ближайшую
+// неделю» по-прежнему идёт через неё.
 func TestPayablesClearNeverGoesToTheModel(t *testing.T) {
 	f := evHealthy(evD29)
 	f.payables = plReport()
@@ -422,7 +434,7 @@ func TestPayablesClearNeverGoesToTheModel(t *testing.T) {
 		t.Errorf("вызовов модели %d, source %s, ответ %+v", model.calls(), a.Source, a.Findings)
 	}
 	for name, p := range payablesPhrases() {
-		if p.TemplateOnly != (name == "clear") {
+		if p.TemplateOnly != (name == "clear" || name == "overdue") {
 			t.Errorf("%s: TemplateOnly = %v", name, p.TemplateOnly)
 		}
 	}
