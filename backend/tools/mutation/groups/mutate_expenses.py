@@ -164,6 +164,14 @@ for _w in ('не вырос', 'не увелич', 'не подрос', 'не с
 
 
 
+# Номера для lib/only_names.py: W-мутанты (слова словарей и основы) нумеруются W1, W2, ... в порядке следования.
+_n = 0
+for _i, _m in enumerate(M):
+    if _m[1].startswith('W '):
+        _n += 1
+        M[_i] = (_m[0], 'W%d %s' % (_n, _m[1][2:])) + tuple(_m[2:])
+
+
 def run(cmd):
     return subprocess.run(cmd, cwd=B, capture_output=True, text=True)
 

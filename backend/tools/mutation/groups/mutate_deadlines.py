@@ -123,6 +123,14 @@ for kind, tone in [('Today', 'ToneAlarm'), ('Soon', 'ToneNotice'), ('SameDay', '
     M.append((ASK, 'E%s тон перепутан' % kind, [(old, 'Meaning{Finding: FindingDeadline%s, Tone: %s}' % (kind, other))]))
 
 
+# Номера для lib/only_names.py: мутанты по видам находок (EToday, ESoon, ...) нумеруются E1, E2, ... в порядке следования.
+_n = 0
+for _i, _m in enumerate(M):
+    if re.match(r'^E[A-Z]', _m[1]):
+        _n += 1
+        M[_i] = (_m[0], 'E%d %s' % (_n, _m[1][1:])) + tuple(_m[2:])
+
+
 def run(cmd):
     return subprocess.run(cmd, cwd=B, capture_output=True, text=True)
 
