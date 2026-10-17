@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+import io, os, re, shutil, subprocess, sys
+
+B = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))  # backend/
+TEXT = B + '/internal/insights/text.go'
+ASK = B + '/internal/insights/ask.go'
+T_ALL = ['./internal/insights', './internal/handlers', './internal/router']
+
+M = []
+
+
+def x(name, old, new, f=None, count=1):
+    M.append((f or TEXT, name, [(old, new, count)], T_ALL))
+
+
+UP = 'tpl = "Расходы по статье {category} выросли на {change}: {amount} против {previous} месяцем ранее."\n\t\tanchors = [][]string{previousMonthAnchors}'
+DOWN = 'tpl = "Расходы по статье {category} снизились на {change}: {amount} против {previous} месяцем ранее."\n\t\tanchors = [][]string{previousMonthAnchors}'
+PART = 'за весь прошлый месяц ({previous})."\n\t\t// Рост в неполном месяце сравнивается с ВЕСЬ'
+PARTANCH = 'anchors = [][]string{{"весь", "полн"}}'
+VAR = 'var previousMonthAnchors = []string{"ранее", "назад", "прошл", "предыдущ"}'
+GONE = 'TemplateOnly: facts.Gone,'
+
+# --- якорь базы сравнения у роста и снижения ---
+x('R1 у роста нет якоря базы', UP, UP.replace('anchors = [][]string{previousMonthAnchors}', 'anchors = nil'))
+x('R2 у снижения нет якоря базы', DOWN, DOWN.replace('anchors = [][]string{previousMonthAnchors}', 'anchors = nil'))
+x('R3 основа «ранее» искажена', VAR, VAR.replace('"ранее"', '"ранее_"'))
+x('R4 основа «назад» искажена', VAR, VAR.replace('"назад"', '"назад_"'))
+x('R5 основа «прошл» искажена', VAR, VAR.replace('"прошл"', '"прошл_"'))
+x('R6 основа «предыдущ» искажена', VAR, VAR.replace('"предыдущ"', '"предыдущ_"'))
+x('R7 у роста вместо базы «весь/полн»', UP, UP.replace('[][]string{previousMonthAnchors}', '[][]string{{"весь", "полн"}}'))
+x('R8 якорь базы и у скачка', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."\n\t\tanchors = [][]string{previousMonthAnchors}')
+
+# --- «весь/полн» у роста в неполном месяце (перенесено из expenses.go: S7–S12) ---
+x('R9 у неполного роста нет якоря «весь/полн»', PARTANCH, 'anchors = nil')
+x('R10 у неполного роста только «весь»', PARTANCH, 'anchors = [][]string{{"весь"}}')
+x('R11 у неполного роста только «полн»', PARTANCH, 'anchors = [][]string{{"полн"}}')
+x('R12 «весь/полн» и у новой статьи', 'case facts.New:\n\t\ttpl = "Появилась новая статья расходов {category}: {amount}."', 'case facts.New:\n\t\ttpl = "Появилась новая статья расходов {category}: {amount}."\n\t\tanchors = [][]string{{"весь", "полн"}}')
+x('R13 «весь/полн» и у исчезнувшей статьи', 'case facts.Gone:\n\t\ttpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."', 'case facts.Gone:\n\t\ttpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."\n\t\tanchors = [][]string{{"весь", "полн"}}')
+x('R14 «весь/полн» и у скачка в целом месяце', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."\n\t\tanchors = [][]string{{"весь", "полн"}}')
+
+# --- TemplateOnly исчезнувшей статьи (перенесено: S13–S15) ---
+x('R15 исчезнувшая статья через модель', GONE, 'TemplateOnly: false,')
+x('R16 любая статья только по шаблону', GONE, 'TemplateOnly: true,')
+x('R17 новая статья только по шаблону', GONE, 'TemplateOnly: facts.Gone || facts.New,')
+x('R18 скачок только по шаблону', GONE, 'TemplateOnly: facts.Gone || f.Tier == TierSpike,')
+x('R19 неполный месяц только по шаблону', GONE, 'TemplateOnly: facts.Gone || facts.Partial,')
+
+# --- запас хода «меньше суток» ---
+LT = 'Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}'
+x('R20 «меньше суток» через модель', LT, 'Meaning: m, Forbidden: runwayForbidden}')
+ZB = 'Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}\n\tcase facts.Days == 0:'
+x('R21 «нулевой остаток» только по шаблону', ZB, 'Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}\n\tcase facts.Days == 0:')
+x('R22 запас с днями (critical) только по шаблону', 'TemplateOnly: !critical,', 'TemplateOnly: true,')
+x('R23 запас с днями (warning) через модель', 'TemplateOnly: !critical,', 'TemplateOnly: false,')
+
+# --- кредиторка ---
+OD = 'Forbidden: payablesAffirmedForbidden,\n\t\t// Только по шаблону: замер 2026-10-15 принял 20 из 20, но в каждом ответе модель дописала\n\t\t// «Требуется срочное урегулирование…» — совет, которого нет в шаблоне, а валидатор его не видит.\n\t\tTemplateOnly: true,'
+x('R24 просрочено через модель', OD, 'Forbidden: payablesAffirmedForbidden,', f=ASK)
+x('R25 срок в неделю только по шаблону', 'Anchors:   [][]string{{"недел", "ближайш"}, {"платеж", "оплат", "заплат", "выплат"}, payeeAnchors},', 'Anchors:   [][]string{{"недел", "ближайш"}, {"платеж", "оплат", "заплат", "выплат"}, payeeAnchors},\n\t\tTemplateOnly: true,', f=ASK)
+
+
+
+def run(cmd):
+    return subprocess.run(cmd, cwd=B, capture_output=True, text=True)
+
+
+def main():
+    base = run(['go', 'test'] + T_ALL + ['-race', '-count=1', '-timeout', '300s'])
+    if base.returncode != 0:
+        print('базовые тесты красные: мутации не запускались', flush=True)
+        print('\n'.join(l for l in (base.stdout + base.stderr).splitlines() if l.startswith(('--- FAIL', 'FAIL', 'panic'))), flush=True)
+        sys.exit(1)
+    files = sorted({m[0] for m in M})
+    orig = {f: open(f, encoding='utf-8').read() for f in files}
+    for f in files:
+        shutil.copy(f, f + '.orig')
+    try:
+        for fname, name, pairs, tests in M:
+            if len(sys.argv) > 1 and not name.startswith(tuple(sys.argv[1:])):
+                continue
+            text, bad = orig[fname], None
+            for pair in pairs:
+                old, new = pair[0], pair[1]
+                want = pair[2] if len(pair) > 2 else 1
+                if text.count(old) != want:
+                    bad = 'шаблон найден %d раз (ожидалось %d)' % (text.count(old), want)
+                    break
+                text = text.replace(old, new)
+            if bad:
+                print('ШАБЛОН НЕ НАЙДЕН   %s (%s)' % (name, bad), flush=True)
+                continue
+            open(fname, 'w', encoding='utf-8').write(text)
+            try:
+                vet = run(['go', 'vet', './...'])
+                if vet.returncode != 0:
+                    why = next((l.strip() for l in (vet.stdout + vet.stderr).splitlines() if '.go:' in l), '')
+                    print('НЕ КОМПИЛИРУЕТСЯ   %s: %s' % (name, why), flush=True)
+                    continue
+                out = run(['go', 'test'] + tests + ['-race', '-count=1', '-timeout', '300s'])
+                body = out.stdout + out.stderr
+                first = next((l for l in body.splitlines() if l.startswith('--- FAIL') or l.startswith('panic')), '')
+                print(('ПОЙМАНА            ' if out.returncode != 0 and first else 'НЕ ПОЙМАНА         ') + name + ': ' + first, flush=True)
+            finally:
+                open(fname, 'w', encoding='utf-8').write(orig[fname])
+    finally:
+        for f in files:
+            shutil.copy(f + '.orig', f)
+            os.remove(f + '.orig')
+    ok = all(open(f, encoding='utf-8').read() == t for f, t in orig.items())
+    print('файлы восстановлены' if ok else 'ОШИБКА: файлы отличаются', flush=True)
+
+
+main()
