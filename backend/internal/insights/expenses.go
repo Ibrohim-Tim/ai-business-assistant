@@ -221,7 +221,8 @@ func concat(lists ...[]string) []string {
 }
 
 func expensesValues(total, base int64, change string) map[string]string {
-	v := map[string]string{"{amount}": format.RublesShort(total), "{previous}": format.RublesShort(base)}
+	amount, previous := format.RublesPair(total, base)
+	v := map[string]string{"{amount}": amount, "{previous}": previous}
 	if change != "" {
 		v["{change}"] = change
 	}

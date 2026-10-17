@@ -257,12 +257,13 @@ func runwayPhrase(f Flag) Phrase {
 
 func profitDeclinePhrase(f Flag) Phrase {
 	facts := factsAs[ProfitDeclineFacts](f)
+	from, to := format.RublesPair(facts.FromKopecks, facts.ToKopecks)
 	return Phrase{
 		Template: "Прибыль снижается {months} подряд: с {from} в" + nbsp + "{fromMonth} до {to} в" + nbsp + "{toMonth}.",
 		Values: map[string]string{
 			"{months}":    format.Months(facts.Declines),
-			"{from}":      format.RublesShort(facts.FromKopecks),
-			"{to}":        format.RublesShort(facts.ToKopecks),
+			"{from}":      from,
+			"{to}":        to,
 			"{fromMonth}": format.MonthPrepositional(monthOfKey(facts.FromMonth)),
 			"{toMonth}":   format.MonthPrepositional(monthOfKey(facts.ToMonth)),
 		},
@@ -291,10 +292,11 @@ func categoryPhrase(f Flag) Phrase {
 		m.Direction = DirectionDown
 	}
 
+	amount, previous := format.RublesPair(facts.CurrentKopecks, facts.PreviousKopecks)
 	values := map[string]string{
 		"{category}": "«" + f.Subject + "»",
-		"{amount}":   format.RublesShort(facts.CurrentKopecks),
-		"{previous}": format.RublesShort(facts.PreviousKopecks),
+		"{amount}":   amount,
+		"{previous}": previous,
 	}
 	if facts.ChangeBps != nil {
 		bps := *facts.ChangeBps
