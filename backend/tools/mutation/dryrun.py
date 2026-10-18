@@ -11,7 +11,10 @@ for path in paths:
     if wanted and name[len('mutate_'):] not in wanted:
         continue
     src = open(path, encoding='utf-8').read()
-    src = re.sub(r'\nmain\(\)\s*$', '\n', src)
+    src, replaced = re.subn(r'\nmain\(\)\s*$', '\n', src)
+    if replaced != 1:  # без этого группа выполнила бы все мутации при загрузке
+        print('в группе %s хвостовой вызов main() найден %d раз вместо одного' % (name, replaced), file=sys.stderr)
+        sys.exit(2)
     g = {'__name__': 'x', '__file__': path}
     sys.argv = [name]
     exec(compile(src, name, 'exec'), g)

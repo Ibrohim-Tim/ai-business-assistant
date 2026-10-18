@@ -9,7 +9,10 @@ group = sys.argv[1]
 suffix = sys.argv[2] if len(sys.argv) > 2 else 'handlers/assistant.go'
 path = os.path.join(HERE, '..', 'groups', 'mutate_%s.py' % group)
 src = io.open(path, encoding='utf-8').read()
-src = re.sub(r'\nmain\(\)\s*$', '\n', src)
+src, replaced = re.subn(r'\nmain\(\)\s*$', '\n', src)
+if replaced != 1:  # без этого группа выполнила бы все мутации при загрузке
+    print('в группе %s хвостовой вызов main() найден %d раз вместо одного (мутанты и файлы не тронуты)' % (group, replaced), file=sys.stderr)
+    sys.exit(2)
 sys.argv = [sys.argv[0]]
 env = {'__name__': '__main__', '__file__': os.path.abspath(path)}
 exec(compile(src, path, 'exec'), env)
