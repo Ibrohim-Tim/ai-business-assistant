@@ -32,6 +32,7 @@ M = [
  (ASK, "K20 «самый низкий» без проверки окна", [("highest > lowest && ", "")]),
  (ASK, "K21 пустая история не отсекается", [("len(b.History) == 0", "false")]),
  (ASK, "K41 Notes может быть null", [("Source: SourceTemplate, Notes: []string{}}", "Source: SourceTemplate}")]),
+ (ASK, "K42 начальный Source ответа Ask — модель", [("answer := Answer{Report: report, Source: SourceTemplate,", "answer := Answer{Report: report, Source: SourceLLM,")]),
  (ASK, "K22 «самый низкий» — первая точка", [("b.History[len(b.History)-1].BalanceKopecks == lowest", "b.History[0].BalanceKopecks == lowest")]),
  (ASK, "K23 «самый низкий» не выводится", [("\tif balanceAtLow(b) {", "\tif false {")]),
  (ASK, "K24 нет якоря: нулевой остаток", [('Anchors: [][]string{{"нулев", "отрицат", "нет денег"}},', "")]),
