@@ -61,6 +61,10 @@ func (*exFake) Profit(context.Context, uuid.UUID, string) (reports.ProfitReport,
 	panic("exFake: расходы не должны запрашивать прибыль")
 }
 
+// exDataFrom — первый день данных в отчётах exReport: намного раньше любого проверяемого периода, поэтому
+// покрытие полное и ответ /ask такой же, как до появления data_from. Тесты первого дня данных задают свой.
+var exDataFrom = nd(2020, time.January, 1)
+
 func exMonthKey(y int, m time.Month) string { return fmt.Sprintf("%04d-%02d", y, int(m)) }
 
 func exReport(y int, m time.Month, toDay int, partial bool, cats ...reports.ExpenseCategory) reports.ExpensesReport {
@@ -71,8 +75,10 @@ func exReport(y int, m time.Month, toDay int, partial bool, cats ...reports.Expe
 		prevTotal += c.PreviousAmountKopecks
 	}
 	asOf := testAsOf
+	dataFrom := exDataFrom
 	return reports.ExpensesReport{
 		AsOf:         &asOf,
+		DataFrom:     &dataFrom,
 		Period:       &reports.PeriodView{Key: exMonthKey(y, m), From: nd(y, m, 1), To: nd(y, m, toDay), Partial: partial},
 		TotalKopecks: &total,
 		Categories:   cats,
@@ -228,13 +234,15 @@ func TestExpensesNoneAndNoBasePriority(t *testing.T) {
 		{"целый: итог 0, база > 0", exComplete(cat("Аренда", 0, exBase)), "last_month",
 			[]string{"expenses_none_with_base"}, []string{"За период расходов в данных нет, а в прошлом периоде было " + rs(exBase) + "."}},
 		{"целый: итог > 0, база 0", exComplete(cat("Аренда", exBase, 0)), "last_month",
-			[]string{"expenses_no_base"}, []string{"Сравнить не с чем: расходов за прошлый период в данных нет."}},
+			[]string{"expenses_total", "expenses_no_base"},
+			[]string{"Расходы за август \u2014 " + rs(exBase) + ".", "Сравнить не с чем: расходов за прошлый период в данных нет."}},
 		{"неполный: итог 0, база 0", exPartial(nil, zeroAug), "this_month",
 			[]string{"expenses_none"}, []string{"В данных за этот месяц расходов пока нет."}},
 		{"неполный: итог 0, база > 0 — прошлый период не упоминается", exPartial(nil, aug), "this_month",
 			[]string{"expenses_none"}, []string{"В данных за этот месяц расходов пока нет."}},
 		{"неполный: итог > 0, база 0", exPartial([]reports.ExpenseCategory{cat("Аренда", exBase, 0)}, zeroAug), "this_month",
-			[]string{"expenses_no_base"}, []string{"Сравнить не с чем: расходов за прошлый период в данных нет."}},
+			[]string{"expenses_total", "expenses_no_base"},
+			[]string{"Расходы за 1" + dash + "29 сентября \u2014 " + rs(exBase) + ".", "Сравнить не с чем: расходов за прошлый период в данных нет."}},
 	}
 	for _, c := range cases {
 		a := exAsk(t, c.fake, c.per, nil)
@@ -250,8 +258,9 @@ func TestExpensesNoneAndNoBasePriority(t *testing.T) {
 func TestExpensesOtherShareWithNoBaseButNotWithNone(t *testing.T) {
 	withOther := []reports.ExpenseCategory{cat("Прочее", 30_000_000, 0), cat("Аренда", 70_000_000, 0)}
 	a := exAsk(t, exComplete(withOther...), "last_month", nil)
-	wantList(t, "no_base + Прочее", exKinds(a), "expenses_no_base", "expenses_other_share")
+	wantList(t, "no_base + Прочее", exKinds(a), "expenses_total", "expenses_no_base", "expenses_other_share")
 	wantList(t, "no_base + Прочее (тексты)", exTexts(a),
+		"Расходы за август \u2014 "+rs(100_000_000)+".",
 		"Сравнить не с чем: расходов за прошлый период в данных нет.",
 		"На статью «Прочее» приходится 30% расходов периода.")
 
@@ -453,7 +462,7 @@ func TestExpensesNotes(t *testing.T) {
 func TestExpensesNoData(t *testing.T) {
 	f := &exFake{byPeriod: map[string]reports.ExpensesReport{"this_month": {}}}
 	a := exAsk(t, f, "this_month", nil)
-	if a.Status != AnswerNoData || a.AsOf != nil || len(a.Notes) != 0 || a.Notes == nil ||
+	if a.Status != AnswerNoData || a.AsOf != nil || a.Source != SourceTemplate || len(a.Notes) != 0 || a.Notes == nil ||
 		len(a.Findings) != 1 || a.Findings[0].Kind != FindingNoData || a.Findings[0].Text != StatusText(Evaluation{}) {
 		t.Errorf("%+v", a)
 	}

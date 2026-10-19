@@ -3,6 +3,7 @@ package insights
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"assistant-backend/internal/format"
 )
@@ -151,9 +152,20 @@ func TestExpensesFixedPhrasesAreTemplateOnlyAndExact(t *testing.T) {
 		{expensesNoBasePhrase(), "Сравнить не с чем: расходов за прошлый период в данных нет.", FindingExpensesNoBase},
 		{expensesOtherSharePhrase("Прочее", "23%"), "На статью «Прочее» приходится 23% расходов периода.", FindingExpensesOtherShare},
 		{expensesStablePhrase(), "Месяц ещё не закончен: расходы пока не превышают прошлый месяц более чем на 15% — ни в целом, ни по статьям. О снижении по неполному месяцу судить рано.", FindingExpensesStable},
+		// Фразы о первом дне данных (data_from): замера нет, по замыслу только шаблон.
+		{expensesDataUnknownPhrase(), "Неизвестно, с какого дня есть данные, поэтому оценить расходы за период нельзя.", FindingKind(kindDataUnknown)},
+		{expensesNoDataYetPhrase(dfDate(2026, time.September, 10)), withNbsp("Данных за этот период ещё не было: они начинаются с 10~сентября~2026~года."), FindingKind(kindNoDataYet)},
+		{expensesDataFromPhrase(dfDate(2026, time.September, 10)), withNbsp("Данные начинаются с 10~сентября~2026~года, поэтому расходы за этот период неполные, а сравнить их с прошлым периодом нельзя."), FindingKind(kindDataFrom)},
+		{expensesBaseIncompletePhrase(dfDate(2026, time.July, 2)), withNbsp("Сравнить нельзя: данные за прошлый период начинаются с 2~июля~2026~года."), FindingKind(kindBaseIncomplete)},
+		{expensesBaseBeforeDataPhrase(dfDate(2026, time.August, 1)), withNbsp("Сравнить не с чем: данных за прошлый период ещё не было, они начинаются с 1~августа~2026~года."), FindingKind(kindBaseBefore)},
 	}
 	for _, c := range cases {
-		if got := askNorm(c.p.Text()); got != c.want {
+		// Строки с датой сравниваются как есть (с неразрывными пробелами), остальные после askNorm, как раньше.
+		got := c.p.Text()
+		if !strings.Contains(c.want, "\u00a0") {
+			got = askNorm(got)
+		}
+		if got != c.want {
 			t.Errorf("%s: %q, ожидалось %q", c.kind, got, c.want)
 		}
 		if !c.p.TemplateOnly || c.p.Meaning.Finding != c.kind {

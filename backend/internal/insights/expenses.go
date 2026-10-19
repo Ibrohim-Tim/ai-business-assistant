@@ -31,9 +31,13 @@ var otherCategoryNames = map[string]bool{"прочее": true, "прочие р�
 // errExpensesOutOfSync — as_of отчётов разошёлся и после повтора.
 var errExpensesOutOfSync = errors.New("insights: отчёты о расходах считались на разные даты as_of")
 
+// errExpensesPreviousIncomplete — отчёт за полный предыдущий месяц (база неполного месяца) пришёл без периода
+// или без итога: базы нет, и подменять её нельзя ни срезом из comparison, ни нулём.
+var errExpensesPreviousIncomplete = errors.New("insights: отчёт о расходах за полный прошлый месяц без периода или итога")
+
 // fetchExpenses берёт отчёт за период и, для неполного месяца, полный предыдущий месяц (с ним
-// сравнивается неполный). Если as_of разошёлся (синхронизация записала новый день посередине),
-// сбор повторяется один раз.
+// сравнивается неполный). Если as_of или data_from разошлись (синхронизация записала новый день или
+// более ранний снимок посередине), сбор повторяется один раз.
 func fetchExpenses(ctx context.Context, src Reports, clientID uuid.UUID, period string) (cur reports.ExpensesReport, prev *reports.ExpensesReport, err error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		if cur, err = src.Expenses(ctx, clientID, period); err != nil {
@@ -46,11 +50,19 @@ func fetchExpenses(ctx context.Context, src Reports, clientID uuid.UUID, period 
 		if err != nil {
 			return cur, nil, err
 		}
-		if p.AsOf != nil && cur.AsOf.Time().Equal(p.AsOf.Time()) {
+		if p.AsOf != nil && cur.AsOf.Time().Equal(p.AsOf.Time()) && sameDataFrom(cur.DataFrom, p.DataFrom) {
 			return cur, &p, nil
 		}
 	}
 	return cur, nil, errExpensesOutOfSync
+}
+
+// sameDataFrom: первый день данных у двух отчётов одинаков (оба неизвестны или совпадают по дате).
+func sameDataFrom(a, b *reports.Date) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Time().Equal(b.Time())
 }
 
 // askExpenses — ответ /ask по расходам за период: итог к прошлому периоду, статьи с изменением
@@ -70,9 +82,18 @@ func (n *Narrator) askExpenses(ctx context.Context, src Reports, clientID uuid.U
 	if cur.Period == nil || cur.Comparison == nil || cur.TotalKopecks == nil {
 		return Answer{}, errors.New("insights: отчёт о расходах без периода, итога или сравнения при известном as_of")
 	}
+	// База неполного месяца — весь предыдущий месяц из второго отчёта; без его периода или итога базы нет.
+	if cur.Period.Partial && (prev == nil || prev.Period == nil || prev.TotalKopecks == nil) {
+		return Answer{}, errExpensesPreviousIncomplete
+	}
 	answer.Status, answer.AsOf = AnswerOK, cur.AsOf
 
-	findings := expensesFindings(cur, prev)
+	// Сначала правда о данных: если период или база сравнения начались раньше первого дня данных,
+	// вердикта по суммам нет, и пояснений о сравнении тоже.
+	findings, dataGap := expensesDataFindings(cur, prev)
+	if !dataGap {
+		findings = expensesFindings(cur, prev)
+	}
 	if len(findings) == 0 {
 		return Answer{}, errors.New("insights: расходы без единой находки (недостижимо: вердикт или stable всегда есть)")
 	}
@@ -80,7 +101,9 @@ func (n *Narrator) askExpenses(ctx context.Context, src Reports, clientID uuid.U
 		findings = findings[:maxFindings]
 	}
 
-	answer.Notes = append(answer.Notes, periodNote(*cur.Period, cur.Comparison.Period), expensesSeasonNote)
+	if !dataGap {
+		answer.Notes = append(answer.Notes, periodNote(*cur.Period, cur.Comparison.Period), expensesSeasonNote)
+	}
 	for _, f := range findings {
 		if f.trunc {
 			answer.Notes = append(answer.Notes, fmt.Sprintf("Название статьи сокращено до %d знаков.", categoryNameRunes))
@@ -89,6 +112,46 @@ func (n *Narrator) askExpenses(ctx context.Context, src Reports, clientID uuid.U
 	}
 	n.fillFindings(ctx, &answer, findings, modelDeadline)
 	return answer, nil
+}
+
+// expensesDataFindings — ответ, если данных за период или за базу сравнения не хватает; ok == false,
+// когда хватает и нужен обычный вердикт. Приоритет: (1) начало данных неизвестно; (2) весь период раньше
+// данных; (3) период начинается раньше данных; (4) база покрыта частично; (5) вся база раньше данных.
+// В (1)–(3) сумм нет: итог за такой период неполон или его нет. В (4)–(5) период покрыт целиком, его итог
+// правдив и идёт первой находкой (при нулевых расходах — «расходов нет»), затем фраза о базе, затем «Прочее».
+// База неполного месяца — весь предыдущий месяц из второго отчёта, а не срез из comparison.
+func expensesDataFindings(cur reports.ExpensesReport, prev *reports.ExpensesReport) (findings []finding, ok bool) {
+	if cur.DataFrom == nil {
+		return []finding{{kind: FindingExpensesDataUnknown, phrase: expensesDataUnknownPhrase()}}, true
+	}
+	dataFrom := cur.DataFrom.Time()
+	switch periodCoverage(*cur.Period, cur.DataFrom) {
+	case coverageNone:
+		return []finding{{kind: FindingExpensesNoDataYet, phrase: expensesNoDataYetPhrase(dataFrom)}}, true
+	case coveragePartial:
+		return []finding{{kind: FindingExpensesDataFrom, phrase: expensesDataFromPhrase(dataFrom)}}, true
+	}
+
+	base := cur.Comparison.Period
+	if cur.Period.Partial {
+		base = *prev.Period // askExpenses уже проверил: для неполного месяца prev и его Period есть
+	}
+	var baseFinding finding
+	switch periodCoverage(base, cur.DataFrom) {
+	case coveragePartial:
+		baseFinding = finding{kind: FindingExpensesBaseIncomplete, phrase: expensesBaseIncompletePhrase(dataFrom)}
+	case coverageNone:
+		baseFinding = finding{kind: FindingExpensesBaseBeforeData, phrase: expensesBaseBeforeDataPhrase(dataFrom)}
+	default:
+		return nil, false
+	}
+
+	total := *cur.TotalKopecks
+	totalFinding := finding{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)}
+	if total == 0 {
+		totalFinding = finding{kind: FindingExpensesNone, phrase: expensesNonePhrase(cur.Period.Partial)}
+	}
+	return append([]finding{totalFinding, baseFinding}, otherShareFinding(cur, total)...), true
 }
 
 // expensesFindings: приоритет none / no_base / итог, затем статьи (до двух по весу), затем
@@ -113,7 +176,10 @@ func expensesFindings(cur reports.ExpensesReport, prev *reports.ExpensesReport) 
 	case total == 0:
 		return []finding{{kind: FindingExpensesNoneBase, phrase: expensesNoneWithBasePhrase(base)}}
 	case base == 0:
-		out := []finding{{kind: FindingExpensesNoBase, phrase: expensesNoBasePhrase()}}
+		out := []finding{
+			{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)},
+			{kind: FindingExpensesNoBase, phrase: expensesNoBasePhrase()},
+		}
 		return append(out, otherShareFinding(cur, total)...)
 	}
 
@@ -177,6 +243,10 @@ func abs(v int) int {
 
 // otherShareFinding — «Прочее» занимает не меньше expensesOtherShareBps расходов периода, и это
 // не единственная статья с расходами. Берётся самая крупная из статей с таким названием.
+//
+// Доля считается от итога, поэтому итог должен быть положительным: суммы расходов в БД могут быть
+// отрицательными (возвраты, ограничения на колонке нет), и итог периода бывает нулевым (деление на
+// ноль) или отрицательным (доля теряет смысл). При итоге не больше нуля находка «Прочее» не строится.
 func otherShareFinding(cur reports.ExpensesReport, total int64) []finding {
 	positive := 0
 	var other *reports.ExpenseCategory
@@ -190,7 +260,7 @@ func otherShareFinding(cur reports.ExpensesReport, total int64) []finding {
 			other = c
 		}
 	}
-	if other == nil || positive < 2 || other.AmountKopecks*10_000 < expensesOtherShareBps*total {
+	if total <= 0 || other == nil || positive < 2 || other.AmountKopecks*10_000 < expensesOtherShareBps*total {
 		return nil
 	}
 	name, trunc := cleanCategoryName(other.Category)
@@ -304,6 +374,41 @@ func expensesNoBasePhrase() Phrase {
 func expensesOtherSharePhrase(name, share string) Phrase {
 	return fixedExpensesPhrase(FindingExpensesOtherShare, "На статью {category} приходится {share} расходов периода.",
 		map[string]string{"{category}": "«" + name + "»", "{share}": share})
+}
+
+// expensesTotalPhrase — итог периода без сравнения: в ответах, где сравнить не с чем, но период
+// покрыт данными целиком и сумма правдива. Период называется явно: «за август», «за 1–29 сентября».
+func expensesTotalPhrase(period reports.PeriodView, total int64) Phrase {
+	return fixedExpensesPhrase(FindingExpensesTotal, "Расходы за {period} \u2014 {amount}.",
+		map[string]string{"{period}": periodLabel(period), "{amount}": format.RublesShort(total)})
+}
+
+// Фразы о первом дне данных. Замера нет: только шаблон, дата подставляется кодом (format.LongDate).
+func expensesDataUnknownPhrase() Phrase {
+	return fixedExpensesPhrase(FindingExpensesDataUnknown,
+		"Неизвестно, с какого дня есть данные, поэтому оценить расходы за период нельзя.", map[string]string{})
+}
+
+func expensesNoDataYetPhrase(dataFrom time.Time) Phrase {
+	return fixedExpensesPhrase(FindingExpensesNoDataYet, "Данных за этот период ещё не было: они начинаются с {date}.",
+		map[string]string{"{date}": format.LongDate(dataFrom)})
+}
+
+func expensesDataFromPhrase(dataFrom time.Time) Phrase {
+	return fixedExpensesPhrase(FindingExpensesDataFrom,
+		"Данные начинаются с {date}, поэтому расходы за этот период неполные, а сравнить их с прошлым периодом нельзя.",
+		map[string]string{"{date}": format.LongDate(dataFrom)})
+}
+
+func expensesBaseIncompletePhrase(dataFrom time.Time) Phrase {
+	return fixedExpensesPhrase(FindingExpensesBaseIncomplete, "Сравнить нельзя: данные за прошлый период начинаются с {date}.",
+		map[string]string{"{date}": format.LongDate(dataFrom)})
+}
+
+func expensesBaseBeforeDataPhrase(dataFrom time.Time) Phrase {
+	return fixedExpensesPhrase(FindingExpensesBaseBeforeData,
+		"Сравнить не с чем: данных за прошлый период ещё не было, они начинаются с {date}.",
+		map[string]string{"{date}": format.LongDate(dataFrom)})
 }
 
 func expensesStablePhrase() Phrase {

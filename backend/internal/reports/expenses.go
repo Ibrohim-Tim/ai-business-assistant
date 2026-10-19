@@ -42,6 +42,8 @@ type ExpensesReport struct {
 	TotalKopecks *int64              `json:"total_kopecks"`
 	Categories   []ExpenseCategory   `json:"categories"`
 	Comparison   *ExpensesComparison `json:"comparison"`
+	// DataFrom — первый день данных клиента (дата первого снимка остатка); null, пока снимков нет.
+	DataFrom *Date `json:"data_from"`
 }
 
 // Expenses считает отчёт «расходы по категориям». period: "" и "this_month",
@@ -51,14 +53,22 @@ type ExpensesReport struct {
 // остаётся в списке с нулевой суммой. Сортировка: сумма периода по убыванию,
 // затем предыдущего, затем имя.
 //
-// Суммы обоих периодов считает один запрос с условными SUM(CASE WHEN ...),
-// поэтому они берутся из одного согласованного среза.
+// Весь отчёт — as_of, первый день данных, суммы обоих периодов — считается в одной read-only
+// транзакции REPEATABLE READ (readSnapshot), то есть из одного снимка БД. Суммы обоих периодов
+// считает один запрос с условными SUM(CASE WHEN ...).
 func (s *Service) Expenses(ctx context.Context, clientID uuid.UUID, rawPeriod string) (ExpensesReport, error) {
-	report := ExpensesReport{Categories: []ExpenseCategory{}}
-
 	if err := CheckPeriodSyntax(rawPeriod); err != nil {
 		return ExpensesReport{}, err
 	}
+	return readSnapshot(ctx, s, func(tx *Service) (ExpensesReport, error) {
+		return tx.expenses(ctx, clientID, rawPeriod)
+	})
+}
+
+// expenses — тело отчёта; s.DB здесь уже транзакция со снимком БД.
+func (s *Service) expenses(ctx context.Context, clientID uuid.UUID, rawPeriod string) (ExpensesReport, error) {
+	report := ExpensesReport{Categories: []ExpenseCategory{}}
+
 	asOf, hasAsOf, err := s.AsOf(ctx, clientID)
 	if err != nil {
 		return ExpensesReport{}, err
@@ -72,6 +82,11 @@ func (s *Service) Expenses(ctx context.Context, clientID uuid.UUID, rawPeriod st
 		return ExpensesReport{}, err
 	}
 	previous := period.Previous()
+
+	dataFrom, hasDataFrom, err := s.DataFrom(ctx, clientID)
+	if err != nil {
+		return ExpensesReport{}, err
+	}
 
 	// Условия дат — одним параметром типа time.Time, тип date выводится из
 	// сравнения с колонкой. Окно WHERE покрывает оба периода, а суммы
@@ -129,6 +144,9 @@ func (s *Service) Expenses(ctx context.Context, clientID uuid.UUID, rawPeriod st
 	report.AsOf = datePtr(asOf)
 	report.Period = &view
 	report.TotalKopecks = &total
+	if hasDataFrom {
+		report.DataFrom = datePtr(dataFrom)
+	}
 	report.Comparison = &ExpensesComparison{
 		Period:        previous.View(),
 		TotalKopecks:  previousTotal,

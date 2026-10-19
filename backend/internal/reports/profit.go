@@ -2,12 +2,10 @@ package reports
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 // profitSeriesMonths — длина ряда для графика (ТЗ: «за последние месяцы»):
@@ -62,6 +60,8 @@ type ProfitReport struct {
 	// экстраполяции нет. Вердикта о тренде отчёт не выносит: правила («падает
 	// N периодов подряд») — забота инсайтов и считаются по завершённым месяцам.
 	Months []ProfitMonth `json:"months"`
+	// DataFrom — первый день данных клиента (дата первого снимка остатка); null, пока снимков нет.
+	DataFrom *Date `json:"data_from"`
 }
 
 // Profit считает отчёт «прибыль». period как в Expenses: "" и "this_month",
@@ -76,16 +76,9 @@ func (s *Service) Profit(ctx context.Context, clientID uuid.UUID, rawPeriod stri
 		return ProfitReport{}, err
 	}
 
-	var report ProfitReport
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		report, err = (&Service{DB: tx}).profit(ctx, clientID, rawPeriod)
-		return err
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return ProfitReport{}, err
-	}
-	return report, nil
+	return readSnapshot(ctx, s, func(tx *Service) (ProfitReport, error) {
+		return tx.profit(ctx, clientID, rawPeriod)
+	})
 }
 
 // profit — тело отчёта; s.DB здесь уже транзакция со снимком БД.
@@ -110,21 +103,16 @@ func (s *Service) profit(ctx context.Context, clientID uuid.UUID, rawPeriod stri
 		return ProfitReport{}, err
 	}
 
-	// Первый снимок есть: as_of — максимум дат тех же снимков, видимых этой
-	// транзакции. Если бы Valid был false, month-проверка ниже просто не
-	// отсекала бы ни одного месяца.
-	var firstSnapshot sql.NullTime
-	err = s.DB.WithContext(ctx).
-		Table("balance_snapshots").
-		Where("client_id = ?", clientID).
-		Select("MIN(date)").
-		Scan(&firstSnapshot).Error
+	// Первый день данных: as_of выше — максимум дат тех же снимков, видимых этой
+	// транзакции, значит хотя бы один снимок есть. Если бы ok был false, month-проверка
+	// ниже просто не отсекала бы ни одного месяца.
+	dataFrom, hasDataFrom, err := s.DataFrom(ctx, clientID)
 	if err != nil {
 		return ProfitReport{}, err
 	}
 
 	months, err := s.profitMonths(ctx, clientID,
-		MonthsEndingAt(period, asOf, profitSeriesMonths), day(firstSnapshot.Time))
+		MonthsEndingAt(period, asOf, profitSeriesMonths), dataFrom)
 	if err != nil {
 		return ProfitReport{}, err
 	}
@@ -150,6 +138,9 @@ func (s *Service) profit(ctx context.Context, clientID uuid.UUID, rawPeriod stri
 		ProfitChangeBps:     changeBps(profitChange, abs64(previousProfit)),
 	}
 	report.Months = months
+	if hasDataFrom {
+		report.DataFrom = datePtr(dataFrom)
+	}
 	return report, nil
 }
 

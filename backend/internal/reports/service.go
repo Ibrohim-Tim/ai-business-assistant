@@ -19,6 +19,23 @@ type Service struct {
 	DB *gorm.DB
 }
 
+// readSnapshot выполняет fn в read-only транзакции REPEATABLE READ: все запросы fn (as_of, первый день
+// данных, суммы) видят один снимок БД, даже если синхронизация запишет данные посередине. fn получает
+// Service, привязанный к транзакции.
+func readSnapshot[T any](ctx context.Context, s *Service, fn func(*Service) (T, error)) (T, error) {
+	var out T
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		out, err = fn(&Service{DB: tx})
+		return err
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return out, nil
+}
+
 // AsOf — «сегодня» отчётов: дата последнего снимка остатка клиента.
 // ok == false, если снимков ещё нет (синхронизация не прошла).
 //
@@ -41,6 +58,25 @@ func (s *Service) AsOf(ctx context.Context, clientID uuid.UUID) (asOf time.Time,
 		return time.Time{}, false, nil
 	}
 	return day(latest.Time), true, nil
+}
+
+// DataFrom — первый день данных клиента: дата самого раннего снимка остатка. Раньше этой даты данных
+// нет, поэтому сумма за период, начавшийся раньше, неполна, а сравнение с ним ничего не доказывает.
+// Операции (доходы, расходы) с более ранней датой её не сдвигают. ok == false, если снимков ещё нет.
+func (s *Service) DataFrom(ctx context.Context, clientID uuid.UUID) (dataFrom time.Time, ok bool, err error) {
+	var earliest sql.NullTime
+	err = s.DB.WithContext(ctx).
+		Model(&models.BalanceSnapshot{}).
+		Where("client_id = ?", clientID).
+		Select("MIN(date)").
+		Scan(&earliest).Error
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if !earliest.Valid {
+		return time.Time{}, false, nil
+	}
+	return day(earliest.Time), true, nil
 }
 
 // Date — календарная дата без времени; в JSON "2006-01-02", а не RFC3339.

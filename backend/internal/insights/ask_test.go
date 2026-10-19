@@ -199,7 +199,7 @@ func TestAskNoData(t *testing.T) {
 	f.expenses = map[string]reports.ExpensesReport{"": {}}
 	for _, r := range []AskReport{ReportBalance, ReportReceivables} {
 		a := askRun(t, f, r, nil)
-		if a.Status != AnswerNoData || a.AsOf != nil || len(a.Notes) != 0 ||
+		if a.Status != AnswerNoData || a.AsOf != nil || a.Source != SourceTemplate || len(a.Notes) != 0 ||
 			len(a.Findings) != 1 || a.Findings[0].Kind != FindingNoData || a.Findings[0].Text != "Данных пока нет: синхронизация ещё не прошла." {
 			t.Errorf("%s: %+v", r, a)
 		}

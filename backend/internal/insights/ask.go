@@ -82,8 +82,15 @@ const (
 	FindingExpensesNoneBase   FindingKind = "expenses_none_with_base"
 	FindingExpensesNoBase     FindingKind = "expenses_no_base"
 	FindingExpensesStable     FindingKind = "expenses_stable"
-	FindingNone               FindingKind = "none"
-	FindingNoData             FindingKind = "no_data"
+	// Первый день данных (data_from): итог периода без сравнения и пять причин, по которым вердикта нет.
+	FindingExpensesTotal          FindingKind = "expenses_total"
+	FindingExpensesDataUnknown    FindingKind = "expenses_data_unknown"
+	FindingExpensesNoDataYet      FindingKind = "expenses_no_data_yet"
+	FindingExpensesDataFrom       FindingKind = "expenses_data_from"
+	FindingExpensesBaseIncomplete FindingKind = "expenses_base_incomplete"
+	FindingExpensesBaseBeforeData FindingKind = "expenses_base_before_data"
+	FindingNone                   FindingKind = "none"
+	FindingNoData                 FindingKind = "no_data"
 )
 
 // AnswerStatus — итог ответа.

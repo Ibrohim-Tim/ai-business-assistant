@@ -44,3 +44,10 @@ func MonthInstrumental(m time.Month) string { return monthsInstrumental[monthInd
 func DayMonth(t time.Time) string {
 	return strconv.Itoa(t.Day()) + nbsp + monthsGenitive[monthIndex(t.Month())]
 }
+
+// LongDate — дата с годом: «10 сентября 2026 года» (день, месяц в родительном падеже, год, слово «года»),
+// между частями неразрывные пробелы. День, месяц и год берутся из самого значения, без пересчёта в UTC:
+// «10 сентября 01:00» по Москве остаётся 10-м.
+func LongDate(t time.Time) string {
+	return strconv.Itoa(t.Day()) + nbsp + monthsGenitive[monthIndex(t.Month())] + nbsp + strconv.Itoa(t.Year()) + nbsp + "года"
+}
