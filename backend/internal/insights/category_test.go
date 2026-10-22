@@ -26,8 +26,10 @@ func expReport(key string, partial bool, prevKey string, cats ...reports.Expense
 		prevTotal += c.PreviousAmountKopecks
 	}
 	asOf := testAsOf
+	dataFrom := exDataFrom // первый день данных намного раньше любого периода: покрытие полное
 	return reports.ExpensesReport{
 		AsOf:         &asOf,
+		DataFrom:     &dataFrom,
 		Period:       &reports.PeriodView{Key: key, Partial: partial},
 		TotalKopecks: &total,
 		Categories:   cats,

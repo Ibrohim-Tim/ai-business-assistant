@@ -29,7 +29,8 @@ func pmNull(key string) reports.ProfitMonth { return reports.ProfitMonth{Key: ke
 
 func profitReport(months ...reports.ProfitMonth) reports.ProfitReport {
 	asOf := testAsOf
-	return reports.ProfitReport{AsOf: &asOf, Months: months}
+	dataFrom := exDataFrom // первый день данных намного раньше любого месяца ряда: покрытие полное
+	return reports.ProfitReport{AsOf: &asOf, DataFrom: &dataFrom, Months: months}
 }
 
 // series — шесть завершённых месяцев 2026-03…2026-08 с заданной прибылью.

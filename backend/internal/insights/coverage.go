@@ -1,6 +1,10 @@
 package insights
 
-import "assistant-backend/internal/reports"
+import (
+	"time"
+
+	"assistant-backend/internal/reports"
+)
 
 // coverage — насколько период покрыт данными клиента. Данные есть с data_from (дата первого снимка
 // остатка); раньше этой даты сумм нет, а не «нулевые суммы».
@@ -31,4 +35,15 @@ func periodCoverage(period reports.PeriodView, dataFrom *reports.Date) coverage 
 		return coverageFull
 	}
 	return coveragePartial
+}
+
+// monthCoverage — покрытие календарного месяца «YYYY-MM» (с 1-го по последнее число) данными клиента. Считается по
+// ключу, а не по датам отчёта: база сравнения, месяц год назад и звено серии прибыли всегда целые календарные
+// месяцы. Месяц, в котором data_from не первого числа, неполон: coveragePartial. Нечитаемый ключ — coverageUnknown.
+func monthCoverage(key string, dataFrom *reports.Date) coverage {
+	t, err := time.Parse("2006-01", key)
+	if err != nil {
+		return coverageUnknown
+	}
+	return periodCoverage(reports.PeriodView{From: reports.Date(t), To: reports.Date(t.AddDate(0, 1, -1))}, dataFrom)
 }

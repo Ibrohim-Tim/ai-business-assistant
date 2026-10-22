@@ -152,6 +152,9 @@ func TestExpensesFixedPhrasesAreTemplateOnlyAndExact(t *testing.T) {
 		{expensesNoBasePhrase(), "Сравнить не с чем: расходов за прошлый период в данных нет.", FindingExpensesNoBase},
 		{expensesOtherSharePhrase("Прочее", "23%"), "На статью «Прочее» приходится 23% расходов периода.", FindingExpensesOtherShare},
 		{expensesStablePhrase(), "Месяц ещё не закончен: расходы пока не превышают прошлый месяц более чем на 15% — ни в целом, ни по статьям. О снижении по неполному месяцу судить рано.", FindingExpensesStable},
+		// Сравнение, которого не было, и несравнимые итоги: только шаблон, без замера (решение по замыслу).
+		{expensesNotComparablePhrase(), "Сравнить расходы с прошлым периодом нельзя: итог периода или прошлого периода не положителен.", FindingExpensesNotComparable},
+		{expensesCategoriesUnassessedPhrase(), "По статьям расходов сравнение не проводилось.", FindingExpensesCategoriesUnassessed},
 		// Фразы о первом дне данных (data_from): замера нет, по замыслу только шаблон.
 		{expensesDataUnknownPhrase(), "Неизвестно, с какого дня есть данные, поэтому оценить расходы за период нельзя.", FindingKind(kindDataUnknown)},
 		{expensesNoDataYetPhrase(dfDate(2026, time.September, 10)), withNbsp("Данных за этот период ещё не было: они начинаются с 10~сентября~2026~года."), FindingKind(kindNoDataYet)},

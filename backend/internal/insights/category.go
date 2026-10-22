@@ -92,27 +92,38 @@ func classify(cur, base int64) (categoryChange, bool) {
 // yearAgo — отчёт за тот же месяц годом раньше (необязательный). Изменение не
 // флагуется, если в тот же месяц годом раньше та же категория изменилась в ту
 // же сторону на уровне флага: это сезонность, а не событие. Нет отчёта, или в
-// нём нет данных за предыдущий месяц, или категории в нём нет — подавления нет
-// и флаг остаётся (изменение фактическое; отсутствие истории не повод
-// молчать).
+// нём нет данных за предыдущий месяц, или месяц год назад либо месяц перед ним
+// не покрыты данными целиком (periodCoverage != full), или data_from отчёта не равен
+// data_from cur (nil тоже отличие), или сумма любой его статьи (в месяце или в базе
+// его изменения) отрицательна, или категории в нём нет — подавления нет и флаг
+// остаётся (изменение фактическое; отсутствие истории не повод молчать).
 //
-// Не оценивается (Evaluated == false), когда as_of неизвестен, нет расходов в
-// базе сравнения (раньше первого снимка остатка нельзя отличить «ничего не
-// тратили» от «данных ещё не было», и каждая категория выглядела бы новой),
-// у завершённого месяца нет расходов вовсе, или для неполного месяца нет
-// prevMonth.
+// Не оценивается (Evaluated == false), когда:
+//   - as_of или data_from неизвестны;
+//   - база сравнения (предыдущий месяц) не лежит целиком не раньше data_from
+//     (periodCoverage != full): раньше первого снимка остатка нельзя отличить
+//     «ничего не тратили» от «данных ещё не было», а неполный месяц в роли
+//     базы выдал бы ложный рост и «новые» статьи;
+//   - data_from у prevMonth не равен data_from у cur (отчёты собраны на разных срезах);
+//   - сумма базы не положительна, у завершённого месяца сумма периода не
+//     положительна, или для неполного месяца нет prevMonth;
+//   - сумма любой статьи в базе или в периоде отрицательна (возврат): сравнить
+//     процент и сказать «скачок» нельзя, и правило не оценивается целиком, а не
+//     пропускает статью (иначе «всё стабильно» говорило бы и о нерассмотренной
+//     статье). Возвраты пересмотрим на этапе синхронизации.
 //
 // Порога существенности нет (как у profit_decline): приоритет внутри карточки
 // расставляет Weight — модуль изменения в копейках. Несоответствие ключей
 // prevMonth или yearAgo периоду cur — ошибка программирования: паника.
 func CategoryChange(cur reports.ExpensesReport, prevMonth, yearAgo *reports.ExpensesReport) Result {
-	if cur.AsOf == nil || cur.Period == nil || cur.Comparison == nil {
+	if cur.AsOf == nil || cur.Period == nil || cur.Comparison == nil || cur.DataFrom == nil {
 		return Result{}
 	}
 	partial := cur.Period.Partial
 
 	// base — суммы базы сравнения по категориям.
 	base := make(map[string]int64, len(cur.Categories))
+	var baseKey string // месяц базы сравнения: предыдущий календарный месяц, целый
 	if partial {
 		if prevMonth == nil || prevMonth.AsOf == nil || prevMonth.Period == nil {
 			return Result{}
@@ -121,18 +132,36 @@ func CategoryChange(cur reports.ExpensesReport, prevMonth, yearAgo *reports.Expe
 			panic(fmt.Sprintf("insights: prevMonth %q (partial=%v) не полный месяц %q, предшествующий периоду %q",
 				prevMonth.Period.Key, prevMonth.Period.Partial, cur.Comparison.Period.Key, cur.Period.Key))
 		}
-		if prevMonth.TotalKopecks == nil || *prevMonth.TotalKopecks == 0 {
+		if !sameDataFrom(prevMonth.DataFrom, cur.DataFrom) {
+			return Result{} // отчёты собраны на разных срезах: база не согласована с периодом
+		}
+		if prevMonth.TotalKopecks == nil || *prevMonth.TotalKopecks <= 0 {
 			return Result{}
 		}
+		baseKey = prevMonth.Period.Key
 		for _, c := range prevMonth.Categories {
 			base[c.Category] = c.AmountKopecks
 		}
 	} else {
-		if cur.Comparison.TotalKopecks == 0 || cur.TotalKopecks == nil || *cur.TotalKopecks == 0 {
+		if cur.Comparison.TotalKopecks <= 0 || cur.TotalKopecks == nil || *cur.TotalKopecks <= 0 {
 			return Result{}
 		}
+		baseKey = cur.Comparison.Period.Key
 		for _, c := range cur.Categories {
 			base[c.Category] = c.PreviousAmountKopecks
+		}
+	}
+	if monthCoverage(baseKey, cur.DataFrom) != coverageFull {
+		return Result{}
+	}
+	for _, v := range base {
+		if v < 0 {
+			return Result{}
+		}
+	}
+	for _, c := range cur.Categories {
+		if c.AmountKopecks < 0 {
+			return Result{}
 		}
 	}
 
@@ -178,17 +207,30 @@ func yearAgoChanges(cur reports.ExpensesReport, yearAgo *reports.ExpensesReport)
 	if yearAgo == nil {
 		return nil
 	}
+	if yearAgo.Period == nil {
+		return nil // периода нет: отчёт считается отсутствующим
+	}
 	want, _ := sameMonthLastYear(cur.Period.Key)
-	if yearAgo.Period == nil || yearAgo.Period.Key != want || yearAgo.Period.Partial {
-		got := "<nil>"
-		if yearAgo.Period != nil {
-			got = yearAgo.Period.Key
-		}
+	if yearAgo.Period.Key != want || yearAgo.Period.Partial {
 		panic(fmt.Sprintf("insights: yearAgo %q не завершённый месяц %q (тот же месяц годом раньше периода %q)",
-			got, want, cur.Period.Key))
+			yearAgo.Period.Key, want, cur.Period.Key))
 	}
 	if yearAgo.AsOf == nil || yearAgo.Comparison == nil || yearAgo.Comparison.TotalKopecks == 0 {
 		return nil // до первого снимка остатка история неизвестна, а не «пустая»
+	}
+	if !sameDataFrom(yearAgo.DataFrom, cur.DataFrom) {
+		return nil // другой срез данных: отчёт считается отсутствующим
+	}
+	// Прошлый год учитывается, только если и месяц год назад, и месяц перед ним (база его изменения) целиком не
+	// раньше data_from; иначе отчёт считается отсутствующим и подавления нет.
+	if monthCoverage(yearAgo.Period.Key, cur.DataFrom) != coverageFull ||
+		monthCoverage(yearAgo.Comparison.Period.Key, cur.DataFrom) != coverageFull {
+		return nil
+	}
+	for _, c := range yearAgo.Categories {
+		if c.AmountKopecks < 0 || c.PreviousAmountKopecks < 0 {
+			return nil // возврат: процент прошлого года не имеет смысла, отчёт считается отсутствующим
+		}
 	}
 	out := map[string]int{}
 	for _, c := range yearAgo.Categories {

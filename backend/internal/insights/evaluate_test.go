@@ -149,7 +149,7 @@ func evHealthy(asOf reports.Date) *evFake {
 		receivables: reports.ReceivablesReport{AsOf: a()},
 		payables:    reports.PayablesReport{AsOf: a()},
 		deadlines:   reports.DeadlinesReport{AsOf: a()},
-		profit:      map[string]reports.ProfitReport{"": {AsOf: a(), Months: append(months, partial)}},
+		profit:      map[string]reports.ProfitReport{"": {AsOf: a(), DataFrom: &evDataFrom, Months: append(months, partial)}},
 		expenses: map[string]reports.ExpensesReport{
 			"":      evExpenses(asOf, cur, true, prev, stable),
 			prev:    evExpenses(asOf, prev, false, evMonthKey(asOf, -2), stable),
@@ -167,6 +167,9 @@ func evHealthy(asOf reports.Date) *evFake {
 	}
 	return f
 }
+
+// evDataFrom — первый день данных здорового клиента: намного раньше любого периода, покрытие полное.
+var evDataFrom = exDataFrom
 
 var (
 	evD15 = srDate(2026, time.September, 15) // вне окна сезонного правила

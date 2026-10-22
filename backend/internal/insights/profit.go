@@ -33,12 +33,18 @@ func (ProfitDeclineFacts) isFacts() {}
 // Серия считается с конца ряда: если последний завершённый месяц вырос, флага
 // нет, как бы ни падали прибыли раньше.
 //
+// Месяц с неизвестной или неполной прибылью обрывает серию: известной считается
+// прибыль только за месяц, целиком лежащий не раньше data_from (monthCoverage ==
+// full). Месяц, в котором data_from не первого числа, неполон: его сумма
+// собрана не за весь месяц, и сравнивать её с полными нельзя. Без data_from
+// правило не оценивается.
+//
 // Меньше N+1 завершённых месяцев подряд с известной прибылью (или as_of
 // неизвестен) — правило не оценивается (Evaluated == false): ни «падает», ни
 // «не падает» не утверждается. Порога существенности нет, как в ТЗ: любое
 // строгое снижение N раз подряд — флаг.
 func ProfitDecline(r reports.ProfitReport) Result {
-	if r.AsOf == nil {
+	if r.AsOf == nil || r.DataFrom == nil {
 		return Result{}
 	}
 
@@ -50,7 +56,7 @@ func ProfitDecline(r reports.ProfitReport) Result {
 		if m.Partial {
 			continue
 		}
-		if m.ProfitKopecks == nil {
+		if m.ProfitKopecks == nil || monthCoverage(m.Key, r.DataFrom) != coverageFull {
 			break
 		}
 		if len(run) > 0 && !isNextMonth(m.Key, run[len(run)-1].Key) {

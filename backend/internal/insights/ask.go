@@ -82,6 +82,9 @@ const (
 	FindingExpensesNoneBase   FindingKind = "expenses_none_with_base"
 	FindingExpensesNoBase     FindingKind = "expenses_no_base"
 	FindingExpensesStable     FindingKind = "expenses_stable"
+	// Сравнения нет: итог периода или базы не положителен (возвраты), или статьи не сравнивались.
+	FindingExpensesNotComparable        FindingKind = "expenses_not_comparable"
+	FindingExpensesCategoriesUnassessed FindingKind = "expenses_categories_unassessed"
 	// Первый день данных (data_from): итог периода без сравнения и пять причин, по которым вердикта нет.
 	FindingExpensesTotal          FindingKind = "expenses_total"
 	FindingExpensesDataUnknown    FindingKind = "expenses_data_unknown"

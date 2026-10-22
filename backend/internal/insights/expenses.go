@@ -148,7 +148,10 @@ func expensesDataFindings(cur reports.ExpensesReport, prev *reports.ExpensesRepo
 
 	total := *cur.TotalKopecks
 	totalFinding := finding{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)}
-	if total == 0 {
+	switch {
+	case total < 0, total == 0 && hasNegative(cur.Categories, false):
+		totalFinding = finding{kind: FindingExpensesNotComparable, phrase: expensesNotComparablePhrase()}
+	case total == 0:
 		totalFinding = finding{kind: FindingExpensesNone, phrase: expensesNonePhrase(cur.Period.Partial)}
 	}
 	return append([]finding{totalFinding, baseFinding}, otherShareFinding(cur, total)...), true
@@ -168,13 +171,34 @@ func expensesFindings(cur reports.ExpensesReport, prev *reports.ExpensesReport) 
 		base = cur.Comparison.TotalKopecks
 	}
 
+	// Ноль из расхода и равного ему возврата («расходов нет», «расходов не было») неправда, как и отрицательный
+	// итог: такая сторона несравнима. Все статьи нулевые — прежние ответы.
+	baseCats := cur.Categories
+	if partial {
+		baseCats = nil // отчёта за прошлый месяц нет: набор статей базы пуст
+		if prev != nil {
+			baseCats = prev.Categories
+		}
+	}
+	periodNegative := hasNegative(cur.Categories, false)
+	baseNegative := hasNegative(baseCats, !partial)
+
+	notComparable := finding{kind: FindingExpensesNotComparable, phrase: expensesNotComparablePhrase()}
 	switch {
+	// Отрицательный итог (возврат больше расходов) расходом не называется; нулевой итог при отрицательной
+	// базе тоже несравним. Нулевой итог при неотрицательной базе без возвратов — прежние «расходов нет».
+	case total < 0, total == 0 && periodNegative, total == 0 && base < 0:
+		return []finding{notComparable}
 	case total == 0 && partial:
 		return []finding{{kind: FindingExpensesNone, phrase: expensesNonePhrase(true)}}
 	case total == 0 && base == 0:
 		return []finding{{kind: FindingExpensesNone, phrase: expensesNonePhrase(false)}}
 	case total == 0:
 		return []finding{{kind: FindingExpensesNoneBase, phrase: expensesNoneWithBasePhrase(base)}}
+	case base < 0, base == 0 && baseNegative:
+		// Итог периода правдив и идёт первым, процента к отрицательной или «нулевой из возвратов» базе нет.
+		out := []finding{{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)}, notComparable}
+		return append(out, otherShareFinding(cur, total)...)
 	case base == 0:
 		out := []finding{
 			{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)},
@@ -189,6 +213,16 @@ func expensesFindings(cur reports.ExpensesReport, prev *reports.ExpensesReport) 
 	}
 
 	res := runRule(RuleCategoryChange, func() Result { return CategoryChange(cur, prev, nil) })
+	if !res.Evaluated {
+		// Статьи не сравнивались (при положительных итогах и покрытых данных так бывает из-за статьи с
+		// отрицательной суммой): об этом сказано прямо, а «ни по статьям» не утверждается. Если итог
+		// периода сам вердикта не дал (неполный месяц без роста), он называется суммой.
+		if len(out) == 0 {
+			out = append(out, finding{kind: FindingExpensesTotal, phrase: expensesTotalPhrase(*cur.Period, total)})
+		}
+		out = append(out, finding{kind: FindingExpensesCategoriesUnassessed, phrase: expensesCategoriesUnassessedPhrase()})
+		return append(out, otherShareFinding(cur, total)...)
+	}
 	flags := append([]Flag(nil), res.Flags...)
 	sort.SliceStable(flags, func(i, j int) bool {
 		if flags[i].Weight != flags[j].Weight {
@@ -241,17 +275,37 @@ func abs(v int) int {
 	return v
 }
 
+// hasNegative: сумма хотя бы одной статьи отрицательна (возврат). previous — смотреть суммы прошлого периода
+// (PreviousAmountKopecks), а не сумму самого отчёта.
+func hasNegative(cats []reports.ExpenseCategory, previous bool) bool {
+	for _, c := range cats {
+		v := c.AmountKopecks
+		if previous {
+			v = c.PreviousAmountKopecks
+		}
+		if v < 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // otherShareFinding — «Прочее» занимает не меньше expensesOtherShareBps расходов периода, и это
 // не единственная статья с расходами. Берётся самая крупная из статей с таким названием.
 //
 // Доля считается от итога, поэтому итог должен быть положительным: суммы расходов в БД могут быть
 // отрицательными (возвраты, ограничения на колонке нет), и итог периода бывает нулевым (деление на
 // ноль) или отрицательным (доля теряет смысл). При итоге не больше нуля находка «Прочее» не строится.
+// Не строится она и при отрицательной сумме любой статьи: итог меньше суммы положительных статей, и доля
+// «Прочего» могла бы выйти за 100%.
 func otherShareFinding(cur reports.ExpensesReport, total int64) []finding {
 	positive := 0
 	var other *reports.ExpenseCategory
 	for i := range cur.Categories {
 		c := &cur.Categories[i]
+		if c.AmountKopecks < 0 {
+			return nil // возврат: доля от итога перестаёт быть долей (может выйти за 100%)
+		}
 		if c.AmountKopecks > 0 {
 			positive++
 		}
@@ -369,6 +423,18 @@ func expensesNoneWithBasePhrase(base int64) Phrase {
 
 func expensesNoBasePhrase() Phrase {
 	return fixedExpensesPhrase(FindingExpensesNoBase, "Сравнить не с чем: расходов за прошлый период в данных нет.", map[string]string{})
+}
+
+// expensesNotComparablePhrase — итог периода или базы не положителен (возврат больше расходов): процент и
+// «выросли/снизились» не имеют смысла. Только шаблон, без замера (решение по замыслу).
+func expensesNotComparablePhrase() Phrase {
+	return fixedExpensesPhrase(FindingExpensesNotComparable,
+		"Сравнить расходы с прошлым периодом нельзя: итог периода или прошлого периода не положителен.", map[string]string{})
+}
+
+// expensesCategoriesUnassessedPhrase — правило по статьям не оценивалось, поэтому «ни по статьям» сказать нельзя.
+func expensesCategoriesUnassessedPhrase() Phrase {
+	return fixedExpensesPhrase(FindingExpensesCategoriesUnassessed, "По статьям расходов сравнение не проводилось.", map[string]string{})
 }
 
 func expensesOtherSharePhrase(name, share string) Phrase {
