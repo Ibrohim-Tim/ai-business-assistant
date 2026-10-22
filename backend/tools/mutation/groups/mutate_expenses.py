@@ -65,7 +65,7 @@ x('P1 пустой неполный месяц считается целым', '
 x('P2 «нет расходов» требует только нулевой базы или итога', 'case total == 0 && base == 0:', 'case total == 0 || base == 0:')
 x('P3 нулевой итог с базой: нет отдельной находки', 'case total == 0:\n\t\treturn []finding{{kind: FindingExpensesNoneBase', 'case total < 0:\n\t\treturn []finding{{kind: FindingExpensesNoneBase')
 x('P4 нулевая база не отделена от сравнения', 'case base == 0:\n\t\tout := []finding{\n\t\t\t{kind: FindingExpensesTotal', 'case base < 0:\n\t\tout := []finding{\n\t\t\t{kind: FindingExpensesTotal')
-x('P5 нулевая база: «прочее» не показывается', '\t\treturn append(out, otherShareFinding(cur, total)...)\n\t}', '\t\treturn out\n\t}')
+x('P5 нулевая база: «прочее» не показывается', '{kind: FindingExpensesNoBase, phrase: expensesNoBasePhrase()},\n\t\t}\n\t\treturn append(out, otherShareFinding(cur, total)...)\n\t}', '{kind: FindingExpensesNoBase, phrase: expensesNoBasePhrase()},\n\t\t}\n\t\treturn out\n\t}')
 x('P6 база неполного месяца — из сравнения отчёта', 'case partial && prev != nil && prev.TotalKopecks != nil:', 'case false:')
 x('P7 база целого месяца — не из сравнения', 'case !partial:\n\t\tbase = cur.Comparison.TotalKopecks', 'case false:\n\t\tbase = cur.Comparison.TotalKopecks')
 x('P8 итог не строится', 'if f, ok := expensesTotalFinding(total, base, partial); ok {', 'if f, ok := expensesTotalFinding(total, base, partial); ok && false {')

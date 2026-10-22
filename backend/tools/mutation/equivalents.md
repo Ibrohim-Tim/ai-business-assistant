@@ -31,6 +31,31 @@
 - Пересмотр 2026-10-19: сортировка и `CategoryChange` не менялись, прогон `final1`: НЕ ПОЙМАНА, доказательство в силе.
 - Тест: `TestCategoryChangeProperties` (четыре статьи с равным весом в обратном порядке → Аренда, Бетон, Вода, Яблоки); `TestExpensesCategoriesOrderAndCap` (порядок в ответе).
 
+**P9** «статьи берутся с сезонным подавлением» (`CategoryChange(cur, prev, nil)` → `CategoryChange(cur, prev, &reports.ExpensesReport{})`, `expenses.go:215`). **Эквивалент с 2026-10-20** (после А2); раньше пойман.
+- Раньше пустой отчёт как `yearAgo` вызывал панику (`yearAgo.Period == nil` → `panic`), её перехватывал `runRule`, правило становилось «не оценено» и ответ менялся: мутант убивала паника, а не сезонное подавление. После А2 `yearAgo` без периода считается отсутствующим (`category.go:210–212`).
+- Параметр `yearAgo` функции `CategoryChange` используется ровно в одном месте. Вывод `grep -n "yearAgo" internal/insights/category.go`:
+      92:// yearAgo — отчёт за тот же месяц годом раньше (необязательный). Изменение не
+      117:// prevMonth или yearAgo периоду cur — ошибка программирования: паника.
+      118:func CategoryChange(cur reports.ExpensesReport, prevMonth, yearAgo *reports.ExpensesReport) Result {
+      168:	seasonal := yearAgoChanges(cur, yearAgo)
+      203:// yearAgoChanges возвращает направление изменения (+1 или −1) каждой категории,
+      206:func yearAgoChanges(cur reports.ExpensesReport, yearAgo *reports.ExpensesReport) map[string]int {
+      207:	if yearAgo == nil {
+      210:	if yearAgo.Period == nil {
+      214:	if yearAgo.Period.Key != want || yearAgo.Period.Partial {
+      215:		panic(fmt.Sprintf("insights: yearAgo %q не завершённый месяц %q (тот же месяц годом раньше периода %q)",
+      216:			yearAgo.Period.Key, want, cur.Period.Key))
+      218:	if yearAgo.AsOf == nil || yearAgo.Comparison == nil || yearAgo.Comparison.TotalKopecks == 0 {
+      221:	if !sameDataFrom(yearAgo.DataFrom, cur.DataFrom) {
+      226:	if monthCoverage(yearAgo.Period.Key, cur.DataFrom) != coverageFull ||
+      227:		monthCoverage(yearAgo.Comparison.Period.Key, cur.DataFrom) != coverageFull {
+      230:	for _, c := range yearAgo.Categories {
+      236:	for _, c := range yearAgo.Categories {
+  Строки 92, 117, 203 — комментарии; 118 — сигнатура; 168 — единственное чтение параметра (передача в `yearAgoChanges`); 206–236 — тело `yearAgoChanges`. Больше нигде в `CategoryChange` параметр не читается.
+- В `yearAgoChanges` для `nil` строка 207 возвращает `nil`; для `&reports.ExpensesReport{}` (не `nil`) строка 210 (`yearAgo.Period == nil`) возвращает `nil` тоже. Единственный потребитель результата, `seasonal[c.Category]` (`category.go:180`), читает из `nil`-карты в обоих случаях одинаково (см. Q24 / E2), значит `&ExpensesReport{}` и `nil` неразличимы.
+- Исходный смысл мутации («/ask применяет сезонное подавление») отдельным мутантом не выразить: `/ask` не запрашивает отчёт за прошлый год (`fetchExpenses` берёт `cur` и `prev`), подставить настоящий `yearAgo` нечем; оговорка «Сезонные колебания не учитываются.» закреплена `TestExpensesNotes`.
+- Тест, закрепляющий свойство «yearAgo без периода = отсутствует»: `TestCategoryChangeYearAgoWithoutPeriodDoesNotPanic`.
+
 **T6** «неполный месяц: вердикт и о нуле» (`delta < 0` вместо `delta <= 0`).
 - Отличие только при delta == 0; тогда `fired = abs64(0)*10_000 > askNoChangeBps*base` = `0 > 1500*base` — ложь при любом base ≥ 0, `!fired` истинно, результат тот же `(finding{}, false)`.
 - Тесты: `TestExpensesTotalPartialMonth` (кейс «равно базе»), `TestExpensesTotalCompleteMonth` («без изменений»).
@@ -41,9 +66,11 @@
 - Прогон `final3` на коде с защитой: НЕ ПОЙМАНА, как и ожидалось.
 - Тесты, закрепляющие свойство: `TestExpensesOtherShareIgnoresZeroAmounts` (два порядка), `TestExpensesOtherShare` («с нулевой суммой»), `TestExpensesOtherShareIsNeverBuiltWithoutPositiveTotal` и `TestExpensesNegativeAmountGrid` (итог 0 и отрицательный, суммы от −3 до 2 млн коп.).
 
-**S9** «якорь "весь/полн" и у новой статьи» (в условии снято `!facts.New`).
-- Новая и исчезнувшая статьи в `classify` всегда `TierSpike` (ветки `base == 0` и `cur == 0`), а условие уже требует `f.Tier != TierSpike`.
-- Тесты: `TestCategoryChangeProperties` (classify на 1, 5 млн, 9·10¹² коп.), `TestAskNewAndGoneCategoriesNeedNoWholeMonthAnchor`.
+**S9** «якорь "весь/полн" и у новой статьи» (в условии снято `!facts.New`). Снят с учёта 2026-10-20, из списка эквивалентов убран.
+- В группах такого мутанта нет: `grep -n "facts.New" groups/*.py` находит только `mutate_remeasure.py` (R12, R17); в `mutate_expenses.py` номера `S` идут `S1, S2, S3, S5, S6, S16, S17`.
+- В логах `final1`, `pair1`, `final3`, `full1c` группы expenses строки S9 нет (проверено `grep`); логов `final2` по этой группе не было.
+- По коду: в `switch` в `text.go` (`case facts.New:` и `case f.Tier == TierSpike && facts.Partial:`) условия `!facts.New` нет.
+- Свойство закреплено `TestAskNewAndGoneCategoriesNeedNoWholeMonthAnchor` (мутант R12 пойман, `full1g`).
 
 ## period (mutate_period.py)
 
@@ -98,6 +125,54 @@
 - Условие: колонка `balance_snapshots.date` имеет тип `date` (модель `gorm:"type:date"`; живая схема тестовой БД 2026-10-19: `information_schema.columns` → `date`). `SELECT MIN(date)` возвращает значение `00:00:00` в UTC: снимок, записанный с временем 15:30 MSK, вернулся как `2026-03-20T00:00:00Z`, `location=UTC`, `hour=0`. Поэтому `day()` тождественна. При смене типа колонки на `timestamp` мутант перестанет быть эквивалентным, запись пересмотреть.
 - Тесты: `TestDataFromIsTheFirstSnapshotDate`, `TestReportsCarryDataFrom` фиксируют результат. Прогон `final1`: НЕ ПОЙМАНА.
 
+## a2 (mutate_a2.py, 2026-10-19): data_from, возвраты, /ask по расходам
+
+Группа a2: 94 мутанта. Полный прогон: 87 ПОЙМАНА, 7 НЕ ПОЙМАНА; Q53 убит после добавления теста
+`TestProfitDeclineIgnoresMonthWhollyBeforeDataFromEvenWithProfit` (у месяца целиком до `data_from` прибыль в отчёте `nil`, поэтому
+прежние строки разрывали серию через `nil`, а не через проверку покрытия). Итог: 88 ПОЙМАНА + 6 эквивалентов (Q6, Q9, Q56, Q24, Q29, Q50).
+
+**Q6, Q9, Q56** (E1) «итог <= 0 → == 0» (`category.go:138` для `*prevMonth.TotalKopecks`, `category.go:146` для
+`cur.Comparison.TotalKopecks` (Q9) и `*cur.TotalKopecks` (Q56)).
+- Итог отчёта — сумма сумм его статей: `reports/expenses.go:114–120` (`total += r.CurrentKopecks`,
+  `previousTotal += r.PreviousKopecks` в одном цикле) и `reports/expenses.go:152` (`TotalKopecks: previousTotal`). Сумма
+  неотрицательных чисел не отрицательна, поэтому итог < 0 ⇒ найдётся статья < 0.
+- Базы берутся из тех же статей: `base[c.Category] = c.AmountKopecks` (prevMonth) и `c.PreviousAmountKopecks` (целый месяц).
+  Отрицательная база ⇒ `for _, v := range base { if v < 0 { return Result{} } }`; отрицательная сумма периода ⇒
+  `for _, c := range cur.Categories { if c.AmountKopecks < 0 { return Result{} } }`.
+- Между проверкой итога и этими циклами нет побочных эффектов и паник (ключ prevMonth проверяется выше), поэтому у мутанта итог < 0 даёт тот же `Result{}`; итоги == 0 и > 0 мутант не отличает от кода.
+- Предпосылка «итог = сумма статей»: `TestExpensesTotalsEqualSumOfCategories` (reports; итог и итог сравнения равны суммам
+  статей, в том числе при возвратах). Наблюдаемое поведение при отрицательных суммах: `TestCategoryChangeSignGrid`.
+
+**Q24** (E2) «yearAgo без периода: пустая карта вместо nil» (`category.go:211`).
+- Результат `yearAgoChanges` используется ровно в одном месте. Вывод
+  `grep -rn "yearAgoChanges(" internal/insights --include="*.go"`:
+      internal/insights/category.go:168:	seasonal := yearAgoChanges(cur, yearAgo)
+      internal/insights/category.go:206:func yearAgoChanges(cur reports.ExpensesReport, yearAgo *reports.ExpensesReport) map[string]int {
+  Вывод `grep -n "seasonal" internal/insights/category.go`:
+      168:	seasonal := yearAgoChanges(cur, yearAgo)
+      180:		if y, found := seasonal[c.Category]; found && y == ch.dir {
+  Единственное чтение — строка 180, с проверкой «найдено». Чтение из nil-карты и из пустой одинаково: `found == false`.
+- Тест, фиксирующий наблюдаемое: `TestCategoryChangeYearAgoWithoutPeriodDoesNotPanic` (правило оценено, флаг остаётся).
+
+**Q29** (E3) «yearAgo: покрытие самого месяца не проверяется» (`category.go:226`).
+- До проверки покрытия `category.go:213–217` паникует, если `yearAgo.Period.Key != want` (тот же месяц, год назад). Условие
+  покрытия состоит из двух частей: месяц `yearAgo.Period.Key` и месяц `yearAgo.Comparison.Period.Key`.
+- `Comparison.Period` отчёта — месяц, непосредственно предшествующий `Period` (`reports/expenses.go:151`, `previous.View()`).
+  Месяц считается покрытым, если его первое число не раньше `data_from`. Месяц M−1 покрыт ⇒ первое число M−1 не раньше
+  `data_from` ⇒ первое число M позже, значит M тоже покрыт. Вторая часть истинна ⇒ первая тоже; условие равно одной второй части.
+- Предпосылка (б): `TestPreviousIsImmediatelyPrecedingMonth` и проверка «`Comparison.Period.Key` — месяц перед `Period.Key`» в
+  `TestExpensesTotalsEqualSumOfCategories`. Наблюдаемое поведение: `TestCategoryChangeYearAgoCountsOnlyWhenFullyCovered`
+  (вторая часть убирается мутантом Q30, он пойман).
+
+**Q50** (E4) «ProfitDecline: охрана DataFrom == nil снята» (`profit.go:47`).
+- `r.DataFrom` в `ProfitDecline` используется ровно в двух местах (`grep -n "DataFrom\|monthCoverage" profit.go`):
+  `profit.go:47` (охрана) и `profit.go:59` (`monthCoverage(m.Key, r.DataFrom)`).
+- Без охраны при `DataFrom == nil`: `monthCoverage` → `periodCoverage` возвращает `coverageUnknown` при `dataFrom == nil`
+  (`coverage.go:28–30`) ≠ `coverageFull`, значит на первом же завершённом месяце `break`; неполные месяцы пропускаются
+  `continue`; ряд пуст ⇒ `len(run) < profitDeclineN+1` ⇒ `Result{}`, то же, что возвращает охрана. Защитный код оставлен намеренно.
+- Закрепляют: `TestMonthCoverageValues` (строка «data_from неизвестна» → `coverageUnknown`) и строка «data_from неизвестна»
+  в `TestProfitDeclineMonthCoverageBoundaries` (правило не оценено).
+
 ## Прогон 2026-10-19 (final1 + final2): набор и числа
 
 Набор определён по `git diff` продакшена (изменённые функции), `git diff` тестов (изменённые и добавленные тесты) и логам прошлых прогонов (по первому упавшему тесту мутанта); это **нижняя граница**: мутант, убиваемый среди прочих изменённым тестом, но не первым, мог не попасть в набор. Полный прогон всех мутантов (на 2026-10-19 их 820) запланирован перед релизом.
@@ -121,4 +196,4 @@
 
 Итоговое число перепрогонов этой работы: 220 (`final1`) + 5 (`final2`, повтор не компилировавшихся) + 18 (`final3`). В наборе теперь 820 мутантов (ask 63, askdatafrom 109).
 
-Эквиваленты на 2026-10-19: expenses A4, A12, P12, T6, O6, O11, S9; deadlines D3; period S5; over30 O6; pair P35, P36; askdatafrom DF12, DF21, DF36, DF96. A15 убит.
+Эквиваленты на 2026-10-20: expenses A4, A12, P9, P12, T6, O6, O11; deadlines D3; period S5; over30 O6; pair P35, P36; askdatafrom DF12, DF21, DF36, DF96; a2 Q6, Q9, Q56, Q24, Q29, Q50. A15 убит.

@@ -87,7 +87,7 @@ d(41, 'итог периода не выдаётся перед фразой о 
   'return append([]finding{totalFinding, baseFinding}, otherShareFinding(cur, total)...), true',
   'return append([]finding{totalFinding, baseFinding}[1:], otherShareFinding(cur, total)...), true')
 d(42, 'итог периода стоит после фразы о базе', EXP, '[]finding{totalFinding, baseFinding}', '[]finding{baseFinding, totalFinding}')
-d(43, 'нулевые расходы подаются итогом, а не «расходов нет»', EXP, 'if total == 0 {\n\t\ttotalFinding = finding{kind: FindingExpensesNone', 'if total < 0 {\n\t\ttotalFinding = finding{kind: FindingExpensesNone')
+d(43, 'нулевые расходы подаются итогом, а не «расходов нет»', EXP, 'case total == 0:\n\t\ttotalFinding = finding{kind: FindingExpensesNone', 'case total < 0:\n\t\ttotalFinding = finding{kind: FindingExpensesNone')
 d(44, '«расходов нет» всегда в форме целого периода', EXP, 'expensesNonePhrase(cur.Period.Partial)}', 'expensesNonePhrase(false)}')
 d(45, '«расходов нет» с инвертированным признаком неполного месяца', EXP, 'expensesNonePhrase(cur.Period.Partial)}', 'expensesNonePhrase(!cur.Period.Partial)}')
 d(46, '«Прочее» убрано из ответов о неполной базе', EXP,
