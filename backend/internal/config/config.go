@@ -67,6 +67,9 @@ func (c LLMConfig) GoString() string { return c.String() }
 // если AUTH_HASH_PEPPER пустой или короче 32 символов — короткий/пустой
 // pepper обесценивает защиту хэшей кода и токена от офлайн-перебора при
 // утечке БД, поэтому дефолт или мягкое предупреждение здесь неуместны.
+//
+// DATABASE_URL обязателен и значения по умолчанию не имеет: пароль базы не должен жить в коде.
+// Текст ошибки не содержит значения DSN.
 func Load() (Config, error) {
 	_ = godotenv.Load()
 
@@ -84,9 +87,9 @@ func Load() (Config, error) {
 		ttlDays = parsed
 	}
 
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
-		dsn = "host=127.0.0.1 user=assistant password=dev_password dbname=assistant port=5432 sslmode=disable"
+		return Config{}, errors.New("DATABASE_URL не задан (см. backend/.env.example)")
 	}
 
 	port := os.Getenv("PORT")

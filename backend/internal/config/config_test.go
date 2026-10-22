@@ -2,15 +2,23 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
+// testDSN — выдуманная строка подключения для тестов: настоящих значений в тестах нет.
+// wantDatabaseURLError — точный текст ошибки при пустом DATABASE_URL: значение переменной в него не входит.
+const wantDatabaseURLError = "DATABASE_URL не задан (см. backend/.env.example)"
+
+const testDSN = "host=db.example.test user=u password=synthetic-test-pass dbname=d port=5432 sslmode=disable"
+
 // setEnv задаёт минимально нужное окружение и очищает все LLM_* переменные.
 func setEnv(t *testing.T, llm map[string]string) {
 	t.Helper()
 	t.Setenv("AUTH_HASH_PEPPER", strings.Repeat("p", 32))
+	t.Setenv("DATABASE_URL", testDSN)
 	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT"} {
 		t.Setenv(name, "")
 	}
@@ -128,5 +136,68 @@ func TestLLMKeyIsNeverPrinted(t *testing.T) {
 	}
 	if s := cfg.LLM.String(); !strings.Contains(s, "***") {
 		t.Errorf("печать должна показывать, что ключ задан: %s", s)
+	}
+}
+
+// DATABASE_URL обязателен: значения по умолчанию нет, пустое и из одних пробелов значение отвергается, а текст ошибки
+// не содержит ни DSN, ни пароля.
+func TestLoadRequiresDatabaseURL(t *testing.T) {
+	for name, value := range map[string]string{"пусто": "", "пробелы": "  \t "} {
+		setEnv(t, nil)
+		t.Setenv("DATABASE_URL", value)
+		cfg, err := Load()
+		if err == nil {
+			t.Fatalf("%s: ожидалась ошибка, получен DSN длиной %d", name, len(cfg.DatabaseDSN))
+		}
+		if err.Error() != wantDatabaseURLError {
+			t.Errorf("%s: текст ошибки изменился (в него не должно попадать значение переменной): %q", name, err.Error())
+		}
+		if !strings.Contains(err.Error(), "DATABASE_URL") {
+			t.Errorf("%s: в ошибке нет имени переменной: %v", name, err)
+		}
+		if strings.Contains(err.Error(), "password") || strings.Contains(err.Error(), "host=") {
+			t.Errorf("%s: в ошибке есть часть DSN", name)
+		}
+		if cfg != (Config{}) {
+			t.Errorf("%s: при ошибке конфигурация должна быть пустой", name)
+		}
+	}
+}
+
+// Заданный DATABASE_URL попадает в конфигурацию как есть.
+func TestLoadUsesDatabaseURL(t *testing.T) {
+	setEnv(t, nil)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DatabaseDSN != testDSN {
+		t.Errorf("DSN в конфигурации отличается от заданного: длина %d, ожидалось %d", len(cfg.DatabaseDSN), len(testDSN))
+	}
+}
+
+// Пробелы и перевод строки по краям значения отбрасываются (типичный след копирования в .env).
+func TestLoadTrimsDatabaseURL(t *testing.T) {
+	setEnv(t, nil)
+	t.Setenv("DATABASE_URL", "  "+testDSN+"\n")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DatabaseDSN != testDSN {
+		t.Errorf("пробелы по краям не отброшены: длина %d, ожидалось %d", len(cfg.DatabaseDSN), len(testDSN))
+	}
+}
+
+// Пароль базы не должен вернуться в код: в config.go нет строки подключения с паролем.
+func TestConfigSourceHasNoDatabasePasswordLiteral(t *testing.T) {
+	src, err := os.ReadFile("config.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"password=", "user=assistant", "dbname=assistant"} {
+		if strings.Contains(string(src), bad) {
+			t.Errorf("в config.go осталась часть строки подключения: %q", bad)
+		}
 	}
 }
