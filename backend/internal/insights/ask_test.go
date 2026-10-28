@@ -244,11 +244,6 @@ func TestAskReportsErrorsAndMisuse(t *testing.T) {
 	if _, err := n.Ask(context.Background(), f, uuid.New(), ReportBalance, "", time.Second); err == nil {
 		t.Error("ошибка отчёта должна возвращаться ошибкой, а не пустым ответом")
 	}
-	for _, r := range []AskReport{ReportProfit} {
-		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), r, "", time.Second); !errors.Is(err, ErrReportNotImplemented) {
-			t.Errorf("%s: ошибка %v, ожидалась ErrReportNotImplemented", r, err)
-		}
-	}
 	for _, bad := range []AskReport{"nope", "", "Balance", " balance"} {
 		if _, err := n.Ask(context.Background(), evHealthy(evD29), uuid.New(), bad, "", time.Second); !errors.Is(err, ErrBadAskArguments) {
 			t.Errorf("report %q: ошибка %v, ожидалась ErrBadAskArguments", bad, err)
@@ -272,7 +267,7 @@ func TestAskReportKinds(t *testing.T) {
 			t.Errorf("%s: HasPeriod = %v", r, r.HasPeriod())
 		}
 	}
-	for r, want := range map[AskReport]bool{ReportBalance: true, ReportReceivables: true, ReportPayables: true, ReportDeadlines: true, ReportExpenses: true, ReportProfit: false} {
+	for r, want := range map[AskReport]bool{ReportBalance: true, ReportReceivables: true, ReportPayables: true, ReportDeadlines: true, ReportExpenses: true, ReportProfit: true} {
 		if r.Implemented() != want {
 			t.Errorf("%s: Implemented = %v", r, r.Implemented())
 		}
@@ -507,13 +502,6 @@ func TestAskPeriodArgument(t *testing.T) {
 		r := r
 		if _, err := n.Ask(ctx, evHealthy(evD29), uuid.New(), r, "this_month", time.Second); !errors.Is(err, ErrBadAskArguments) {
 			t.Errorf("period у %s: ошибка %v, ожидалась ErrBadAskArguments", r, err)
-		}
-	}
-	// У ещё не реализованного отчёта с периодом любое значение (формат проверил вызывающий)
-	// доходит до ответа «пока не реализовано».
-	for _, period := range []string{"", "this_month", "last_month", "2026-07"} {
-		if _, err := n.Ask(ctx, evHealthy(evD29), uuid.New(), ReportProfit, period, time.Second); !errors.Is(err, ErrReportNotImplemented) {
-			t.Errorf("profit/%q: ошибка %v, ожидалась ErrReportNotImplemented", period, err)
 		}
 	}
 	// Реализованные отчёты без периода работают как раньше.

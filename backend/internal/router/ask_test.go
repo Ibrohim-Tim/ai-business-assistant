@@ -155,7 +155,7 @@ func TestAsk_DemoClientDeadlines(t *testing.T) {
 	}
 }
 
-// Период проверяется под токеном и до данных: верный даёт 501, неверный 400; запрос без
+// Период проверяется под токеном и до данных: неверный даёт 400; запрос без
 // токена до проверки периода не доходит.
 func TestAsk_PeriodValidation(t *testing.T) {
 	db := testutil.NewDB(t)
@@ -169,8 +169,6 @@ func TestAsk_PeriodValidation(t *testing.T) {
 	}{
 		{`{"report":"expenses","period":"2026-10"}`, 400, `{"error":"invalid_period"}`}, // месяц позже as_of (29.09.2026)
 		{`{"report":"expenses","period":"2027-01"}`, 400, `{"error":"invalid_period"}`},
-		{`{"report":"profit","period":"last_month"}`, 501, `{"error":"not_implemented"}`},
-		{`{"report":"profit"}`, 501, `{"error":"not_implemented"}`},
 		{`{"report":"expenses","period":"2026-13"}`, 400, `{"error":"invalid_period"}`},
 		{`{"report":"profit","period":"THIS_MONTH"}`, 400, `{"error":"invalid_period"}`},
 		{`{"report":"expenses","period":"this_month "}`, 400, `{"error":"invalid_period"}`},
@@ -182,11 +180,13 @@ func TestAsk_PeriodValidation(t *testing.T) {
 			t.Errorf("%s: статус %d, тело %q; ожидалось %d %s", c.body, w.Code, w.Body.String(), c.status, c.want)
 		}
 	}
-	// Верный период у expenses отвечает находками (демо-клиент, as_of 29.09.2026).
-	for _, period := range []string{"this_month", "last_month", "2026-07", "2026-09"} {
-		w := post(r, askURL, token, `{"report":"expenses","period":"`+period+`"}`)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), `"report":"expenses"`) || !strings.Contains(w.Body.String(), `"status":"ok"`) {
-			t.Errorf("expenses/%s: статус %d, тело %s", period, w.Code, w.Body.String())
+	// Верный период у expenses и profit отвечает находками (демо-клиент, as_of 29.09.2026).
+	for _, report := range []string{"expenses", "profit"} {
+		for _, period := range []string{"this_month", "last_month", "2026-07", "2026-09"} {
+			w := post(r, askURL, token, `{"report":"`+report+`","period":"`+period+`"}`)
+			if w.Code != 200 || !strings.Contains(w.Body.String(), `"report":"`+report+`"`) || !strings.Contains(w.Body.String(), `"status":"ok"`) {
+				t.Errorf("%s/%s: статус %d, тело %s", report, period, w.Code, w.Body.String())
+			}
 		}
 	}
 	if w := post(r, askURL, "", `{"report":"expenses","period":"garbage"}`); w.Code != 401 {

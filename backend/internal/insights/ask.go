@@ -38,9 +38,10 @@ func (r AskReport) Valid() bool {
 // HasPeriod — у отчёта есть параметр period (только расходы и прибыль, как в отчётах).
 func (r AskReport) HasPeriod() bool { return r == ReportExpenses || r == ReportProfit }
 
-// Implemented — для отчёта уже есть находки. Остальные добавляются по одному.
+// Implemented — для отчёта уже есть находки. После находок по прибыли такими стали все шесть отчётов;
+// признак и ErrReportNotImplemented убираются отдельным коммитом.
 func (r AskReport) Implemented() bool {
-	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines || r == ReportExpenses
+	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines || r == ReportExpenses || r == ReportProfit
 }
 
 // ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
@@ -92,8 +93,30 @@ const (
 	FindingExpensesDataFrom       FindingKind = "expenses_data_from"
 	FindingExpensesBaseIncomplete FindingKind = "expenses_base_incomplete"
 	FindingExpensesBaseBeforeData FindingKind = "expenses_base_before_data"
-	FindingNone                   FindingKind = "none"
-	FindingNoData                 FindingKind = "no_data"
+
+	// /ask по прибыли. Данные: итог периода без сравнения и пять причин, по которым вердикта нет
+	// (как у расходов). Вердикт целого месяца по сочетанию знаков прошлой и текущей прибыли (клетки
+	// таблицы 3×3: >0, =0, <0), затем причины (доходы и расходы отдельно). Серию снижений даёт правило
+	// profit_decline под своим идентификатором.
+	FindingProfitTotal          FindingKind = "profit_total"
+	FindingProfitDataUnknown    FindingKind = "profit_data_unknown"
+	FindingProfitNoDataYet      FindingKind = "profit_no_data_yet"
+	FindingProfitDataFrom       FindingKind = "profit_data_from"
+	FindingProfitBaseIncomplete FindingKind = "profit_base_incomplete"
+	FindingProfitBaseBeforeData FindingKind = "profit_base_before_data"
+	FindingProfitChange         FindingKind = "profit_change"
+	FindingProfitToZero         FindingKind = "profit_to_zero"
+	FindingProfitTurnedLoss     FindingKind = "profit_turned_loss"
+	FindingProfitFromZero       FindingKind = "profit_from_zero"
+	FindingProfitZero           FindingKind = "profit_zero"
+	FindingProfitLossFromZero   FindingKind = "profit_loss_from_zero"
+	FindingProfitTurnedProfit   FindingKind = "profit_turned_profit"
+	FindingProfitLossToZero     FindingKind = "profit_loss_to_zero"
+	FindingProfitLossChange     FindingKind = "profit_loss_change"
+	FindingProfitDrivers        FindingKind = "profit_drivers"
+
+	FindingNone   FindingKind = "none"
+	FindingNoData FindingKind = "no_data"
 )
 
 // AnswerStatus — итог ответа.
@@ -166,6 +189,9 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 	}
 	if report == ReportExpenses {
 		return n.askExpenses(ctx, src, clientID, period, modelDeadline)
+	}
+	if report == ReportProfit {
+		return n.askProfit(ctx, src, clientID, period, modelDeadline)
 	}
 
 	ev, live, err := evaluate(ctx, src, clientID)

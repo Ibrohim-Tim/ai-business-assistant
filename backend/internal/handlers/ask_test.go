@@ -84,7 +84,6 @@ func TestAskRejectsBadRequests(t *testing.T) {
 		{"period у отчёта без периода", `{"report":"balance","period":"this_month"}`, 400, "invalid_period"},
 		{"period у дебиторки", `{"report":"receivables","period":"2026-09"}`, 400, "invalid_period"},
 		{"период у кредиторки", `{"report":"payables","period":"this_month"}`, 400, "invalid_period"},
-		{"прибыль ещё не реализована", `{"report":"profit"}`, 501, "not_implemented"},
 		{"период у сроков", `{"report":"deadlines","period":"this_month"}`, 400, "invalid_period"},
 	}
 	for _, c := range cases {
@@ -382,7 +381,7 @@ func TestAskDeadlinesTitlesStayWithTheClient(t *testing.T) {
 }
 
 // Таблица периодов (ТЗ, план expenses): формат period проверяется до обращения к данным;
-// верный период у ещё не реализованных отчётов даёт 501, неверный — 400 invalid_period;
+// неверный период даёт 400 invalid_period;
 // у отчётов без периода любой непустой period — 400 invalid_period. Порядок проверок:
 // тело, report, period.
 func TestAskPeriodValidationTable(t *testing.T) {
@@ -391,10 +390,7 @@ func TestAskPeriodValidationTable(t *testing.T) {
 	model := &fakeModel{out: "x"}
 	r := assistantEngine(askHandler(db, model))
 
-	const (
-		notImplemented = 501
-		bad            = 400
-	)
+	const bad = 400
 	type c struct {
 		name, body string
 		status     int
@@ -412,8 +408,6 @@ func TestAskPeriodValidationTable(t *testing.T) {
 			}
 			body += `}`
 			switch {
-			case report == "profit":
-				cases = append(cases, c{report + " " + p, body, notImplemented, "not_implemented"})
 			case p == `"period":"2031-01"` || p == `"period":"9999-12"`:
 				// формат верен, но месяц позже as_of: отвергает сам отчёт
 				cases = append(cases, c{report + " " + p, body, bad, "invalid_period"})
