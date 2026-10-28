@@ -251,6 +251,40 @@ func TestAskReportsErrorsAndMisuse(t *testing.T) {
 	}
 }
 
+// Проверка вида отчёта стоит до обращения к данным, и ветка default в switch Ask её не заменяет: default
+// достигается только после evaluate, который ходит за отчётами, а при неизвестном as_of отвечает «данных нет»
+// без ошибки. Неизвестный вид должен давать ErrBadAskArguments, пустой Answer и ни одного обращения к src,
+// даже когда данных нет.
+func TestAskUnknownReportIsRejectedBeforeTouchingTheData(t *testing.T) {
+	txCaptureLog(t)
+	n := NewNarrator(nil)
+	cases := []struct {
+		name   string
+		report AskReport
+	}{
+		{"неизвестное имя", "nope"},
+		{"пустое имя", ""},
+		{"регистр имеет значение", "Balance"},
+		{"пробел перед именем", " balance"},
+	}
+	for _, c := range cases {
+		f := evHealthy(evD29)
+		f.balance.AsOf, f.receivables.AsOf, f.payables.AsOf, f.deadlines.AsOf = nil, nil, nil, nil
+		f.profit[""] = reports.ProfitReport{}
+		f.expenses = map[string]reports.ExpensesReport{"": {}}
+		a, err := n.Ask(context.Background(), f, uuid.New(), c.report, "", time.Second)
+		if !errors.Is(err, ErrBadAskArguments) {
+			t.Errorf("%s: ошибка %v, ожидалась ErrBadAskArguments", c.name, err)
+		}
+		if a.Status != "" || a.Report != "" || a.AsOf != nil || a.Source != "" || len(a.Findings) != 0 || len(a.Notes) != 0 {
+			t.Errorf("%s: ответ %+v, ожидался пустой Answer", c.name, a)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%s: обращения к src: %v, ожидалось ни одного", c.name, f.calls)
+		}
+	}
+}
+
 func TestAskReportKinds(t *testing.T) {
 	for _, r := range []AskReport{ReportBalance, ReportReceivables, ReportPayables, ReportDeadlines, ReportExpenses, ReportProfit} {
 		if !r.Valid() {
@@ -265,11 +299,6 @@ func TestAskReportKinds(t *testing.T) {
 	for r, want := range map[AskReport]bool{ReportExpenses: true, ReportProfit: true, ReportBalance: false, ReportReceivables: false, ReportPayables: false, ReportDeadlines: false} {
 		if r.HasPeriod() != want {
 			t.Errorf("%s: HasPeriod = %v", r, r.HasPeriod())
-		}
-	}
-	for r, want := range map[AskReport]bool{ReportBalance: true, ReportReceivables: true, ReportPayables: true, ReportDeadlines: true, ReportExpenses: true, ReportProfit: true} {
-		if r.Implemented() != want {
-			t.Errorf("%s: Implemented = %v", r, r.Implemented())
 		}
 	}
 }

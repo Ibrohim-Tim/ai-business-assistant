@@ -20,18 +20,12 @@ M = [
  (HANDLER, 'H1 формат period не проверяется', [(CASE, '\t\tcase report.HasPeriod() && false && reports.CheckPeriodSyntax(req.Period) != nil:\n')], T_HANDLER),
  (HANDLER, 'H2 формат проверяется только у expenses', [('case report.HasPeriod() && reports.CheckPeriodSyntax', 'case report == insights.ReportExpenses && reports.CheckPeriodSyntax')], T_HANDLER),
  (HANDLER, 'H3 формат проверяется только у profit', [('case report.HasPeriod() && reports.CheckPeriodSyntax', 'case report == insights.ReportProfit && reports.CheckPeriodSyntax')], T_HANDLER),
- (HANDLER, 'H4 формат проверяется после «не реализован»', [(
-     CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, badRequest("invalid_period")\n\t\tcase !report.Implemented():\n\t\t\treturn AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}\n',
-     '\t\tcase !report.Implemented():\n\t\t\treturn AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}\n' + CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, badRequest("invalid_period")\n')], T_HANDLER),
  (HANDLER, 'H5 пробелы вокруг period обрезаются', [('reports.CheckPeriodSyntax(req.Period) != nil:', 'reports.CheckPeriodSyntax(strings.TrimSpace(req.Period)) != nil:'), ('\t"io"\n', '\t"io"\n\t"strings"\n')], T_HANDLER),
  (HANDLER, 'H6 регистр period не учитывается', [('reports.CheckPeriodSyntax(req.Period) != nil:', 'reports.CheckPeriodSyntax(strings.ToLower(req.Period)) != nil:'), ('\t"io"\n', '\t"io"\n\t"strings"\n')], T_HANDLER),
  (HANDLER, 'H7 пустой period считается неверным', [('reports.CheckPeriodSyntax(req.Period) != nil:', '(req.Period == "" || reports.CheckPeriodSyntax(req.Period) != nil):')], T_HANDLER),
  (HANDLER, 'H8 неверный period даёт другой код', [(
      CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, badRequest("invalid_period")',
      CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, badRequest("invalid_report")')], T_HANDLER),
- (HANDLER, 'H9 неверный period даёт 501', [(
-     CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, badRequest("invalid_period")',
-     CASE + '\t\t\t// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.\n\t\t\treturn AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}')], T_HANDLER),
  (HANDLER, 'H10 period у отчёта без периода разрешён', [('\t\tcase !report.HasPeriod() && req.Period != "":\n', '\t\tcase false:\n')], T_HANDLER),
 
  # --- reports: формат и границы period ---

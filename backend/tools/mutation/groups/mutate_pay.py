@@ -71,8 +71,6 @@ M += [
  (ASK, "P33 нет запретов у недели", [("\t\tForbidden: payablesAffirmedForbidden,\n\t}\n}\n\n// payablesClearPhrase", "\t}\n}\n\n// payablesClearPhrase")]),
  (ASK, "P34 запреты «платежей нет» — общие", [("Forbidden:    payablesClearForbidden,", "Forbidden:    payablesForbidden,")]),
  (ASK, "P35 нет запретов у «платежей нет»", [("\t\tForbidden:    payablesClearForbidden,\n", "")]),
- (ASK, "P36 payables не реализован", [(" || r == ReportPayables || r == ReportDeadlines || r == ReportExpenses\n", " || r == ReportDeadlines || r == ReportExpenses\n")]),
- (ASK, "P37 profit считается реализованным", [(" || r == ReportDeadlines || r == ReportExpenses\n", " || r == ReportDeadlines || r == ReportExpenses || r == ReportProfit\n")]),
  (ASK, "P38 payables не доходит до находок", [("\tcase ReportPayables:\n\t\tb = payablesFindings(ev, live)\n", "")]),
  (ASK, "P39 окно недели в шаблоне — месяц", [("В ближайшую неделю предстоят", "В ближайший месяц предстоят")]),
  (ASK, "P40 шаблон просрочки без получателя", [("Компания просрочила платежи контрагентам: {amount}.", "Компания просрочила платежи: {amount}.")]),
@@ -91,7 +89,6 @@ M += [
  (LLM, "F12 объяснение debt добавлено всем запросам", [("\tif m.Debt != \"\" {\n\t\tsystem =", "\tif true {\n\t\tsystem =")]),
  (LLM, "F13 объяснение debt не добавляется", [("\tif m.Debt != \"\" {\n\t\tsystem =", "\tif false {\n\t\tsystem =")]),
  (LLM, "F11 запреты уходят модели как якоря", [("req := BuildRequest(p.Meaning, p.Template, p.Anchors)", "req := BuildRequest(p.Meaning, p.Template, append(append([][]string{}, p.Anchors...), p.Forbidden))")]),
- (H, "H20 payables доходит до 501", [("case !report.Implemented():", "case !report.Implemented() || report == insights.ReportPayables:")]),
 ]
 
 

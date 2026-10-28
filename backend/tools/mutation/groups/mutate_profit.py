@@ -19,15 +19,16 @@ T_ROUTER = ['./internal/router']
 T_ALL = T_INSIGHTS + T_HANDLERS + T_ROUTER
 
 M = []
+GAP = 0  # снятые мутанты: их номера не переиспользуются, следующие сохраняют свои (номер = len(M) + 1 + GAP)
 
 
 def x(text, old, new, count=1, f=None, tests=None):
-    M.append((f or PA, 'PR%d %s' % (len(M) + 1, text), [(old, new, count)], tests or T_INSIGHTS))
+    M.append((f or PA, 'PR%d %s' % (len(M) + 1 + GAP,text), [(old, new, count)], tests or T_INSIGHTS))
 
 
 def xx(text, pairs, f=None, tests=None):
     """Несколько пар «было/стало» (когда одной правки мало, чтобы собралось)."""
-    M.append((f or PA, 'PR%d %s' % (len(M) + 1, text), [tuple(p) for p in pairs], tests or T_INSIGHTS))
+    M.append((f or PA, 'PR%d %s' % (len(M) + 1 + GAP,text), [tuple(p) for p in pairs], tests or T_INSIGHTS))
 
 
 # --- порог «без существенных изменений»: 15% модуля прошлой прибыли, строго больше ---
@@ -328,19 +329,21 @@ for _arr in ('profitSubjectWords', 'profitLossSubjectWords'):
     _line = next(l for l in _src.split('\n') if l.strip().startswith(_arr + ' ') and '= []string{' in l)
     for _w in re.findall(r'"([^"]+)"', _line):
         assert _src.count(_line) == 1
-        M.append((PA, 'PR%d слово словаря %s «%s» искажено' % (len(M) + 1, _arr, _w), [(_line, _line.replace('"%s"' % _w, '"%s_"' % _w), 1)], T_INSIGHTS))
+        M.append((PA, 'PR%d слово словаря %s «%s» искажено' % (len(M) + 1 + GAP,_arr, _w), [(_line, _line.replace('"%s"' % _w, '"%s_"' % _w), 1)], T_INSIGHTS))
 for _w in ('не вырос', 'не увелич', 'не подрос', 'не снизил', 'не сократ', 'не уменьш', 'больше', 'меньше', 'не упал',
            'не сменил', 'не появил', 'не закрыт', 'не изменил', 'до нуля', 'нулев', 'закрыт', 'нет', 'прибыл', 'убыт'):
     _n = _src.count('"%s"' % _w)
     assert _n > 0, _w
-    M.append((PA, 'PR%d основа «%s» искажена везде (%d)' % (len(M) + 1, _w, _n), [('"%s"' % _w, '"%s_"' % _w, _n)], T_INSIGHTS))
+    M.append((PA, 'PR%d основа «%s» искажена везде (%d)' % (len(M) + 1 + GAP,_w, _n), [('"%s"' % _w, '"%s_"' % _w, _n)], T_INSIGHTS))
 for _w in ('убыток {amount}', 'прибыль составляла {previous}', 'прибыль {amount}', 'убыток {previous}'):
     _n = _src.count('"%s"' % _w)
     assert _n > 0, _w
-    M.append((PA, 'PR%d якорь «%s» искажён везде (%d)' % (len(M) + 1, _w, _n), [('"%s"' % _w, '"%s_"' % _w, _n)], T_INSIGHTS))
+    M.append((PA, 'PR%d якорь «%s» искажён везде (%d)' % (len(M) + 1 + GAP,_w, _n), [('"%s"' % _w, '"%s_"' % _w, _n)], T_INSIGHTS))
 
 # --- ask.go: признак реализации, диспетчер, виды находок ---
-x('Implemented: прибыль не включена', ' || r == ReportExpenses || r == ReportProfit\n', ' || r == ReportExpenses\n', f=ASK)
+# PR286 («Implemented: прибыль не включена») снят вместе с Implemented(): номер пропущен, PR287 и дальше прежние.
+assert len(M) + 1 + GAP == 286
+GAP += 1
 x('Ask: прибыль не отправляется в askProfit', '\tif report == ReportProfit {\n\t\treturn n.askProfit(ctx, src, clientID, period, modelDeadline)\n\t}\n', '', f=ASK)
 x('Ask: условие отправки наоборот', 'if report == ReportProfit {', 'if report != ReportProfit {', f=ASK)
 x('Ask: прибыль отвечает по расходам', 'return n.askProfit(ctx, src, clientID, period, modelDeadline)', 'return n.askExpenses(ctx, src, clientID, period, modelDeadline)', f=ASK)

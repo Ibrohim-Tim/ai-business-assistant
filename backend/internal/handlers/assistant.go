@@ -158,8 +158,6 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 		case report.HasPeriod() && reports.CheckPeriodSyntax(req.Period) != nil:
 			// Формат проверяется до обращения к данным; месяц позже as_of отвергнет сам отчёт.
 			return AskResponse{}, badRequest("invalid_period")
-		case !report.Implemented():
-			return AskResponse{}, &requestError{status: http.StatusNotImplemented, code: "not_implemented"}
 		}
 
 		return h.answer(ctx, clientID, report, req.Period)

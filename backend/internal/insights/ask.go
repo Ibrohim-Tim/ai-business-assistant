@@ -38,15 +38,6 @@ func (r AskReport) Valid() bool {
 // HasPeriod — у отчёта есть параметр period (только расходы и прибыль, как в отчётах).
 func (r AskReport) HasPeriod() bool { return r == ReportExpenses || r == ReportProfit }
 
-// Implemented — для отчёта уже есть находки. После находок по прибыли такими стали все шесть отчётов;
-// признак и ErrReportNotImplemented убираются отдельным коммитом.
-func (r AskReport) Implemented() bool {
-	return r == ReportBalance || r == ReportReceivables || r == ReportPayables || r == ReportDeadlines || r == ReportExpenses || r == ReportProfit
-}
-
-// ErrReportNotImplemented — допустимый тип отчёта, находки которого ещё не написаны.
-var ErrReportNotImplemented = errors.New("insights: находки для этого отчёта ещё не реализованы")
-
 // ErrBadAskArguments — Ask вызван с аргументами, которых вызывающий не должен был передавать:
 // неизвестный report или непустой period у отчёта без периода. Это ошибка вызова, а не запроса
 // клиента (handler отсекает такие запросы раньше, с кодами 400); вызывающий отвечает на неё
@@ -184,9 +175,6 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 	if period != "" && !report.HasPeriod() {
 		return Answer{}, fmt.Errorf("%w: period %q у отчёта без периода %s", ErrBadAskArguments, period, report)
 	}
-	if !report.Implemented() {
-		return Answer{}, ErrReportNotImplemented
-	}
 	if report == ReportExpenses {
 		return n.askExpenses(ctx, src, clientID, period, modelDeadline)
 	}
@@ -216,6 +204,9 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		b = payablesFindings(ev, live)
 	case ReportDeadlines:
 		b = deadlinesFindings(live)
+	default:
+		// Вид объявлен в Valid, а находок для него нет: ответ «всё стабильно» был бы вердиктом без проверки.
+		return Answer{}, fmt.Errorf("%w: для отчёта %q нет находок", ErrBadAskArguments, string(report))
 	}
 	answer.Notes = append(answer.Notes, b.notes...)
 

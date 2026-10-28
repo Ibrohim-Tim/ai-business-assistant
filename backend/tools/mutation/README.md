@@ -5,8 +5,8 @@
 Нужны `python3`, `go`, `git`.
 
 ## Что внутри
-- `groups/mutate_<группа>.py` — группа мутантов (18 файлов, 1225 мутантов: `3a` 82, `a2` 94, `ask` 63, `askdatafrom` 109, `askresp` 9, `clean` 24, `deadlines` 123, `err` 10,
-  `expenses` 142, `over30` 6, `pair` 42, `pay` 85, `period` 40, `profit` 311, `remeasure` 25, `runwayforbid` 11, `stutter` 44, `tplonly` 5).
+- `groups/mutate_<группа>.py` — группа мутантов (18 файлов, 1215 мутантов: `3a` 82, `a2` 94, `ask` 61, `askdatafrom` 109, `askresp` 9, `clean` 24, `deadlines` 121, `err` 10,
+  `expenses` 142, `over30` 6, `pair` 42, `pay` 82, `period` 38, `profit` 310, `remeasure` 25, `runwayforbid` 11, `stutter` 44, `tplonly` 5).
   В каждой список `M` и свой раннер `main()`.
 - `lib/only_file.py <группа> [суффикс_пути]` — запускает группу только на мутантах, чей файл оканчивается
   на суффикс (по умолчанию `handlers/assistant.go`).
@@ -44,7 +44,7 @@
 правду о первом дне данных (`data_from`): `periodCoverage`, ветки `/ask` по расходам, `format.LongDate`, `readSnapshot`; мутанты
 `DF58`, `DF59`, `DF62`, `DF63`, `DF65` дублируют `N17`, `N16`, `N1`, `N11`, `N2` группы `3a`.
 
-Группа `profit` (`/ask` по прибыли, шаг А3) мутирует `insights/profit_ask.go` и три места в `insights/ask.go` (`Implemented`, диспетчер, виды находок; поле `f=`). Номера `PR1…PR311` присваиваются по порядку добавления, порядок менять нельзя (журнал эквивалентов ссылается на них). Мутант — `(файл, "имя", [(было, стало[, число_вхождений])], [пакеты_тестов])`; `x()` добавляет одну пару, `xx()` несколько; пакеты тестов у каждого мутанта `./internal/insights`. Базовый прогон группы: `./internal/insights ./internal/handlers ./internal/router` (`-race -count=1 -timeout 900s`); после каждой подстановки `go vet ./...` и `go test ./internal/insights -race -count=1 -timeout 300s`. Мутанты группы `profit` проверяются только пакетом `./internal/insights`; тесты `handlers` и `router` для `/ask` по прибыли этими мутантами не проверяются. Номера в командной строке сравниваются точно (`PR1` не берёт `PR10`). Режим `python3 groups/mutate_profit.py --check` (только чтение: число вхождений «было» у каждого мутанта). Мутантов в основном убивают тесты `ask_profit*_test.go` в `insights` (`TestProfit*`), отдельных мутантов (диспетчер `Ask`) ловят прежние тесты, например `TestDeadlinesBoundaries`; эквиваленты и разбор выживших в `equivalents.md`.
+Группа `profit` (`/ask` по прибыли, шаг А3) мутирует `insights/profit_ask.go` и два места в `insights/ask.go` (диспетчер, виды находок; поле `f=`). Номера `PR1…PR311` присваиваются по порядку добавления, порядок менять нельзя (журнал эквивалентов ссылается на них); снятый мутант оставляет пропуск (`GAP` в файле группы): PR286 снят вместе с `Implemented()`, поэтому в группе 310 мутантов, а `--check` печатает PR285, затем PR287. Мутант — `(файл, "имя", [(было, стало[, число_вхождений])], [пакеты_тестов])`; `x()` добавляет одну пару, `xx()` несколько; пакеты тестов у каждого мутанта `./internal/insights`. Базовый прогон группы: `./internal/insights ./internal/handlers ./internal/router` (`-race -count=1 -timeout 900s`); после каждой подстановки `go vet ./...` и `go test ./internal/insights -race -count=1 -timeout 300s`. Мутанты группы `profit` проверяются только пакетом `./internal/insights`; тесты `handlers` и `router` для `/ask` по прибыли этими мутантами не проверяются. Номера в командной строке сравниваются точно (`PR1` не берёт `PR10`). Режим `python3 groups/mutate_profit.py --check` (только чтение: число вхождений «было» у каждого мутанта). Мутантов в основном убивают тесты `ask_profit*_test.go` в `insights` (`TestProfit*`), отдельных мутантов (диспетчер `Ask`) ловят прежние тесты, например `TestDeadlinesBoundaries`; эквиваленты и разбор выживших в `equivalents.md`.
 
 ## Прогон
 Рабочие файлы (снимок, журнал проверок, логи цепочек) лежат в `tools/mutation/work/` (в git не попадает)

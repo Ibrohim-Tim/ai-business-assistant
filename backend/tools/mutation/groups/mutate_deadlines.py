@@ -71,8 +71,6 @@ M += [
  (ASK, 'D26 пробелы не сводятся', [('unicode.IsSpace(r) || unicode.IsControl(r)', 'unicode.IsControl(r)')]),
  (ASK, 'D27 управляющие символы остаются', [('unicode.IsSpace(r) || unicode.IsControl(r)', 'unicode.IsSpace(r)')]),
  (ASK, 'D28 пробел в начале остаётся', [('pendingSpace = b.Len() > 0', 'pendingSpace = true')]),
- (ASK, 'D31 deadlines не реализован', [(' || r == ReportDeadlines || r == ReportExpenses\n', ' || r == ReportExpenses\n')]),
- (ASK, 'D32 expenses считается нереализованным', [(' || r == ReportDeadlines || r == ReportExpenses\n', ' || r == ReportDeadlines\n')]),
  (ASK, 'D33 deadlines не доходит до находок', [('\tcase ReportDeadlines:\n\t\tb = deadlinesFindings(live)\n', '')]),
  (ASK, 'D34 сумма берётся из просрочки отчёта', [('deadlineAmountPhrase(sum)', 'deadlineAmountPhrase(0)')]),
  (ASK, 'D35 дата в «дальше недели» — не ближайшая', [('deadlineFarPhrase(title, date)', 'deadlineFarPhrase(title, "")')]),
