@@ -46,10 +46,10 @@ x('R18 скачок только по шаблону', GONE, 'TemplateOnly: fact
 x('R19 неполный месяц только по шаблону', GONE, 'TemplateOnly: facts.Gone || facts.Partial,')
 
 # --- запас хода «меньше суток» ---
-LT = 'Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}'
-x('R20 «меньше суток» через модель', LT, 'Meaning: m, Forbidden: runwayForbidden}')
-ZB = 'Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}\n\tcase facts.Days == 0:'
-x('R21 «нулевой остаток» только по шаблону', ZB, 'Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}\n\tcase facts.Days == 0:')
+LT = 'это критически мало.", Values: map[string]string{}, Meaning: m, TemplateOnly: true}'
+x('R20 «меньше суток» через модель', LT, 'это критически мало.", Values: map[string]string{}, Meaning: m}')
+ZB = 'Values: map[string]string{}, Meaning: m}\n\tcase facts.Days == 0:'
+x('R21 «нулевой остаток» только по шаблону', ZB, 'Values: map[string]string{}, Meaning: m, TemplateOnly: true}\n\tcase facts.Days == 0:')
 x('R22 запас с днями (critical) только по шаблону', 'TemplateOnly: !critical,', 'TemplateOnly: true,')
 x('R23 запас с днями (warning) через модель', 'TemplateOnly: !critical,', 'TemplateOnly: false,')
 
@@ -57,6 +57,12 @@ x('R23 запас с днями (warning) через модель', 'TemplateOnl
 OD = 'Forbidden: payablesAffirmedForbidden,\n\t\t// Только по шаблону: замер 2026-10-15 принял 20 из 20, но в каждом ответе модель дописала\n\t\t// «Требуется срочное урегулирование…» — совет, которого нет в шаблоне, а валидатор его не видит.\n\t\tTemplateOnly: true,'
 x('R24 просрочено через модель', OD, 'Forbidden: payablesAffirmedForbidden,', f=ASK)
 x('R25 срок в неделю только по шаблону', 'Anchors:   [][]string{{"недел", "ближайш"}, {"платеж", "оплат", "заплат", "выплат"}, payeeAnchors},', 'Anchors:   [][]string{{"недел", "ближайш"}, {"платеж", "оплат", "заплат", "выплат"}, payeeAnchors},\n\t\tTemplateOnly: true,', f=ASK)
+# --- признак AllowNoMore у исчезнувшей статьи ---
+AN = 'AllowNoMore:  facts.Gone,'
+x('R26 признак AllowNoMore снят', AN, 'AllowNoMore:  false,')
+x('R27 признак AllowNoMore у всех статей', AN, 'AllowNoMore:  true,')
+x('R28 признак AllowNoMore у всех, кроме исчезнувшей', AN, 'AllowNoMore:  !facts.Gone,')
+x('R29 признак AllowNoMore и у новой статьи', AN, 'AllowNoMore:  facts.Gone || facts.New,')
 
 
 

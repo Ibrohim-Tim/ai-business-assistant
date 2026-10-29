@@ -93,6 +93,11 @@ type Phrase struct {
 	// валидатором. Вызов модели был бы лишней задержкой и расходом. Пересмотреть
 	// после смены модели или инструкции: повторить замер и снять признак.
 	TemplateOnly bool
+	// AllowNoMore — у фразы с направлением «вниз» оборот «больше не» / «больше нет» не считается
+	// словом направления «вверх» (проверка направления читает признак в dropAllowedNoMore, llm.go;
+	// стоп-основы убывания рядом с оборотом возвращают ему этот смысл). Признак ставится только у
+	// фразы «категория исчезла» (categoryPhrase); у фраз с другим направлением он ничего не делает.
+	AllowNoMore bool
 }
 
 // Text — шаблон с подставленными значениями.
@@ -219,12 +224,6 @@ func cashGapPhrase(f Flag) Phrase {
 	}
 }
 
-// runwayForbidden — призыв к действиям, которого нет в шаблоне запаса хода. Замер на живом API
-// (aliceai-llm, 2026-10-15) принял ответ «…при нынешних расходах — ситуация требует немедленных
-// действий»: валидатор его не отклонял, а инструкция модели запрещает советы. Основы взяты из
-// самого дефекта; по корпусу принятых ответов запаса хода (29 штук) отклоняется только он.
-var runwayForbidden = []string{"немедленн", "действий"}
-
 func runwayPhrase(f Flag) Phrase {
 	facts := factsAs[RunwayFacts](f)
 	m := Meaning{Rule: f.Rule, Tier: f.Tier, Tone: ToneNotice}
@@ -236,13 +235,13 @@ func runwayPhrase(f Flag) Phrase {
 	switch {
 	case facts.BalanceKopecks <= 0:
 		m.Tone = ToneAlarm
-		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden}
+		return Phrase{Template: "На счёте нет денег: остаток нулевой или отрицательный.", Values: map[string]string{}, Meaning: m}
 	case facts.Days == 0:
 		// Запаса меньше суток: числа в предложении нет, это отдельная формулировка. Только по шаблону:
 		// замер 2026-10-15 принял 2 из 8 (6 отказов forbidden_word), в обоих принятых «требуется срочное
 		// решение» (совет, которого нет в шаблоне).
 		m.Tone = ToneAlarm
-		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m, Forbidden: runwayForbidden, TemplateOnly: true}
+		return Phrase{Template: "Денег на счёте хватит меньше чем на день при нынешних расходах — это критически мало.", Values: map[string]string{}, Meaning: m, TemplateOnly: true}
 	}
 	tpl := "Денег на счёте хватит примерно на {days} при нынешних расходах."
 	if critical {
@@ -250,7 +249,6 @@ func runwayPhrase(f Flag) Phrase {
 	}
 	return Phrase{
 		Template: tpl, Values: map[string]string{"{days}": format.Days(facts.Days)}, Meaning: m,
-		Forbidden:    runwayForbidden,
 		TemplateOnly: !critical, // замер: «warning» модель не проходит (см. Phrase.TemplateOnly)
 	}
 }
@@ -338,9 +336,12 @@ func categoryPhrase(f Flag) Phrase {
 	}
 	return Phrase{
 		Template: tpl, Values: used, Meaning: m, Anchors: anchors,
-		// Исчезнувшая статья только по шаблону: замер 2026-10-15 принял 0 из 8 (все отказы direction),
-		// в /ask 0 из 8 в тот же день.
+		// Исчезнувшая статья пока только по шаблону: замер 2026-10-15 принял 0 из 8, в /ask 0 из 8
+		// в тот же день; причина отказов не доказана (ТЗ, «Технические хвосты», пункт про «больше»).
+		// Признак AllowNoMore снимает один из возможных отказов («больше не фиксируется»);
+		// TemplateOnly снимать только после нового замера на живом API.
 		TemplateOnly: facts.Gone,
+		AllowNoMore:  facts.Gone,
 	}
 }
 

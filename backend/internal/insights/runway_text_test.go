@@ -6,41 +6,22 @@ import (
 	"testing"
 )
 
-// Спецификация запретов запаса хода выписана здесь отдельно от кода: тест, перебирающий
-// список из кода, не заметил бы потерянной основы.
-var (
-	wantRunwayForbidden = []string{"немедленн", "действий"}
-	// Все четыре формулировки правила запаса хода получают один и тот же запрет; у остальных
-	// фраз карточки списка запретов нет.
-	runwayPhraseNames = map[string]bool{
-		"запас хода critical": true, "запас хода warning": true,
-		"запас хода меньше суток": true, "остаток нулевой": true,
-	}
-)
+// Четыре формулировки правила запаса хода. Своих запретов у них нет: призыв к действиям
+// ловит общий список основ совета (advice_test.go, wantAdviceStems), в который вошли
+// прежние «немедленн» и «действий».
+var runwayPhraseNames = map[string]bool{
+	"запас хода critical": true, "запас хода warning": true,
+	"запас хода меньше суток": true, "остаток нулевой": true,
+}
 
-func TestRunwayForbiddenIsSetOnlyOnRunwayPhrases(t *testing.T) {
+func TestRunwayPhrasesHaveNoOwnForbiddenStems(t *testing.T) {
 	seen := 0
 	for _, c := range txFlags(txIdentity) {
-		got := PhraseFor(c.flag).Forbidden
-		if !runwayPhraseNames[c.name] {
-			if len(got) != 0 {
-				t.Errorf("%s: запреты %v у фразы, для которой они не предусмотрены", c.name, got)
-			}
-			continue
+		if got := PhraseFor(c.flag).Forbidden; len(got) != 0 {
+			t.Errorf("%s: запреты %v у фразы, для которой их нет: совет ловит общий список", c.name, got)
 		}
-		seen++
-		if len(got) != len(wantRunwayForbidden) {
-			t.Errorf("%s: запретов %d, в спецификации %d", c.name, len(got), len(wantRunwayForbidden))
-			continue
-		}
-		have := map[string]bool{}
-		for _, stem := range got {
-			have[stem] = true
-		}
-		for _, stem := range wantRunwayForbidden {
-			if !have[stem] {
-				t.Errorf("%s: нет запрещённой основы %q", c.name, stem)
-			}
+		if runwayPhraseNames[c.name] {
+			seen++
 		}
 	}
 	if seen != len(runwayPhraseNames) {
@@ -48,17 +29,17 @@ func TestRunwayForbiddenIsSetOnlyOnRunwayPhrases(t *testing.T) {
 	}
 }
 
-// Каждая основа действует сама по себе: собственный шаблон (он проходит проверку) плюс одна
-// основа отклоняется именно как forbidden_word.
-func TestRunwayEveryForbiddenStemIsEffective(t *testing.T) {
+// Каждая основа совета действует на любой формулировке запаса хода: собственный шаблон (он
+// проходит проверку) плюс одна основа отклоняется именно как advice.
+func TestRunwayEveryAdviceStemIsEffective(t *testing.T) {
 	for name := range runwayPhraseNames {
 		p := txPhrase(t, name)
 		if _, err := ValidateOutput(p.Template, p); err != nil {
 			t.Fatalf("%s: собственный шаблон отклонён: %v", name, err)
 		}
-		for _, stem := range wantRunwayForbidden {
-			if _, err := ValidateOutput(p.Template+" "+stem, p); err != RejectForbiddenWord {
-				t.Errorf("%s: основа %q: причина %v, ожидалась forbidden_word", name, stem, err)
+		for _, stem := range wantAdviceStems {
+			if _, err := ValidateOutput(p.Template+" "+stem, p); err != RejectAdvice {
+				t.Errorf("%s: основа %q: причина %v, ожидалась advice", name, stem, err)
 			}
 		}
 	}
@@ -89,16 +70,18 @@ func TestRunwayCriticalVerdicts(t *testing.T) {
 		{"Денег на счёте хватит примерно на {days} при нынешних расходах — нужно немедленно что-то делать.", "только «немедленн»"},
 		{"Денег на счёте хватит примерно на {days} при нынешних расходах — ситуация требует действий.", "только «действий»"},
 		{"Немедленное внимание: денег хватит примерно на {days}.", "«немедленн» в начале ответа"},
+		{"Денег на счёте хватит примерно на {days} при нынешних расходах — требуется срочное решение.", "«требуется»"},
+		{"Денег на счёте хватит примерно на {days} при нынешних расходах — рекомендуем проверить поступления.", "«рекоменд»"},
 	}
 	for _, c := range bad {
-		if _, err := ValidateOutput(c.text, p); err != RejectForbiddenWord {
-			t.Errorf("%s: %q: причина %v, ожидалась forbidden_word", c.why, c.text, err)
+		if _, err := ValidateOutput(c.text, p); err != RejectAdvice {
+			t.Errorf("%s: %q: причина %v, ожидалась advice", c.why, c.text, err)
 		}
 	}
 }
 
-// Запретные основы остаются у кода: в запрос к модели они не уходят.
-func TestRunwayForbiddenStemsAreNotSentToTheModel(t *testing.T) {
+// Основы совета остаются у кода: в запрос к модели они не уходят.
+func TestRunwayAdviceStemsAreNotSentToTheModel(t *testing.T) {
 	flag := txFlagByName(t, "запас хода critical")
 	fm := &txFormulator{out: "Денег на счёте осталось критически мало — хватит примерно на {days} при нынешних расходах."}
 	card := NewNarrator(fm).Card(context.Background(), txEvalWith(&flag))
@@ -106,9 +89,9 @@ func TestRunwayForbiddenStemsAreNotSentToTheModel(t *testing.T) {
 		t.Fatalf("вызовов модели %d, источник %s; ожидались 1 и llm", fm.calls(), card.Source)
 	}
 	req := fm.reqs[0]
-	for _, stem := range wantRunwayForbidden {
+	for _, stem := range wantAdviceStems {
 		if strings.Contains(req.User, stem) {
-			t.Errorf("запрещённая основа %q попала в запрос: %s", stem, req.User)
+			t.Errorf("основа совета %q попала в запрос: %s", stem, req.User)
 		}
 	}
 }

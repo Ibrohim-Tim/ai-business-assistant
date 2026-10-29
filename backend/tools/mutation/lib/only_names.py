@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def mutant_name(m):
-    # (имя, было, стало) у over30, tplonly, runwayforbid; (файл, имя, пары[, тесты]) у остальных
+    # (имя, было, стало) у over30, tplonly; (файл, имя, пары[, тесты]) у остальных
     if isinstance(m[0], str) and not os.path.isabs(m[0]):
         return m[0]
     return m[1]

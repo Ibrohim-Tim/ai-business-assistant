@@ -82,7 +82,7 @@ M += [
  (LLM, "F4 запрет ищется внутри слова", [("containsStem(normalized, normalizeForAnchors(stem)) {\n\t\t\treturn \"\", RejectForbiddenWord", "strings.Contains(normalized, normalizeForAnchors(stem)) {\n\t\t\treturn \"\", RejectForbiddenWord")]),
  (LLM, "F5 запрет даёт причину missing_anchor", [("\t\t\treturn \"\", RejectForbiddenWord", "\t\t\treturn \"\", RejectMissingAnchor")]),
  (LLM, "F6 проверяется только первый запрет", [("\tfor _, stem := range p.Forbidden {", "\tfor _, stem := range p.Forbidden[:min(1, len(p.Forbidden))] {")]),
- (LLM, "F7 запреты проверяются после якорей", [("\tfor _, stem := range p.Forbidden {\n\t\tif containsStem(normalized, normalizeForAnchors(stem)) {\n\t\t\treturn \"\", RejectForbiddenWord\n\t\t}\n\t}\n\tfor _, group := range p.Anchors {", "\tfor _, group := range p.Anchors {")]),
+ (LLM, "F7 запреты проверяются после якорей", [("\tfor _, stem := range p.Forbidden {\n\t\tif containsStem(normalized, normalizeForAnchors(stem)) {\n\t\t\treturn \"\", RejectForbiddenWord\n\t\t}\n\t}\n", ""), ("\t\t\treturn \"\", RejectMissingAnchor\n\t\t}\n\t}\n", "\t\t\treturn \"\", RejectMissingAnchor\n\t\t}\n\t}\n\tfor _, stem := range p.Forbidden {\n\t\tif containsStem(normalized, normalizeForAnchors(stem)) {\n\t\t\treturn \"\", RejectForbiddenWord\n\t\t}\n\t}\n")]),
  (LLM, "F8 направление долга не уходит в запрос", [(" Debt: string(m.Debt),", "")]),
  (LLM, "F9 debt всегда в запросе", [('`json:"debt,omitempty"`', '`json:"debt"`')]),
  (LLM, "F10 в инструкции нет объяснения debt", [("we_owe — это долг компании перед контрагентами", "we_owe — долг")]),
