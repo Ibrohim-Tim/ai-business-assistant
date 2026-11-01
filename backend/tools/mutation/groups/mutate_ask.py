@@ -51,6 +51,7 @@ M = [
  (ASK, "K38 нет кассового разрыва", [("[]Rule{RuleCashGap, RuleRunway}", "[]Rule{RuleRunway}")]),
  (ASK, "K40 HasPeriod у баланса", [("r == ReportExpenses || r == ReportProfit }", "r == ReportExpenses || r == ReportProfit || r == ReportBalance }")]),
  (ASK, "K43 default в Ask убран", [('\tdefault:\n\t\t// Вид объявлен в Valid, а находок для него нет: ответ «всё стабильно» был бы вердиктом без проверки.\n\t\treturn Answer{}, fmt.Errorf("%w: для отчёта %q нет находок", ErrBadAskArguments, string(report))\n', "")]),
+ (ASK, "K44 «просрочки нет» уходит в модель", [('// Якоря оставлены для проверки ответов, если признак снимут.\n\t\tTemplateOnly: true,', '// Якоря оставлены для проверки ответов, если признак снимут.')]),
  (LLM, "I1 в запрос уходит заполненный текст", [("req := BuildRequest(p.Meaning, p.Template, p.Anchors)", "req := BuildRequest(p.Meaning, p.Text(), p.Anchors)")]),
  (LLM, "I2 в запрос добавлены значения плейсхолдеров", [("req := BuildRequest(p.Meaning, p.Template, p.Anchors)", "req := BuildRequest(p.Meaning, p.Template, p.Anchors)\n\tfor _, v := range p.Values {\n\t\treq.User += \" \" + v\n\t}")]),
  (LLM, "I3 имя контрагента из значений в запросе", [("req := BuildRequest(p.Meaning, p.Template, p.Anchors)", "req := BuildRequest(p.Meaning, p.Template, p.Anchors)\n\treq.User += \" \" + p.Values[\"{counterparty}\"]")]),

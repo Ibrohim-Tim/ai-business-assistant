@@ -390,6 +390,10 @@ func noOverduePhrase() Phrase {
 		// срок («просрочки нет» вообще было бы шире, чем проверяет правило) и предмет
 		// (не «нет оплаты за месяц»).
 		Anchors: [][]string{{"нет", "отсутств"}, {"месяц"}, {"долг", "просроч"}},
+		// Только по шаблону: замер 2026-11-01 принял 1 из 5, 4 отказа missing_anchor («Долгов с
+		// просрочкой свыше месяца не наблюдается»: смысл верен, но якорь «нет/отсутств» не выполнен).
+		// Якоря оставлены для проверки ответов, если признак снимут.
+		TemplateOnly: true,
 	}
 }
 
@@ -723,7 +727,7 @@ func deadlineFarPhrase(title, date string) Phrase {
 	}
 }
 
-// Сумма срока — вторая находка, поэтому сейчас всегда по шаблону; якоря и запреты нужны,
+// Сумма срока — вторая находка, поэтому модель её и так не получает; якоря и запреты нужны,
 // если когда-нибудь её пустят через модель (там «всего» и «нужно заплатить» были бы
 // заявлением о полноте).
 func deadlineAmountPhrase(sum int64) Phrase {
@@ -733,6 +737,9 @@ func deadlineAmountPhrase(sum int64) Phrase {
 		Meaning:   Meaning{Finding: FindingDeadlineAmount, Tone: ToneNotice},
 		Anchors:   [][]string{paymentAnchors, {"дат", "срок", "этого", "этому", "этой"}},
 		Forbidden: deadlineAmountForbidden,
+		// Только по шаблону независимо от порядка находок: замер 2026-11-01 принял 0 из 5, все отказы
+		// advice («К указанной дате требуется произвести оплату {amount}.»).
+		TemplateOnly: true,
 	}
 }
 
@@ -743,6 +750,10 @@ func deadlineAmountPartialPhrase(sum int64) Phrase {
 		Meaning:   Meaning{Finding: FindingDeadlineAmountPartial, Tone: ToneNotice},
 		Anchors:   [][]string{{"извест"}, paymentAnchors},
 		Forbidden: deadlinePartialForbidden,
+		// Только по шаблону: по прочтению принятого ответа замера 2026-11-01 (5 из 5) модель писала
+		// «Известно, что сумма платежей составляет {amount}.» вместо «Известно платежей на {amount}.»:
+		// неполная сумма читается как полная. Валидатор такой текст пропускает.
+		TemplateOnly: true,
 	}
 }
 

@@ -327,7 +327,7 @@ func TestDeadlinesOnlyTheFirstFindingGoesToTheModel(t *testing.T) {
 		t.Errorf("модель вызвана для пустого списка: %d", m2.calls())
 	}
 	for name, p := range deadlinePhrases() {
-		want := name == "unknown" || name == "empty" || name == "soon"
+		want := name == "unknown" || name == "empty" || name == "soon" || name == "amount" || name == "partial"
 		if p.TemplateOnly != want {
 			t.Errorf("%s: TemplateOnly = %v", name, p.TemplateOnly)
 		}
@@ -354,7 +354,9 @@ func TestDeadlineTemplatesPassTheirOwnValidatorAndRepeatRule(t *testing.T) {
 		if rej := checkRepeats(p.Template, p.Values); rej != "" {
 			t.Errorf("%s: %s", name, rej)
 		}
-		if p.TemplateOnly {
+		// Остальные TemplateOnly-фразы не проверяются; «сумма» и «сумма частично» — защитный признак
+		// (после даты, в модель не попадают), их якоря и запреты оставлены и должны принимать свой шаблон.
+		if p.TemplateOnly && name != "amount" && name != "partial" {
 			continue
 		}
 		if _, err := ValidateOutput(p.Template, p); err != nil {

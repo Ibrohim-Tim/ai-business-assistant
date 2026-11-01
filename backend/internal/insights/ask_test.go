@@ -372,7 +372,10 @@ func TestAskPhrasesAreValidDigitFreeAndAnchored(t *testing.T) {
 		"unknown":     balanceChangePhrase(askBalance(rub(1_000_000), nil)),
 	}
 	for name, p := range phrases {
-		if !p.TemplateOnly {
+		// TemplateOnly пропускается, кроме «просрочки нет»: признак поставлен по замеру 2026-11-01, якоря
+		// оставлены, и собственный шаблон по-прежнему должен их проходить.
+		checked := !p.TemplateOnly || name == "no_overdue"
+		if checked {
 			if _, err := ValidateOutput(p.Template, p); err != nil {
 				t.Errorf("%s: собственный шаблон не проходит проверку: %v", name, err)
 			}
@@ -386,7 +389,7 @@ func TestAskPhrasesAreValidDigitFreeAndAnchored(t *testing.T) {
 				t.Errorf("%s: в запросе значение %s", name, ph)
 			}
 		}
-		if p.TemplateOnly {
+		if !checked {
 			continue
 		}
 		if len(p.Anchors) == 0 && name != "nonpositive" {

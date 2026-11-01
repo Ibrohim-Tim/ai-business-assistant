@@ -90,6 +90,8 @@ M += [
  (ASK, 'T4 «дальше недели» только по шаблону', [('"есть", "имеется", "имеются", "сегодня"),\n\t}', '"есть", "имеется", "имеются", "сегодня"),\n\t\tTemplateOnly: true,\n\t}')]),
  (ASK, 'T5 «сумма неизвестна» уходит в модель', [('Meaning:      Meaning{Finding: FindingDeadlineAmountUnknown, Tone: ToneNotice},\n\t\tTemplateOnly: true,', 'Meaning:      Meaning{Finding: FindingDeadlineAmountUnknown, Tone: ToneNotice},')]),
  (ASK, 'T6 «список пуст» уходит в модель', [('Meaning:      Meaning{Finding: FindingDeadlineEmpty, Tone: ToneNotice},\n\t\tTemplateOnly: true,', 'Meaning:      Meaning{Finding: FindingDeadlineEmpty, Tone: ToneNotice},')]),
+ (ASK, 'T7 «сумма» уходит в модель', [('«К указанной дате требуется произвести оплату {amount}.»).\n\t\tTemplateOnly: true,', '«К указанной дате требуется произвести оплату {amount}.»).')]),
+ (ASK, 'T8 «сумма частично» уходит в модель', [('неполная сумма читается как полная. Валидатор такой текст пропускает.\n\t\tTemplateOnly: true,', 'неполная сумма читается как полная. Валидатор такой текст пропускает.')]),
  # якоря
  (ASK, 'G1 нет якоря «сегодня»', [('Anchors:   [][]string{{"сегодня"}},', '')]),
  (ASK, 'G2 у «скоро» нет «срок»', [('{"через", "остал", "остает"}, {"срок"}}', '{"через", "остал", "остает"}}')]),
