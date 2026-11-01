@@ -18,7 +18,9 @@ DOWN = 'tpl = "Расходы по статье {category} снизились н
 PART = 'за весь прошлый месяц ({previous})."\n\t\t// Рост в неполном месяце сравнивается с ВЕСЬ'
 PARTANCH = 'anchors = [][]string{{"весь", "полн"}}'
 VAR = 'var previousMonthAnchors = []string{"ранее", "назад", "прошл", "предыдущ"}'
-GONE = 'TemplateOnly: facts.Gone,'
+GONE = 'templateOnly := facts.Gone'   # начальное значение признака в categoryPhrase
+PARTUP = '\t\ttemplateOnly = true\n'        # признак у роста в неполном месяце
+FLAG = '\n\t\ttemplateOnly = true'          # дописывается в другую ветку switch
 
 # --- якорь базы сравнения у роста и снижения ---
 x('R1 у роста нет якоря базы', UP, UP.replace('anchors = [][]string{previousMonthAnchors}', 'anchors = nil'))
@@ -38,12 +40,14 @@ x('R12 «весь/полн» и у новой статьи', 'case facts.New:\n\
 x('R13 «весь/полн» и у исчезнувшей статьи', 'case facts.Gone:\n\t\ttpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."', 'case facts.Gone:\n\t\ttpl = "Расходы по статье {category} прекратились: месяцем ранее было {previous}."\n\t\tanchors = [][]string{{"весь", "полн"}}')
 x('R14 «весь/полн» и у скачка в целом месяце', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."', 'case f.Tier == TierSpike:\n\t\ttpl = "Расходы по статье {category} резко выросли: {amount} против {previous} месяцем ранее."\n\t\tanchors = [][]string{{"весь", "полн"}}')
 
-# --- TemplateOnly исчезнувшей статьи (перенесено: S13–S15) ---
-x('R15 исчезнувшая статья через модель', GONE, 'TemplateOnly: false,')
-x('R16 любая статья только по шаблону', GONE, 'TemplateOnly: true,')
-x('R17 новая статья только по шаблону', GONE, 'TemplateOnly: facts.Gone || facts.New,')
-x('R18 скачок только по шаблону', GONE, 'TemplateOnly: facts.Gone || f.Tier == TierSpike,')
-x('R19 неполный месяц только по шаблону', GONE, 'TemplateOnly: facts.Gone || facts.Partial,')
+# --- TemplateOnly исчезнувшей статьи (перенесено: S13–S15); после правки 2026-10-31 признак держит переменная
+# templateOnly: начальное значение facts.Gone, у роста в неполном месяце ставится true в своей ветке ---
+x('R15 исчезнувшая статья через модель', GONE, 'templateOnly := false')
+x('R16 любая статья только по шаблону', GONE, 'templateOnly := true')
+x('R17 новая статья только по шаблону', GONE, 'templateOnly := facts.Gone || facts.New')
+x('R18 скачок только по шаблону', GONE, 'templateOnly := facts.Gone || f.Tier == TierSpike')
+# Отличие от кода: любой неполный месяц, а не только рост (скачок, снижение, новая в неполном).
+x('R19 любой неполный месяц только по шаблону', GONE, 'templateOnly := facts.Gone || facts.Partial')
 
 # --- запас хода «меньше суток» ---
 LT = 'это критически мало.", Values: map[string]string{}, Meaning: m, TemplateOnly: true}'
@@ -63,6 +67,13 @@ x('R26 признак AllowNoMore снят', AN, 'AllowNoMore:  false,')
 x('R27 признак AllowNoMore у всех статей', AN, 'AllowNoMore:  true,')
 x('R28 признак AllowNoMore у всех, кроме исчезнувшей', AN, 'AllowNoMore:  !facts.Gone,')
 x('R29 признак AllowNoMore и у новой статьи', AN, 'AllowNoMore:  facts.Gone || facts.New,')
+
+# --- TemplateOnly у роста статьи в неполном месяце (2026-10-31, «по полной статье») ---
+x('R30 у роста в неполном месяце флаг снят', PARTUP, '\t\ttemplateOnly = false\n')
+x('R31 флаг и у роста в целом месяце', UP, UP + FLAG)
+x('R32 флаг и у скачка в неполном месяце', 'anchors = [][]string{{"полн"}}', 'anchors = [][]string{{"полн"}}' + FLAG)
+x('R33 флаг и у снижения', DOWN, DOWN + FLAG)
+x('R34 флаг у роста в неполном месяце только у аренды', PARTUP, '\t\ttemplateOnly = facts.Kind == format.KindRent\n')
 
 
 

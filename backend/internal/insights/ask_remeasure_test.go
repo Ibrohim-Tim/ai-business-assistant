@@ -111,7 +111,8 @@ func TestCategoryPartialUpNeedsTheWholePreviousMonth(t *testing.T) {
 }
 
 // Исчезнувшая статья и «меньше суток» формулируются шаблоном при любых значениях, а «нулевой остаток»,
-// запас с днями и остальные фразы статей идут через модель.
+// запас с днями и остальные фразы статей (рост и снижение, скачок, новая, в том числе в неполном
+// месяце) идут через модель; рост статьи в неполном месяце проверяет тест ниже.
 func TestGoneCategoryAndLessThanDayAreTemplateOnlyForAnyInput(t *testing.T) {
 	for _, kind := range []format.Kind{format.KindRent, format.KindPayroll, format.KindMaterials, format.KindMarketing, format.KindOther} {
 		for _, prev := range []int64{1, 5_000_000, 9_000_000_000_000} {
@@ -142,23 +143,47 @@ func TestGoneCategoryAndLessThanDayAreTemplateOnlyForAnyInput(t *testing.T) {
 		}
 	}
 	for name, f := range map[string]Flag{
-		"рост":     categoryUp(false),
-		"снижение": categoryDown(),
-		"неполный": categoryUp(true),
-		"скачок":   categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 25_000_000, PreviousKopecks: 10_000_000, ChangeBps: ptrInt(15000)}),
-		"новая":    categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 5_000_000, New: true}),
+		"рост":                categoryUp(false),
+		"снижение":            categoryDown(),
+		"скачок":              categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 25_000_000, PreviousKopecks: 10_000_000, ChangeBps: ptrInt(15000)}),
+		"новая":               categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 5_000_000, New: true}),
+		"скачок в неполном":   categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 25_000_000, PreviousKopecks: 10_000_000, ChangeBps: ptrInt(15000), Partial: true}),
+		"снижение в неполном": categoryFlag(TierChange, CategoryChangeFacts{CurrentKopecks: 7_000_000, PreviousKopecks: 10_000_000, ChangeBps: ptrInt(-3000), Partial: true}),
+		"новая в неполном":    categoryFlag(TierSpike, CategoryChangeFacts{CurrentKopecks: 5_000_000, New: true, Partial: true}),
 	} {
 		if PhraseFor(f).TemplateOnly {
 			t.Errorf("%s: TemplateOnly = true", name)
 		}
+		if p, _ := askCategoryPhrase(f); p.TemplateOnly {
+			t.Errorf("%s, /ask: TemplateOnly = true", name)
+		}
 	}
 }
 
-// Карточка: для исчезнувшей статьи и «меньше суток» модель не вызывается ни разу.
+// Рост статьи в неполном месяце только по шаблону при любых значениях (карточка и /ask): по прочтению
+// принятого ответа сквозного прогона 2026-10-31 модель писала «по полной статье», а якорь «полн» такой
+// текст пропускает. Рост в целом месяце и остальные фразы статей идут через модель (тест выше).
+func TestPartialCategoryGrowthIsTemplateOnlyForAnyInput(t *testing.T) {
+	for _, kind := range []format.Kind{format.KindRent, format.KindPayroll, format.KindMaterials, format.KindMarketing, format.KindOther} {
+		for _, cur := range []int64{10_000_001, 13_000_000, 9_000_000_000_000} {
+			f := NewFlag(RuleCategoryChange, TierChange, "Название", 1,
+				CategoryChangeFacts{Kind: kind, CurrentKopecks: cur, PreviousKopecks: 10_000_000, ChangeBps: ptrInt(3000), Partial: true})
+			if !PhraseFor(f).TemplateOnly {
+				t.Errorf("рост в неполном, %s, %d: карточка, TemplateOnly = false", kind, cur)
+			}
+			if p, _ := askCategoryPhrase(f); !p.TemplateOnly {
+				t.Errorf("рост в неполном, %s, %d: /ask, TemplateOnly = false", kind, cur)
+			}
+		}
+	}
+}
+
+// Карточка: для исчезнувшей статьи, роста статьи в неполном месяце и «меньше суток» модель не вызывается ни разу.
 func TestCardGoneAndLessThanDayNeverCallTheModel(t *testing.T) {
 	for name, flag := range map[string]Flag{
-		"исчезла":      NewFlag(RuleCategoryChange, TierSpike, "Аренда", 1, CategoryChangeFacts{Kind: format.KindRent, PreviousKopecks: 5_000_000, Gone: true}),
-		"меньше суток": NewFlag(RuleRunway, TierCritical, "", -1, RunwayFacts{Days: 0, BalanceKopecks: 900_000, Months: 3}),
+		"исчезла":         NewFlag(RuleCategoryChange, TierSpike, "Аренда", 1, CategoryChangeFacts{Kind: format.KindRent, PreviousKopecks: 5_000_000, Gone: true}),
+		"рост в неполном": categoryUp(true),
+		"меньше суток":    NewFlag(RuleRunway, TierCritical, "", -1, RunwayFacts{Days: 0, BalanceKopecks: 900_000, Months: 3}),
 	} {
 		fm := &txFormulator{out: "ответ, который не должен быть использован"}
 		fl := flag

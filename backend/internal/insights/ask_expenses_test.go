@@ -551,16 +551,38 @@ func TestExpensesOnlyTheFirstFindingGoesToTheModel(t *testing.T) {
 	}
 }
 
+// Рост статьи в неполном месяце (первая находка, итог ≈ −29%) формулируется только шаблоном: модель не
+// вызывается, источник template, текст равен шаблону с подставленными значениями. По прочтению ответа
+// сквозного прогона 2026-10-31 («по полной статье»), частота не измерена.
+func TestExpensesPartialCategoryGrowthNeverCallsTheModel(t *testing.T) {
+	f := exPartial(
+		[]reports.ExpenseCategory{cat("Аренда", 130_000_000, 0), cat("Реклама", 5_000_000, 0)},
+		[]reports.ExpenseCategory{cat("Аренда", 100_000_000, 0), cat("Реклама", 90_000_000, 0)})
+	model := &txFormulator{out: "ответ, который не должен быть использован"}
+	a := exAsk(t, f, "this_month", model)
+	if model.calls() != 0 || a.Source != SourceTemplate {
+		t.Fatalf("вызовов модели %d, источник %s", model.calls(), a.Source)
+	}
+	want := "Расходы по статье «Аренда» уже " + rs(130_000_000) + " — на 30% больше, чем за весь прошлый месяц (" + rs(100_000_000) + ")."
+	if got := exTexts(a); len(got) == 0 || got[0] != want {
+		t.Errorf("главная находка: %q, ожидалось %q", got, want)
+	}
+	if a.Findings[0].Kind != FindingKind(RuleCategoryChange) {
+		t.Errorf("вид главной находки %q, ожидался category_change", a.Findings[0].Kind)
+	}
+}
+
 // В запрос к модели не попадает ничего клиентского: ни цифр, ни названий статей, ни периода.
 func TestExpensesRequestsHaveNoClientData(t *testing.T) {
 	const secret = "Секретная Яблонеград 98765"
 	scenarios := map[string]*exFake{
 		// первой идёт итог
 		"итог": exComplete(cat(secret, 130_000_000, exBase)),
-		// итог неполного месяца не превысил порог, первой идёт статья
+		// итог неполного месяца не превысил порог (≈ +8%), первой идёт статья со скачком (удвоение):
+		// рост статьи в неполном месяце идёт только по шаблону, скачок в неполном месяце через модель
 		"статья": exPartial(
-			[]reports.ExpenseCategory{cat(secret, 130_000_000, 0), cat("Реклама", 5_000_000, 0)},
-			[]reports.ExpenseCategory{cat(secret, 100_000_000, 0), cat("Реклама", 30_000_000, 0)}),
+			[]reports.ExpenseCategory{cat(secret, 200_000_000, 0), cat("Реклама", 5_000_000, 0)},
+			[]reports.ExpenseCategory{cat(secret, 100_000_000, 0), cat("Реклама", 90_000_000, 0)}),
 	}
 	for name, f := range scenarios {
 		per := "last_month"
