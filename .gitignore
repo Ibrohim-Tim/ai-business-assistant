@@ -2,3 +2,10 @@
 .env
 .env.*
 !.env.example
+*.bak
+*.tsv
+*.dump
+dump*.sql
+*.pid
+resp_*.json
+.claude/settings.local.json
