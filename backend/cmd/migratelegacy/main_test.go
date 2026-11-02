@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	appdb "assistant-backend/internal/db"
+	"assistant-backend/internal/db"
 	"assistant-backend/internal/testutil"
 )
 
@@ -15,11 +15,11 @@ const (
 	fakeDSN      = "host=db.example.test port=5433 user=synthetic_user password=" + fakePassword + " dbname=workdb sslmode=disable"
 )
 
-func fakeTarget(t *testing.T) Target {
+func fakeTarget(t *testing.T) db.Target {
 	t.Helper()
-	target, err := targetOf(fakeDSN)
+	target, err := db.TargetOf(fakeDSN)
 	if err != nil {
-		t.Fatalf("targetOf: %v", err)
+		t.Fatalf("TargetOf: %v", err)
 	}
 	return target
 }
@@ -33,68 +33,20 @@ func noSecrets(t *testing.T, text string) {
 	}
 }
 
-func TestTargetOfKeepsOnlyHostPortAndDatabase(t *testing.T) {
-	cases := []struct {
-		name, dsn string
-		want      Target
-	}{
-		{"пары ключ=значение", fakeDSN, Target{"db.example.test", 5433, "workdb"}},
-		{"порт по умолчанию", "host=h.example.test user=u password=" + fakePassword + " dbname=d", Target{"h.example.test", 5432, "d"}},
-		{"значение в кавычках", "host=h.example.test password='" + fakePassword + " with space' dbname='my db' port=5434", Target{"h.example.test", 5434, "my db"}},
-		{"URL", "postgres://synthetic_user:" + fakePassword + "@u.example.test:5435/urldb?sslmode=disable", Target{"u.example.test", 5435, "urldb"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := targetOf(c.dsn)
-			if err != nil {
-				t.Fatalf("targetOf: %v", err)
-			}
-			if got != c.want {
-				t.Errorf("получено %+v, ожидалось %+v", got, c.want)
-			}
-			noSecrets(t, got.String())
-		})
-	}
-	if got := fakeTarget(t).String(); got != `база "workdb" на db.example.test:5433` {
-		t.Errorf("String() = %s", got)
-	}
-}
-
-// Ошибка разбора не показывает ничего из DSN: ни пароль, ни пользователя, ни причину.
-func TestTargetOfErrorNeverShowsTheDSN(t *testing.T) {
-	for _, dsn := range []string{
-		"host=h password=" + fakePassword + " port=notaport dbname=d",
-		"postgres://synthetic_user:" + fakePassword + "@h:badport/d",
-		"password=" + fakePassword + " ===",
-		"host=h password='" + fakePassword + " dbname=d",
-		"postgres://synthetic_user:" + fakePassword + "@h/d?sslmode=bogus",
-	} {
-		_, err := targetOf(dsn)
-		if err == nil {
-			t.Errorf("DSN %q разобран без ошибки", dsn)
-			continue
-		}
-		if err != errParseDSN {
-			t.Errorf("ошибка отличается от фиксированной: %v", err)
-		}
-		noSecrets(t, err.Error())
-	}
-}
-
-func legacyDB(t *testing.T) (*bytes.Buffer, func() appdb.LegacyReport, func(apply bool, confirm string) error) {
+func legacyDB(t *testing.T) (*bytes.Buffer, func() db.LegacyReport, func(apply bool, confirm string) error) {
 	t.Helper()
-	db, _ := testutil.NewSchemaDB(t)
-	testutil.CreateLegacySchema(t, db, 2)
+	sdb, _ := testutil.NewSchemaDB(t)
+	testutil.CreateLegacySchema(t, sdb, 2)
 	var out bytes.Buffer
-	inspect := func() appdb.LegacyReport {
-		r, err := appdb.InspectLegacy(db)
+	inspect := func() db.LegacyReport {
+		r, err := db.InspectLegacy(sdb)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
 	return &out, inspect, func(apply bool, confirm string) error {
-		return run(db, fakeTarget(t), apply, confirm, &out)
+		return run(sdb, fakeTarget(t), apply, confirm, &out)
 	}
 }
 

@@ -86,10 +86,10 @@ func Exchange(tx *gorm.DB, in Input) (Result, error) {
 		return res, ErrDeviceLimit
 	}
 
-	// 4. Погашение: условное обновление, срок кода сравнивается часами базы (граница строгая).
+	// 4. Погашение: условное обновление (models.ActiveCodeSQL), срок кода сравнивается часами базы (граница строгая).
 	var labels []string
 	if err := tx.Raw(`UPDATE activation_codes SET used_at = now(), updated_at = now()
-		WHERE code_hash = ? AND client_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+		WHERE code_hash = ? AND client_id = ? AND `+models.ActiveCodeSQL+`
 		RETURNING label`, in.CodeHash, clientID).Scan(&labels).Error; err != nil {
 		return res, err
 	}

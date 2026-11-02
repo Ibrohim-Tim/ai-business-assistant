@@ -6,6 +6,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// ActiveCodeSQL — условие «код действует» для WHERE по таблице activation_codes: не использован, не отозван и
+// срок строго в будущем (по часам базы). Единое определение для погашения кода при обмене и для команд
+// саппорта (список и отзыв неиспользованных кодов).
+const ActiveCodeSQL = "used_at IS NULL AND revoked_at IS NULL AND expires_at > now()"
+
 // ActivationCode — одноразовый код активации: его выдаёт саппорт на одного человека в компании
 // клиента (cmd/issuecode), приложение обменивает его на токен устройства. В базе только хэш
 // нормализованного кода (security.NormalizeActivationCode, security.Hash). Кодов у клиента может быть

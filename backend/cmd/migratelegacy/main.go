@@ -3,7 +3,7 @@
 // вызовом PrepareLegacy в testutil.NewDB.
 //
 // Всегда печатает, на какой базе работает: host:port и имя базы из DATABASE_URL (без пользователя и
-// пароля; текст ошибки разбора DSN не показывается, чтобы в вывод не попал пароль).
+// пароля; текст ошибки разбора DSN не показывается, чтобы в вывод не попал пароль; разбор — db.TargetOf).
 //
 // Без --apply только считает и печатает, что будет удалено (сухой прогон), и ничего не меняет. С --apply
 // в одной транзакции удаляет строки старых токенов и таблицу access_codes, но только вместе с
@@ -18,40 +18,13 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"os"
-	"strconv"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/db"
 )
-
-// Target — база, на которой работает команда; только то, что безопасно печатать.
-type Target struct {
-	Host     string
-	Port     uint16
-	Database string
-}
-
-func (t Target) String() string {
-	return fmt.Sprintf("база %q на %s", t.Database, net.JoinHostPort(t.Host, strconv.Itoa(int(t.Port))))
-}
-
-// errParseDSN — единственная ошибка разбора DSN: её текст не содержит ничего из строки подключения.
-var errParseDSN = errors.New("не удалось разобрать DATABASE_URL (значение и причина не показываются, чтобы не вывести пароль)")
-
-// targetOf разбирает DSN и оставляет host, port и имя базы. Пользователь и пароль нигде не сохраняются и не
-// печатаются; при любой ошибке разбора возвращается errParseDSN без подробностей.
-func targetOf(dsn string) (Target, error) {
-	cfg, err := pgconn.ParseConfig(dsn)
-	if err != nil {
-		return Target{}, errParseDSN
-	}
-	return Target{Host: cfg.Host, Port: cfg.Port, Database: cfg.Database}, nil
-}
 
 func main() {
 	apply := flag.Bool("apply", false, "выполнить удаление (по умолчанию только сухой прогон)")
@@ -62,7 +35,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("конфигурация: %v", err)
 	}
-	target, err := targetOf(cfg.DatabaseDSN)
+	target, err := db.TargetOf(cfg.DatabaseDSN)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -77,7 +50,7 @@ func main() {
 
 // run печатает базу и найденное в старой схеме и, если apply, удаляет его. Защита от удаления не на той
 // базе проверяется до любого обращения к данным.
-func run(gormDB *gorm.DB, target Target, apply bool, confirmDB string, out io.Writer) error {
+func run(gormDB *gorm.DB, target db.Target, apply bool, confirmDB string, out io.Writer) error {
 	fmt.Fprintf(out, "Работаю на: %s\n", target)
 	if confirmDB != "" && confirmDB != target.Database {
 		return fmt.Errorf("--db %q не совпадает с реальной базой %q: ничего не изменено", confirmDB, target.Database)

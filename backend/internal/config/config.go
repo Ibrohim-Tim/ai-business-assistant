@@ -221,3 +221,14 @@ func loadLLM() (LLMConfig, error) {
 	}
 	return c, nil
 }
+
+// LoadDatabaseDSN читает только DATABASE_URL (и .env): служебным командам, которым нужна одна база, не нужны
+// pepper и настройки модели. Значения по умолчанию нет; текст ошибки не содержит значения DSN.
+func LoadDatabaseDSN() (string, error) {
+	_ = godotenv.Load()
+	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if dsn == "" {
+		return "", errors.New("DATABASE_URL не задан (см. backend/.env.example)")
+	}
+	return dsn, nil
+}
