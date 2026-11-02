@@ -56,7 +56,7 @@ func CountsOf(ds Dataset) Counts {
 // Если у клиента уже есть данные, а reset == false, возвращает
 // ErrDataExists и текущие счётчики — ничего не перезаписывается молча.
 // С reset == true удаляются только строки этого клиента в шести таблицах
-// данных (access_codes и auth_tokens не трогаются — выданный код и токены
+// данных (activation_codes и auth_tokens не трогаются — выданные коды и токены
 // продолжают работать), затем датасет записывается заново.
 func Seed(db *gorm.DB, ds Dataset, reset bool) (Counts, error) {
 	var result Counts
@@ -117,7 +117,7 @@ func findOrCreateClient(tx *gorm.DB) (models.Client, error) {
 	return client, nil
 }
 
-// dataTables — шесть таблиц данных демо-клиента (без clients, access_codes,
+// dataTables — шесть таблиц данных демо-клиента (без clients, activation_codes,
 // auth_tokens).
 func dataTables(c *Counts) []struct {
 	model any

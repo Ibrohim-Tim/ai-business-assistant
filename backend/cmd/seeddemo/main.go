@@ -58,5 +58,5 @@ func main() {
 	fmt.Printf("Демо-датасет записан для клиента %q.\n", demodata.ClientName)
 	fmt.Printf("Строк: %s\n", counts)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
-	fmt.Printf("Код доступа выдаётся отдельно:\n  go run ./cmd/issuecode --name %q\n", demodata.ClientName)
+	fmt.Printf("Код активации выдаётся отдельно:\n  go run ./cmd/issuecode --name %q --label директор\n", demodata.ClientName)
 }

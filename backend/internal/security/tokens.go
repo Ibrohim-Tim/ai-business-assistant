@@ -6,13 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"strings"
+	"unicode"
 )
 
 // codeAlphabet — без похожих символов (0/O, 1/I), удобно для ручного ввода.
 const codeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
-// GenerateAccessCode генерирует код доступа вида XXXX-XXXX-XXXX.
-func GenerateAccessCode() (string, error) {
+// GenerateActivationCode генерирует код активации вида XXXX-XXXX-XXXX: 12 символов алфавита из 32,
+// около 60 бит.
+func GenerateActivationCode() (string, error) {
 	const groups = 3
 	const groupLen = 4
 
@@ -28,6 +31,20 @@ func GenerateAccessCode() (string, error) {
 		out = append(out, chars...)
 	}
 	return string(out), nil
+}
+
+// NormalizeActivationCode приводит введённый код к виду, по которому считается хэш: без дефисов и любых
+// пробельных символов, в верхнем регистре. Код с дефисами и без, в любом регистре и с пробелами даёт
+// один и тот же результат.
+func NormalizeActivationCode(code string) string {
+	var b strings.Builder
+	for _, r := range code {
+		if r == '-' || unicode.IsSpace(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.ToUpper(b.String())
 }
 
 func randomAlphabetChars(n int) ([]byte, error) {
@@ -53,7 +70,7 @@ func GenerateAuthToken() (string, error) {
 }
 
 // Hash считает HMAC-SHA256(pepper, value) в hex. Используется и для кода
-// доступа, и для токена — общая функция, единообразный indexed lookup по
+// активации, и для токена — общая функция, единообразный indexed lookup по
 // хэшу без bcrypt (bcrypt из-за соли не даёт детерминированный хэш для
 // прямого поиска WHERE hash = ?).
 func Hash(value, pepper string) string {

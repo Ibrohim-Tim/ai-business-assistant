@@ -39,3 +39,50 @@ func TestNewDBSerializesIntegrationTests(t *testing.T) {
 		t.Fatalf("одновременно работало до %d тестов с базой, ожидалось не больше 1", got)
 	}
 }
+
+// NewSchemaDB даёт изолированную временную схему: таблицы из неё не видны в public, search_path указывает
+// на неё на каждом соединении пула, а после теста схема удалена.
+func TestNewSchemaDBIsIsolated(t *testing.T) {
+	var name string
+	t.Run("использование", func(t *testing.T) {
+		db, schema := NewSchemaDB(t)
+		name = schema
+
+		var cur string
+		if err := db.Raw("SELECT current_schema()").Scan(&cur).Error; err != nil {
+			t.Fatalf("current_schema: %v", err)
+		}
+		if cur != schema {
+			t.Fatalf("current_schema() = %q, ожидалась временная схема %q", cur, schema)
+		}
+		// Несколько соединений пула: параметр search_path должен действовать на каждое.
+		sqlDB, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDB.SetMaxOpenConns(3)
+		for i := 0; i < 6; i++ {
+			if err := db.Raw("SELECT current_schema()").Scan(&cur).Error; err != nil || cur != schema {
+				t.Fatalf("запрос %d: схема %q, ошибка %v", i, cur, err)
+			}
+		}
+		if err := db.Exec("CREATE TABLE marker_tmp (x int)").Error; err != nil {
+			t.Fatalf("создание таблицы: %v", err)
+		}
+		var inPublic, inTemp bool
+		db.Raw("SELECT to_regclass('public.marker_tmp') IS NOT NULL").Scan(&inPublic)
+		db.Raw("SELECT to_regclass(?) IS NOT NULL", schema+".marker_tmp").Scan(&inTemp)
+		if inPublic || !inTemp {
+			t.Errorf("таблица во временной схеме: %v, в public: %v", inTemp, inPublic)
+		}
+	})
+
+	db := NewDB(t)
+	var left int64
+	if err := db.Raw("SELECT count(*) FROM pg_namespace WHERE nspname = ?", name).Scan(&left).Error; err != nil {
+		t.Fatalf("pg_namespace: %v", err)
+	}
+	if left != 0 {
+		t.Errorf("временная схема %s осталась после теста", name)
+	}
+}

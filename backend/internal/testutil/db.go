@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,19 +51,7 @@ var (
 func NewDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
-	loadDotEnv()
-
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("TEST_DATABASE_URL не задан (ожидается в backend/.env или в окружении)")
-	}
-	if dsn == os.Getenv("DATABASE_URL") {
-		t.Fatal("TEST_DATABASE_URL совпадает с DATABASE_URL — отказ работать с рабочей базой")
-	}
-	m := dbNameRe.FindStringSubmatch(dsn)
-	if m == nil || !testDBNameRe.MatchString(m[1]) {
-		t.Fatal("имя тестовой базы (dbname=...) в TEST_DATABASE_URL должно оканчиваться на _test")
-	}
+	dsn := testDSN(t)
 
 	// Лок берётся ДО подключения пула и регистрирует cleanup первым, а
 	// cleanup'ы идут в обратном порядке: сначала закроется пул теста, и
@@ -79,6 +68,11 @@ func NewDB(t *testing.T) *gorm.DB {
 		}
 	})
 
+	// ВРЕМЕННО (вместе с db.PrepareLegacy и cmd/migratelegacy): тестовая база могла остаться на старой
+	// схеме входа, а Migrate её не чистит. Идемпотентно, под локом, только в базе *_test.
+	if _, err := appdb.PrepareLegacy(db); err != nil {
+		t.Fatalf("очистка старой схемы тестовой базы: %v", err)
+	}
 	if err := appdb.Migrate(db); err != nil {
 		t.Fatalf("миграции тестовой базы: %v", err)
 	}
@@ -86,6 +80,72 @@ func NewDB(t *testing.T) *gorm.DB {
 		t.Fatalf("очистка тестовой базы: %v", err)
 	}
 	return db
+}
+
+// NewSchemaDB даёт пустую временную схему Postgres в тестовой базе и подключение, у которого search_path
+// указывает только на неё (параметр передаётся в DSN, поэтому действует на каждое соединение пула).
+// Для тестов, которым нужна своя форма таблиц (например, старая схема): таблицы схемы public не
+// затрагиваются. Схема удаляется в t.Cleanup. Берёт тот же лок, что и NewDB: в одном тесте вызывать что-то
+// одно из двух.
+func NewSchemaDB(t *testing.T) (*gorm.DB, string) {
+	t.Helper()
+
+	dsn := testDSN(t)
+	lockTestDB(t, dsn)
+
+	schema := "tmp_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("соединение для создания схемы: %v", err)
+	}
+	defer admin.Close(ctx)
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatalf("создание схемы %s: %v", schema, err)
+	}
+	t.Cleanup(func() {
+		conn, err := pgx.Connect(context.Background(), dsn)
+		if err != nil {
+			t.Errorf("соединение для удаления схемы %s: %v", schema, err)
+			return
+		}
+		defer conn.Close(context.Background())
+		if _, err := conn.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+schema+" CASCADE"); err != nil {
+			t.Errorf("удаление схемы %s: %v", schema, err)
+		}
+	})
+
+	db, err := appdb.Connect(dsn + " search_path=" + schema)
+	if err != nil {
+		t.Fatalf("подключение к схеме %s: %v", schema, err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db, schema
+}
+
+// testDSN читает TEST_DATABASE_URL и проверяет защиту: переменная задана, это не рабочая база, имя базы
+// оканчивается на _test.
+func testDSN(t *testing.T) string {
+	t.Helper()
+
+	loadDotEnv()
+
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Fatal("TEST_DATABASE_URL не задан (ожидается в backend/.env или в окружении)")
+	}
+	if dsn == os.Getenv("DATABASE_URL") {
+		t.Fatal("TEST_DATABASE_URL совпадает с DATABASE_URL — отказ работать с рабочей базой")
+	}
+	m := dbNameRe.FindStringSubmatch(dsn)
+	if m == nil || !testDBNameRe.MatchString(m[1]) {
+		t.Fatal("имя тестовой базы (dbname=...) в TEST_DATABASE_URL должно оканчиваться на _test")
+	}
+	return dsn
 }
 
 // lockTestDB берёт session-level advisory-лок на ОТДЕЛЬНОМ соединении,
@@ -144,17 +204,23 @@ func CreateClient(t *testing.T, db *gorm.DB, name, industry string) models.Clien
 }
 
 // CreateToken создаёт AuthToken и возвращает открытый токен.
-// revoked=true — токен сразу отозван.
+// revoked=true — токен сразу отозван. Потолок срока (AbsoluteExpiresAt) — 365 дней от создания, но не
+// раньше expiresAt: ограничение expires_at <= absolute_expires_at держит сама база.
 func CreateToken(t *testing.T, db *gorm.DB, clientID uuid.UUID, expiresAt time.Time, revoked bool) string {
 	t.Helper()
 	plain, err := security.GenerateAuthToken()
 	if err != nil {
 		t.Fatalf("генерация токена: %v", err)
 	}
+	absolute := time.Now().Add(365 * 24 * time.Hour)
+	if expiresAt.After(absolute) {
+		absolute = expiresAt
+	}
 	tok := models.AuthToken{
-		ClientID:  clientID,
-		TokenHash: security.Hash(plain, Pepper),
-		ExpiresAt: expiresAt,
+		ClientID:          clientID,
+		TokenHash:         security.Hash(plain, Pepper),
+		ExpiresAt:         expiresAt,
+		AbsoluteExpiresAt: absolute,
 	}
 	if revoked {
 		now := time.Now()

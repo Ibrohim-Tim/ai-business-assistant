@@ -5,7 +5,7 @@ package models
 func AllModels() []interface{} {
 	return []interface{}{
 		&Client{},
-		&AccessCode{},
+		&ActivationCode{},
 		&AuthToken{},
 		&BalanceSnapshot{},
 		&Receivable{},

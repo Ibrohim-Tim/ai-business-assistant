@@ -1,6 +1,8 @@
-// issuecode — CLI для ручного онбординга клиента: создаёт клиента (если
-// его ещё нет) и выдаёт новый код доступа. В базу пишется только хэш кода,
-// сам код печатается в stdout один раз и больше нигде не сохраняется.
+// issuecode — CLI для ручного онбординга: создаёт клиента (если его ещё нет) и выдаёт одноразовый
+// код активации на одного человека в его компании. Код действует 24 часа; в базу пишется только хэш
+// нормализованного кода, сам код печатается в stdout один раз и больше нигде не сохраняется.
+//
+// Код другого человека, ранее выданные коды и токены клиента команда не трогает.
 package main
 
 import (
@@ -21,16 +23,22 @@ import (
 	"assistant-backend/internal/security"
 )
 
+// activationCodeTTL — срок действия кода активации.
+const activationCodeTTL = 24 * time.Hour
+
 func main() {
 	name := flag.String("name", "", "имя клиента (обязательно)")
 	industry := flag.String("industry", "", "сфера деятельности клиента")
-	label := flag.String("label", "", "метка кода доступа (например, дата онбординга)")
-	revokeTokens := flag.Bool("revoke-tokens", true, "отозвать все активные токены клиента при переиздании кода")
+	label := flag.String("label", "", "роль человека, которому выдаётся код, например «директор» (обязательно, до 64 символов, без ФИО)")
 	flag.Parse()
 
 	trimmedName := strings.TrimSpace(*name)
 	if trimmedName == "" {
 		log.Fatal("--name обязателен")
+	}
+	roleLabel, err := models.NormalizeLabel(*label, false)
+	if err != nil {
+		log.Fatalf("--label: %v", err)
 	}
 
 	cfg, err := config.Load()
@@ -51,35 +59,35 @@ func main() {
 		log.Fatalf("клиент: %v", err)
 	}
 
-	plainCode, err := security.GenerateAccessCode()
-	if err != nil {
-		log.Fatalf("генерация кода: %v", err)
-	}
-	codeHash := security.Hash(plainCode, cfg.AuthHashPepper)
-
-	err = gormDB.Transaction(func(tx *gorm.DB) error {
-		if err := revokeActiveAccessCode(tx, client.ID); err != nil {
-			return err
-		}
-		if *revokeTokens {
-			if err := revokeActiveAuthTokens(tx, client.ID); err != nil {
-				return err
-			}
-		}
-		accessCode := models.AccessCode{
-			ClientID: client.ID,
-			CodeHash: codeHash,
-			Label:    *label,
-		}
-		return tx.Create(&accessCode).Error
-	})
+	plainCode, expiresAt, err := issueActivationCode(gormDB, client.ID, roleLabel, cfg.AuthHashPepper, time.Now())
 	if err != nil {
 		log.Fatalf("выдача кода: %v", err)
 	}
 
-	fmt.Println("Код доступа выдан. Он больше нигде не хранится в открытом виде — сохраните его сейчас и не оставляйте в логах/тикетах.")
-	fmt.Printf("client_id: %s\n", client.ID)
-	fmt.Printf("code:      %s\n", plainCode)
+	fmt.Println("Код активации выдан. Он одноразовый и нигде не хранится в открытом виде — передайте его человеку лично или на видеозвонке и не оставляйте в логах/тикетах.")
+	fmt.Printf("client_id:  %s\n", client.ID)
+	fmt.Printf("label:      %s\n", roleLabel)
+	fmt.Printf("действует до: %s\n", expiresAt.Format("2006-01-02 15:04 MST"))
+	fmt.Printf("code:       %s\n", plainCode)
+}
+
+// issueActivationCode создаёт код активации клиента: хэш нормализованного кода и срок activationCodeTTL от now.
+// Возвращает открытый код (с дефисами) и момент истечения. Других кодов и токенов клиента не трогает.
+func issueActivationCode(gormDB *gorm.DB, clientID uuid.UUID, label, pepper string, now time.Time) (string, time.Time, error) {
+	plainCode, err := security.GenerateActivationCode()
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("генерация кода: %w", err)
+	}
+	code := models.ActivationCode{
+		ClientID:  clientID,
+		CodeHash:  security.Hash(security.NormalizeActivationCode(plainCode), pepper),
+		Label:     label,
+		ExpiresAt: now.Add(activationCodeTTL),
+	}
+	if err := gormDB.Create(&code).Error; err != nil {
+		return "", time.Time{}, err
+	}
+	return plainCode, code.ExpiresAt, nil
 }
 
 func findOrCreateClient(gormDB *gorm.DB, name, industry string) (models.Client, error) {
@@ -100,18 +108,4 @@ func findOrCreateClient(gormDB *gorm.DB, name, industry string) (models.Client, 
 		return models.Client{}, err
 	}
 	return client, nil
-}
-
-func revokeActiveAccessCode(tx *gorm.DB, clientID uuid.UUID) error {
-	now := time.Now()
-	return tx.Model(&models.AccessCode{}).
-		Where("client_id = ? AND revoked_at IS NULL", clientID).
-		Update("revoked_at", now).Error
-}
-
-func revokeActiveAuthTokens(tx *gorm.DB, clientID uuid.UUID) error {
-	now := time.Now()
-	return tx.Model(&models.AuthToken{}).
-		Where("client_id = ? AND revoked_at IS NULL", clientID).
-		Update("revoked_at", now).Error
 }

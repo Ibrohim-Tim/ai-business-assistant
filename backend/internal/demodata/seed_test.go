@@ -171,7 +171,7 @@ func TestSeedResetReplacesOnlyDemoClientData(t *testing.T) {
 	}
 	id, _ := demoClientID(t, db)
 
-	// Чужой клиент с доходом, а у демо-клиента — код доступа и токен.
+	// Чужой клиент с доходом, а у демо-клиента — код активации и токен.
 	other := testutil.CreateClient(t, db, "Другой клиент", "Другая сфера")
 	if err := db.Create(&models.Income{
 		ClientID: other.ID, Category: "Прочее", AmountKopecks: 12300,
@@ -183,8 +183,10 @@ func TestSeedResetReplacesOnlyDemoClientData(t *testing.T) {
 	if err := db.First(&demo, "id = ?", id).Error; err != nil {
 		t.Fatalf("демо-клиент: %v", err)
 	}
-	if err := db.Create(&models.AccessCode{ClientID: demo.ID, CodeHash: "demo-code-hash"}).Error; err != nil {
-		t.Fatalf("код доступа: %v", err)
+	if err := db.Create(&models.ActivationCode{
+		ClientID: demo.ID, CodeHash: "demo-code-hash", Label: "директор", ExpiresAt: time.Now().Add(time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("код активации: %v", err)
 	}
 	testutil.CreateToken(t, db, demo.ID, time.Now().Add(time.Hour), false)
 
@@ -214,8 +216,8 @@ func TestSeedResetReplacesOnlyDemoClientData(t *testing.T) {
 	}
 
 	var codes, tokens int64
-	if err := db.Model(&models.AccessCode{}).Where("client_id = ? AND revoked_at IS NULL", demo.ID).Count(&codes).Error; err != nil {
-		t.Fatalf("коды доступа: %v", err)
+	if err := db.Model(&models.ActivationCode{}).Where("client_id = ? AND used_at IS NULL AND revoked_at IS NULL", demo.ID).Count(&codes).Error; err != nil {
+		t.Fatalf("коды активации: %v", err)
 	}
 	if err := db.Model(&models.AuthToken{}).Where("client_id = ? AND revoked_at IS NULL", demo.ID).Count(&tokens).Error; err != nil {
 		t.Fatalf("токены: %v", err)
