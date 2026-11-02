@@ -68,11 +68,6 @@ func NewDB(t *testing.T) *gorm.DB {
 		}
 	})
 
-	// ВРЕМЕННО (вместе с db.PrepareLegacy и cmd/migratelegacy): тестовая база могла остаться на старой
-	// схеме входа, а Migrate её не чистит. Идемпотентно, под локом, только в базе *_test.
-	if _, err := appdb.PrepareLegacy(db); err != nil {
-		t.Fatalf("очистка старой схемы тестовой базы: %v", err)
-	}
 	if err := appdb.Migrate(db); err != nil {
 		t.Fatalf("миграции тестовой базы: %v", err)
 	}
