@@ -6,6 +6,11 @@ import (
 	"github.com/google/uuid"
 )
 
+// ActiveTokenSQL — условие «токен активен» для WHERE по таблице auth_tokens: не отозван и срок строго в
+// будущем (по часам базы). Единое определение для RequireAuth, лимита активных токенов при обмене кода
+// и команд саппорта.
+const ActiveTokenSQL = "revoked_at IS NULL AND expires_at > now()"
+
 // AuthToken — bearer-токен устройства, выданный в обмен на ActivationCode. Хранится в БД (не JWT),
 // чтобы поддержать отзыв (logout, команда саппорта). ClientID НЕ уникален — у клиента может быть
 // несколько токенов: по устройству на каждого человека.

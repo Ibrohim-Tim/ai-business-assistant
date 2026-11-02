@@ -63,7 +63,7 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 
 	// Защищённые маршруты. Без rate limit на 401: токен 256-битный, перебор
 	// бессмыслен, а лимит по IP ударил бы по клиентам за общим NAT.
-	protected := v1.Group("", middleware.RequireAuth(db, cfg.AuthHashPepper))
+	protected := v1.Group("", middleware.RequireAuth(db, cfg.AuthHashPepper, cfg.AuthTokenTTL))
 	protected.POST("/auth/logout", authHandler.Logout)
 	protected.GET("/me", (&handlers.MeHandler{DB: db}).Me)
 

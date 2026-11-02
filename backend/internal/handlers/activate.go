@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,10 @@ import (
 
 // maxActivateBodyBytes — предел тела запроса обмена: код и название устройства занимают считанные байты.
 const maxActivateBodyBytes = 1024
+
+// defaultActivateTimeout — сколько обмен ждёт базу (запросы и очередь на блокировку клиента), если
+// AuthHandler.ActivateTimeout не задан.
+const defaultActivateTimeout = 5 * time.Second
 
 type activateResponse struct {
 	Token     string    `json:"token"`
@@ -79,8 +84,16 @@ func (h *AuthHandler) Activate(c *gin.Context) {
 
 	// Беззвучная сессия: иначе GORM при ошибке печатает SQL со значениями (хэши кода и токена).
 	quiet := h.DB.Session(&gorm.Session{Logger: h.DB.Logger.LogMode(logger.Silent)})
+	timeout := h.ActivateTimeout
+	if timeout <= 0 {
+		timeout = defaultActivateTimeout
+	}
+	// Контекст запроса с таймаутом: ожидание блокировки клиента не длится дольше timeout, а отключение клиента
+	// прерывает обмен; транзакция при этом откатывается, и код остаётся не погашенным.
+	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
+	defer cancel()
 	var res activation.Result
-	err = quiet.Transaction(func(tx *gorm.DB) error {
+	err = quiet.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var exchangeErr error
 		res, exchangeErr = activation.Exchange(tx, activation.Input{
 			CodeHash:    security.Hash(normalized, h.Pepper),
@@ -101,6 +114,9 @@ func (h *AuthHandler) Activate(c *gin.Context) {
 	case errors.Is(err, activation.ErrDeviceLimit):
 		log.Printf("auth: активация отклонена: у клиента исчерпан лимит активных токенов, client_id=%s", res.ClientID)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_code"})
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		log.Printf("auth: активация: превышено время ожидания базы или запрос прерван")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
 	default:
 		// Текст ошибки БД не печатаем: PostgreSQL вставляет в него значения ключей (в том числе хэши).
 		var pgErr *pgconn.PgError

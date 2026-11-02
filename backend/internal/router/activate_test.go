@@ -827,3 +827,131 @@ func TestActivateLogsContainNoSecrets(t *testing.T) {
 	}
 	assertNoSecrets(t, text, secrets)
 }
+
+// Строчные ASCII-буквы код принимает, а «ſ» (U+017F) и «ı» (U+0131) в S и I не превращаются: такой ввод — 401,
+// код остаётся не погашенным.
+func TestActivateDoesNotFoldNonASCIILetters(t *testing.T) {
+	db := testutil.NewDB(t)
+	r := activateRouter(db)
+	c := testutil.CreateClient(t, db, "Клиент", "")
+
+	insert := func(plain string) {
+		t.Helper()
+		code := models.ActivationCode{ClientID: c.ID, CodeHash: codeHashOf(plain), Label: "роль", ExpiresAt: time.Now().Add(time.Hour)}
+		if err := db.Create(&code).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("SSSS-SSSS-SSSS")
+	insert("IIII-IIII-IIII")
+
+	for name, typed := range map[string]string{"длинная s": "ſſſſ-ſſſſ-ſſſſ", "i без точки": "ıııı-ıııı-ıııı"} {
+		t.Run(name, func(t *testing.T) {
+			w := activate(r, codeBody(typed))
+			if w.Code != http.StatusUnauthorized || w.Body.String() != invalidCode {
+				t.Errorf("код %d, тело %s", w.Code, w.Body.String())
+			}
+		})
+	}
+	if codeUsed(t, db, "SSSS-SSSS-SSSS") || codeUsed(t, db, "IIII-IIII-IIII") {
+		t.Fatal("код погашен вводом с посторонними символами")
+	}
+	// Обычный нижний регистр работает.
+	if w := activate(r, codeBody("ssss-ssss-ssss")); w.Code != http.StatusOK {
+		t.Errorf("ASCII-строчные: код %d, тело %s", w.Code, w.Body.String())
+	}
+}
+
+// Обмен ждёт базу не дольше ActivateTimeout: очередь на блокировку клиента обрывается, код не погашен,
+// после снятия блокировки тот же код срабатывает.
+func TestActivateTimesOutWhileWaitingForTheClientLock(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент", "")
+	plain := newCode(t, db, c.ID)
+	logged, buf := captureLogs(t, db)
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.POST("/a", (&handlers.AuthHandler{
+		DB: logged, Pepper: testutil.Pepper, TokenTTL: time.Hour, ActivateTimeout: 300 * time.Millisecond,
+	}).Activate)
+	send := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/a", strings.NewReader(codeBody(plain)))
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+
+	holder := db.Begin()
+	var locked []uuid.UUID
+	if err := holder.Raw("SELECT id FROM clients WHERE id = ? FOR NO KEY UPDATE", c.ID).Scan(&locked).Error; err != nil || len(locked) != 1 {
+		t.Fatalf("блокировка клиента: %v", err)
+	}
+	defer holder.Rollback()
+	start := time.Now()
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() { result <- send() }()
+	var w *httptest.ResponseRecorder
+	select {
+	case w = <-result:
+	case <-time.After(10 * time.Second):
+		t.Fatal("обмен не оборвался по таймауту: он ждёт блокировку клиента")
+	}
+	elapsed := time.Since(start)
+	if w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal_error"}` {
+		t.Fatalf("код %d, тело %s", w.Code, w.Body.String())
+	}
+	if elapsed < 250*time.Millisecond || elapsed > 3*time.Second {
+		t.Errorf("обмен занял %v: ожидалось около 300 мс", elapsed)
+	}
+	if !strings.Contains(buf.String(), "превышено время ожидания") {
+		t.Errorf("в журнале нет пометки о таймауте:\n%s", buf.String())
+	}
+	assertNoSecrets(t, buf.String(), map[string]string{"код": plain, "хэш кода": codeHashOf(plain), "pepper": testutil.Pepper})
+	if codeUsed(t, db, plain) {
+		t.Fatal("код погашен при таймауте")
+	}
+
+	holder.Rollback()
+	if w := send(); w.Code != http.StatusOK {
+		t.Errorf("после снятия блокировки тот же код: код %d, тело %s", w.Code, w.Body.String())
+	}
+}
+
+// Значение по умолчанию — 5 секунд: обмен без явного ActivateTimeout не обрывается раньше.
+func TestActivateDefaultTimeoutIsLongEnough(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент", "")
+	plain := newCode(t, db, c.ID)
+
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.POST("/a", (&handlers.AuthHandler{DB: db, Pepper: testutil.Pepper, TokenTTL: time.Hour}).Activate)
+
+	holder := db.Begin()
+	var locked []uuid.UUID
+	if err := holder.Raw("SELECT id FROM clients WHERE id = ? FOR NO KEY UPDATE", c.ID).Scan(&locked).Error; err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/a", strings.NewReader(codeBody(plain)))
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		done <- w.Code
+	}()
+	select {
+	case code := <-done:
+		t.Fatalf("обмен завершился (код %d), пока блокировка клиента удержана", code)
+	case <-time.After(1500 * time.Millisecond): // заведомо дольше тестовых 300 мс и короче 5 с
+	}
+	holder.Commit()
+	select {
+	case code := <-done:
+		if code != http.StatusOK {
+			t.Errorf("после снятия блокировки: код %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("обмен не завершился после снятия блокировки")
+	}
+}

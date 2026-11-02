@@ -21,6 +21,10 @@ type AuthHandler struct {
 	// NewToken — подмена генератора токена для тестов; nil — security.GenerateAuthToken.
 	// Из конфигурации не читается.
 	NewToken func() (string, error)
+
+	// ActivateTimeout — сколько обмен кода ждёт базу (в том числе блокировку клиента); 0 — 5 секунд.
+	// Нужен тестам, из конфигурации не читается.
+	ActivateTimeout time.Duration
 }
 
 // Logout — POST /v1/auth/logout. Отзывает только текущий токен; токены

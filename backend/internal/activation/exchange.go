@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"assistant-backend/internal/models"
 )
 
 // MaxActiveTokensPerClient — сколько активных (не отозванных и не просроченных) токенов может быть у клиента.
@@ -75,10 +77,9 @@ func Exchange(tx *gorm.DB, in Input) (Result, error) {
 	}
 	res.ClientID = clientID
 
-	// 3. Лимит устройств, до погашения кода.
+	// 3. Лимит устройств, до погашения кода. «Активный» — то же определение, что в RequireAuth.
 	var active int64
-	if err := tx.Raw(`SELECT count(*) FROM auth_tokens
-		WHERE client_id = ? AND revoked_at IS NULL AND expires_at > now()`, clientID).Scan(&active).Error; err != nil {
+	if err := tx.Raw("SELECT count(*) FROM auth_tokens WHERE client_id = ? AND "+models.ActiveTokenSQL, clientID).Scan(&active).Error; err != nil {
 		return res, err
 	}
 	if active >= MaxActiveTokensPerClient {

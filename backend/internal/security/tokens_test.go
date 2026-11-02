@@ -159,3 +159,31 @@ func TestIsValidActivationCode(t *testing.T) {
 		}
 	}
 }
+
+// Регистр меняется только у ASCII: «ſ» (U+017F) не становится S, «ı» (U+0131) — I, и такие строки не
+// проходят проверку формата.
+func TestNormalizeActivationCodeUppercasesOnlyASCII(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"длинная s", "ſſſſ-ſſſſ-ſſſſ", "ſſſſſſſſſſſſ"},
+		{"турецкая i без точки", "ıııı-ıııı-ıııı", "ıııııııııııı"},
+		{"ASCII рядом с длинной s", "abcd-efgh-jklſ", "ABCDEFGHJKLſ"},
+		{"знак Кельвина остаётся как есть", "abcd-efgh-jklK", "ABCDEFGHJKLK"},
+		{"ASCII строчные", "abcd-efgh-jklm", "ABCDEFGHJKLM"},
+		{"кириллица не меняется", "аб", "аб"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := NormalizeActivationCode(c.in); got != c.want {
+				t.Errorf("NormalizeActivationCode(%q) = %q, ожидалось %q", c.in, got, c.want)
+			}
+		})
+	}
+	for _, in := range []string{"ſſſſſſſſſſſſ", "ıııııııııııı", "ABCDEFGHJKLſ", "ABCDEFGHJKLK"} {
+		if IsValidActivationCode(NormalizeActivationCode(in)) {
+			t.Errorf("%q прошёл проверку формата после нормализации", in)
+		}
+	}
+	if !IsValidActivationCode(NormalizeActivationCode("ssssssssssss")) {
+		t.Error("ASCII-строчные должны проходить, как раньше")
+	}
+}

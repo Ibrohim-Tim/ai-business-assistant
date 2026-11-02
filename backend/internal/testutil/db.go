@@ -268,3 +268,37 @@ func NewExtraConn(t *testing.T) *gorm.DB {
 	})
 	return db
 }
+
+// TokenTimes — моменты токена в виде SQL-выражений, которые считает база (например "now() + interval '1 day'").
+// Пустая строка у LastUsed означает NULL.
+type TokenTimes struct {
+	Expires  string
+	Absolute string
+	LastUsed string
+}
+
+// CreateTokenWithTimes создаёт токен с заданными моментами (выражения вычисляет база) и возвращает открытый
+// токен и id строки. Вместе с транзакцией (db может быть tx) даёт точные границы: now() внутри транзакции
+// неизменен.
+func CreateTokenWithTimes(t *testing.T, db *gorm.DB, clientID uuid.UUID, times TokenTimes, revoked bool) (string, uuid.UUID) {
+	t.Helper()
+	plain, err := security.GenerateAuthToken()
+	if err != nil {
+		t.Fatalf("генерация токена: %v", err)
+	}
+	lastUsed := "NULL"
+	if times.LastUsed != "" {
+		lastUsed = times.LastUsed
+	}
+	revokedAt := "NULL"
+	if revoked {
+		revokedAt = "now()"
+	}
+	id := uuid.New()
+	q := "INSERT INTO auth_tokens (id, created_at, updated_at, client_id, token_hash, label, device_label, expires_at, absolute_expires_at, last_used_at, revoked_at) " +
+		"VALUES (?, now(), now(), ?, ?, '', '', " + times.Expires + ", " + times.Absolute + ", " + lastUsed + ", " + revokedAt + ")"
+	if err := db.Exec(q, id, clientID, security.Hash(plain, Pepper)).Error; err != nil {
+		t.Fatalf("создание токена с заданными моментами: %v", err)
+	}
+	return plain, id
+}

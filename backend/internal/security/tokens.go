@@ -35,16 +35,21 @@ func GenerateActivationCode() (string, error) {
 
 // NormalizeActivationCode приводит введённый код к виду, по которому считается хэш: без дефисов и любых
 // пробельных символов, в верхнем регистре. Код с дефисами и без, в любом регистре и с пробелами даёт
-// один и тот же результат.
+// один и тот же результат. Регистр меняется только у ASCII-букв: strings.ToUpper превратил бы «ſ» (U+017F)
+// в S, а «ı» (U+0131) в I, и посторонние символы прошли бы как код; здесь они остаются как есть и отвергаются
+// проверкой формата.
 func NormalizeActivationCode(code string) string {
 	var b strings.Builder
 	for _, r := range code {
 		if r == '-' || unicode.IsSpace(r) {
 			continue
 		}
+		if r >= 'a' && r <= 'z' {
+			r -= 'a' - 'A'
+		}
 		b.WriteRune(r)
 	}
-	return strings.ToUpper(b.String())
+	return b.String()
 }
 
 // IsValidActivationCode — нормализованный код (NormalizeActivationCode) имеет вид, который выдаёт
