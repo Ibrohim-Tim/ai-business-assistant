@@ -5,8 +5,8 @@
 Нужны `python3`, `go`, `git`.
 
 ## Что внутри
-- `groups/mutate_<группа>.py` — группа мутантов (19 файлов, 1270 мутантов: `3a` 82, `a2` 94, `advice` 19, `ask` 62, `askdatafrom` 109, `askresp` 9, `clean` 24, `deadlines` 123,
-  `err` 10, `expenses` 142, `nomore` 35, `over30` 6, `pair` 42, `pay` 82, `period` 38, `profit` 310, `remeasure` 34, `stutter` 44, `tplonly` 5).
+- `groups/mutate_<группа>.py` — группа мутантов (20 файлов, 1286 мутантов: `3a` 82, `a2` 94, `advice` 19, `ask` 62, `askdatafrom` 109, `askresp` 9, `clean` 24, `deadlines` 123,
+  `err` 10, `expenses` 142, `listen` 16, `nomore` 35, `over30` 6, `pair` 42, `pay` 82, `period` 38, `profit` 310, `remeasure` 34, `stutter` 44, `tplonly` 5).
   В каждой список `M` и свой раннер `main()`.
 - `lib/only_file.py <группа> [суффикс_пути]` — запускает группу только на мутантах, чей файл оканчивается
   на суффикс (по умолчанию `handlers/assistant.go`).
@@ -35,7 +35,7 @@
    и удаляется, затем печатается «файлы восстановлены» («ОШИБКА: файлы отличаются»); у групп с одним изменяемым файлом (`clean`, `deadlines`, `stutter`, `over30`, `tplonly`) то же в единственном числе.
 
 ## Формат мутанта
-В `M` у групп `ask`, `askresp`, `pay`, `deadlines`, `err`, `stutter`, `clean`, `advice`, `nomore`: `(файл, "имя", [(было, стало)])`.
+В `M` у групп `ask`, `askresp`, `pay`, `deadlines`, `err`, `stutter`, `clean`, `advice`, `nomore`, `listen`: `(файл, "имя", [(было, стало)])`.
 У `3a`, `period`: `(файл, "имя", [(было, стало)], [пакеты_тестов])`. У `expenses`, `remeasure`, `askdatafrom`, `profit`:
 `(файл, "имя", [(было, стало[, число_вхождений])], [пакеты_тестов])`; число вхождений по умолчанию 1.
 У остальных групп «было» должно встречаться в файле ровно один раз. У `over30`, `tplonly`

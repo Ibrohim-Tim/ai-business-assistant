@@ -38,7 +38,12 @@ func main() {
 	}
 
 	r := router.New(gormDB, cfg)
-	if err := r.Run(":" + cfg.Port); err != nil {
+	if cfg.ListensBeyondLoopback() {
+		log.Printf("сервер слушает %s: доступен не только с этого компьютера; перед выкладкой настройте доверенные прокси", cfg.Addr())
+	} else {
+		log.Printf("сервер слушает %s (только этот компьютер)", cfg.Addr())
+	}
+	if err := r.Run(cfg.Addr()); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -303,3 +303,12 @@
 - T7 и T8 пойманы тестами уровня фразы (`TestDeadlinesOnlyTheFirstFindingGoesToTheModel`, карта `want`; `TestNoOverdueAndDeadlineAmountsNeverCallTheModel`), а не сквозным: суммы срока в бою для модели недостижимы (находка суммы в `/ask` всегда вторая, `fillFindings` отдаёт модели только находку с индексом 0), признак защитный.
 - K29 («нет якоря: нет просрочки») пойман `TestAskPhrasesAreValidDigitFreeAndAnchored` только после возврата проверки для `no_overdue`: без правки фраза стала `TemplateOnly`, и тест её пропускал. Так же возвращена проверка собственного шаблона для `amount` и `partial` в `ask_deadlines_test.go` (мутанта, который убивает только она, в логе нет).
 - Эквиваленты те же, что на 2026-10-30, новых нет. Всего в журнале 1270 мутантов в 19 группах (`ask` 62, `deadlines` 123).
+
+## Группа listen: привязка сервера к 127.0.0.1 (2026-11-02)
+
+Новая группа `listen` (`mutate_listen.py`, 16 мутантов L1–L16): `internal/config/config.go` (`DefaultListenHost`, `host`, `Addr`, `ListensBeyondLoopback`, `parseListenHost`, `Load`) и `main.go` (`r.Run`). Тесты: `internal/config/listen_test.go`. Пойманы все 16, эквивалентов нет.
+
+- L14 в первой версии не компилировался (`listenHost` объявлен и не используется): заменён на `DefaultListenHost + listenHost[:0]`, пойман `TestListenHostAndPort`.
+- L9 убивает первым не тест привязки, а `TestLLMDefaultsToTemplatesOnly` (общая загрузка конфигурации падает на пустом `LISTEN_HOST`); привязочные тесты его тоже ловят, раннер показывает только первый упавший.
+- L16 пойман исходным тестом `TestMainRunsOnConfiguredAddress` (читает `main.go`), а не запуском сервера. Строки лога в `main.go` (предупреждение «слушает не только loopback») не мутировались: тест их не наблюдает.
+- Эквиваленты те же, что на 2026-10-30, новых нет. Всего в журнале 1286 мутантов в 20 группах (`listen` 16).

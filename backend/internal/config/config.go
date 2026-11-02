@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -13,12 +14,52 @@ import (
 
 const minPepperLength = 32
 
+// DefaultListenHost — адрес, на котором сервер слушает, если LISTEN_HOST не задан: только этот
+// компьютер. Все интерфейсы (0.0.0.0) включаются только явно.
+const DefaultListenHost = "127.0.0.1"
+
 type Config struct {
 	DatabaseDSN    string
 	Port           string
+	ListenHost     string // IP-адрес, на котором слушает сервер; пусто читается как DefaultListenHost
 	AuthHashPepper string
 	AuthTokenTTL   time.Duration
 	LLM            LLMConfig
+}
+
+// host — адрес прослушивания; пустое значение (конфигурация собрана руками, не через Load)
+// читается как DefaultListenHost, а не как «все интерфейсы».
+func (c Config) host() string {
+	if c.ListenHost == "" {
+		return DefaultListenHost
+	}
+	return c.ListenHost
+}
+
+// Addr — адрес для http-сервера: host:port, IPv6 в квадратных скобках.
+func (c Config) Addr() string {
+	return net.JoinHostPort(c.host(), c.Port)
+}
+
+// ListensBeyondLoopback — сервер слушает не только loopback (0.0.0.0, `::`, адрес сетевой
+// карты). Нераспознанный адрес считается «шире loopback»: ошибиться в сторону предупреждения.
+func (c Config) ListensBeyondLoopback() bool {
+	ip := net.ParseIP(c.host())
+	return ip == nil || !ip.IsLoopback()
+}
+
+// parseListenHost разбирает LISTEN_HOST: пустое значение — DefaultListenHost, иначе только
+// IP-адрес (имя хоста не разрешается, чтобы адрес не зависел от DNS). Возвращает каноничную запись.
+func parseListenHost(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultListenHost, nil
+	}
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return "", fmt.Errorf("LISTEN_HOST должен быть IP-адресом (например, 127.0.0.1 или 0.0.0.0), получено %q", raw)
+	}
+	return ip.String(), nil
 }
 
 // Провайдеры LLM.
@@ -97,6 +138,11 @@ func Load() (Config, error) {
 		port = "8080"
 	}
 
+	listenHost, err := parseListenHost(os.Getenv("LISTEN_HOST"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	llm, err := loadLLM()
 	if err != nil {
 		return Config{}, err
@@ -105,6 +151,7 @@ func Load() (Config, error) {
 	return Config{
 		DatabaseDSN:    dsn,
 		Port:           port,
+		ListenHost:     listenHost,
 		AuthHashPepper: pepper,
 		AuthTokenTTL:   time.Duration(ttlDays) * 24 * time.Hour,
 		LLM:            llm,
