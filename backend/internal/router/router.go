@@ -54,14 +54,12 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 		Pepper:   cfg.AuthHashPepper,
 		TokenTTL: cfg.AuthTokenTTL,
 	}
-	// Обмен кода активации на токен (POST /v1/auth/activate) появится на следующем этапе и подключится
-	// так же, как раньше был подключён /auth/token:
-	//
-	//	failureLimiter := ratelimit.NewFailureLimiter(authFailureLimitMax, authFailureLimitWindow, authFailureLimitBlockFor)
-	//	v1.POST("/auth/activate", rateLimitAuthFailures(failureLimiter), authHandler.Activate)
-	//
-	// Константы лимита неудач и rateLimitAuthFailures ниже сохранены для него.
+	// Обмен одноразового кода активации на токен. Лимит неудач (10 за 15 минут на IP, затем 429) считает
+	// каждый 401, в том числе за неверный формат кода; 400 и 413 в счёт не идут. NoStore стоит первым,
+	// чтобы Cache-Control был и у 429.
+	failureLimiter := ratelimit.NewFailureLimiter(authFailureLimitMax, authFailureLimitWindow, authFailureLimitBlockFor)
 	v1 := r.Group("/v1")
+	v1.POST("/auth/activate", middleware.NoStore(), rateLimitAuthFailures(failureLimiter), authHandler.Activate)
 
 	// Защищённые маршруты. Без rate limit на 401: токен 256-битный, перебор
 	// бессмыслен, а лимит по IP ударил бы по клиентам за общим NAT.
@@ -105,8 +103,7 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 }
 
 // rateLimitAuthFailures считает только неудачи (401), не весь трафик —
-// легитимный клиент не словит лимит на обычном использовании. Нужен обмену кода
-// активации; до его появления используется только в тестах.
+// легитимный клиент не словит лимит на обычном использовании.
 func rateLimitAuthFailures(limiter *ratelimit.FailureLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := c.ClientIP()

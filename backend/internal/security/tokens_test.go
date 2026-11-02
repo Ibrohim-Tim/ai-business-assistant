@@ -121,3 +121,41 @@ func TestGenerateAuthToken(t *testing.T) {
 		seen[tok] = true
 	}
 }
+
+func TestIsValidActivationCode(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{"из алфавита, 12 символов", "ABCDEFGHJKLM", true},
+		{"цифры алфавита", "234567892345", true},
+		{"11 символов", "ABCDEFGHJKL", false},
+		{"13 символов", "ABCDEFGHJKLMN", false},
+		{"пустая строка", "", false},
+		{"нуль вместо O", "ABCDEFGH0KLM", false},
+		{"единица", "ABCDEFGH1KLM", false},
+		{"буква I", "ABCDEFGHIKLM", false},
+		{"буква O", "ABCDEFGHOKLM", false},
+		{"нижний регистр (до нормализации)", "abcdefghjklm", false},
+		{"дефис внутри", "ABCD-EFGHJKL", false},
+		{"пробел внутри", "ABCD EFGHJKL", false},
+		{"кириллическая А (2 байта) при длине 12 байт", "АВСДЕФ", false},
+		{"12 байт, но не алфавит", "ААААААААААСС"[:12], false},
+		{"эмодзи", "ABCDEFGH😀", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := IsValidActivationCode(c.in); got != c.want {
+				t.Errorf("IsValidActivationCode(%q) = %v, ожидалось %v", c.in, got, c.want)
+			}
+		})
+	}
+	// Каждый выданный генератором код после нормализации проходит проверку.
+	for i := 0; i < 200; i++ {
+		code, _ := GenerateActivationCode()
+		if n := NormalizeActivationCode(code); !IsValidActivationCode(n) {
+			t.Fatalf("выданный код не проходит проверку: %q", code)
+		}
+	}
+}

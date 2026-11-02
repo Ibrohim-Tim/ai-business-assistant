@@ -231,3 +231,40 @@ func CreateToken(t *testing.T, db *gorm.DB, clientID uuid.UUID, expiresAt time.T
 	}
 	return plain
 }
+
+// CreateActivationCode создаёт код активации клиента с ролью label, действующий до expiresAt, и возвращает
+// открытый код (с дефисами). В базе только хэш нормализованного кода, как у cmd/issuecode.
+func CreateActivationCode(t *testing.T, db *gorm.DB, clientID uuid.UUID, label string, expiresAt time.Time) string {
+	t.Helper()
+	plain, err := security.GenerateActivationCode()
+	if err != nil {
+		t.Fatalf("генерация кода активации: %v", err)
+	}
+	code := models.ActivationCode{
+		ClientID:  clientID,
+		CodeHash:  security.Hash(security.NormalizeActivationCode(plain), Pepper),
+		Label:     label,
+		ExpiresAt: expiresAt,
+	}
+	if err := db.Create(&code).Error; err != nil {
+		t.Fatalf("создание кода активации: %v", err)
+	}
+	return plain
+}
+
+// NewExtraConn открывает ещё один пул к той же тестовой базе (например, чтобы закрыть его и проверить
+// поведение при сбое БД). Вызывать только в тесте, который уже взял базу через NewDB: лок не берёт,
+// миграций и очистки не делает. Пул закрывается в t.Cleanup.
+func NewExtraConn(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := appdb.Connect(testDSN(t))
+	if err != nil {
+		t.Fatalf("дополнительное подключение к тестовой базе: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}

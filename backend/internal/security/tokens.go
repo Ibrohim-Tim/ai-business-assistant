@@ -47,6 +47,21 @@ func NormalizeActivationCode(code string) string {
 	return strings.ToUpper(b.String())
 }
 
+// IsValidActivationCode — нормализованный код (NormalizeActivationCode) имеет вид, который выдаёт
+// GenerateActivationCode: ровно 12 символов алфавита. Другое выдано быть не могло, и такой код можно
+// отвергнуть, не обращаясь к базе.
+func IsValidActivationCode(normalized string) bool {
+	if len(normalized) != 12 {
+		return false
+	}
+	for i := 0; i < len(normalized); i++ {
+		if strings.IndexByte(codeAlphabet, normalized[i]) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func randomAlphabetChars(n int) ([]byte, error) {
 	idx := make([]byte, n)
 	if _, err := rand.Read(idx); err != nil {

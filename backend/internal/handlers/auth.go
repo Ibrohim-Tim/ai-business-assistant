@@ -12,12 +12,15 @@ import (
 	"assistant-backend/internal/models"
 )
 
-// AuthHandler — маршруты авторизации. Pepper и TokenTTL нужны обмену кода активации на токен
-// (POST /v1/auth/activate, следующий этап); пока им пользуется только Logout через DB.
+// AuthHandler — маршруты авторизации: обмен кода активации на токен (Activate) и выход (Logout).
 type AuthHandler struct {
 	DB       *gorm.DB
 	Pepper   string
-	TokenTTL time.Duration
+	TokenTTL time.Duration // скользящий срок токена (AUTH_TOKEN_TTL_DAYS)
+
+	// NewToken — подмена генератора токена для тестов; nil — security.GenerateAuthToken.
+	// Из конфигурации не читается.
+	NewToken func() (string, error)
 }
 
 // Logout — POST /v1/auth/logout. Отзывает только текущий токен; токены

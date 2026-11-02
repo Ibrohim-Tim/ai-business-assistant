@@ -14,6 +14,10 @@ import (
 
 const minPepperLength = 32
 
+// MaxAuthTokenLifetimeDays — потолок жизни токена устройства от выдачи (AbsoluteExpiresAt) и верхняя граница
+// для AUTH_TOKEN_TTL_DAYS: скользящий срок не может быть длиннее потолка.
+const MaxAuthTokenLifetimeDays = 365
+
 // DefaultListenHost — адрес, на котором сервер слушает, если LISTEN_HOST не задан: только этот
 // компьютер. Все интерфейсы (0.0.0.0) включаются только явно.
 const DefaultListenHost = "127.0.0.1"
@@ -124,6 +128,9 @@ func Load() (Config, error) {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed <= 0 {
 			return Config{}, errors.New("AUTH_TOKEN_TTL_DAYS должен быть положительным целым числом")
+		}
+		if parsed > MaxAuthTokenLifetimeDays {
+			return Config{}, fmt.Errorf("AUTH_TOKEN_TTL_DAYS не может быть больше %d (потолок жизни токена)", MaxAuthTokenLifetimeDays)
 		}
 		ttlDays = parsed
 	}
