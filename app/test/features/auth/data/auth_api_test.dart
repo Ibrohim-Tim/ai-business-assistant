@@ -1,0 +1,214 @@
+import 'dart:convert';
+
+import 'package:app/core/network/api_client.dart';
+import 'package:app/core/network/api_error.dart';
+import 'package:app/features/auth/data/auth_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class Setup {
+  Setup(this.response, {this.token = 'session-token'}) {
+    api = AuthApi(
+      ApiClient(
+        baseUrl: Uri.parse('http://127.0.0.1:8080'),
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          return response(request);
+        }),
+        readToken: () => token,
+        onUnauthorized: () {},
+      ),
+    );
+  }
+
+  final Future<http.Response> Function(http.Request) response;
+  final String? token;
+  final List<http.Request> requests = [];
+  late final AuthApi api;
+}
+
+Future<http.Response> json(int status, Object body) async =>
+    http.Response.bytes(utf8.encode(jsonEncode(body)), status);
+
+Future<http.Response> raw(int status, String body) async =>
+    http.Response.bytes(utf8.encode(body), status);
+
+const okActivation = {
+  'token': 'plain-token-value',
+  'client_id': '0b0b0b0b-0000-4000-8000-000000000001',
+  'expires_at': '2027-02-01T10:00:00Z',
+};
+
+Future<Object?> thrown(Future<Object?> Function() action) async {
+  try {
+    await action();
+  } on Object catch (e) {
+    return e;
+  }
+  return null;
+}
+
+void main() {
+  group('activate', () {
+    test('200: разбирает token, client_id, expires_at', () async {
+      final s = Setup((_) => json(200, okActivation), token: null);
+      final session = await s.api.activate(
+        code: 'ABCD-EFGH-JKLM',
+        deviceLabel: 'iOS · iPhone 15',
+      );
+
+      expect(session.token, 'plain-token-value');
+      expect(session.clientId, '0b0b0b0b-0000-4000-8000-000000000001');
+      expect(session.expiresAt, DateTime.utc(2027, 2, 1, 10));
+    });
+
+    test(
+      'код и название устройства уходят в теле на /v1/auth/activate',
+      () async {
+        final s = Setup((_) => json(200, okActivation), token: null);
+        await s.api.activate(
+          code: 'ABCD-EFGH-JKLM',
+          deviceLabel: 'iOS · iPhone 15',
+        );
+
+        final r = s.requests.single;
+        expect(r.method, 'POST');
+        expect(r.url.path, '/v1/auth/activate');
+        expect(r.url.hasQuery, isFalse);
+        expect(jsonDecode(r.body), {
+          'code': 'ABCD-EFGH-JKLM',
+          'device_label': 'iOS · iPhone 15',
+        });
+        expect(r.headers.containsKey('authorization'), isFalse);
+      },
+    );
+
+    test(
+      'пустое или отсутствующее название устройства не отправляется',
+      () async {
+        for (final label in [null, '']) {
+          final s = Setup((_) => json(200, okActivation), token: null);
+          await s.api.activate(code: 'ABCD-EFGH-JKLM', deviceLabel: label);
+          expect(jsonDecode(s.requests.single.body), {
+            'code': 'ABCD-EFGH-JKLM',
+          });
+        }
+      },
+    );
+
+    test('в toString сессии токена нет', () async {
+      final s = Setup((_) => json(200, okActivation), token: null);
+      final session = await s.api.activate(code: 'X');
+      expect(session.toString(), isNot(contains('plain-token-value')));
+    });
+
+    test('ошибки сервера превращаются в типизированные', () async {
+      final cases = <int, Matcher>{
+        401: isA<ApiUnauthorized>(),
+        429: isA<ApiRateLimited>(),
+        500: isA<ApiServerError>(),
+        400: isA<ApiRejected>().having((e) => e.status, 'status', 400),
+        413: isA<ApiRejected>().having((e) => e.status, 'status', 413),
+      };
+      for (final entry in cases.entries) {
+        final s = Setup((_) => json(entry.key, {'error': 'x'}), token: null);
+        expect(
+          await thrown(() => s.api.activate(code: 'X')),
+          entry.value,
+          reason: '${entry.key}',
+        );
+      }
+    });
+
+    test('битый ответ: ApiBadResponse', () async {
+      final bodies = <String>[
+        '{',
+        '[]',
+        '{}',
+        '{"token":"","client_id":"c","expires_at":"2027-02-01T10:00:00Z"}',
+        '{"token":"t","client_id":"c"}',
+        '{"token":"t","client_id":"c","expires_at":"не дата"}',
+        '{"token":5,"client_id":"c","expires_at":"2027-02-01T10:00:00Z"}',
+      ];
+      for (final body in bodies) {
+        final s = Setup((_) => raw(200, body), token: null);
+        expect(
+          await thrown(() => s.api.activate(code: 'X')),
+          isA<ApiBadResponse>(),
+          reason: body,
+        );
+      }
+    });
+  });
+
+  group('me', () {
+    test('200: имя и сфера деятельности, Bearer в запросе', () async {
+      final s = Setup(
+        (_) => json(200, {'name': 'ООО Ромашка', 'industry': 'Розница'}),
+      );
+      final profile = await s.api.me();
+
+      expect(
+        profile,
+        const ClientProfile(name: 'ООО Ромашка', industry: 'Розница'),
+      );
+      expect(s.requests.single.url.path, '/v1/me');
+      expect(
+        s.requests.single.headers['authorization'],
+        'Bearer session-token',
+      );
+    });
+
+    test('сферы деятельности нет: пустая строка', () async {
+      final s = Setup((_) => json(200, {'name': 'ООО Ромашка'}));
+      expect((await s.api.me()).industry, '');
+    });
+
+    test('нет имени или не JSON: ApiBadResponse', () async {
+      for (final body in [
+        '{}',
+        '{"name":""}',
+        '{"name":5}',
+        'null',
+        '<html>',
+      ]) {
+        final s = Setup((_) => raw(200, body));
+        expect(
+          await thrown(() => s.api.me()),
+          isA<ApiBadResponse>(),
+          reason: body,
+        );
+      }
+    });
+
+    test('401, 429, 500', () async {
+      final cases = <int, Matcher>{
+        401: isA<ApiUnauthorized>(),
+        429: isA<ApiRateLimited>(),
+        500: isA<ApiServerError>(),
+      };
+      for (final entry in cases.entries) {
+        final s = Setup((_) => json(entry.key, {}));
+        expect(await thrown(() => s.api.me()), entry.value);
+      }
+    });
+  });
+
+  group('logout', () {
+    test('POST /v1/auth/logout с токеном, 204 — успех', () async {
+      final s = Setup((_) => raw(204, ''));
+      await s.api.logout();
+
+      final r = s.requests.single;
+      expect(r.method, 'POST');
+      expect(r.url.path, '/v1/auth/logout');
+      expect(r.headers['authorization'], 'Bearer session-token');
+    });
+
+    test('ошибка сети пробрасывается типизированной', () async {
+      final s = Setup((_) => Future.error(http.ClientException('x')));
+      expect(await thrown(() => s.api.logout()), isA<ApiNetworkError>());
+    });
+  });
+}

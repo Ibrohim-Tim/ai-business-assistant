@@ -17,9 +17,9 @@ void main() {
   });
 
   group('параметры Keychain', () {
-    test('unlocked_this_device и без синхронизации с iCloud', () {
+    test('passcode (только с код-паролем, только это устройство) и без синхронизации с iCloud', () {
       final map = SecureTokenStore.iosOptions.toMap();
-      expect(map['accessibility'], 'unlocked_this_device');
+      expect(map['accessibility'], 'passcode');
       expect(map['synchronizable'], 'false');
       expect(
         map.containsKey('groupId'),

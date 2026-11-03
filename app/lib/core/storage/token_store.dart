@@ -21,18 +21,20 @@ class TokenStoreException implements Exception {
   String toString() => 'TokenStoreException(${operation.name})';
 }
 
-/// Токен в iOS Keychain: `unlocked_this_device` (только это устройство, только когда телефон разблокирован,
-/// в резервные копии и на другие устройства не переносится), без синхронизации с iCloud Keychain.
+/// Токен в iOS Keychain: режим `passcode` (`WhenPasscodeSetThisDeviceOnly`): только на этом устройстве, только
+/// пока на телефоне установлен код-пароль (без него запись отклоняется, а при снятии код-пароля запись
+/// стирается), в резервные копии и на другие устройства не переносится; без синхронизации с iCloud Keychain.
+/// Проверено на iOS-симуляторе 2026-11-03: запись, чтение и удаление работают.
 ///
-/// Важно: `unlocked_this_device` не требует код-пароля на телефоне; чтобы Keychain отказывал без
-/// код-пароля, нужен режим `passcode`. Требование «нет код-пароля — понятное сообщение» решается отдельно.
+/// Понятное сообщение «Установите код-пароль» показывает вызывающий код: он проверяет
+/// `Biometrics.isDeviceSupported()` до обращения к серверу, чтобы не тратить код активации.
 class SecureTokenStore implements TokenStore {
   SecureTokenStore({
     this._storage = const FlutterSecureStorage(iOptions: iosOptions),
   });
 
   static const IOSOptions iosOptions = IOSOptions(
-    accessibility: KeychainAccessibility.unlocked_this_device,
+    accessibility: KeychainAccessibility.passcode,
     synchronizable: false,
   );
 
