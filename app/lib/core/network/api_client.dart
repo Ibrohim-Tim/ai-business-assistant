@@ -1,0 +1,140 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show IOException;
+
+import 'package:http/http.dart' as http;
+
+import 'api_error.dart';
+
+/// Единственный маршрут без `Authorization`: обмен кода активации на токен.
+const String activatePath = '/v1/auth/activate';
+
+typedef TokenReader = String? Function();
+
+/// HTTP-клиент приложения.
+///
+/// - `Authorization: Bearer` на всех путях, кроме [activatePath];
+/// - код активации передаётся только в теле `POST` (параметров запроса у `POST` нет);
+/// - перенаправления не выполняются, `3xx` — ошибка; свой `HttpClient` и проверка сертификата не подменяются;
+/// - таймаут: [defaultActivationTimeout] для активации, [defaultRequestTimeout] для остальных;
+/// - `401` на защищённом маршруте один раз вызывает [onUnauthorized] для данного токена, даже при
+///   параллельных запросах, и только если токен ещё текущий (запоздавший ответ на старый токен
+///   новую сессию не сбрасывает);
+/// - ошибки типизированы ([ApiException]) и не содержат текстов ответов; ничего не логируется.
+class ApiClient {
+  ApiClient({
+    required this.baseUrl,
+    required http.Client httpClient,
+    required this._readToken,
+    required this._onUnauthorized,
+    this.activationTimeout = defaultActivationTimeout,
+    this.requestTimeout = defaultRequestTimeout,
+  }) : _http = httpClient;
+
+  static const Duration defaultActivationTimeout = Duration(seconds: 10);
+  static const Duration defaultRequestTimeout = Duration(seconds: 20);
+
+  final Uri baseUrl;
+  final Duration activationTimeout;
+  final Duration requestTimeout;
+
+  final http.Client _http;
+  final TokenReader _readToken;
+  final void Function() _onUnauthorized;
+
+  String? _invalidatedToken;
+
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    Map<String, String>? query,
+  }) => _send('GET', path, query: query);
+
+  Future<Map<String, dynamic>> postJson(
+    String path, {
+    Map<String, Object?>? body,
+  }) => _send('POST', path, body: body);
+
+  void close() => _http.close();
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Map<String, Object?>? body,
+  }) async {
+    if (!path.startsWith('/')) {
+      throw ArgumentError.value(path, 'path', 'должен начинаться с /');
+    }
+    final isActivation = path == activatePath;
+
+    String? token;
+    if (!isActivation) {
+      token = _readToken();
+      if (token == null || token.isEmpty) {
+        throw const ApiUnauthorized();
+      }
+    }
+
+    final request =
+        http.Request(
+            method,
+            baseUrl.replace(
+              path: path,
+              queryParameters: (query == null || query.isEmpty) ? null : query,
+            ),
+          )
+          ..followRedirects = false
+          ..headers['accept'] = 'application/json';
+    if (token != null) {
+      request.headers['authorization'] = 'Bearer $token';
+    }
+    if (body != null) {
+      request.headers['content-type'] = 'application/json; charset=utf-8';
+      request.body = jsonEncode(body);
+    }
+
+    final http.Response response;
+    try {
+      response = await (() async {
+        final streamed = await _http.send(request);
+        return http.Response.fromStream(streamed);
+      })().timeout(isActivation ? activationTimeout : requestTimeout);
+    } on TimeoutException {
+      throw const ApiTimeout();
+    } on http.ClientException {
+      throw const ApiNetworkError();
+    } on IOException {
+      throw const ApiNetworkError();
+    }
+
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return _decode(response);
+    if (status >= 300 && status < 400) throw ApiRedirect(status);
+    if (status == 401) {
+      if (token != null) _notifyUnauthorized(token);
+      throw const ApiUnauthorized();
+    }
+    if (status == 429) throw const ApiRateLimited();
+    if (status >= 400 && status < 500) throw ApiRejected(status);
+    if (status >= 500) throw ApiServerError(status);
+    throw const ApiBadResponse();
+  }
+
+  void _notifyUnauthorized(String usedToken) {
+    if (_readToken() != usedToken) return;
+    if (_invalidatedToken == usedToken) return;
+    _invalidatedToken = usedToken;
+    _onUnauthorized();
+  }
+
+  Map<String, dynamic> _decode(http.Response response) {
+    if (response.bodyBytes.isEmpty) return const <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) return decoded;
+    } on FormatException {
+      // тело не JSON: ниже общая ошибка без текста
+    }
+    throw const ApiBadResponse();
+  }
+}
