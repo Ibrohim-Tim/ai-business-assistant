@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/device/device_label.dart';
 import '../features/auth/bloc/auth_cubit.dart';
 import '../features/auth/bloc/auth_state.dart';
 import '../features/auth/ui/code_screen.dart';
@@ -36,7 +37,10 @@ class AuthRefresh extends ChangeNotifier {
 }
 
 /// Маршруты зависят только от состояния сессии: любой другой путь перенаправляется на допустимый.
-GoRouter buildRouter(AuthCubit auth) {
+GoRouter buildRouter(
+  AuthCubit auth, {
+  Future<String> Function() readLabel = readDeviceLabel,
+}) {
   final refresh = AuthRefresh(auth.stream);
   return GoRouter(
     initialLocation: pathFor(auth.state),
@@ -47,7 +51,10 @@ GoRouter buildRouter(AuthCubit auth) {
     },
     routes: [
       GoRoute(path: '/start', builder: (_, _) => const SplashScreen()),
-      GoRoute(path: '/code', builder: (_, _) => const CodeScreen()),
+      GoRoute(
+        path: '/code',
+        builder: (_, _) => CodeScreen(readLabel: readLabel),
+      ),
       GoRoute(path: '/lock', builder: (_, _) => const LockScreen()),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
       GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),

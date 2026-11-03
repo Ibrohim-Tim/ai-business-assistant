@@ -24,6 +24,7 @@ String buildDeviceLabel({required String platform, String? model}) {
 Future<String> readDeviceLabel({
   Future<BaseDeviceInfo> Function()? deviceInfo,
   TargetPlatform? platform,
+  Duration timeout = const Duration(seconds: 2),
 }) async {
   final fallback = switch (platform ?? defaultTargetPlatform) {
     TargetPlatform.iOS => 'iOS',
@@ -31,7 +32,8 @@ Future<String> readDeviceLabel({
     _ => 'Unknown',
   };
   try {
-    final info = await (deviceInfo ?? () => DeviceInfoPlugin().deviceInfo)();
+    final info = await (deviceInfo ?? () => DeviceInfoPlugin().deviceInfo)()
+        .timeout(timeout);
     if (info is IosDeviceInfo) {
       final model = info.modelName.isNotEmpty
           ? info.modelName

@@ -2,14 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/device/device_label.dart';
 import '../features/auth/bloc/auth_cubit.dart';
 import 'router.dart';
 
 /// Корень приложения: маршруты по состоянию сессии и повторная блокировка при возврате из фона.
 class AssistantApp extends StatefulWidget {
-  const AssistantApp({super.key, required this.auth});
+  const AssistantApp({
+    super.key,
+    required this.auth,
+    this.readLabel = readDeviceLabel,
+  });
 
   final AuthCubit auth;
+
+  /// Название устройства для активации; подменяется в тестах.
+  final Future<String> Function() readLabel;
 
   @override
   State<AssistantApp> createState() => _AssistantAppState();
@@ -17,7 +25,10 @@ class AssistantApp extends StatefulWidget {
 
 class _AssistantAppState extends State<AssistantApp>
     with WidgetsBindingObserver {
-  late final GoRouter _router = buildRouter(widget.auth);
+  late final GoRouter _router = buildRouter(
+    widget.auth,
+    readLabel: widget.readLabel,
+  );
 
   @override
   void initState() {

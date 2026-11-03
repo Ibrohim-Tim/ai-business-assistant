@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:app/core/device/device_label.dart';
@@ -12,31 +11,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../support/capture_output.dart';
+
 class _ThrowingStorage extends Mock implements FlutterSecureStorage {}
 
 const code = 'K7QM-R2XD-9WPA';
 const token = 'TOKEN-VALUE-5d2e8c1f';
 const serverText = 'SERVER-TEXT-aa11';
-
-/// Выполняет [body] и возвращает всё, что за это время попало в print и debugPrint.
-Future<List<String>> captureOutput(Future<void> Function() body) async {
-  final output = <String>[];
-  final previous = debugPrint;
-  debugPrint = (String? message, {int? wrapWidth}) {
-    if (message != null) output.add(message);
-  };
-  try {
-    await runZoned(
-      body,
-      zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => output.add(line),
-      ),
-    );
-  } finally {
-    debugPrint = previous;
-  }
-  return output;
-}
 
 void main() {
   test('активация, запросы, ошибки и хранилища ничего не выводят', () async {

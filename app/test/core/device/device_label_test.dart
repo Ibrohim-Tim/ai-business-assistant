@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/core/device/device_label.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -208,6 +210,19 @@ void main() {
         'Unknown',
       );
     });
+
+    test(
+      'источник данных не отвечает: через таймаут только название платформы',
+      () async {
+        final never = Completer<BaseDeviceInfo>();
+        final label = await readDeviceLabel(
+          deviceInfo: () => never.future,
+          platform: TargetPlatform.iOS,
+          timeout: const Duration(milliseconds: 30),
+        );
+        expect(label, 'iOS');
+      },
+    );
 
     test('результат всегда в пределах 64 символов', () async {
       final label = await readDeviceLabel(
