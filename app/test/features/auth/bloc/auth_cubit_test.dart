@@ -579,6 +579,188 @@ void main() {
     }
   });
 
+  group('сбой записи в Keychain: отзыв выданного токена', () {
+    String? tokenSeenByLogout;
+
+    Future<AuthCubit> cubitWithFailingWrite({
+      Future<void> Function()? onLogout,
+    }) async {
+      f = AuthFixture(stored: null);
+      tokenSeenByLogout = null;
+      when(() => f.tokens.write(any())).thenAnswer(
+        (_) async => throw const TokenStoreException(TokenStoreOperation.write),
+      );
+      final c = f.cubit();
+      addTearDown(c.close);
+      when(() => f.api.logout()).thenAnswer((_) async {
+        tokenSeenByLogout = c.token;
+        if (onLogout != null) await onLogout();
+      });
+      await c.start();
+      return c;
+    }
+
+    test(
+      'отзыв вызван с выданным токеном, после него токена в памяти нет',
+      () async {
+        final c = await cubitWithFailingWrite();
+        final states = <AuthState>[];
+        final sub = c.stream.listen(states.add);
+
+        final outcome = await c.activate(
+          code: 'ABCDEFGHJKLM',
+          deviceLabel: 'x',
+        );
+        await Future<void>.delayed(Duration.zero);
+        await sub.cancel();
+
+        expect(outcome, ActivationOutcome.storageFailed);
+        verify(() => f.api.logout()).called(1);
+        expect(tokenSeenByLogout, newToken);
+        expect(c.token, isNull);
+        expect(states, isEmpty);
+        expect(c.state, const AuthNeedsCode());
+        verifyNever(() => f.tokens.delete());
+      },
+    );
+
+    test('отзыв идёт после неудачной записи, а вход не выполняется', () async {
+      final c = await cubitWithFailingWrite();
+      await c.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x');
+
+      verifyInOrder([
+        () => f.api.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
+        () => f.tokens.write(newToken),
+        () => f.api.logout(),
+      ]);
+      verifyNever(() => f.api.me());
+    });
+
+    test(
+      'сервер недоступен или отказал: исход прежний, состояние не меняется',
+      () async {
+        for (final error in <ApiException>[
+          const ApiNetworkError(),
+          const ApiTimeout(),
+          const ApiServerError(500),
+          const ApiUnauthorized(),
+          const ApiRateLimited(),
+          const ApiRejected(400),
+        ]) {
+          final c = await cubitWithFailingWrite(
+            onLogout: () async => throw error,
+          );
+          final states = <AuthState>[];
+          final sub = c.stream.listen(states.add);
+
+          final outcome = await c.activate(
+            code: 'ABCDEFGHJKLM',
+            deviceLabel: 'x',
+          );
+          await Future<void>.delayed(Duration.zero);
+          await sub.cancel();
+
+          expect(outcome, ActivationOutcome.storageFailed, reason: '$error');
+          expect(states, isEmpty, reason: '$error');
+          expect(c.state, const AuthNeedsCode(), reason: '$error');
+          expect(c.token, isNull, reason: '$error');
+          verifyNever(() => f.tokens.delete());
+        }
+      },
+    );
+
+    test('401 на отзыв через настоящий хук не показывает «Сессия закончилась»', () async {
+      f = AuthFixture(stored: null);
+      when(() => f.tokens.write(any())).thenAnswer(
+        (_) async => throw const TokenStoreException(TokenStoreOperation.write),
+      );
+      final requests = <http.Request>[];
+      late final AuthCubit cubit;
+      final client = ApiClient(
+        baseUrl: Uri.parse('http://127.0.0.1:8080'),
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path == '/v1/auth/activate') {
+            return http.Response(
+              '{"token":"$newToken","client_id":"c1","expires_at":"2027-01-01T00:00:00Z"}',
+              200,
+            );
+          }
+          return http.Response('{"error":"unauthorized"}', 401);
+        }),
+        readToken: () => cubit.token,
+        onUnauthorized: () => cubit.sessionExpired(),
+      );
+      cubit = f.cubit(realApi: AuthApi(client));
+      addTearDown(cubit.close);
+      await cubit.start();
+      final states = <AuthState>[];
+      final sub = cubit.stream.listen(states.add);
+
+      final outcome = await cubit.activate(
+        code: 'ABCDEFGHJKLM',
+        deviceLabel: 'x',
+      );
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+
+      expect(outcome, ActivationOutcome.storageFailed);
+      expect(states, isEmpty);
+      expect(cubit.state, const AuthNeedsCode());
+      verifyNever(() => f.tokens.delete());
+      final logout = requests.singleWhere(
+        (r) => r.url.path == '/v1/auth/logout',
+      );
+      expect(logout.headers['authorization'], 'Bearer $newToken');
+
+      // токена не осталось нигде: защищённый запрос теперь даже не уходит
+      requests.clear();
+      await expectLater(AuthApi(client).me(), throwsA(isA<ApiUnauthorized>()));
+      expect(requests, isEmpty);
+      expect(cubit.token, isNull);
+    });
+
+    test('в остальных исходах отзыв не вызывается', () async {
+      f = AuthFixture(stored: null);
+      final ok = f.cubit();
+      addTearDown(ok.close);
+      await ok.start();
+      expect(
+        await ok.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
+        ActivationOutcome.success,
+      );
+      verifyNever(() => f.api.logout());
+
+      f = AuthFixture(stored: null);
+      when(() => f.biometrics.isDeviceSupported())
+          .thenAnswer((_) async => false);
+      final noPasscode = f.cubit();
+      addTearDown(noPasscode.close);
+      await noPasscode.start();
+      expect(
+        await noPasscode.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
+        ActivationOutcome.passcodeNotSet,
+      );
+      verifyNever(() => f.api.logout());
+
+      f = AuthFixture(stored: null);
+      when(
+        () => f.api.activate(
+          code: any(named: 'code'),
+          deviceLabel: any(named: 'deviceLabel'),
+        ),
+      ).thenAnswer((_) async => throw const ApiUnauthorized());
+      final invalid = f.cubit();
+      addTearDown(invalid.close);
+      await invalid.start();
+      expect(
+        await invalid.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
+        ActivationOutcome.invalidCode,
+      );
+      verifyNever(() => f.api.logout());
+    });
+  });
+
   group('выход', () {
     Future<AuthCubit> signedIn() async {
       final c = f.cubit();

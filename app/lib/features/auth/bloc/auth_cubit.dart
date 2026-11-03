@@ -30,6 +30,7 @@ enum ActivationOutcome {
   passcodeNotSet,
 
   /// Сервер выдал токен, но сохранить его в Keychain не удалось: вход не выполнен, код потрачен.
+  /// Выданный токен отзывается на сервере по возможности (ошибки отзыва не меняют исход).
   storageFailed,
 
   unexpected,
@@ -60,6 +61,9 @@ class AuthCubit extends Cubit<AuthState> {
 
   String? _token;
   DateTime? _pausedAt;
+
+  /// Идёт отзыв только что выданного токена после сбоя записи: ответ `401` на него не сбрасывает сессию.
+  bool _revokingIssuedToken = false;
 
   /// Текущий токен для `Authorization`; null, пока приложение заблокировано или вход не выполнен.
   String? get token => _token;
@@ -153,7 +157,7 @@ class AuthCubit extends Cubit<AuthState> {
 
   /// Сбрасывает сессию: токен из памяти и из Keychain, экран кода с пояснением. Повторные вызовы ничего не делают.
   Future<void> expireSession() async {
-    if (_token == null) return;
+    if (_token == null || _revokingIssuedToken) return;
     _token = null;
     _pausedAt = null;
     _emit(const AuthNeedsCode(notice: AuthNotice.sessionExpired));
@@ -200,6 +204,7 @@ class AuthCubit extends Cubit<AuthState> {
     try {
       await _tokens.write(session.token);
     } on Exception {
+      await _revokeIssuedToken(session.token);
       return ActivationOutcome.storageFailed;
     }
 
@@ -207,6 +212,22 @@ class AuthCubit extends Cubit<AuthState> {
     _pausedAt = null;
     await _loadProfile();
     return ActivationOutcome.success;
+  }
+
+  /// Токен выдан, но сохранить его не удалось, и им никто не сможет воспользоваться: отзываем его на сервере,
+  /// чтобы он не занимал одно из мест клиента. Токен на время запроса лежит в памяти (по нему `ApiClient`
+  /// ставит `Authorization`), потом убирается. Любые ошибки игнорируются; состояние не меняется.
+  Future<void> _revokeIssuedToken(String issued) async {
+    _revokingIssuedToken = true;
+    _token = issued;
+    try {
+      await _api.logout();
+    } on Exception {
+      // отзыв необязателен: токен и так потерян
+    } finally {
+      _token = null;
+      _revokingIssuedToken = false;
+    }
   }
 
   /// Выход: токен на устройстве стирается всегда, даже если сервер не ответил.
