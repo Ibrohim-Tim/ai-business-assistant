@@ -1,3 +1,7 @@
+// Единственное место с идентификатором приложения на Android (namespace и applicationId); пакет в
+// MainActivity.kt и каталог kotlin/<пакет> должны совпадать с ним. Меняется до публикации.
+val appId = "com.ibrahim.assistant"
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,7 +9,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.app"
+    namespace = appId
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,8 +19,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.app"
+        applicationId = appId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

@@ -1,7 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Резервное копирование выключено: токен входа не должен попадать в облачные копии и переноситься на другое
+         устройство. Правила исключают всё и для старых (fullBackupContent), и для новых (dataExtractionRules) версий. -->
     <application
-        android:label="app"
+        android:label="Ассистент"
         android:name="${applicationName}"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
