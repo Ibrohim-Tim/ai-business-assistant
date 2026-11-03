@@ -497,3 +497,24 @@ func TestExchangeLockIsPerClientAndLeavesForeignKeysFree(t *testing.T) {
 		t.Errorf("второй обмен клиента A: %v", exchangeErr)
 	}
 }
+
+// Лимит держится и тогда, когда активных токенов уже больше десяти (их вставили мимо обмена, например после
+// уменьшения лимита): обмен отказывает, а не сверяет «ровно десять».
+func TestExchangeDeviceLimitHoldsAboveTheLimit(t *testing.T) {
+	db := testutil.NewDB(t)
+	c, plain := newClientAndCode(t, db, "Клиент")
+	for i := 0; i < activation.MaxActiveTokensPerClient+1; i++ {
+		testutil.CreateToken(t, db, c.ID, time.Now().Add(nextHour), false)
+	}
+
+	res, err := exchange(db, input(plain))
+	if !errors.Is(err, activation.ErrDeviceLimit) {
+		t.Fatalf("при 11 активных токенах ошибка %v, ожидалась ErrDeviceLimit", err)
+	}
+	if res.TokenID != uuid.Nil || codeUsed(t, db, plain) {
+		t.Errorf("при отказе выдан токен или погашен код: %+v", res)
+	}
+	if n := count(t, db, "SELECT count(*) FROM auth_tokens WHERE client_id = ?", c.ID); n != int64(activation.MaxActiveTokensPerClient+1) {
+		t.Errorf("токенов %d, ожидалось %d", n, activation.MaxActiveTokensPerClient+1)
+	}
+}

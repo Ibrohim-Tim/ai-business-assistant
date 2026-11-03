@@ -666,3 +666,99 @@ func TestRevokedCodeCannotBeExchanged(t *testing.T) {
 		t.Errorf("отзыв использованного кода: %v, %v", o, err)
 	}
 }
+
+// RevokeAllTokens берёт ту же блокировку клиента, что и обмен кода: пока обмен не завершён, отзыв ждёт, а после
+// коммита видит токен, выданный обменом, и отзывает его тоже.
+func TestRevokeAllTokensWaitsForAnExchangeInProgress(t *testing.T) {
+	db := newDB(t)
+	c := client(t, db, "Клиент")
+	mkToken(t, db, c.ID, inOneHour, false, "", "")
+	plain := testutil.CreateActivationCode(t, db, c.ID, "директор", time.Now().Add(time.Hour))
+
+	holder := db.Begin()
+	released := false
+	defer func() {
+		if !released {
+			holder.Rollback()
+		}
+	}()
+	issued, err := activation.Exchange(holder, activation.Input{
+		CodeHash:    security.Hash(security.NormalizeActivationCode(plain), testutil.Pepper),
+		TokenHash:   security.Hash(uuid.NewString(), testutil.Pepper),
+		TTL:         time.Hour,
+		MaxLifetime: 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("обмен в удерживаемой транзакции: %v", err)
+	}
+
+	type outcome struct {
+		res accounts.RevokeAllResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := accounts.RevokeAllTokens(db, c.ID, "Клиент")
+		done <- outcome{res, err}
+	}()
+
+	select {
+	case <-done:
+		t.Fatal("отзыв всех токенов прошёл, пока обмен кода держит блокировку клиента")
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := holder.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	released = true
+
+	select {
+	case o := <-done:
+		if o.err != nil {
+			t.Fatalf("отзыв всех токенов: %v", o.err)
+		}
+		if o.res.Revoked != 2 {
+			t.Errorf("отозвано %d токенов, ожидалось 2 (прежний и выданный обменом)", o.res.Revoked)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("отзыв всех токенов не продолжился после коммита обмена")
+	}
+	if !scalarBool(t, db, "SELECT revoked_at IS NOT NULL FROM auth_tokens WHERE id = ?", issued.TokenID) {
+		t.Error("токен, выданный обменом, не отозван")
+	}
+}
+
+// Коды показаны по имени клиента, внутри клиента новые раньше старых.
+func TestListCodesShowsNewestFirst(t *testing.T) {
+	db := newDB(t)
+	b := client(t, db, "Б клиент")
+	a := client(t, db, "А клиент")
+	bOld := mkCode(t, db, b.ID, "старый", inOneHour, false, false)
+	bNew := mkCode(t, db, b.ID, "новый", inOneHour, false, false)
+	aOnly := mkCode(t, db, a.ID, "единственный", inOneHour, false, false)
+	if err := db.Exec("UPDATE activation_codes SET created_at = now() - interval '2 days' WHERE id = ?", bOld).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	order := func(rows []accounts.CodeRow) []uuid.UUID {
+		var ids []uuid.UUID
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	all, err := accounts.ListCodes(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := order(all); !reflect.DeepEqual(got, []uuid.UUID{aOnly, bNew, bOld}) {
+		t.Errorf("порядок кодов %v, ожидался клиент А, затем клиент Б от новых к старым: %v", got, []uuid.UUID{aOnly, bNew, bOld})
+	}
+	own, err := accounts.ListCodes(db, &b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := order(own); !reflect.DeepEqual(got, []uuid.UUID{bNew, bOld}) {
+		t.Errorf("порядок кодов клиента Б %v, ожидался %v", got, []uuid.UUID{bNew, bOld})
+	}
+}

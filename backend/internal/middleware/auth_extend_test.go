@@ -76,12 +76,25 @@ func sameRow(a, b tokenRow) bool {
 	return a.LastUsedAt == nil || a.LastUsedAt.Equal(*b.LastUsedAt)
 }
 
+// staleUpdatedAt отодвигает updated_at токена в прошлое. Токен создаётся в той же транзакции, где now()
+// неизменен, поэтому без этого `updated_at = now()` верно и без продления, и тест не различал бы запись updated_at.
+func staleUpdatedAt(t *testing.T, tx *gorm.DB, id uuid.UUID) {
+	t.Helper()
+	if err := tx.Exec("UPDATE auth_tokens SET updated_at = now() - interval '3 days' WHERE id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if sqlBool(t, tx, "SELECT updated_at = now() FROM auth_tokens WHERE id = ?", id) {
+		t.Fatal("updated_at не отодвинут в прошлое")
+	}
+}
+
 // Первое использование (last_used_at пуст): срок = now() + ttl, last_used_at и updated_at = now().
 func TestExtendTokenFirstUse(t *testing.T) {
 	db := testutil.NewDB(t)
 	c := testutil.CreateClient(t, db, "Клиент", "")
 	inTx(t, db, func(tx *gorm.DB) {
 		_, id := testutil.CreateTokenWithTimes(t, tx, c.ID, testutil.TokenTimes{Expires: "now() + interval '1 day'", Absolute: farAbsolute}, false)
+		staleUpdatedAt(t, tx, id)
 		extended, err := extendToken(context.Background(), tx, id, ttl90)
 		if err != nil || !extended {
 			t.Fatalf("extended=%v, ошибка %v", extended, err)
@@ -115,6 +128,7 @@ func TestExtendTokenDayBoundary(t *testing.T) {
 			inTx(t, db, func(tx *gorm.DB) {
 				_, id := testutil.CreateTokenWithTimes(t, tx, c.ID, testutil.TokenTimes{
 					Expires: "now() + interval '1 day'", Absolute: farAbsolute, LastUsed: tc.lastUsed}, false)
+				staleUpdatedAt(t, tx, id)
 				before := readToken(t, tx, id)
 				extended, err := extendToken(context.Background(), tx, id, ttl90)
 				if err != nil || extended != tc.want {
@@ -124,7 +138,7 @@ func TestExtendTokenDayBoundary(t *testing.T) {
 				if !tc.want && !sameRow(before, after) {
 					t.Errorf("без продления строка изменилась: было %+v, стало %+v", before, after)
 				}
-				if tc.want && !sqlBool(t, tx, "SELECT expires_at = now() + interval '90 days' AND last_used_at = now() FROM auth_tokens WHERE id = ?", id) {
+				if tc.want && !sqlBool(t, tx, "SELECT expires_at = now() + interval '90 days' AND last_used_at = now() AND updated_at = now() FROM auth_tokens WHERE id = ?", id) {
 					t.Errorf("после продления: %+v", after)
 				}
 			})
@@ -436,5 +450,97 @@ func TestRequireAuthDoesNotWaitLongerThanExtendTimeout(t *testing.T) {
 	}
 	if !sameRow(before, readToken(t, db, id)) {
 		t.Error("токен изменился, хотя продление не выполнено")
+	}
+}
+
+// Продление трогает только свой токен: другой токен того же клиента и токен другого клиента не меняются.
+func TestExtendTokenTouchesOnlyItsOwnToken(t *testing.T) {
+	db := testutil.NewDB(t)
+	a := testutil.CreateClient(t, db, "Клиент A", "")
+	b := testutil.CreateClient(t, db, "Клиент B", "")
+	old := testutil.TokenTimes{Expires: inOneHour, Absolute: farAbsolute, LastUsed: "now() - interval '3 days'"}
+	inTx(t, db, func(tx *gorm.DB) {
+		_, own := testutil.CreateTokenWithTimes(t, tx, a.ID, old, false)
+		_, sibling := testutil.CreateTokenWithTimes(t, tx, a.ID, old, false)
+		_, foreign := testutil.CreateTokenWithTimes(t, tx, b.ID, old, false)
+		for _, id := range []uuid.UUID{own, sibling, foreign} {
+			staleUpdatedAt(t, tx, id)
+		}
+		siblingBefore, foreignBefore := readToken(t, tx, sibling), readToken(t, tx, foreign)
+
+		extended, err := extendToken(context.Background(), tx, own, ttl90)
+		if err != nil || !extended {
+			t.Fatalf("extended=%v, ошибка %v", extended, err)
+		}
+		if !sqlBool(t, tx, "SELECT last_used_at = now() AND expires_at = now() + interval '90 days' FROM auth_tokens WHERE id = ?", own) {
+			t.Error("свой токен не продлён")
+		}
+		if !sameRow(siblingBefore, readToken(t, tx, sibling)) {
+			t.Error("продление изменило другой токен того же клиента")
+		}
+		if !sameRow(foreignBefore, readToken(t, tx, foreign)) {
+			t.Error("продление изменило токен другого клиента")
+		}
+	})
+}
+
+func getPHeader(r http.Handler, header string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/p", nil)
+	if header != "" {
+		req.Header.Set("Authorization", header)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// Заголовок без токена отвергается без обращения к базе: при недоступной базе это по-прежнему 401, а не 500.
+// Контроль: заголовок с токеном на той же недоступной базе даёт 500, иначе тест ничего не доказывает.
+func TestRequireAuthRejectsMalformedHeadersWithoutTouchingTheDatabase(t *testing.T) {
+	testutil.NewDB(t) // база тестов занята под лок; недоступная — отдельный закрытый пул
+	broken := testutil.NewExtraConn(t)
+	sqlDB, err := broken.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.Close()
+	r := protectedEngine(broken)
+
+	for name, header := range map[string]string{
+		"без заголовка":                "",
+		"схема и пробел без токена":    "Bearer ",
+		"схема без пробела и токена":   "Bearer",
+		"только пробелы вместо токена": "Bearer    ",
+		"чужая схема":                  "Basic abc",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := getPHeader(r, header)
+			if w.Code != http.StatusUnauthorized || w.Body.String() != `{"error":"unauthorized"}` {
+				t.Errorf("код %d, тело %s: ожидался 401 без обращения к базе", w.Code, w.Body.String())
+			}
+		})
+	}
+	if w := getPHeader(r, "Bearer какой-то-токен"); w.Code != http.StatusInternalServerError {
+		t.Fatalf("контроль: заголовок с токеном на закрытой базе дал %d, ожидался 500", w.Code)
+	}
+}
+
+// Лишние пробелы вокруг токена не мешают: «Bearer  токен» с двумя пробелами, пробелы после токена, схема в
+// другом регистре.
+func TestRequireAuthAcceptsExtraWhitespaceAroundTheToken(t *testing.T) {
+	db, plain, _ := schemaWithToken(t)
+	r := protectedEngine(db)
+	for name, header := range map[string]string{
+		"два пробела после схемы": "Bearer  " + plain,
+		"много пробелов":          "Bearer       " + plain,
+		"пробелы после токена":    "Bearer " + plain + "   ",
+		"схема в другом регистре": "bEaReR " + plain,
+		"обычный заголовок":       "Bearer " + plain,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w := getPHeader(r, header); w.Code != http.StatusOK {
+				t.Errorf("код %d, тело %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
