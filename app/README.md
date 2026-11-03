@@ -1,17 +1,108 @@
-# app
+# Ассистент: мобильное приложение (Flutter)
 
-A new Flutter project.
+Единственный клиент MVP. iOS в приоритете; Android не собран и не проверен (нет SDK). Спецификация: `docs/tz-ai-assistent-mvp.md`, разделы «Авторизация» и «Архитектура клиентского приложения».
 
-## Getting Started
+Сейчас готов вход: экран кода активации, Face ID, хранение токена в Keychain, главный экран-заглушка с именем клиента и выходом. Отчёты, «Обзор» и чат — следующие этапы.
 
-This project is a starting point for a Flutter application.
+## Требования
 
-A few resources to get you started if this is your first Flutter project:
+- Flutter 3.47 (Dart 3.13), Xcode 26, iOS-симулятор.
+- Запущенный бэкенд (см. `backend/` и `CLAUDE.md`): на симуляторе по умолчанию `http://127.0.0.1:8080`.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Запуск на симуляторе
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd app
+flutter pub get
+open -a Simulator
+flutter run -d <id симулятора>          # адрес сервера по умолчанию: http://127.0.0.1:8080
+```
+
+Список устройств: `flutter devices`. Свой адрес сервера:
+
+```bash
+flutter run -d <id> --dart-define=API_BASE_URL=http://192.168.1.20:8080
+```
+
+## Адрес сервера (`API_BASE_URL`)
+
+Задаётся при сборке: `--dart-define=API_BASE_URL=схема://хост[:порт]`, без пути, параметров и пользователя.
+
+| Сборка | Правило |
+|---|---|
+| debug, адрес не задан | iOS: `http://127.0.0.1:8080`, Android-эмулятор: `http://10.0.2.2:8080` |
+| debug, адрес задан | `https://` любой; `http://` только для `localhost`, loopback и частных адресов (10/8, 172.16/12, 192.168/16, fc00::/7) |
+| release | адрес обязателен и только `https://` |
+
+Если адрес не принят, приложение показывает экран «Приложение не настроено» с причиной (значение адреса не показывается).
+
+Сервер по умолчанию слушает только `127.0.0.1` (см. `LISTEN_HOST` в `CLAUDE.md`). Реальный iPhone по Wi-Fi или туннель пока не используются: сначала нужны доверенные прокси (`SetTrustedProxies`).
+
+## Сборка
+
+```bash
+# debug для симулятора
+flutter build ios --simulator --debug
+
+# release (нужны подпись Apple и https-адрес)
+flutter build ipa --release --dart-define=API_BASE_URL=https://<хост>
+```
+
+Идентификатор приложения `com.ibrahim.assistant` (iOS: `ios/Runner.xcodeproj/project.pbxproj`; Android: константа `appId` в `android/app/build.gradle.kts`). Меняется до публикации; смена сбрасывает Keychain.
+
+## Тесты и проверки
+
+```bash
+flutter analyze
+flutter test
+```
+
+Перед коммитом оба должны быть зелёными. Тесты не ходят в сеть: HTTP подменён `MockClient`, Keychain, Face ID и сессия — моками.
+
+## Где что лежит
+
+```
+lib/
+  main.dart                     запуск, внедрение зависимостей, экран ошибки адреса
+  app/                          корень приложения, роутер (маршрут зависит только от состояния сессии)
+  core/
+    config/api_config.dart      адрес сервера и его проверка
+    network/                    ApiClient (Bearer, 401, таймауты, без редиректов) и типизированные ошибки
+    storage/                    токен в Keychain (режим passcode), признак первого запуска
+    device/device_label.dart    название устройства для сервера (только модель)
+  features/
+    auth/
+      bloc/                     AuthCubit: старт, Face ID, активация, выход, повторная блокировка
+      data/                     AuthApi (activate, logout, me), Biometrics (local_auth)
+      domain/                   нормализация и форматирование кода активации
+      ui/                       экраны кода, блокировки, повтора, тексты
+    home/ui/                    временный главный экран
+test/                           зеркальная структура + support/ (общие моки)
+ios/, android/                  платформенные настройки (Face ID, локальная сеть, запрет резервного копирования)
+```
+
+## Правила безопасности
+
+- Код активации и токен не печатаются и не логируются (`print`, `debugPrint`, `dart:developer` в `lib/` запрещены тестом); код живёт только в поле экрана и не сохраняется.
+- Токен лежит в Keychain в режиме `passcode` (`WhenPasscodeSetThisDeviceOnly`): без код-пароля запись невозможна, в резервные копии и iCloud не попадает. В памяти он только пока приложение разблокировано.
+- Face ID только локальная блокировка; сервер её не проверяет. Повторно запрашивается при холодном старте и после 5 минут в фоне.
+- Keychain переживает удаление приложения, поэтому при первом запуске после установки токен стирается (признак хранится в данных приложения).
+- Перенаправления (`3xx`) не выполняются, проверка сертификата не отключается.
+- `device_label` — модель устройства, не имя, заданное пользователем.
+
+## Чек-лист ручной проверки (iOS-симулятор)
+
+Нужны: сервер на `127.0.0.1:8080` без ключа LLM, выданный код активации демо-клиента (`cmd/issuecode`), симулятор с включённым Face ID (Features → Face ID → Enrolled).
+
+- [ ] Первый запуск: экран «Введите код активации», кнопка «Войти» недоступна.
+- [ ] Вставка кода из буфера: поле показывает `XXXX-XXXX-XXXX`, кнопка стала доступной.
+- [ ] «Войти»: главный экран с именем клиента.
+- [ ] Перезапуск приложения: экран блокировки, Face ID (Features → Face ID → Matching Face), затем главный экран.
+- [ ] Face ID не совпал (Non-matching Face) или отмена: остаёмся на блокировке, «Повторить» работает.
+- [ ] «Выйти»: экран кода без пояснения; в `tokens list` токен отозван.
+- [ ] Тот же код повторно: «Код не подошёл…», поле очищено.
+- [ ] Новый код, вход, затем `tokens revoke <id>` и перезапуск: после Face ID экран кода с «Сессия закончилась, введите новый код».
+- [ ] Сервер остановлен, перезапуск приложения: экран «Нет связи с сервером» и «Повторить»; после запуска сервера «Повторить» открывает главный экран.
+- [ ] Свернуть приложение больше чем на 5 минут и вернуться: блокировка.
+- [ ] Удалить приложение и поставить заново: экран кода (токен сброшен).
+- [ ] В журналах сервера и приложения нет кода активации и токена.
