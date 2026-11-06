@@ -29,11 +29,18 @@ final retry = find.text('Повторить');
 Future<AuthCubit> pumpHome(
   WidgetTester tester,
   AuthFixture f,
-  OverviewApi overview,
-) async {
+  OverviewApi overview, {
+  Future<void> Function()? releaseCover,
+}) async {
   final auth = f.cubit();
   addTearDown(auth.close);
-  await tester.pumpWidget(AssistantApp(auth: auth, overview: overview));
+  await tester.pumpWidget(
+    AssistantApp(
+      auth: auth,
+      overview: overview,
+      releaseCover: releaseCover ?? () async {},
+    ),
+  );
   await auth.start();
   await tester.pumpAndSettle();
   return auth;
@@ -61,6 +68,36 @@ Future<void> background(
     binding.handleAppLifecycleStateChanged(s);
   }
   await tester.pumpAndSettle();
+}
+
+const _toBackground = [
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+const _fromBackground = [
+  AppLifecycleState.hidden,
+  AppLifecycleState.inactive,
+  AppLifecycleState.resumed,
+];
+
+void lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
+  for (final s in states) {
+    tester.binding.handleAppLifecycleStateChanged(s);
+  }
+}
+
+/// Что было на экране в момент вызова «снять нативную крышку».
+class CoverRelease {
+  CoverRelease({
+    required this.overviewVisible,
+    required this.cardVisible,
+    required this.lockVisible,
+  });
+
+  final bool overviewVisible;
+  final bool cardVisible;
+  final bool lockVisible;
 }
 
 /// Всё, что рисует «Обзор»: ни одного из этих признаков не должно остаться на экране кода или блокировки.
@@ -202,6 +239,88 @@ void main() {
       expectNoOverview(sampleMain);
     });
   });
+
+  group(
+    'нативная крышка снимается только после кадра с решением о блокировке',
+    () {
+      late List<CoverRelease> releases;
+
+      Future<void> release() async => releases.add(
+        CoverRelease(
+          overviewVisible: find.text(amount).evaluate().isNotEmpty,
+          cardVisible: find.text(sampleMain).evaluate().isNotEmpty,
+          lockVisible: lockScreen.evaluate().isNotEmpty,
+        ),
+      );
+
+      setUp(() => releases = []);
+
+      Future<void> pump(WidgetTester tester, OverviewFixture o) async {
+        await pumpHome(tester, f, o.api, releaseCover: release);
+        expect(find.text(amount), findsOneWidget);
+      }
+
+      testWidgets(
+        'больше 5 минут: к вызову на экране блокировка, данных «Обзора» нет',
+        (tester) async {
+          await pump(tester, OverviewFixture());
+          f.faceIdReturns([UnlockResult.cancelled]);
+
+          lifecycle(tester, _toBackground);
+          f.now = f.now.add(const Duration(minutes: 5, seconds: 15));
+          lifecycle(tester, _fromBackground);
+          expect(
+            releases,
+            isEmpty,
+            reason: 'до первого кадра крышку снимать нельзя',
+          );
+
+          await tester.pumpAndSettle();
+
+          expect(releases, hasLength(1));
+          expect(releases.single.lockVisible, isTrue);
+          expect(releases.single.overviewVisible, isFalse);
+          expect(releases.single.cardVisible, isFalse);
+        },
+      );
+
+      testWidgets(
+        'меньше 5 минут: крышка снимается, данные на месте, блокировки нет',
+        (tester) async {
+          await pump(tester, OverviewFixture());
+
+          lifecycle(tester, _toBackground);
+          f.now = f.now.add(const Duration(minutes: 1));
+          lifecycle(tester, _fromBackground);
+          expect(releases, isEmpty);
+
+          await tester.pumpAndSettle();
+
+          expect(releases, hasLength(1));
+          expect(releases.single.lockVisible, isFalse);
+          expect(releases.single.overviewVisible, isTrue);
+          expect(releases.single.cardVisible, isTrue);
+        },
+      );
+
+      testWidgets('снова неактивно до конца кадров: крышка остаётся', (
+        tester,
+      ) async {
+        await pump(tester, OverviewFixture());
+
+        lifecycle(tester, _toBackground);
+        lifecycle(tester, _fromBackground);
+        lifecycle(tester, [AppLifecycleState.inactive]);
+        await tester.pumpAndSettle();
+
+        expect(releases, isEmpty);
+
+        lifecycle(tester, [AppLifecycleState.resumed]);
+        await tester.pumpAndSettle();
+        expect(releases, hasLength(1));
+      });
+    },
+  );
 
   group('401 через настоящий ApiClient', () {
     testWidgets(

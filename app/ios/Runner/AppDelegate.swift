@@ -54,9 +54,76 @@ enum PrivacyCover {
   }
 }
 
+/// Когда снимать крышку. Система сообщает «сцена снова активна» раньше Flutter: Dart узнаёт о возврате позже и
+/// решает про блокировку ещё позже, а всё это время на экране последний кадр Flutter, то есть данные.
+/// Поэтому после `didActivate` крышка остаётся, пока Flutter не пришлёт `release` (после кадра с решением о
+/// блокировке) или не сработает запасной тайм-аут: сбой канала не должен оставить крышку навсегда.
+///
+/// Держит крышку только то, что поставлено уходом из активного состояния: при холодном старте её нет.
+final class PrivacyCoverGate {
+  static let defaultTimeout: TimeInterval = 1.5
+
+  private let timeout: TimeInterval
+  private var windows: [UIWindow] = []
+  private var fallback: DispatchWorkItem?
+
+  /// Крышка поставлена уходом из активного состояния и ещё не снята.
+  private(set) var isHolding = false
+
+  /// Сцена активна (после `activate`, до следующего `deactivate`).
+  private(set) var isActive = false
+
+  init(timeout: TimeInterval = PrivacyCoverGate.defaultTimeout) {
+    self.timeout = timeout
+  }
+
+  /// Сцена перестала быть активной: крышка ставится сразу и держится.
+  func deactivate(windows: [UIWindow]) {
+    cancelFallback()
+    isActive = false
+    isHolding = true
+    self.windows = windows
+    PrivacyCover.show(in: windows)
+  }
+
+  /// Сцена снова активна. Если крышку ставил `deactivate`, она остаётся до `release` или тайм-аута.
+  func activate(windows: [UIWindow]) {
+    cancelFallback()
+    isActive = true
+    guard isHolding else {
+      PrivacyCover.hide(in: windows)
+      return
+    }
+    self.windows = windows
+    let item = DispatchWorkItem { [weak self] in self?.release() }
+    fallback = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: item)
+  }
+
+  /// Снимает крышку. Запоздавший вызов, пришедший после нового ухода из активного состояния, игнорируется:
+  /// иначе крышка исчезла бы, пока приложение неактивно.
+  func release() {
+    guard isActive else { return }
+    cancelFallback()
+    PrivacyCover.hide(in: windows)
+    windows = []
+    isHolding = false
+  }
+
+  private func cancelFallback() {
+    fallback?.cancel()
+    fallback = nil
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var coverObservers: [NSObjectProtocol] = []
+  private let coverGate = PrivacyCoverGate()
+  private var coverChannel: FlutterMethodChannel?
+
+  /// Имя канала совпадает с `lib/app/privacy_cover_channel.dart`.
+  static let coverChannelName = "com.ibrahim.assistant/privacy_cover"
 
   override func application(
     _ application: UIApplication,
@@ -68,6 +135,23 @@ enum PrivacyCover {
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    installCoverChannel(engineBridge.pluginRegistry)
+  }
+
+  /// Flutter сообщает, что кадр после возврата нарисован и крышку можно снимать.
+  private func installCoverChannel(_ registry: FlutterPluginRegistry) {
+    guard let registrar = registry.registrar(forPlugin: "PrivacyCoverChannel") else { return }
+    let channel = FlutterMethodChannel(
+      name: AppDelegate.coverChannelName, binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { [coverGate] call, result in
+      if call.method == "release" {
+        coverGate.release()
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    coverChannel = channel
   }
 
   /// Подписка на уведомления сцены, а не переопределение методов `FlutterSceneDelegate`: так Flutter
@@ -75,14 +159,15 @@ enum PrivacyCover {
   /// `queue: nil` — крышка ставится синхронно, до снимка системы.
   private func installPrivacyCover() {
     let center = NotificationCenter.default
+    let gate = coverGate
     coverObservers = [
       center.addObserver(forName: UIScene.willDeactivateNotification, object: nil, queue: nil) { note in
         guard let scene = note.object as? UIWindowScene else { return }
-        PrivacyCover.show(in: scene.windows)
+        gate.deactivate(windows: scene.windows)
       },
       center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: nil) { note in
         guard let scene = note.object as? UIWindowScene else { return }
-        PrivacyCover.hide(in: scene.windows)
+        gate.activate(windows: scene.windows)
       },
     ]
   }

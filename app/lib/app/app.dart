@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -5,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../core/device/device_label.dart';
 import '../features/auth/bloc/auth_cubit.dart';
 import '../features/overview/data/overview_api.dart';
+import 'privacy_cover_channel.dart';
 import 'router.dart';
 
 /// Корень приложения: маршруты по состоянию сессии и повторная блокировка при возврате из фона.
@@ -14,6 +17,7 @@ class AssistantApp extends StatefulWidget {
     required this.auth,
     required this.overview,
     this.readLabel = readDeviceLabel,
+    this.releaseCover = releasePrivacyCover,
   });
 
   final AuthCubit auth;
@@ -23,6 +27,10 @@ class AssistantApp extends StatefulWidget {
 
   /// Название устройства для активации; подменяется в тестах.
   final Future<String> Function() readLabel;
+
+  /// Снимает нативную крышку; подменяется в тестах. Вызывается только после кадра, в котором уже
+  /// отражено решение о блокировке.
+  final Future<void> Function() releaseCover;
 
   @override
   State<AssistantApp> createState() => _AssistantAppState();
@@ -55,10 +63,24 @@ class _AssistantAppState extends State<AssistantApp>
       case AppLifecycleState.paused:
         widget.auth.onAppPaused();
       case AppLifecycleState.resumed:
-        widget.auth.onAppResumed();
+        // Решение о блокировке принимается синхронно (состояние сессии меняется до первого `await`),
+        // но экран обновится только в следующем кадре. Нативная крышка остаётся, пока кадр не нарисован.
+        unawaited(widget.auth.onAppResumed());
+        unawaited(_releaseCoverAfterFrames());
       default:
         break;
     }
+  }
+
+  /// Снимает крышку после двух кадров: в первом роутер уже ведёт на экран блокировки (или остаётся на
+  /// «Обзоре», если блокировка не нужна), второй — запас на то, что кадр дошёл до экрана. Если за это время
+  /// приложение снова стало неактивным, крышка нужна дальше и не снимается.
+  Future<void> _releaseCoverAfterFrames() async {
+    final binding = WidgetsBinding.instance;
+    await binding.endOfFrame;
+    await binding.endOfFrame;
+    if (!mounted || binding.lifecycleState != AppLifecycleState.resumed) return;
+    await widget.releaseCover();
   }
 
   @override

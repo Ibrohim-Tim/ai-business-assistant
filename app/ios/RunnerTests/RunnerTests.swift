@@ -90,4 +90,104 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(coverViews(in: other).count, 0)
     XCTAssertEqual(coverViews(in: elevated).count, 0)
   }
+
+  // MARK: - PrivacyCoverGate: крышка остаётся после возврата, пока Flutter не подтвердит кадр
+
+  private func appWindow() -> UIWindow { window(level: .normal) }
+
+  func testCoverStaysAfterActivateUntilReleased() {
+    let gate = PrivacyCoverGate(timeout: 60)
+    let w = appWindow()
+
+    gate.deactivate(windows: [w])
+    gate.activate(windows: [w])
+
+    XCTAssertEqual(coverViews(in: w).count, 1, "после didActivate крышка должна остаться")
+    XCTAssertTrue(gate.isHolding)
+
+    gate.release()
+
+    XCTAssertEqual(coverViews(in: w).count, 0)
+    XCTAssertFalse(gate.isHolding)
+  }
+
+  func testCoverIsRemovedByFallbackTimeout() {
+    let gate = PrivacyCoverGate(timeout: 0.05)
+    let w = appWindow()
+    gate.deactivate(windows: [w])
+    gate.activate(windows: [w])
+    XCTAssertEqual(coverViews(in: w).count, 1)
+
+    let removed = expectation(description: "запасной тайм-аут снял крышку")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      if self.coverViews(in: w).isEmpty { removed.fulfill() }
+    }
+    wait(for: [removed], timeout: 2)
+    XCTAssertFalse(gate.isHolding)
+  }
+
+  func testReleaseCancelsFallbackSoItCannotFireLater() {
+    let gate = PrivacyCoverGate(timeout: 0.05)
+    let w = appWindow()
+    gate.deactivate(windows: [w])
+    gate.activate(windows: [w])
+    gate.release()
+    // Новая деактивация после release: старый тайм-аут не должен снять новую крышку.
+    gate.deactivate(windows: [w])
+
+    let waited = expectation(description: "прошло больше тайм-аута")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { waited.fulfill() }
+    wait(for: [waited], timeout: 2)
+
+    XCTAssertEqual(coverViews(in: w).count, 1)
+    XCTAssertTrue(gate.isHolding)
+  }
+
+  func testStaleReleaseWhileInactiveDoesNotRemoveCover() {
+    let gate = PrivacyCoverGate(timeout: 60)
+    let w = appWindow()
+    gate.deactivate(windows: [w])
+    gate.activate(windows: [w])
+    // Приложение снова стало неактивным, а подтверждение от Flutter пришло только теперь.
+    gate.deactivate(windows: [w])
+
+    gate.release()
+
+    XCTAssertEqual(coverViews(in: w).count, 1, "запоздавший release не должен открывать неактивное приложение")
+    XCTAssertTrue(gate.isHolding)
+  }
+
+  func testSecondDeactivateCancelsPendingFallback() {
+    let gate = PrivacyCoverGate(timeout: 0.05)
+    let w = appWindow()
+    gate.deactivate(windows: [w])
+    gate.activate(windows: [w])
+    gate.deactivate(windows: [w])
+
+    let waited = expectation(description: "прошло больше тайм-аута")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { waited.fulfill() }
+    wait(for: [waited], timeout: 2)
+
+    XCTAssertEqual(coverViews(in: w).count, 1, "пока приложение неактивно, тайм-аут крышку не снимает")
+  }
+
+  func testActivateWithoutDeactivateHoldsNothing() {
+    let gate = PrivacyCoverGate(timeout: 60)
+    let w = appWindow()
+    // Холодный старт: крышки нет, и держать нечего; случайно оставшаяся крышка снимается сразу.
+    PrivacyCover.show(on: w)
+
+    gate.activate(windows: [w])
+
+    XCTAssertEqual(coverViews(in: w).count, 0)
+    XCTAssertFalse(gate.isHolding)
+  }
+
+  func testReleaseWithoutDeactivateIsHarmless() {
+    let gate = PrivacyCoverGate(timeout: 60)
+    let w = appWindow()
+    gate.activate(windows: [w])
+    gate.release()
+    XCTAssertEqual(coverViews(in: w).count, 0)
+  }
 }
