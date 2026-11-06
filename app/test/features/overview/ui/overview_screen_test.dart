@@ -968,10 +968,8 @@ void main() {
         longWord,
         'Прибыль снижается 4 месяца подряд: с 432 тыс. ₽ в апреле до 343 тыс. ₽ в августе.',
       ];
-      // 3.0: порядок наибольшего размера Dynamic Type на iOS (AX5, около 3 от стандартного). Значение взято по памяти,
-      // с документацией Apple не сверялось.
       for (final size in const [Size(320, 640), Size(390, 844)]) {
-        for (final scale in const [1.0, 2.0, 3.0]) {
+        for (final scale in const [1.0, 2.0, 3.5]) {
           testWidgets('${size.width.toInt()} pt, масштаб текста $scale', (
             tester,
           ) async {
