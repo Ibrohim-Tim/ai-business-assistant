@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
+import '../../../support/overview_fixture.dart';
 import '../../../support/capture_output.dart';
 
 const validInput = 'abcd efgh jklm';
@@ -455,7 +456,11 @@ void main() {
       final cubit = f.cubit();
       addTearDown(cubit.close);
       await tester.pumpWidget(
-        AssistantApp(auth: cubit, readLabel: () async => deviceLabel),
+        AssistantApp(
+          auth: cubit,
+          overview: OverviewFixture().api,
+          readLabel: () async => deviceLabel,
+        ),
       );
       await cubit.start();
       await tester.pumpAndSettle();

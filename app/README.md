@@ -71,13 +71,17 @@ lib/
     network/                    ApiClient (Bearer, 401, таймауты, без редиректов) и типизированные ошибки
     storage/                    токен в Keychain (режим passcode), признак первого запуска
     device/device_label.dart    название устройства для сервера (только модель)
+    format/                     суммы из копеек (formatKopecks) и даты по компонентам строки (CalendarDate)
   features/
     auth/
       bloc/                     AuthCubit: старт, Face ID, активация, выход, повторная блокировка
       data/                     AuthApi (activate, logout, me), Biometrics (local_auth)
       domain/                   нормализация и форматирование кода активации
       ui/                       экраны кода, блокировки, повтора, тексты
-    home/ui/                    временный главный экран
+    overview/
+      bloc/                     OverviewCubit: две независимые секции (карточка и баланс), load/refresh
+      data/                     OverviewApi, модели ответов (InsightCard, BalanceSummary) со строгим разбором
+      ui/                       экран «Обзор»: карточка, баланс, состояния секций, тексты
 test/                           зеркальная структура + support/ (общие моки)
 ios/, android/                  платформенные настройки (Face ID, локальная сеть, запрет резервного копирования)
 ```

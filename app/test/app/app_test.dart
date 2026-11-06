@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
+import '../support/overview_fixture.dart';
 
 Future<AuthCubit> pumpApp(
   WidgetTester tester,
@@ -22,7 +23,9 @@ Future<AuthCubit> pumpApp(
 }) async {
   final cubit = f.cubit();
   addTearDown(cubit.close);
-  await tester.pumpWidget(AssistantApp(auth: cubit));
+  await tester.pumpWidget(
+    AssistantApp(auth: cubit, overview: OverviewFixture().api),
+  );
   if (start) {
     await cubit.start();
   }
@@ -156,7 +159,9 @@ void main() {
           .thenAnswer((_) => gate.future);
       final cubit = f.cubit();
       addTearDown(cubit.close);
-      await tester.pumpWidget(AssistantApp(auth: cubit));
+      await tester.pumpWidget(
+        AssistantApp(auth: cubit, overview: OverviewFixture().api),
+      );
       unawaited(cubit.start());
       await tester.pump();
       await tester.pump();

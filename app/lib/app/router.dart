@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/device/device_label.dart';
@@ -10,7 +11,9 @@ import '../features/auth/ui/code_screen.dart';
 import '../features/auth/ui/lock_screen.dart';
 import '../features/auth/ui/retry_screen.dart';
 import '../features/auth/ui/splash_screen.dart';
-import '../features/home/ui/home_screen.dart';
+import '../features/overview/bloc/overview_cubit.dart';
+import '../features/overview/data/overview_api.dart';
+import '../features/overview/ui/overview_screen.dart';
 
 /// Единственный допустимый маршрут для состояния сессии.
 String pathFor(AuthState state) => switch (state) {
@@ -39,6 +42,7 @@ class AuthRefresh extends ChangeNotifier {
 /// Маршруты зависят только от состояния сессии: любой другой путь перенаправляется на допустимый.
 GoRouter buildRouter(
   AuthCubit auth, {
+  required OverviewApi overviewApi,
   Future<String> Function() readLabel = readDeviceLabel,
 }) {
   final refresh = AuthRefresh(auth.stream);
@@ -57,7 +61,15 @@ GoRouter buildRouter(
       ),
       GoRoute(path: '/lock', builder: (_, _) => const LockScreen()),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
-      GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+      // Cubit «Обзора» живёт ровно столько, сколько маршрут: при блокировке или выходе роутер уводит с /home,
+      // Cubit закрывается и данные пропадают, после разблокировки загружаются заново.
+      GoRoute(
+        path: '/home',
+        builder: (_, _) => BlocProvider(
+          create: (_) => OverviewCubit(api: overviewApi)..load(),
+          child: const OverviewScreen(),
+        ),
+      ),
     ],
   );
 }

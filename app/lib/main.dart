@@ -10,6 +10,7 @@ import 'core/storage/token_store.dart';
 import 'features/auth/bloc/auth_cubit.dart';
 import 'features/auth/data/auth_api.dart';
 import 'features/auth/data/biometrics.dart';
+import 'features/overview/data/overview_api.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,6 @@ void main() {
     api: AuthApi(client),
   );
 
-  runApp(AssistantApp(auth: auth));
+  runApp(AssistantApp(auth: auth, overview: OverviewApi(client)));
   auth.start();
 }

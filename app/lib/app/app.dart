@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/device/device_label.dart';
 import '../features/auth/bloc/auth_cubit.dart';
+import '../features/overview/data/overview_api.dart';
 import 'router.dart';
 
 /// Корень приложения: маршруты по состоянию сессии и повторная блокировка при возврате из фона.
@@ -11,10 +12,14 @@ class AssistantApp extends StatefulWidget {
   const AssistantApp({
     super.key,
     required this.auth,
+    required this.overview,
     this.readLabel = readDeviceLabel,
   });
 
   final AuthCubit auth;
+
+  /// Запросы «Обзора»; Cubit создаётся на маршруте `/home`.
+  final OverviewApi overview;
 
   /// Название устройства для активации; подменяется в тестах.
   final Future<String> Function() readLabel;
@@ -27,6 +32,7 @@ class _AssistantAppState extends State<AssistantApp>
     with WidgetsBindingObserver {
   late final GoRouter _router = buildRouter(
     widget.auth,
+    overviewApi: widget.overview,
     readLabel: widget.readLabel,
   );
 

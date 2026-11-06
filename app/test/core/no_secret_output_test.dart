@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:app/core/device/device_label.dart';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/core/storage/token_store.dart';
+import 'package:app/features/overview/bloc/overview_cubit.dart';
+import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -45,6 +47,7 @@ void main() {
           readToken: () => token,
           onUnauthorized: () {},
         );
+        final overview = OverviewApi(client);
         for (final call in <Future<Object?> Function()>[
           () => client.postJson(
             activatePath,
@@ -52,6 +55,8 @@ void main() {
           ),
           () => client.getJson('/v1/me'),
           () => client.postJson('/v1/auth/logout'),
+          overview.dailyInsight,
+          overview.balance,
         ]) {
           try {
             await call();
@@ -60,6 +65,10 @@ void main() {
             expect(e, isNotNull);
           }
         }
+        // Cubit «Обзора» превращает любую ошибку в тип, ничего не печатая.
+        final cubit = OverviewCubit(api: overview);
+        await cubit.load();
+        await cubit.close();
       }
 
       final storage = _ThrowingStorage();
