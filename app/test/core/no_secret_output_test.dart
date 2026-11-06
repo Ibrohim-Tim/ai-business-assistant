@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/core/device/device_label.dart';
@@ -98,6 +99,79 @@ void main() {
 
     expect(output, isEmpty, reason: 'в вывод попало: $output');
   });
+
+  // Остальные флаги несут имена контрагентов и суммы («Дебитор ООО «…» … 185 тыс. ₽»): ни читаемые, ни битые,
+  // ни при отказе всей карточки они не попадают в вывод и в тексты ошибок.
+  test(
+    'строки others (имена, суммы) не попадают в вывод и в тексты ошибок',
+    () async {
+      const name = 'OTHER-NAME-7c3d';
+      const sum = 'OTHER-SUM-9911';
+      const line = 'Дебитор $name: $sum.';
+      Map<String, Object?> card({
+        Object? others = const [line],
+        String main = 'Главное.',
+      }) => {
+        'status': 'flag',
+        'variant': 'alert',
+        'rule': 'receivable_overdue',
+        'tone': 'alarm',
+        'main': main,
+        'source': 'template',
+        'notes': <String>[],
+        'others': others,
+        'as_of': '2026-09-29',
+      };
+
+      final bodies = <String, String>{
+        'читаемые строки': jsonEncode(card()),
+        'битый элемент рядом со строкой': jsonEncode(
+          card(
+            others: [
+              line,
+              7,
+              {'x': line},
+            ],
+          ),
+        ),
+        'others не список': jsonEncode(card(others: line)),
+        'отказ всей карточки (main пуст)': jsonEncode(card(main: ' ')),
+        'отказ всей карточки (тело не JSON)': '$line {',
+      };
+
+      final errors = <String>[];
+      final output = await captureOutput(() async {
+        for (final body in bodies.values) {
+          final client = ApiClient(
+            baseUrl: Uri.parse('http://127.0.0.1:8080'),
+            httpClient: MockClient(
+              (_) async => http.Response.bytes(utf8.encode(body), 200),
+            ),
+            readToken: () => token,
+            onUnauthorized: () {},
+          );
+          final overview = OverviewApi(client);
+          try {
+            await overview.dailyInsight();
+          } on Object catch (e) {
+            errors.add('$e');
+          }
+          final cubit = OverviewCubit(api: overview);
+          await cubit.load();
+          errors.add('${cubit.state.insight.failure}');
+          await cubit.close();
+        }
+      });
+
+      expect(output, isEmpty, reason: 'в вывод попало: $output');
+      for (final text in errors) {
+        expect(text, isNot(contains(name)));
+        expect(text, isNot(contains(sum)));
+      }
+      // Тест не вхолостую: отказ карточки действительно дал ошибки, читаемый ответ прошёл.
+      expect(errors.where((e) => e.contains('ApiBadResponse')), isNotEmpty);
+    },
+  );
 
   test('сам перехват работает: print и debugPrint видны', () async {
     final output = await captureOutput(() async {
