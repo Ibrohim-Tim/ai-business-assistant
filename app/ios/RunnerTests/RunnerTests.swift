@@ -25,15 +25,16 @@ class RunnerTests: XCTestCase {
     // Слой цвета фона поверх блюра: блюр один не скрывает цвет и контуры крупных блоков.
     let tint = try XCTUnwrap(cover.contentView.backgroundColor, "нет слоя цвета поверх блюра")
     let alpha = tint.resolvedColor(with: window.traitCollection).cgColor.alpha
-    XCTAssertEqual(alpha, 0.55, accuracy: 0.001)
+    XCTAssertEqual(alpha, 0.12, accuracy: 0.001)
   }
 
-  // Решение пользователя (2026-11-04), записано отдельно от кода: самый плотный системный материал
-  // и слой цвета 0.5–0.6; подобрано по отрисовке макета «Обзора», см. комментарии в AppDelegate.swift.
+  // Решение пользователя (2026-11-06), записано отдельно от кода: более тонкий материал и слой цвета
+  // 0.10–0.15, чтобы размытие было видно (при `systemThickMaterial` и 0.55 экран выглядел сплошной белой
+  // заливкой); подобрано по отрисовке макета «Обзора», см. комментарии в AppDelegate.swift.
   func testSpecifiedBlurStyleAndTintRange() {
-    XCTAssertEqual(PrivacyCover.blurStyle, .systemThickMaterial)
-    XCTAssertGreaterThanOrEqual(PrivacyCover.tintAlpha, 0.5)
-    XCTAssertLessThanOrEqual(PrivacyCover.tintAlpha, 0.6)
+    XCTAssertEqual(PrivacyCover.blurStyle, .systemThinMaterial)
+    XCTAssertGreaterThanOrEqual(PrivacyCover.tintAlpha, 0.10)
+    XCTAssertLessThanOrEqual(PrivacyCover.tintAlpha, 0.15)
   }
 
   func testCoverIsOnTopOfContent() {
