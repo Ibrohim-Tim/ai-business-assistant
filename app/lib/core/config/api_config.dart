@@ -7,6 +7,9 @@ enum ApiConfigProblem {
   /// В release-сборке не задан `API_BASE_URL`.
   missingInRelease,
 
+  /// В profile-сборке не задан `API_BASE_URL`: на реальном устройстве 127.0.0.1 был бы самим устройством.
+  missingInProfile,
+
   /// В release-сборке адрес не `https://`.
   notHttpsInRelease,
 
@@ -29,6 +32,8 @@ class ApiConfigException implements Exception {
 /// Адрес сервера. Задаётся при сборке: `--dart-define=API_BASE_URL=https://host[:port]`.
 ///
 /// - release: адрес обязателен и только `https://`; иначе приложение не стартует (исключение при запуске);
+/// - profile: адрес обязателен (profile собирают для реального устройства, где 127.0.0.1 — само устройство);
+///   с адресом правила те же, что у debug (`http://` для частной сети нужен для проверки на телефоне по Wi-Fi);
 /// - debug без адреса: `http://127.0.0.1:8080` (iOS-симулятор), на Android-эмуляторе `http://10.0.2.2:8080`;
 /// - debug с адресом: `https://` любой, `http://` только для localhost, loopback и частных адресов
 ///   (10/8, 172.16/12, 192.168/16, fc00::/7), чтобы код и токен не уходили открытым текстом в интернет.
@@ -43,18 +48,23 @@ class ApiConfig {
   factory ApiConfig.fromEnvironment() => ApiConfig.resolve(
     definedBaseUrl: _definedBaseUrl,
     isRelease: kReleaseMode,
+    isProfile: kProfileMode,
     platform: defaultTargetPlatform,
   );
 
   static ApiConfig resolve({
     required String definedBaseUrl,
     required bool isRelease,
+    bool isProfile = false,
     required TargetPlatform platform,
   }) {
     final raw = definedBaseUrl.trim();
     if (raw.isEmpty) {
       if (isRelease) {
         throw const ApiConfigException(ApiConfigProblem.missingInRelease);
+      }
+      if (isProfile) {
+        throw const ApiConfigException(ApiConfigProblem.missingInProfile);
       }
       final host = platform == TargetPlatform.android
           ? '10.0.2.2'

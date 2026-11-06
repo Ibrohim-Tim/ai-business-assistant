@@ -15,6 +15,14 @@ ApiConfig release(String url) => ApiConfig.resolve(
   platform: TargetPlatform.iOS,
 );
 
+ApiConfig profile(String url, {TargetPlatform platform = TargetPlatform.iOS}) =>
+    ApiConfig.resolve(
+      definedBaseUrl: url,
+      isRelease: false,
+      isProfile: true,
+      platform: platform,
+    );
+
 void expectProblem(void Function() body, ApiConfigProblem problem) {
   expect(
     body,
@@ -82,6 +90,63 @@ void main() {
           platform: TargetPlatform.android,
         ),
         ApiConfigProblem.missingInRelease,
+      );
+    });
+  });
+
+  group('profile', () {
+    test('без адреса — ошибка, а не 127.0.0.1', () {
+      expectProblem(() => profile(''), ApiConfigProblem.missingInProfile);
+      expectProblem(() => profile('  \n'), ApiConfigProblem.missingInProfile);
+    });
+
+    test('на Android тоже: умолчания 10.0.2.2 нет', () {
+      expectProblem(
+        () => profile('', platform: TargetPlatform.android),
+        ApiConfigProblem.missingInProfile,
+      );
+    });
+
+    test('с адресом правила debug: http в частной сети и https', () {
+      expect(
+        profile('http://192.168.1.207:8080').baseUrl.toString(),
+        'http://192.168.1.207:8080',
+      );
+      expect(
+        profile('https://api.example.com').baseUrl.toString(),
+        'https://api.example.com',
+      );
+    });
+
+    test('http во внешнюю сеть и мусор отвергаются, как в debug', () {
+      expectProblem(
+        () => profile('http://example.com'),
+        ApiConfigProblem.cleartextNotAllowed,
+      );
+      expectProblem(
+        () => profile('http://192.168.1.207:8080/api'),
+        ApiConfigProblem.invalid,
+      );
+    });
+
+    test('release важнее profile: https обязателен', () {
+      expectProblem(
+        () => ApiConfig.resolve(
+          definedBaseUrl: '',
+          isRelease: true,
+          isProfile: true,
+          platform: TargetPlatform.iOS,
+        ),
+        ApiConfigProblem.missingInRelease,
+      );
+      expectProblem(
+        () => ApiConfig.resolve(
+          definedBaseUrl: 'http://192.168.1.207:8080',
+          isRelease: true,
+          isProfile: true,
+          platform: TargetPlatform.iOS,
+        ),
+        ApiConfigProblem.notHttpsInRelease,
       );
     });
   });

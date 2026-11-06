@@ -11,6 +11,9 @@ class ConfigErrorApp extends StatelessWidget {
   static String message(ApiConfigProblem problem) => switch (problem) {
     ApiConfigProblem.missingInRelease =>
       'В сборке не задан адрес сервера (API_BASE_URL).',
+    ApiConfigProblem.missingInProfile =>
+      'В профильной сборке (profile) не задан адрес сервера (API_BASE_URL): '
+          'на устройстве 127.0.0.1 — это само устройство.',
     ApiConfigProblem.notHttpsInRelease =>
       'Адрес сервера в рабочей сборке должен начинаться с https://.',
     ApiConfigProblem.invalid => 'Адрес сервера задан неверно: нужен вид https://хост[:порт] без пути и параметров.',
