@@ -9,6 +9,8 @@ import 'package:app/features/overview/bloc/overview_state.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:app/features/overview/ui/overview_screen.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -549,6 +551,43 @@ void main() {
         verify(f.api.balance).called(2);
       },
     );
+
+    // На телефоне список прокручивается с «пружиной» (iOS), в тестах по умолчанию без неё: проверяем оба пути.
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      for (final gesture in ['drag', 'fling']) {
+        testWidgets(
+          'один жест ($gesture, ${platform.name}) = один запрос карточки и один запрос баланса',
+          (tester) async {
+            final f = OverviewFixture();
+            debugDefaultTargetPlatformOverride = platform;
+            try {
+              await pumpScreen(tester, f);
+              clearInteractions(f.api);
+
+              if (gesture == 'drag') {
+                await tester.drag(find.byType(ListView), const Offset(0, 300));
+              } else {
+                await tester.fling(
+                  find.byType(ListView),
+                  const Offset(0, 400),
+                  1000,
+                );
+              }
+              // Пока жест не закончился и индикатор крутится, и после — лишних запросов быть не должно.
+              for (var i = 0; i < 20; i++) {
+                await tester.pump(const Duration(milliseconds: 100));
+              }
+              await tester.pumpAndSettle();
+
+              verify(f.api.dailyInsight).called(1);
+              verify(f.api.balance).called(1);
+            } finally {
+              debugDefaultTargetPlatformOverride = null;
+            }
+          },
+        );
+      }
+    }
 
     testWidgets(
       'обновление не удалось: данные на экране, «Данные на …» и пометка об ошибке',
