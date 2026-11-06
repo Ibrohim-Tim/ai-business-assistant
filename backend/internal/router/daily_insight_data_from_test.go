@@ -44,7 +44,8 @@ type diCase struct {
 	want     diWant
 }
 
-func runDailyInsightCase(t *testing.T, c diCase) {
+// dailyInsightBody — сырое тело ответа карточки для клиента с данными случая c.
+func dailyInsightBody(t *testing.T, c diCase) string {
 	t.Helper()
 	db := testutil.NewDB(t)
 	cl := testutil.CreateClient(t, db, "Обзор "+c.name, "Тест")
@@ -77,13 +78,19 @@ func runDailyInsightCase(t *testing.T, c diCase) {
 	if w.Code != 200 {
 		t.Fatalf("статус %d, тело %s", w.Code, w.Body.String())
 	}
+	return w.Body.String()
+}
+
+func runDailyInsightCase(t *testing.T, c diCase) {
+	t.Helper()
+	body := dailyInsightBody(t, c)
 	var got struct {
 		Status string   `json:"status"`
 		Rule   string   `json:"rule"`
 		Main   string   `json:"main"`
 		Others []string `json:"others"`
 	}
-	if err := json.Unmarshal([]byte(plainSpaces(w.Body.String())), &got); err != nil {
+	if err := json.Unmarshal([]byte(plainSpaces(body)), &got); err != nil {
 		t.Fatal(err)
 	}
 	fail := func(why string) {
