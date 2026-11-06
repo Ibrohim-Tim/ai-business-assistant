@@ -231,20 +231,27 @@ void main() {
       },
     );
 
-    test('showsAsEmpty: пустое состояние, кроме тревоги сервера', () {
+    test('showsAsEmpty: пустое состояние только у no_data без тревоги и остальных флагов', () {
       InsightCard parse(Map<String, dynamic> json) =>
           InsightCard.fromJson(json);
-      final unknownNoDate = with_(noData(), 'status', 'status_из_будущего');
-      // Без даты и без тревоги — пусто (как и раньше).
+      final noDate = <String, dynamic>{'as_of': null};
+      // Только no_data без тревоги и без others.
       expect(parse(noData()).showsAsEmpty, isTrue);
-      expect(parse(unknownNoDate).showsAsEmpty, isTrue);
       // Тревога сервера пустым состоянием не становится, даже без даты.
       expect(parse(with_(noData(), 'variant', 'alert')).showsAsEmpty, isFalse);
-      expect(
-        parse(with_(unknownNoDate, 'variant', 'alert')).showsAsEmpty,
-        isFalse,
-      );
-      // С датой и не no_data — карточка.
+      // Остальное без даты (flag, inconclusive, неизвестный status) — карточка без даты, а не пусто.
+      for (final json in [
+        flag(),
+        inconclusive(),
+        with_(allClear(), 'status', 'status_из_будущего'),
+      ]) {
+        expect(
+          parse({...json, ...noDate}).showsAsEmpty,
+          isFalse,
+          reason: '${json['status']}',
+        );
+      }
+      // С датой — карточка.
       expect(parse(flag()).showsAsEmpty, isFalse);
       expect(parse(allClear()).showsAsEmpty, isFalse);
     });
@@ -464,13 +471,31 @@ void main() {
         () => InsightCard.fromJson(with_(noData(), 'as_of', '2026-09-29')),
         badResponse,
       );
-      for (final json in [flag(), allClear(), inconclusive()]) {
-        expect(
-          () => InsightCard.fromJson(with_(json, 'as_of', null)),
-          badResponse,
-          reason: '${json['status']}',
-        );
+      // Спокойное «всё в порядке» без даты — повреждённый ответ.
+      expect(
+        () => InsightCard.fromJson(with_(allClear(), 'as_of', null)),
+        badResponse,
+      );
+    });
+
+    // Тревогу и остальные флаги нельзя прятать из-за отсутствующей даты: карточка показывается без неё.
+    test('flag, inconclusive и неизвестный status без даты принимаются', () {
+      final unknown = with_(allClear(), 'status', 'status_из_будущего');
+      for (final json in [flag(), inconclusive(), unknown]) {
+        final card = InsightCard.fromJson(with_(json, 'as_of', null));
+        expect(card.asOf, isNull, reason: '${json['status']}');
+        expect(card.main, json['main'], reason: '${json['status']}');
       }
+      expect(
+        InsightCard.fromJson(with_(flag(), 'as_of', null)).variant,
+        InsightVariant.alert,
+      );
+      expect(
+        InsightCard.fromJson(
+          with_(with_(flag(), 'as_of', null), 'others', ['Ещё.']),
+        ).others,
+        ['Ещё.'],
+      );
     });
   });
 

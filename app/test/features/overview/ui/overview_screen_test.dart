@@ -258,27 +258,47 @@ void main() {
       expect(retry, findsNothing);
     });
 
-    testWidgets(
-      'неизвестный status с as_of null — тоже пусто: main не показывается, значка «Справка» нет',
-      (tester) async {
-        final f = OverviewFixture(
-          insight: const InsightCard(
-            status: InsightStatus.unknown,
-            variant: InsightVariant.info,
-            main: 'Новый вид ответа без даты.',
-            notes: [],
-            asOf: null,
-          ),
-          balanceValue: const BalanceSummary.noData(),
-        );
-        await pumpScreen(tester, f);
+    // Без даты карточка не пропадает: подпись «Данные на …» опускается, остальное показано.
+    final noDate = <String, (InsightStatus, InsightVariant, String)>{
+      'flag': (InsightStatus.flag, InsightVariant.alert, 'Требует внимания'),
+      'inconclusive': (
+        InsightStatus.inconclusive,
+        InsightVariant.info,
+        'Проверено не всё',
+      ),
+      'неизвестный status': (
+        InsightStatus.unknown,
+        InsightVariant.info,
+        'Справка',
+      ),
+    };
+    noDate.forEach((name, spec) {
+      testWidgets(
+        '$name с as_of null: карточка без даты, main и остальные флаги показаны, не «данных ещё нет»',
+        (tester) async {
+          final f = OverviewFixture(
+            insight: InsightCard(
+              status: spec.$1,
+              variant: spec.$2,
+              main: 'Текст без даты.',
+              notes: const [],
+              asOf: null,
+              others: const ['Остальной флаг без даты.'],
+            ),
+            balanceValue: const BalanceSummary.noData(),
+          );
+          await pumpScreen(tester, f);
 
-        expect(find.text(noDataText), findsNWidgets(2));
-        expect(find.text('Новый вид ответа без даты.'), findsNothing);
-        expect(find.text('Справка'), findsNothing);
-        expect(find.textContaining('₽'), findsNothing);
-      },
-    );
+          expect(find.text('Текст без даты.'), findsOneWidget);
+          expect(find.text(spec.$3), findsOneWidget);
+          expect(find.text('Остальной флаг без даты.'), findsOneWidget);
+          expect(find.byKey(const Key('insight-card')), findsOneWidget);
+          // «Данных ещё нет» остаётся только у баланса.
+          expect(find.text(noDataText), findsOneWidget);
+          expect(find.textContaining('Данные на'), findsNothing);
+        },
+      );
+    });
 
     // Тревога сервера не прячется в пустое состояние: даты нет, но текст есть, и он показан карточкой.
     for (final status in [InsightStatus.noData, InsightStatus.unknown]) {

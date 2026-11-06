@@ -55,7 +55,9 @@ class InsightCard extends Equatable {
   /// Оговорки: что не учтено, пометка прогноза.
   final List<String> notes;
 
-  /// Дата данных; `null` только при [InsightStatus.noData].
+  /// Дата данных. `null` у [InsightStatus.noData] и у `flag`, `inconclusive` и неизвестного статуса, если сервер даты
+  /// не прислал: такая карточка показывается без даты. У [InsightStatus.allClear] даты не бывает только в
+  /// повреждённом ответе (спокойное «всё в порядке» без даты разбор отвергает).
   final CalendarDate? asOf;
 
   /// Тексты остальных флагов, порядок сервера; пустые строки отброшены.
@@ -67,11 +69,12 @@ class InsightCard extends Equatable {
   /// Данных ещё нет: показывается пустое состояние, а не «всё хорошо».
   bool get isEmpty => status == InsightStatus.noData;
 
-  /// Экран рисует вместо карточки пустое состояние «данных ещё нет». Тревога сервера (`variant == alert`), любой
-  /// непустой `others` и нечитаемый `others` в пустое состояние не уходят ни при каком `status` и `as_of`:
-  /// их текст показывается карточкой, без даты.
+  /// Экран рисует вместо карточки пустое состояние «данных ещё нет»: только при [InsightStatus.noData]. Тревога
+  /// сервера (`variant == alert`), любой непустой `others` и нечитаемый `others` в пустое состояние не уходят:
+  /// их текст показывается карточкой, без даты. Остальные статусы без даты (`flag`, `inconclusive`, неизвестный)
+  /// тоже показываются карточкой без даты.
   bool get showsAsEmpty =>
-      (isEmpty || asOf == null) &&
+      isEmpty &&
       variant != InsightVariant.alert &&
       others.isEmpty &&
       !othersUnreadable;
@@ -106,9 +109,13 @@ class InsightCard extends Equatable {
     final asOf = _requireDateOrNull(json, 'as_of');
     final (others, othersUnreadable) = _readOthers(json['others']);
 
-    // «Нет данных» ⇔ нет даты. Расхождение — повреждённый ответ, а не повод угадывать.
-    if (status != InsightStatus.unknown &&
-        (status == InsightStatus.noData) != (asOf == null)) {
+    // «Нет данных» не бывает с датой, а спокойное «всё в порядке» — без неё: расхождение — повреждённый ответ, а не
+    // повод угадывать. Остальные статусы без даты принимаются и показываются карточкой без даты: нельзя прятать
+    // тревогу и остальные флаги из-за отсутствующей подписи.
+    if (status == InsightStatus.noData && asOf != null) {
+      throw const ApiBadResponse();
+    }
+    if (status == InsightStatus.allClear && asOf == null) {
       throw const ApiBadResponse();
     }
 

@@ -154,8 +154,8 @@ class _InsightSection extends StatelessWidget {
       return _Loaded(
         date: showDate ? card.asOf : null,
         failure: section.failure,
-        // Пусто, если сервер так сказал (no_data) или даты данных нет вовсе (as_of null при любом status),
-        // кроме тревоги сервера и непустого или нечитаемого others: их текст не прячется (см. [InsightCard.showsAsEmpty]).
+        // Пусто, только если сервер так сказал (no_data) и нет ни тревоги, ни остальных флагов; любая другая карточка
+        // без даты рисуется как есть (см. [InsightCard.showsAsEmpty]).
         child: card.showsAsEmpty
             ? const _EmptyBox(title: insightTitle)
             : InsightCardView(card: card),
