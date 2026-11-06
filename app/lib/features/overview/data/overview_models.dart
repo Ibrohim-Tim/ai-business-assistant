@@ -29,7 +29,12 @@ enum InsightVariant { alert, calm, info }
 
 /// Карточка «Обзора»: готовые тексты сервера, клиент ничего не пересчитывает.
 ///
-/// `rule`, `tone`, `source` и `others` пока не разбираются: экран их не использует (`others` — следующий шаг).
+/// `rule`, `tone` и `source` пока не разбираются: экран их не использует.
+///
+/// `others` — готовые тексты остальных флагов в порядке приоритета, голые строки: вида и тона у отдельной строки
+/// нет. Каждая строка — отклонение или прогноз, поэтому список показывается при любых `status` и `variant`.
+/// Разбор терпимый: повреждённый `others` не роняет карточку (главная тревога остаётся), а выставляет
+/// [othersUnreadable], чтобы экран честно сказал, что часть замечаний не показана.
 class InsightCard extends Equatable {
   const InsightCard({
     required this.status,
@@ -37,6 +42,8 @@ class InsightCard extends Equatable {
     required this.main,
     required this.notes,
     required this.asOf,
+    this.others = const [],
+    this.othersUnreadable = false,
   });
 
   final InsightStatus status;
@@ -51,20 +58,38 @@ class InsightCard extends Equatable {
   /// Дата данных; `null` только при [InsightStatus.noData].
   final CalendarDate? asOf;
 
+  /// Тексты остальных флагов, порядок сервера; пустые строки отброшены.
+  final List<String> others;
+
+  /// В `others` было то, что приложение не смогло прочитать (нет ключа, `null`, не список, не строка).
+  final bool othersUnreadable;
+
   /// Данных ещё нет: показывается пустое состояние, а не «всё хорошо».
   bool get isEmpty => status == InsightStatus.noData;
 
-  /// Экран рисует вместо карточки пустое состояние «данных ещё нет». Тревога сервера (`variant == alert`) в
-  /// пустое состояние не уходит ни при каком `status` и `as_of`: её текст показывается карточкой, без даты.
+  /// Экран рисует вместо карточки пустое состояние «данных ещё нет». Тревога сервера (`variant == alert`), любой
+  /// непустой `others` и нечитаемый `others` в пустое состояние не уходят ни при каком `status` и `as_of`:
+  /// их текст показывается карточкой, без даты.
   bool get showsAsEmpty =>
-      (isEmpty || asOf == null) && variant != InsightVariant.alert;
+      (isEmpty || asOf == null) &&
+      variant != InsightVariant.alert &&
+      others.isEmpty &&
+      !othersUnreadable;
 
   /// Проверено всё применимое. Только при [InsightStatus.allClear]: неполная проверка и неизвестный
   /// статус за полную не выдаются.
   bool get isFullyChecked => status == InsightStatus.allClear;
 
   @override
-  List<Object?> get props => [status, variant, main, notes, asOf];
+  List<Object?> get props => [
+    status,
+    variant,
+    main,
+    notes,
+    asOf,
+    others,
+    othersUnreadable,
+  ];
 
   factory InsightCard.fromJson(Map<String, dynamic> json) {
     final status = switch (_requireString(json, 'status')) {
@@ -79,6 +104,7 @@ class InsightCard extends Equatable {
     if (main.trim().isEmpty) throw const ApiBadResponse();
     final notes = _requireStrings(json, 'notes');
     final asOf = _requireDateOrNull(json, 'as_of');
+    final (others, othersUnreadable) = _readOthers(json['others']);
 
     // «Нет данных» ⇔ нет даты. Расхождение — повреждённый ответ, а не повод угадывать.
     if (status != InsightStatus.unknown &&
@@ -102,6 +128,8 @@ class InsightCard extends Equatable {
       main: main,
       notes: notes,
       asOf: asOf,
+      others: others,
+      othersUnreadable: othersUnreadable,
     );
   }
 }
@@ -170,6 +198,23 @@ List<String> _requireStrings(Map<String, dynamic> json, String key) {
     if (item.trim().isNotEmpty) out.add(item);
   }
   return List.unmodifiable(out);
+}
+
+/// Терпимый разбор `others`: пустые и пробельные строки отбрасываются без следа, всё, чего приложение не поняло
+/// (ключа нет, `null`, не список, не строка), даёт `unreadable`, но не ошибку: иначе вместе с `others` пропала бы и
+/// главная карточка.
+(List<String>, bool) _readOthers(Object? value) {
+  if (value is! List) return (const [], true);
+  final out = <String>[];
+  var unreadable = false;
+  for (final item in value) {
+    if (item is! String) {
+      unreadable = true;
+    } else if (item.trim().isNotEmpty) {
+      out.add(item);
+    }
+  }
+  return (List.unmodifiable(out), unreadable);
 }
 
 /// Ключ обязан быть: `null` — это «данных нет», а отсутствующий ключ — повреждённый ответ.

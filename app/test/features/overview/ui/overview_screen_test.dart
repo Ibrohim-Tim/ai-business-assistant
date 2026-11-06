@@ -7,6 +7,7 @@ import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/features/overview/bloc/overview_cubit.dart';
 import 'package:app/features/overview/bloc/overview_state.dart';
 import 'package:app/features/overview/data/overview_models.dart';
+import 'package:app/features/overview/ui/insight_view.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:app/features/overview/ui/overview_screen.dart';
 import 'package:flutter/foundation.dart'
@@ -688,6 +689,320 @@ void main() {
       expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(find.textContaining('₽'), findsNothing);
       expect(find.text('Выйти'), findsOneWidget);
+    });
+  });
+
+  group('остальные флаги (others)', () {
+    const headingKey = Key('others-heading');
+    Finder tile(int i) => find.byKey(Key('other-$i'));
+    final unreadableTile = find.byKey(const Key('others-unreadable'));
+
+    InsightCard flagCard({
+      List<String> others = const [],
+      bool unreadable = false,
+      List<String> notes = const [],
+    }) => card(
+      status: InsightStatus.flag,
+      variant: InsightVariant.alert,
+      main: 'Главное.',
+      notes: notes,
+      others: others,
+      othersUnreadable: unreadable,
+    );
+
+    testWidgets(
+      'строки в порядке сервера под карточкой и оговорками; у заголовка и каждой строки значок и текст',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(
+            insight: flagCard(
+              notes: const ['Оговорка.'],
+              others: const ['Первая.', 'Вторая.', 'Третья.'],
+            ),
+          ),
+        );
+
+        expect(find.text(othersHeading), findsOneWidget);
+        // Заголовок без числа и помечен как заголовок для чтения с экрана.
+        expect(othersHeading, isNot(matches(RegExp(r'\d'))));
+        expect(
+          tester.widget<Semantics>(find.byKey(headingKey)).properties.header,
+          isTrue,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(headingKey),
+            matching: find.byType(Icon),
+          ),
+          findsOneWidget,
+        );
+
+        final ys = [
+          tester.getBottomLeft(find.byKey(const Key('insight-card'))).dy,
+          tester.getTopLeft(find.text('Оговорка.')).dy,
+          tester.getTopLeft(find.byKey(headingKey)).dy,
+          for (final t in ['Первая.', 'Вторая.', 'Третья.'])
+            tester.getTopLeft(find.text(t)).dy,
+        ];
+        for (var i = 1; i < ys.length; i++) {
+          expect(ys[i], greaterThan(ys[i - 1]), reason: 'позиция $i: $ys');
+        }
+        // У каждой строки значок рядом с текстом.
+        for (var i = 0; i < 3; i++) {
+          expect(
+            find.descendant(of: tile(i), matching: find.byType(Icon)),
+            findsOneWidget,
+            reason: 'строка $i',
+          );
+        }
+        expect(tile(3), findsNothing);
+        expect(unreadableTile, findsNothing);
+      },
+    );
+
+    testWidgets('рамка нейтральная, цветом отмечен только значок', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        OverviewFixture(insight: flagCard(others: const ['Первая.'])),
+      );
+      final scheme = Theme.of(tester.element(tile(0))).colorScheme;
+      final box =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(
+                          of: tile(0),
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(box.color, scheme.surface);
+      expect((box.border! as Border).top.color, scheme.outlineVariant);
+      final icon = tester.widget<Icon>(
+        find.descendant(of: tile(0), matching: find.byType(Icon)),
+      );
+      expect(icon.color, InsightLook.alertForeground);
+    });
+
+    // Тона у строки нет, поэтому её нельзя скрывать по status или variant карточки.
+    final shown = <String, (InsightStatus, InsightVariant)>{
+      'flag/alert': (InsightStatus.flag, InsightVariant.alert),
+      'inconclusive/info': (InsightStatus.inconclusive, InsightVariant.info),
+      'unknown/info': (InsightStatus.unknown, InsightVariant.info),
+      'all_clear/calm': (InsightStatus.allClear, InsightVariant.calm),
+    };
+    shown.forEach((name, pair) {
+      testWidgets('показаны при $name', (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(
+            insight: card(
+              status: pair.$1,
+              variant: pair.$2,
+              others: const ['Первая.', 'Вторая.'],
+            ),
+          ),
+        );
+        expect(find.text(othersHeading), findsOneWidget);
+        expect(find.text('Первая.'), findsOneWidget);
+        expect(find.text('Вторая.'), findsOneWidget);
+      });
+    });
+
+    testWidgets(
+      'пустой список: ни заголовка, ни рамок, ни строки о нечитаемом',
+      (tester) async {
+        await pumpScreen(tester, OverviewFixture(insight: flagCard()));
+        expect(find.text('Главное.'), findsOneWidget);
+        expect(find.text(othersHeading), findsNothing);
+        expect(find.byKey(headingKey), findsNothing);
+        expect(tile(0), findsNothing);
+        expect(unreadableTile, findsNothing);
+        expect(find.text(othersUnreadableText), findsNothing);
+      },
+    );
+
+    for (final status in [InsightStatus.noData, InsightStatus.unknown]) {
+      testWidgets(
+        '${status.name} без даты, но с others: не «данных ещё нет», главный текст и строки показаны',
+        (tester) async {
+          await pumpScreen(
+            tester,
+            OverviewFixture(
+              insight: InsightCard(
+                status: status,
+                variant: InsightVariant.info,
+                main: 'Текст без даты.',
+                notes: const [],
+                asOf: null,
+                others: const ['Строка без даты.'],
+              ),
+              balanceValue: const BalanceSummary.noData(),
+            ),
+          );
+          expect(find.text('Текст без даты.'), findsOneWidget);
+          expect(find.text('Строка без даты.'), findsOneWidget);
+          // «Данных ещё нет» остаётся только у баланса.
+          expect(find.text(noDataText), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      'нечитаемый others без даты тоже не прячется в пустое состояние',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(
+            insight: const InsightCard(
+              status: InsightStatus.noData,
+              variant: InsightVariant.info,
+              main: 'Текст без даты.',
+              notes: [],
+              asOf: null,
+              othersUnreadable: true,
+            ),
+            balanceValue: const BalanceSummary.noData(),
+          ),
+        );
+        expect(find.text('Текст без даты.'), findsOneWidget);
+        expect(find.text(othersUnreadableText), findsOneWidget);
+        expect(find.text(noDataText), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'нечитаемое при пустом списке: строка о нём без заголовка, главная тревога на месте',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(insight: flagCard(unreadable: true)),
+        );
+        expect(find.text('Главное.'), findsOneWidget);
+        expect(find.text('Требует внимания'), findsOneWidget);
+        expect(unreadableTile, findsOneWidget);
+        expect(find.text(othersUnreadableText), findsOneWidget);
+        expect(find.text(othersHeading), findsNothing);
+        expect(
+          find.descendant(of: unreadableTile, matching: find.byType(Icon)),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'нечитаемое вместе со строками: заголовок, строки, затем строка о нечитаемом',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(
+            insight: flagCard(others: const ['Первая.'], unreadable: true),
+          ),
+        );
+        final heading = tester.getTopLeft(find.byKey(headingKey)).dy;
+        final first = tester.getTopLeft(find.text('Первая.')).dy;
+        final last = tester.getTopLeft(find.text(othersUnreadableText)).dy;
+        expect(first, greaterThan(heading));
+        expect(last, greaterThan(first));
+      },
+    );
+
+    testWidgets('30 строк: показаны все, по порядку, ничего не свёрнуто', (
+      tester,
+    ) async {
+      final texts = [for (var i = 1; i <= 30; i++) 'Строка номер $i.'];
+      await pumpScreen(
+        tester,
+        OverviewFixture(insight: flagCard(others: texts)),
+        // Высокий экран: ListView строит все блоки сразу.
+        size: const Size(390, 10000),
+      );
+      expect(find.text(othersHeading), findsOneWidget);
+      for (var i = 0; i < 30; i++) {
+        expect(tile(i), findsOneWidget, reason: 'строка $i');
+        expect(find.text(texts[i]), findsOneWidget, reason: texts[i]);
+      }
+      expect(tile(30), findsNothing);
+      var previous = -1.0;
+      for (final t in texts) {
+        final y = tester.getTopLeft(find.text(t)).dy;
+        expect(y, greaterThan(previous), reason: t);
+        previous = y;
+      }
+      // Нет кнопок «показать ещё» и «свернуть».
+      expect(find.byType(TextButton), findsNothing);
+      expect(find.textContaining('ещё'), findsNothing);
+    });
+
+    group('крупный шрифт: ничего не обрезается', () {
+      final longWord = 'У' * 150;
+      final texts = [
+        'Дебитор ООО «Очень длинное название контрагента» $longWord не платит уже 100 дней — просрочено 640 тыс. ₽.',
+        'Расходы по статье «Аренда» уже 240 тыс. ₽ — на 33% больше, чем за весь прошлый месяц (180 тыс. ₽).',
+        'Денег на счёте хватит примерно на 21 день при нынешних расходах.',
+        longWord,
+        'Прибыль снижается 4 месяца подряд: с 432 тыс. ₽ в апреле до 343 тыс. ₽ в августе.',
+      ];
+      // 3.0: у iOS наибольший размер Dynamic Type для основного текста около 3,1 от стандартного.
+      for (final size in const [Size(320, 640), Size(390, 844)]) {
+        for (final scale in const [1.0, 2.0, 3.0]) {
+          testWidgets('${size.width.toInt()} pt, масштаб текста $scale', (
+            tester,
+          ) async {
+            await pumpScreen(
+              tester,
+              OverviewFixture(
+                insight: flagCard(others: texts, unreadable: true),
+              ),
+              size: Size(size.width, 20000),
+              textScale: scale,
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, size.width);
+            for (final t in [...texts, othersUnreadableText, othersHeading]) {
+              final paragraph =
+                  find
+                          .descendant(
+                            of: find.text(t),
+                            matching: find.byType(RichText),
+                          )
+                          .evaluate()
+                          .single
+                          .renderObject!
+                      as RenderParagraph;
+              final what = t.length > 40 ? t.substring(0, 40) : t;
+              expect(
+                paragraph.didExceedMaxLines,
+                isFalse,
+                reason: 'обрезан «$what»',
+              );
+              // Текст получил всю высоту, которая ему нужна: не вылезает вниз на соседнюю рамку.
+              expect(
+                paragraph.getMaxIntrinsicHeight(paragraph.size.width),
+                lessThanOrEqualTo(paragraph.size.height + 0.5),
+                reason: 'не хватило высоты «$what»',
+              );
+            }
+            // Рамки идут друг под другом и не налезают одна на другую.
+            final tiles = [
+              for (var i = 0; i < texts.length; i++) tile(i),
+              unreadableTile,
+            ];
+            for (var i = 1; i < tiles.length; i++) {
+              expect(
+                tester.getTopLeft(tiles[i]).dy,
+                greaterThanOrEqualTo(tester.getBottomLeft(tiles[i - 1]).dy),
+                reason: 'рамка $i налезает на предыдущую',
+              );
+            }
+          });
+        }
+      }
     });
   });
 

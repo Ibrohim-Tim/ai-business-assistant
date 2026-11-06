@@ -464,6 +464,22 @@ void main() {
       await cubit.close();
     });
 
+    test('refresh, где изменился только others, даёт новую карточку', () async {
+      final b = Backend();
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.insight.data!.others, isEmpty);
+
+      b.insight = () async => jsonResponse(200, {
+        ...insightJson,
+        'others': ['Новый флаг.'],
+      });
+      await cubit.refresh();
+      expect(cubit.state.insight.data!.others, ['Новый флаг.']);
+      expect(cubit.state.insight.data, isNot(insightCard));
+      await cubit.close();
+    });
+
     test('обновление не удалось: данные остаются, причина запомнена; следующее удачное её снимает', () async {
       final b = Backend();
       final cubit = OverviewCubit(api: b.api);

@@ -7,6 +7,14 @@ const String calmLabel = 'Всё в порядке';
 const String infoLabel = 'Справка';
 const String partialLabel = 'Проверено не всё';
 
+/// Заголовок блока остальных флагов. Без тона на строку «Требует внимания» было бы неверно: среди них бывает
+/// прогноз, поэтому формулировка верна для любого вида флага. Числа в заголовке нет.
+const String othersHeading = 'Также отмечено';
+
+/// Часть `others` приложение не смогло прочитать: об этом говорится, а не молчится.
+const String othersUnreadableText =
+    'Часть замечаний не удалось показать. Обновите приложение.';
+
 /// Один значок карточки: значок и подпись вместе, цвет только усиливает.
 class InsightBadge {
   const InsightBadge(this.icon, this.label);
@@ -29,6 +37,9 @@ class InsightLook {
 
   static const _alertBackground = Color(0xFFFFF4D6);
   static const _alertForeground = Color(0xFF7A4B00);
+
+  /// Цвет значка тревоги; в блоке остальных флагов только им и отмечено, рамки нейтральные.
+  static const alertForeground = _alertForeground;
   static const _calmBackground = Color(0xFFE6F4EA);
   static const _calmForeground = Color(0xFF0B5D1E);
 
@@ -128,7 +139,102 @@ class InsightCardView extends StatelessWidget {
               ],
             ),
           ),
+        if (card.others.isNotEmpty || card.othersUnreadable)
+          _Others(texts: card.others, unreadable: card.othersUnreadable),
       ],
+    );
+  }
+}
+
+/// Остальные флаги под оговорками главной находки: порядок сервера, ничего не сворачивается и не обрезается.
+///
+/// Оговорки (`notes`) относятся к главной находке и правилам вообще; блок отделён отступом и собственным
+/// заголовком, а каждая строка лежит в своей рамке, поэтому оговорка не читается как относящаяся к чужой строке.
+/// Рамки нейтральные, цветом отмечен только значок; значок и текст вместе, цвет не единственный признак.
+class _Others extends StatelessWidget {
+  const _Others({required this.texts, required this.unreadable});
+
+  final List<String> texts;
+  final bool unreadable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (texts.isNotEmpty)
+            Semantics(
+              key: const Key('others-heading'),
+              header: true,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.flag_outlined,
+                    size: 20,
+                    color: InsightLook.alertForeground,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      othersHeading,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (var i = 0; i < texts.length; i++)
+            _OtherTile(
+              key: Key('other-$i'),
+              icon: Icons.warning_amber_rounded,
+              text: texts[i],
+            ),
+          if (unreadable)
+            const _OtherTile(
+              key: Key('others-unreadable'),
+              icon: Icons.error_outline,
+              text: othersUnreadableText,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OtherTile extends StatelessWidget {
+  const _OtherTile({super.key, required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 20, color: InsightLook.alertForeground),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
+          ],
+        ),
+      ),
     );
   }
 }

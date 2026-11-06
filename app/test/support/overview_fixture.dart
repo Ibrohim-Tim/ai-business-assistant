@@ -17,12 +17,16 @@ InsightCard card({
   InsightVariant variant = InsightVariant.calm,
   String main = sampleMain,
   List<String> notes = const [],
+  List<String> others = const [],
+  bool othersUnreadable = false,
   CalendarDate? asOf,
 }) => InsightCard(
   status: status,
   variant: variant,
   main: main,
   notes: notes,
+  others: others,
+  othersUnreadable: othersUnreadable,
   asOf: status == InsightStatus.noData ? null : (asOf ?? sampleDate),
 );
 

@@ -249,11 +249,109 @@ void main() {
       expect(parse(allClear()).showsAsEmpty, isFalse);
     });
 
-    test('лишние поля (rule, tone, source, others, новые) не мешают', () {
-      final json = Map.of(flag())
-        ..['others'] = ['Ещё что-то.']
-        ..['новое_поле'] = {'a': 1};
-      expect(InsightCard.fromJson(json).status, InsightStatus.flag);
+    test('лишние поля (rule, tone, source, новые) не мешают', () {
+      final json = Map.of(flag())..['новое_поле'] = {'a': 1};
+      final card = InsightCard.fromJson(json);
+      expect(card.status, InsightStatus.flag);
+      expect(card.othersUnreadable, isFalse);
+    });
+
+    group('others', () {
+      Map<String, dynamic> withOthers(Object? value) =>
+          with_(flag(), 'others', value);
+
+      test('тексты дословно и в порядке сервера, ошибки нет', () {
+        final card = InsightCard.fromJson(
+          withOthers(['Второе.', 'Первое.', 'Второе.']),
+        );
+        expect(card.others, ['Второе.', 'Первое.', 'Второе.']);
+        expect(card.othersUnreadable, isFalse);
+      });
+
+      test('пустой список: ничего нет, читаемо', () {
+        final card = InsightCard.fromJson(withOthers(<String>[]));
+        expect(card.others, isEmpty);
+        expect(card.othersUnreadable, isFalse);
+      });
+
+      test('пустые и пробельные строки отбрасываются без следа', () {
+        final card = InsightCard.fromJson(withOthers(['', '  ', 'Текст.']));
+        expect(card.others, ['Текст.']);
+        expect(card.othersUnreadable, isFalse);
+      });
+
+      for (final bad in <Object?>[
+        1,
+        null,
+        {'a': 1},
+        ['вложенный'],
+        true,
+      ]) {
+        test(
+          'элемент $bad не строка: остальное читается, нечитаемое отмечено, карточка жива',
+          () {
+            final card = InsightCard.fromJson(
+              withOthers(['До.', bad, 'После.']),
+            );
+            expect(card.others, ['До.', 'После.']);
+            expect(card.othersUnreadable, isTrue);
+            // Главная тревога на месте: битый others её не роняет.
+            expect(card.status, InsightStatus.flag);
+            expect(card.variant, InsightVariant.alert);
+            expect(card.main, contains('Дебитор Первый'));
+          },
+        );
+      }
+
+      test('ключа нет, null или не список: нечитаемо, а не ошибка', () {
+        for (final json in [
+          without(flag(), 'others'),
+          withOthers(null),
+          withOthers('строка'),
+          withOthers({'a': 'b'}),
+        ]) {
+          final card = InsightCard.fromJson(json);
+          expect(card.others, isEmpty, reason: '$json');
+          expect(card.othersUnreadable, isTrue, reason: '$json');
+          expect(card.variant, InsightVariant.alert);
+        }
+      });
+
+      test('others нельзя изменить снаружи', () {
+        final card = InsightCard.fromJson(withOthers(['Текст.']));
+        expect(() => card.others.add('x'), throwsUnsupportedError);
+      });
+
+      test('карточки, отличающиеся только others или только othersUnreadable, не равны', () {
+        final base = InsightCard.fromJson(withOthers(<String>[]));
+        expect(InsightCard.fromJson(withOthers(['А.'])), isNot(base));
+        expect(
+          InsightCard.fromJson(withOthers(['А.'])),
+          isNot(InsightCard.fromJson(withOthers(['Б.']))),
+        );
+        expect(InsightCard.fromJson(withOthers([1])), isNot(base));
+        expect(
+          InsightCard.fromJson(withOthers(['А.'])),
+          InsightCard.fromJson(withOthers(['А.'])),
+        );
+      });
+
+      test('непустой или нечитаемый others не даёт пустого состояния даже без даты и тревоги', () {
+        expect(InsightCard.fromJson(noData()).showsAsEmpty, isTrue);
+        expect(
+          InsightCard.fromJson(with_(noData(), 'others', ['Текст.']))
+              .showsAsEmpty,
+          isFalse,
+        );
+        expect(
+          InsightCard.fromJson(with_(noData(), 'others', [1])).showsAsEmpty,
+          isFalse,
+        );
+        expect(
+          InsightCard.fromJson(without(noData(), 'others')).showsAsEmpty,
+          isFalse,
+        );
+      });
     });
 
     test('пустые и пробельные элементы notes отбрасываются', () {
