@@ -1,6 +1,7 @@
 package insights
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -158,6 +159,37 @@ func TestDirectionOfMeaning(t *testing.T) {
 	}
 }
 
+// Запас хода при нулевом или отрицательном остатке — «На счёте нет денег»: расчёта по средним расходам нет, и оговорка
+// про него не дописывается. При любом положительном остатке (в том числе копейке) она есть.
+func TestRunwayScopeNoteIsAbsentForNonPositiveBalance(t *testing.T) {
+	const scope = "Расчёт по средним расходам за последние 3 месяца; поступления и выплаты собственнику не учтены."
+	for _, balance := range []int64{0, -1, -9_000_000} {
+		f := NewFlag(RuleRunway, TierCritical, "", 0, RunwayFacts{Days: 0, BalanceKopecks: balance, Months: 3})
+		if got := ScopeNote(f); got != "" {
+			t.Errorf("остаток %d: оговорка %q, ожидалась пустая", balance, got)
+		}
+	}
+	for _, balance := range []int64{1, 5_000, 152_948_200} {
+		for _, tier := range []Tier{TierCritical, TierWarning} {
+			f := NewFlag(RuleRunway, tier, "", -1, RunwayFacts{Days: 21, BalanceKopecks: balance, Months: 3})
+			if got := ScopeNote(f); got != scope {
+				t.Errorf("остаток %d, %s: оговорка %q, ожидалась %q", balance, tier, got, scope)
+			}
+		}
+	}
+
+	// Главная карточка с нулевым остатком идёт без оговорки расчёта, с положительным — с ней.
+	n := NewNarrator(nil)
+	zero := txFlagByName(t, "остаток нулевой")
+	if card := n.Card(context.Background(), txEvalWith(&zero)); len(card.Notes) != 0 || card.Rule != RuleRunway {
+		t.Errorf("карточка при нулевом остатке: правило %q, пояснения %q, ожидались runway и без пояснений", card.Rule, card.Notes)
+	}
+	positive := txFlagByName(t, "запас хода critical")
+	if card := n.Card(context.Background(), txEvalWith(&positive)); len(card.Notes) != 1 || card.Notes[0] != scope {
+		t.Errorf("карточка при положительном остатке: пояснения %q, ожидалось одно: %q", card.Notes, scope)
+	}
+}
+
 func TestScopeForecastAndCaveatTexts(t *testing.T) {
 	flags := map[string]Flag{}
 	for _, c := range txFlags(txIdentity) {
@@ -165,7 +197,8 @@ func TestScopeForecastAndCaveatTexts(t *testing.T) {
 	}
 	for name, f := range flags {
 		scope := ScopeNote(f) != ""
-		wantScope := f.Rule == RuleCashGap || f.Rule == RuleRunway
+		// Спецификация отдельно от кода: оговорка есть у разрыва и у запаса хода, кроме нулевого остатка (там факт).
+		wantScope := (f.Rule == RuleCashGap || f.Rule == RuleRunway) && name != "остаток нулевой"
 		if scope != wantScope {
 			t.Errorf("%s: оговорка «что не учтено» %v, ожидалось %v", name, scope, wantScope)
 		}
