@@ -1,0 +1,179 @@
+import 'package:equatable/equatable.dart';
+
+import '../../../core/format/calendar_date.dart';
+import '../../../core/network/api_error.dart';
+
+/// Итог расчёта карточки (`status` в `GET /v1/assistant/daily-insight`). Список закрытый, но клиент
+/// переживает новое значение: оно разбирается как [unknown] и показывается нейтрально.
+enum InsightStatus {
+  /// Есть находка (карточка с отклонением).
+  flag,
+
+  /// Флагов нет и проверено ВСЁ применимое.
+  allClear,
+
+  /// Флагов нет, но часть правил не проверялась. Это НЕ «всё в порядке»: текст говорит только о
+  /// проверенном и называет, что не проверялось.
+  inconclusive,
+
+  /// Синхронизация ещё не прошла.
+  noData,
+
+  /// Значение, которого клиент не знает.
+  unknown,
+}
+
+/// Оформление карточки. Выводится из `status` и `variant` так, чтобы «спокойно» нельзя было получить,
+/// если проверено не всё, а тревога сервера не терялась ни при каком `status` (см. [InsightCard.fromJson]).
+enum InsightVariant { alert, calm, info }
+
+/// Карточка «Обзора»: готовые тексты сервера, клиент ничего не пересчитывает.
+///
+/// `rule`, `tone`, `source` и `others` пока не разбираются: экран их не использует (`others` — следующий шаг).
+class InsightCard extends Equatable {
+  const InsightCard({
+    required this.status,
+    required this.variant,
+    required this.main,
+    required this.notes,
+    required this.asOf,
+  });
+
+  final InsightStatus status;
+  final InsightVariant variant;
+
+  /// Главное предложение карточки (для `inconclusive` в нём же «Не проверялось: …»).
+  final String main;
+
+  /// Оговорки: что не учтено, пометка прогноза.
+  final List<String> notes;
+
+  /// Дата данных; `null` только при [InsightStatus.noData].
+  final CalendarDate? asOf;
+
+  /// Данных ещё нет: показывается пустое состояние, а не «всё хорошо».
+  bool get isEmpty => status == InsightStatus.noData;
+
+  /// Проверено всё применимое. Только при [InsightStatus.allClear]: неполная проверка и неизвестный
+  /// статус за полную не выдаются.
+  bool get isFullyChecked => status == InsightStatus.allClear;
+
+  @override
+  List<Object?> get props => [status, variant, main, notes, asOf];
+
+  factory InsightCard.fromJson(Map<String, dynamic> json) {
+    final status = switch (_requireString(json, 'status')) {
+      'flag' => InsightStatus.flag,
+      'all_clear' => InsightStatus.allClear,
+      'inconclusive' => InsightStatus.inconclusive,
+      'no_data' => InsightStatus.noData,
+      _ => InsightStatus.unknown,
+    };
+    final rawVariant = _requireString(json, 'variant');
+    final main = _requireString(json, 'main');
+    if (main.trim().isEmpty) throw const ApiBadResponse();
+    final notes = _requireStrings(json, 'notes');
+    final asOf = _requireDateOrNull(json, 'as_of');
+
+    // «Нет данных» ⇔ нет даты. Расхождение — повреждённый ответ, а не повод угадывать.
+    if (status != InsightStatus.unknown &&
+        (status == InsightStatus.noData) != (asOf == null)) {
+      throw const ApiBadResponse();
+    }
+
+    // Тревога не занижается: flag всегда alert, а variant=alert от сервера показывается при любом status
+    // (в том числе неизвестном и inconclusive). Спокойствие не завышается: calm только при all_clear И
+    // variant=calm. Остальное нейтрально.
+    final variant = switch (status) {
+      InsightStatus.flag => InsightVariant.alert,
+      _ when rawVariant == 'alert' => InsightVariant.alert,
+      InsightStatus.allClear when rawVariant == 'calm' => InsightVariant.calm,
+      _ => InsightVariant.info,
+    };
+
+    return InsightCard(
+      status: status,
+      variant: variant,
+      main: main,
+      notes: notes,
+      asOf: asOf,
+    );
+  }
+}
+
+/// Остаток денег (`GET /v1/reports/balance`): последний снимок и изменение за 30 дней.
+///
+/// Пока снимков нет, `as_of == null`, а сервер присылает `balance_kopecks: 0`. Нулевой остаток от
+/// отсутствия данных клиент отличает по [hasData]; при [hasData] == false суммы `null`, показать
+/// «0 ₽» нечем. График (`history`) пока не разбирается.
+class BalanceSummary extends Equatable {
+  const BalanceSummary.noData()
+    : asOf = null,
+      balanceKopecks = null,
+      change30dKopecks = null;
+
+  const BalanceSummary({
+    required CalendarDate this.asOf,
+    required int this.balanceKopecks,
+    this.change30dKopecks,
+  });
+
+  final CalendarDate? asOf;
+  final int? balanceKopecks;
+
+  /// Изменение к остатку ровно 30 дней назад; `null`, если снимка за ту дату нет.
+  final int? change30dKopecks;
+
+  bool get hasData => asOf != null;
+
+  @override
+  List<Object?> get props => [asOf, balanceKopecks, change30dKopecks];
+
+  factory BalanceSummary.fromJson(Map<String, dynamic> json) {
+    final asOf = _requireDateOrNull(json, 'as_of');
+    final balance = json['balance_kopecks'];
+    if (balance is! int) throw const ApiBadResponse();
+    final change = json['change_30d_kopecks'];
+    if (change != null && change is! int) throw const ApiBadResponse();
+
+    if (asOf == null) {
+      // Данных нет: сервер шлёт 0 и null; любое другое сочетание — повреждённый ответ.
+      if (balance != 0 || change != null) throw const ApiBadResponse();
+      return const BalanceSummary.noData();
+    }
+    return BalanceSummary(
+      asOf: asOf,
+      balanceKopecks: balance,
+      change30dKopecks: change as int?,
+    );
+  }
+}
+
+String _requireString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! String) throw const ApiBadResponse();
+  return value;
+}
+
+/// Список строк; пустые и пробельные элементы отбрасываются, чтобы не рисовать пустых абзацев.
+List<String> _requireStrings(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is! List) throw const ApiBadResponse();
+  final out = <String>[];
+  for (final item in value) {
+    if (item is! String) throw const ApiBadResponse();
+    if (item.trim().isNotEmpty) out.add(item);
+  }
+  return List.unmodifiable(out);
+}
+
+/// Ключ обязан быть: `null` — это «данных нет», а отсутствующий ключ — повреждённый ответ.
+CalendarDate? _requireDateOrNull(Map<String, dynamic> json, String key) {
+  if (!json.containsKey(key)) throw const ApiBadResponse();
+  final value = json[key];
+  if (value == null) return null;
+  if (value is! String) throw const ApiBadResponse();
+  final date = CalendarDate.tryParse(value);
+  if (date == null) throw const ApiBadResponse();
+  return date;
+}

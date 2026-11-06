@@ -1,0 +1,74 @@
+import 'package:equatable/equatable.dart';
+
+/// Календарная дата без времени и часового пояса.
+///
+/// Сервер отдаёт дату строкой `"2006-01-02"` (`reports.Date`). Она разбирается и форматируется по
+/// компонентам строки: `DateTime.parse` и локальное время не используются, поэтому «29 сентября» не
+/// превращается в 28-е или 30-е из-за пояса телефона или перехода на летнее время.
+class CalendarDate extends Equatable {
+  const CalendarDate._(this.year, this.month, this.day);
+
+  /// Для тестов и сборки значений; корректность даты проверяет [tryParse].
+  factory CalendarDate(int year, int month, int day) {
+    final date = tryParse(
+      '${year.toString().padLeft(4, '0')}-'
+      '${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}',
+    );
+    if (date == null) {
+      throw ArgumentError('Несуществующая дата: $year-$month-$day');
+    }
+    return date;
+  }
+
+  final int year;
+  final int month;
+  final int day;
+
+  // `\d` в Dart — только ASCII-цифры; `$` — только конец строки (без завершающего перевода строки).
+  static final RegExp _pattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
+  /// Разбирает строго `YYYY-MM-DD` существующей даты; иначе `null`.
+  static CalendarDate? tryParse(String text) {
+    final match = _pattern.firstMatch(text);
+    if (match == null) return null;
+    final year = int.parse(match[1]!);
+    final month = int.parse(match[2]!);
+    final day = int.parse(match[3]!);
+    if (year < 1 || month < 1 || month > 12) return null;
+    if (day < 1 || day > _daysInMonth(year, month)) return null;
+    return CalendarDate._(year, month, day);
+  }
+
+  static int _daysInMonth(int year, int month) {
+    const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    final leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return month == 2 && leap ? 29 : days[month - 1];
+  }
+
+  @override
+  List<Object?> get props => [year, month, day];
+
+  @override
+  String toString() => 'CalendarDate($year-$month-$day)';
+}
+
+const String _nbsp = '\u{A0}';
+
+const List<String> _monthsGenitive = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+];
+
+/// «29 сентября 2026»: неразрывные пробелы между частями, чтобы дата не рвалась по строкам.
+String formatLongDate(CalendarDate date) =>
+    '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}$_nbsp${date.year}';
