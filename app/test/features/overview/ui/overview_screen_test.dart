@@ -279,6 +279,34 @@ void main() {
       },
     );
 
+    // Тревога сервера не прячется в пустое состояние: даты нет, но текст есть, и он показан карточкой.
+    for (final status in [InsightStatus.noData, InsightStatus.unknown]) {
+      testWidgets(
+        '${status.name}, variant=alert, as_of null: main показан карточкой без даты, не «данных ещё нет»',
+        (tester) async {
+          final f = OverviewFixture(
+            insight: InsightCard(
+              status: status,
+              variant: InsightVariant.alert,
+              main: 'Срочно: тревога без даты.',
+              notes: const [],
+              asOf: null,
+            ),
+            balanceValue: const BalanceSummary.noData(),
+          );
+          await pumpScreen(tester, f);
+
+          expect(find.text('Срочно: тревога без даты.'), findsOneWidget);
+          expect(find.text('Требует внимания'), findsOneWidget);
+          expect(find.byKey(const Key('insight-card')), findsOneWidget);
+          // «Данных ещё нет» остаётся только у баланса.
+          expect(find.text(noDataText), findsOneWidget);
+          expect(find.textContaining('Данные на'), findsNothing);
+          expect(find.textContaining('₽'), findsNothing);
+        },
+      );
+    }
+
     testWidgets(
       'пуст только баланс: карточка на месте, сумма не выдумывается',
       (tester) async {

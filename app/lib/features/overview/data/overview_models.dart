@@ -54,6 +54,11 @@ class InsightCard extends Equatable {
   /// Данных ещё нет: показывается пустое состояние, а не «всё хорошо».
   bool get isEmpty => status == InsightStatus.noData;
 
+  /// Экран рисует вместо карточки пустое состояние «данных ещё нет». Тревога сервера (`variant == alert`) в
+  /// пустое состояние не уходит ни при каком `status` и `as_of`: её текст показывается карточкой, без даты.
+  bool get showsAsEmpty =>
+      (isEmpty || asOf == null) && variant != InsightVariant.alert;
+
   /// Проверено всё применимое. Только при [InsightStatus.allClear]: неполная проверка и неизвестный
   /// статус за полную не выдаются.
   bool get isFullyChecked => status == InsightStatus.allClear;

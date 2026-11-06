@@ -231,6 +231,24 @@ void main() {
       },
     );
 
+    test('showsAsEmpty: пустое состояние, кроме тревоги сервера', () {
+      InsightCard parse(Map<String, dynamic> json) =>
+          InsightCard.fromJson(json);
+      final unknownNoDate = with_(noData(), 'status', 'status_из_будущего');
+      // Без даты и без тревоги — пусто (как и раньше).
+      expect(parse(noData()).showsAsEmpty, isTrue);
+      expect(parse(unknownNoDate).showsAsEmpty, isTrue);
+      // Тревога сервера пустым состоянием не становится, даже без даты.
+      expect(parse(with_(noData(), 'variant', 'alert')).showsAsEmpty, isFalse);
+      expect(
+        parse(with_(unknownNoDate, 'variant', 'alert')).showsAsEmpty,
+        isFalse,
+      );
+      // С датой и не no_data — карточка.
+      expect(parse(flag()).showsAsEmpty, isFalse);
+      expect(parse(allClear()).showsAsEmpty, isFalse);
+    });
+
     test('лишние поля (rule, tone, source, others, новые) не мешают', () {
       final json = Map.of(flag())
         ..['others'] = ['Ещё что-то.']
