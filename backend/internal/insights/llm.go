@@ -498,7 +498,7 @@ type CardText struct {
 	Main   string // главное предложение
 	Source Source
 	Notes  []string // что не учтено, оговорка прогноза, оговорки правил
-	Others []string // остальные флаги: тексты по шаблонам, без LLM
+	Others []string // остальные флаги: тексты по шаблонам и их оговорки (OtherText), без LLM
 }
 
 // Card собирает тексты карточки. LLM участвует только в главном предложении
@@ -511,12 +511,7 @@ func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
 		phrase := PhraseFor(*ev.Chosen)
 		card.Rule, card.Tone = ev.Chosen.Rule, phrase.Meaning.Tone
 		card.Main, card.Source = n.phrase(ctx, phrase)
-		if s := ScopeNote(*ev.Chosen); s != "" {
-			card.Notes = append(card.Notes, s)
-		}
-		if s := ForecastNote(*ev.Chosen); s != "" {
-			card.Notes = append(card.Notes, s)
-		}
+		card.Notes = append(card.Notes, FlagNotes(*ev.Chosen)...)
 	case StatusAllClear:
 		card.Variant = VariantCalm
 		card.Main = StatusText(ev)
@@ -528,7 +523,7 @@ func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
 		card.Notes = append(card.Notes, CaveatLines(c)...)
 	}
 	for _, f := range ev.Others {
-		card.Others = append(card.Others, PhraseFor(f).Text())
+		card.Others = append(card.Others, OtherText(f))
 	}
 	return card
 }

@@ -5,8 +5,8 @@
 Нужны `python3`, `go`, `git`.
 
 ## Что внутри
-- `groups/mutate_<группа>.py` — группа мутантов (21 файл, 1448 мутантов: `3a` 82, `a2` 94, `advice` 19, `ask` 62, `askdatafrom` 109, `askresp` 9, `auth` 162, `clean` 24, `deadlines` 123,
-  `err` 10, `expenses` 142, `listen` 16, `nomore` 35, `over30` 6, `pair` 42, `pay` 82, `period` 38, `profit` 310, `remeasure` 34, `stutter` 44, `tplonly` 5).
+- `groups/mutate_<группа>.py` — группа мутантов (22 файла, 1464 мутанта: `3a` 82, `a2` 94, `advice` 19, `ask` 62, `askdatafrom` 109, `askresp` 9, `auth` 162, `clean` 24, `deadlines` 123,
+  `err` 10, `expenses` 142, `listen` 16, `nomore` 35, `others` 16, `over30` 6, `pair` 42, `pay` 82, `period` 38, `profit` 310, `remeasure` 34, `stutter` 44, `tplonly` 5).
   В каждой список `M` и свой раннер `main()`.
 - `lib/only_file.py <группа> [суффикс_пути]` — запускает группу только на мутантах, чей файл оканчивается
   на суффикс (по умолчанию `handlers/assistant.go`).
