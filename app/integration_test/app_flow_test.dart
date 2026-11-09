@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
+import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
 import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
 import 'package:app/features/overview/ui/insight_view.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
@@ -432,26 +433,36 @@ void main() {
           for (final (scale, label) in labels) {
             await setScale(scale);
             await tester.ensureVisible(find.text(_codeTitle));
+            // подсказка поля целиком, в одну строку, без многоточия (на любом масштабе)
+            expectOneLineNotTruncated(codeFieldHint);
             await unfocusCodeField(label);
             await shot('01_code_empty_$label');
             // Кнопка «Войти»: экран ввода кода прокручивается; снимок после прокрутки к кнопке (для просмотра).
             await tester.ensureVisible(find.text('Войти'));
             await e.pump(const Duration(milliseconds: 300));
             await shot('01b_code_button_scrolled_$label');
-            // Вымышленный неверный код (не секрет): виден ли набранный код в поле целиком; снимок для просмотра.
-            const fakeCode = 'AAAA-AAAA-AAAA';
+            // Вымышленный код из самого широкого знака алфавита (не секрет, до сервера не уходит): он должен лежать в поле целиком,
+            // без прокрутки внутри поля, на любом масштабе; снимок для просмотра.
+            const fakeCode = 'WWWW-WWWW-WWWW';
             await e.typeCode(fakeCode);
-            final fieldText = find.byType(EditableText);
-            final editable = tester.widget<EditableText>(fieldText);
-            final painter = TextPainter(
-              text: TextSpan(text: fakeCode, style: editable.style),
-              textDirection: TextDirection.ltr,
-              textScaler: MediaQuery.textScalerOf(tester.element(fieldText)),
-            )..layout();
-            final fieldWidth = tester.getSize(fieldText).width;
+            final scrollExtent = tester
+                .state<EditableTextState>(find.byType(EditableText))
+                .renderEditable
+                .maxScrollExtent;
+            final fieldScale =
+                MediaQuery.textScalerOf(
+                  tester.element(find.byType(EditableText)),
+                ).scale(100) /
+                100;
             progress(
-              'INFO поле кода, $label: ширина набранного текста ${painter.width.toStringAsFixed(0)} при ширине поля '
-              '${fieldWidth.toStringAsFixed(0)}: ${painter.width <= fieldWidth ? 'помещается целиком' : 'НЕ помещается'}',
+              'INFO поле кода, $label: масштаб текста поля ${fieldScale.toStringAsFixed(2)}, прокрутка внутри поля '
+              '${scrollExtent.toStringAsFixed(1)}: ${scrollExtent == 0 ? 'помещается целиком' : 'НЕ помещается'}',
+            );
+            expect(
+              scrollExtent,
+              0,
+              reason:
+                  'набранный код не помещается в поле целиком при масштабе $label (прокрутка внутри поля)',
             );
             await tester.ensureVisible(find.byType(TextField));
             await e.pump(const Duration(milliseconds: 300));

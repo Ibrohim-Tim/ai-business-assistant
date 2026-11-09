@@ -306,6 +306,56 @@ void main() {
         expect(helper.group(1), contains('isFalse'));
       });
 
+      // Поле кода при крупном шрифте: в слое 1 «код помещается целиком» — падающая проверка (а не строка INFO), на самом
+      // широком коде (знак `W`); подсказка проверяется на одну строку без многоточия.
+      test(
+        'слой 1 проверяет, что код и подсказка помещаются в поле целиком',
+        () {
+          final flow = e2e.firstWhere(
+            (f) => f.path.endsWith('app_flow_test.dart'),
+          );
+          final text = code(flow);
+          expect(text, contains("const fakeCode = 'WWWW-WWWW-WWWW';"));
+          final typeAt = text.indexOf('await e.typeCode(fakeCode);');
+          final scrollAt = text.indexOf('.renderEditable');
+          final expectMatch = RegExp(r'expect\(\s*scrollExtent,\s*0,')
+              .firstMatch(text);
+          expect(
+            typeAt,
+            greaterThanOrEqualTo(0),
+            reason: 'код вводится через typeCode',
+          );
+          expect(
+            scrollAt,
+            greaterThan(typeAt),
+            reason: 'прокрутка читается после ввода',
+          );
+          expect(
+            expectMatch,
+            isNotNull,
+            reason: 'нет падающей проверки прокрутки == 0',
+          );
+          expect(expectMatch!.start, greaterThan(scrollAt));
+          expect(
+            RegExp(r'\.renderEditable\s*\.maxScrollExtent').hasMatch(text),
+            isTrue,
+            reason: 'прокрутка поля читается у renderEditable.maxScrollExtent',
+          );
+          final hintAt = text.indexOf(
+            'expectOneLineNotTruncated(codeFieldHint);',
+          );
+          final unfocusAt = text.indexOf('await unfocusCodeField(label);');
+          expect(
+            hintAt,
+            greaterThanOrEqualTo(0),
+            reason: 'подсказка не проверяется',
+          );
+          expect(hintAt, lessThan(unfocusAt));
+          final runAll = File('integration_test/run_all.sh').readAsStringSync();
+          expect(runAll, isNot(contains('INFO поле кода.*НЕ помещается')));
+        },
+      );
+
       // Ввод в поле кода идёт только через E2e.typeCode: он сначала нажимает на поле, вводит, проверяет длину и повторяет с WARN.
       // Голый tester.enterText после снятия фокуса (перед снимком 01_code_empty_*) на симуляторе текст не вводил: поле
       // оставалось пустым, а проверка формата в шаге 2 падала.
