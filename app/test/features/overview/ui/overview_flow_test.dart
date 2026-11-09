@@ -227,6 +227,47 @@ void main() {
       },
     );
 
+    testWidgets(
+      'холодный старт с токеном: пока Face ID не пройден, «Обзор» не строится и запросов данных нет',
+      (tester) async {
+        final o = OverviewFixture();
+        final gate = Completer<UnlockResult>();
+        when(() => f.biometrics.authenticate(reason: any(named: 'reason')))
+            .thenAnswer((_) => gate.future);
+        final auth = f.cubit();
+        addTearDown(auth.close);
+        await tester.pumpWidget(AssistantApp(auth: auth, overview: o.api));
+        unawaited(auth.start());
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        // окно Face ID открыто и ждёт ответа
+        expect(lockScreen, findsOneWidget);
+        expectNoOverview(null);
+        verifyNever(o.api.dailyInsight);
+        verifyNever(o.api.balance);
+
+        // отмена: блокировка остаётся, данных и запросов по-прежнему нет
+        gate.complete(UnlockResult.cancelled);
+        await tester.pumpAndSettle();
+        expect(lockScreen, findsOneWidget);
+        expectNoOverview(null);
+        verifyNever(o.api.dailyInsight);
+        verifyNever(o.api.balance);
+        expect(auth.token, isNull, reason: 'токен без Face ID не отдаётся');
+
+        // успех: только теперь строится «Обзор» и уходят запросы
+        f.faceIdReturns([UnlockResult.success]);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(lockScreen, findsNothing);
+        expect(find.text(amount), findsOneWidget);
+        expect(o.insightCalls, 1);
+        expect(o.balanceCalls, 1);
+      },
+    );
+
     testWidgets('выход: экран кода, данных нет', (tester) async {
       final o = OverviewFixture();
       await pumpHome(tester, f, o.api);

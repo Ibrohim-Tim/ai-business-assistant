@@ -14,13 +14,20 @@ import 'features/overview/data/overview_api.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  startApp();
+}
 
+/// Собирает зависимости и запускает приложение. Параметр [clock] нужен только сквозным тестам на симуляторе
+/// (`integration_test/`): они сдвигают часы, пока приложение в фоне, и так проверяют повторную блокировку без реального
+/// ожидания. Без параметра используются системные часы, поведение приложения то же, что у прежнего `main`.
+/// Возвращает сессию; `null`, если адрес сервера настроен неверно (тогда показан экран ошибки настройки).
+AuthCubit? startApp({DateTime Function()? clock}) {
   final ApiConfig config;
   try {
     config = ApiConfig.fromEnvironment();
   } on ApiConfigException catch (e) {
     runApp(ConfigErrorApp(problem: e.problem));
-    return;
+    return null;
   }
 
   late final AuthCubit auth;
@@ -35,8 +42,10 @@ void main() {
     marker: PreferencesInstallMarker(),
     biometrics: LocalAuthBiometrics(),
     api: AuthApi(client),
+    clock: clock,
   );
 
   runApp(AssistantApp(auth: auth, overview: OverviewApi(client)));
   auth.start();
+  return auth;
 }

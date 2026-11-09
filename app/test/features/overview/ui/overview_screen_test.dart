@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
+import '../../../support/layout_checks.dart';
 import '../../../support/overview_fixture.dart';
 
 final nb = String.fromCharCode(0xA0);
@@ -1095,37 +1096,6 @@ void main() {
       expectNothingClipped(tester, 320);
     });
   });
-}
-
-/// Тексты не обрезаются многоточием и не ограничены по строкам; все они по горизонтали внутри экрана.
-void expectNothingClipped(WidgetTester tester, double width) {
-  for (final element in find.byType(Text).evaluate()) {
-    final text = element.widget as Text;
-    final what = text.data ?? text.textSpan?.toPlainText() ?? '';
-    final shortWhat = what.length > 40 ? '${what.substring(0, 40)}…' : what;
-    expect(text.maxLines, isNull, reason: 'maxLines у «$shortWhat»');
-    expect(
-      text.overflow == null || text.overflow == TextOverflow.clip,
-      isTrue,
-      reason: 'overflow у «$shortWhat»',
-    );
-    // Прямоугольник с учётом преобразований предков (FittedBox уменьшает сумму, а не обрезает её).
-    final box = element.renderObject! as RenderBox;
-    final rect = MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
-    expect(
-      rect.left,
-      greaterThanOrEqualTo(-0.5),
-      reason: '«$shortWhat» левее экрана',
-    );
-    expect(
-      rect.right,
-      lessThanOrEqualTo(width + 0.5),
-      reason: '«$shortWhat» правее экрана: ${rect.right} > $width',
-    );
-  }
 }
 
 /// Текст помещён в одну строку (сумма не разорвана переносом посреди числа).
