@@ -49,9 +49,14 @@ var (
 	ErrCanceled    = errors.New("llm: запрос отменён")
 	ErrNetwork     = errors.New("llm: сетевая ошибка")
 	ErrBadResponse = errors.New("llm: некорректный ответ")
-	ErrNoChoices   = errors.New("llm: в ответе нет choices")
-	ErrEmpty       = errors.New("llm: пустой ответ")
-	ErrLength      = errors.New("llm: ответ оборван по длине (finish_reason=length)")
+	// ErrAuth — сервер ответил 401 или 403: ключ или доступ не приняты. Это отдельная ошибка, а не
+	// таймаут и не сетевой сбой: errors.Is(err, ErrAuth) верно для StatusError со статусом 401 и 403.
+	// Если провайдер отвечает на неверный ключ медленнее таймаута (Yandex: 27–29 с), отказ виден как
+	// ErrTimeout, потому что ответа в срок нет: клиент этого изменить не может.
+	ErrAuth      = errors.New("llm: ключ API или доступ не приняты")
+	ErrNoChoices = errors.New("llm: в ответе нет choices")
+	ErrEmpty     = errors.New("llm: пустой ответ")
+	ErrLength    = errors.New("llm: ответ оборван по длине (finish_reason=length)")
 )
 
 // Подвиды сетевой ошибки. Каждый оборачивает ErrNetwork, поэтому
@@ -73,11 +78,28 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
+	if e.isAuth() {
+		if e.Code != "" {
+			return fmt.Sprintf("%s (статус %d, код %s)", ErrAuth.Error(), e.Status, e.Code)
+		}
+		return fmt.Sprintf("%s (статус %d)", ErrAuth.Error(), e.Status)
+	}
 	if e.Code != "" {
 		return fmt.Sprintf("llm: статус %d (код %s)", e.Status, e.Code)
 	}
 	return fmt.Sprintf("llm: статус %d", e.Status)
 }
+
+func (e *StatusError) isAuth() bool {
+	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
+}
+
+// Is делает 401 и 403 отдельной ошибкой ErrAuth (errors.Is), не меняя остальные статусы.
+func (e *StatusError) Is(target error) bool { return target == ErrAuth && e.isAuth() }
+
+// defaultHeaderTimeout — сколько клиент ждёт заголовки ответа. Ответы модели в замерах приходили не
+// дольше 5 с; зависшее соединение без заголовков не должно держать запрос до общего таймаута.
+const defaultHeaderTimeout = 8 * time.Second
 
 // Config — параметры клиента.
 type Config struct {
@@ -87,6 +109,8 @@ type Config struct {
 	Project    string // OpenAI-Project (для Yandex — идентификатор каталога); пусто — заголовка нет
 	AuthScheme string // AuthBearer (по умолчанию) или AuthAPIKey
 	Timeout    time.Duration
+	// HeaderTimeout — сколько ждать заголовки ответа; 0 — defaultHeaderTimeout. Больше общего Timeout не бывает.
+	HeaderTimeout time.Duration
 }
 
 // String не показывает ключ: конфигурацию безопасно печатать в лог.
@@ -154,6 +178,7 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = headerTimeout(cfg)
 	return &Client{
 		endpoint: strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions",
 		cfg:      cfg,
@@ -165,6 +190,19 @@ func New(cfg Config) (*Client, error) {
 			},
 		},
 	}, nil
+}
+
+// headerTimeout — короткий срок на получение заголовков ответа: HeaderTimeout или defaultHeaderTimeout, но не больше
+// общего Timeout (иначе он был бы бесполезен).
+func headerTimeout(cfg Config) time.Duration {
+	d := cfg.HeaderTimeout
+	if d <= 0 {
+		d = defaultHeaderTimeout
+	}
+	if d > cfg.Timeout {
+		d = cfg.Timeout
+	}
+	return d
 }
 
 // CheckBaseURL: https для любых хостов; обычный http только для loopback и

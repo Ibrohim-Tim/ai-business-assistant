@@ -221,6 +221,115 @@ func TestNon2xxIsAStatusErrorWithoutBodies(t *testing.T) {
 	}
 }
 
+// 401 и 403 — отдельная ошибка ErrAuth: не таймаут и не сетевой сбой; текст без ключа, без тела и без запроса.
+func TestAuthRefusalIsASeparateError(t *testing.T) {
+	const secretMessage = "МОЙ-ПРИВАТНЫЙ-ТЕКСТ-ОТКАЗА"
+	for _, status := range []int{401, 403} {
+		for _, body := range []string{
+			`{"error":{"message":"` + secretMessage + `","code":"invalid_api_key"}}`,
+			`{"error":{"code":"ключ: ` + testKey + `","message":"` + secretMessage + `"}}`, // небезопасный код не показывается
+			"",
+		} {
+			name := fmt.Sprintf("статус %d, тело %.20q", status, body)
+			srv, _ := serve(t, status, body)
+			_, err := newClient(t, srv.URL).Formulate(context.Background(), testRequest)
+			if !errors.Is(err, ErrAuth) {
+				t.Errorf("%s: ошибка %v не относится к ErrAuth", name, err)
+				continue
+			}
+			if errors.Is(err, ErrTimeout) || errors.Is(err, ErrNetwork) || errors.Is(err, ErrBadResponse) {
+				t.Errorf("%s: отказ авторизации принят за другую ошибку: %v", name, err)
+			}
+			var se *StatusError
+			if !errors.As(err, &se) || se.Status != status {
+				t.Errorf("%s: нет StatusError со статусом %d: %v", name, status, err)
+			}
+			if !strings.Contains(err.Error(), ErrAuth.Error()) || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+				t.Errorf("%s: текст ошибки %q не называет причину и статус", name, err.Error())
+			}
+			assertSafeError(t, name, err, secretMessage)
+		}
+	}
+}
+
+// Остальные статусы не становятся ErrAuth.
+func TestOnlyTheAuthStatusesAreAuthErrors(t *testing.T) {
+	for _, status := range []int{400, 402, 404, 407, 408, 429, 500, 502, 503, 307} {
+		srv, _ := serve(t, status, "")
+		_, err := newClient(t, srv.URL).Formulate(context.Background(), testRequest)
+		var se *StatusError
+		if !errors.As(err, &se) || se.Status != status {
+			t.Errorf("статус %d: %v", status, err)
+			continue
+		}
+		if errors.Is(err, ErrAuth) {
+			t.Errorf("статус %d принят за отказ авторизации: %v", status, err)
+		}
+	}
+}
+
+// Быстрый 401 при коротком таймауте клиента остаётся отказом авторизации, а не «превышено время ожидания».
+func TestFastAuthRefusalIsNotATimeout(t *testing.T) {
+	srv, _ := serve(t, 401, `{"error":{"code":"invalid_api_key"}}`)
+	started := time.Now()
+	_, err := newClient(t, srv.URL, func(c *Config) { c.Timeout = 300 * time.Millisecond }).Formulate(context.Background(), testRequest)
+	if !errors.Is(err, ErrAuth) || errors.Is(err, ErrTimeout) || time.Since(started) > 250*time.Millisecond {
+		t.Errorf("быстрый 401: %v за %v", err, time.Since(started))
+	}
+}
+
+// Ожидание заголовков ответа короче общего таймаута: сервер, который молчит, даёт ErrTimeout вскоре
+// после HeaderTimeout, а не после общего Timeout. Тот же медленный 401 остаётся таймаутом: ответа в срок
+// нет, и это известный предел клиента (провайдер отвечает на неверный ключ через десятки секунд).
+func TestHeaderTimeoutIsShorterThanTheTotalTimeout(t *testing.T) {
+	for _, status := range []int{200, 401} {
+		status := status
+		slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(600 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(okBody("ок", "stop")))
+		}))
+		t.Cleanup(slow.Close)
+
+		started := time.Now()
+		_, err := newClient(t, slow.URL, func(c *Config) {
+			c.Timeout = 5 * time.Second
+			c.HeaderTimeout = 80 * time.Millisecond
+		}).Formulate(context.Background(), testRequest)
+		took := time.Since(started)
+		if !errors.Is(err, ErrTimeout) || errors.Is(err, ErrAuth) || took > 400*time.Millisecond {
+			t.Errorf("статус %d: молчащий сервер: %v за %v", status, err, took)
+		}
+		assertSafeError(t, "заголовки", err, slow.URL)
+	}
+}
+
+// Срок ожидания заголовков: по умолчанию 8 с, настраивается, но не больше общего таймаута.
+func TestHeaderTimeoutValue(t *testing.T) {
+	cases := []struct {
+		name                     string
+		timeout, header, wantHdr time.Duration
+	}{
+		{"по умолчанию", 15 * time.Second, 0, 8 * time.Second},
+		{"общий таймаут короче умолчания", 3 * time.Second, 0, 3 * time.Second},
+		{"задан", 15 * time.Second, time.Second, time.Second},
+		{"больше общего", 15 * time.Second, 20 * time.Second, 15 * time.Second},
+	}
+	for _, c := range cases {
+		client := newClient(t, "https://example.test/v1", func(cfg *Config) {
+			cfg.Timeout, cfg.HeaderTimeout = c.timeout, c.header
+		})
+		got := client.http.Transport.(*http.Transport).ResponseHeaderTimeout
+		if got != c.wantHdr {
+			t.Errorf("%s: ResponseHeaderTimeout %v, ожидалось %v", c.name, got, c.wantHdr)
+		}
+	}
+}
+
 func TestBadResponses(t *testing.T) {
 	huge := `{"choices":[{"message":{"content":"` + strings.Repeat("а", maxResponseBytes) + `"}}]}`
 	cases := []struct {
@@ -525,6 +634,34 @@ func TestNarratorFallsBackWhenTheServiceFails(t *testing.T) {
 	logged := buf.String()
 	if !strings.Contains(logged, "401") || strings.Contains(logged, testKey) || strings.Contains(logged, secretBody) || strings.Contains(logged, "gpt://") {
 		t.Errorf("лог при сбое: %q", logged)
+	}
+}
+
+// Отказ авторизации не ломает карточку: шаблон, а в логе причина названа прямо (ключ или доступ не приняты, статус),
+// без ключа и без тела ответа.
+func TestNarratorLogNamesTheAuthRefusal(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	const secretBody = "ТЕЛО-ОТКАЗА-С-СЕКРЕТОМ"
+	for _, status := range []int{401, 403} {
+		buf.Reset()
+		srv, _ := serve(t, status, `{"error":{"code":"invalid_api_key","message":"`+secretBody+`"}}`)
+		narrator := insights.NewNarrator(newClient(t, srv.URL))
+		asOf := reports.Date(time.Date(2026, time.September, 15, 0, 0, 0, 0, time.UTC))
+		flag := insights.NewFlag(insights.RuleReceivableOverdue, insights.TierOver60, "ООО «Тест»", 1,
+			insights.ReceivableOverdueFacts{AmountKopecks: 64_000_000, MaxDaysOverdue: 62, InvoicesCount: 1})
+		card := narrator.Card(context.Background(), insights.Evaluation{AsOf: &asOf, Chosen: &flag})
+
+		logged := buf.String()
+		if card.Source != insights.SourceTemplate || !strings.Contains(card.Main, "ООО «Тест»") {
+			t.Errorf("статус %d: карточка %+v", status, card)
+		}
+		if !strings.Contains(logged, ErrAuth.Error()) || !strings.Contains(logged, fmt.Sprint(status)) ||
+			strings.Contains(logged, "превышено время") || strings.Contains(logged, testKey) || strings.Contains(logged, secretBody) {
+			t.Errorf("статус %d: лог %q", status, logged)
+		}
 	}
 }
 
