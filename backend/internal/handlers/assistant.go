@@ -58,6 +58,9 @@ type DailyInsightResponse struct {
 // отменой. Если клиентов станет много, вернуться к этому.
 func (h *AssistantHandler) DailyInsight(c *gin.Context) {
 	serve(c, "daily-insight", func(ctx context.Context, clientID uuid.UUID) (DailyInsightResponse, error) {
+		// Отказы проверки ответа модели за этот запрос пишутся в журнал одной строкой на причину (insights.RejectLog).
+		ctx, rejects := insights.WithRejectLog(ctx)
+		defer rejects.Flush()
 		// Отчёты на контексте запроса: медленная БД даёт 500, а не тихий шаблон.
 		ev, err := insights.Evaluate(ctx, h.Reports, clientID)
 		if err != nil {
@@ -145,6 +148,8 @@ func decodeAskRequest(c *gin.Context) (askRequest, error) {
 // Находки считает код, модель формулирует только главную (первую); остальные — шаблоны.
 func (h *AssistantHandler) Ask(c *gin.Context) {
 	serve(c, "ask", func(ctx context.Context, clientID uuid.UUID) (AskResponse, error) {
+		ctx, rejects := insights.WithRejectLog(ctx)
+		defer rejects.Flush()
 		req, err := decodeAskRequest(c)
 		if err != nil {
 			return AskResponse{}, err

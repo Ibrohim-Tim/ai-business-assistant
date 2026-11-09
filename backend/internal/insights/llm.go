@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -472,6 +473,12 @@ func (n *Narrator) phrase(ctx context.Context, p Phrase) (string, Source) {
 	valid, err := ValidateOutput(out, p)
 	if err != nil {
 		log.Printf("insights: формулировка LLM отклонена (%v), берём шаблон", err)
+		var rejection Rejection
+		if errors.As(err, &rejection) {
+			recordRejection(ctx, rejection)
+		} else {
+			recordRejection(ctx, rejectOther)
+		}
 		return p.Text(), SourceTemplate
 	}
 	n.cachePut(key, valid)
