@@ -3,17 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Тексты не обрезаются многоточием и не ограничены по строкам; все они по горизонтали внутри экрана.
-void expectNothingClipped(WidgetTester tester, double width) {
+/// [skipLimits] — тексты, у которых само приложение или Material ставит `maxLines`/многоточие (подсказка поля ввода): для
+/// них ограничения не проверяются (их отсутствие обрезки проверяют отдельно по `didExceedMaxLines`), но по горизонтали они
+/// всё равно должны лежать внутри экрана.
+void expectNothingClipped(
+  WidgetTester tester,
+  double width, {
+  Set<String> skipLimits = const {},
+}) {
   for (final element in find.byType(Text).evaluate()) {
     final text = element.widget as Text;
     final what = text.data ?? text.textSpan?.toPlainText() ?? '';
     final shortWhat = what.length > 40 ? '${what.substring(0, 40)}…' : what;
-    expect(text.maxLines, isNull, reason: 'maxLines у «$shortWhat»');
-    expect(
-      text.overflow == null || text.overflow == TextOverflow.clip,
-      isTrue,
-      reason: 'overflow у «$shortWhat»',
-    );
+    if (!skipLimits.contains(what)) {
+      expect(text.maxLines, isNull, reason: 'maxLines у «$shortWhat»');
+      expect(
+        text.overflow == null || text.overflow == TextOverflow.clip,
+        isTrue,
+        reason: 'overflow у «$shortWhat»',
+      );
+    }
     // Прямоугольник с учётом преобразований предков (FittedBox уменьшает сумму, а не обрезает её).
     final box = element.renderObject! as RenderBox;
     final rect = MatrixUtils.transformRect(
@@ -48,6 +57,27 @@ void expectParagraphFits(String text) {
     paragraph.getMaxIntrinsicHeight(paragraph.size.width),
     lessThanOrEqualTo(paragraph.size.height + 0.5),
     reason: 'не хватило высоты «$what»',
+  );
+}
+
+/// Текст (в том числе подсказка поля ввода, у которой Material ставит `maxLines: 1` и многоточие) лежит в одну строку и не
+/// обрезан многоточием.
+void expectOneLineNotTruncated(String text) {
+  final paragraph =
+      find
+              .descendant(of: find.text(text), matching: find.byType(RichText))
+              .evaluate()
+              .first
+              .renderObject!
+          as RenderParagraph;
+  final what = text.length > 40 ? '${text.substring(0, 40)}…' : text;
+  expect(paragraph.didExceedMaxLines, isFalse, reason: 'обрезан «$what»');
+  expect(
+    paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: text.length),
+    ),
+    hasLength(1),
+    reason: '«$what» не в одну строку',
   );
 }
 

@@ -6,6 +6,7 @@ import '../bloc/auth_cubit.dart';
 import '../bloc/auth_state.dart';
 import '../domain/activation_code.dart';
 import 'auth_messages.dart';
+import 'code_field_scale.dart';
 
 /// Экран ввода кода активации. Код живёт только в поле на экране: не сохраняется и не логируется.
 class CodeScreen extends StatefulWidget {
@@ -96,22 +97,41 @@ class _CodeScreenState extends State<CodeScreen> {
                     },
                   ),
                   const SizedBox(height: 24),
-                  TextField(
-                    controller: _controller,
-                    enabled: !_busy,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    enableIMEPersonalizedLearning: false,
-                    textCapitalization: TextCapitalization.characters,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 22, letterSpacing: 2),
-                    inputFormatters: [ActivationCodeFormatter()],
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      hintText: 'XXXX-XXXX-XXXX',
-                    ),
-                    onChanged: (_) => setState(() => _error = null),
-                    onSubmitted: (_) => _submit(),
+                  // Масштаб текста поля подбирается по ширине (весь код и подсказка в одну строку); заголовок, пояснение и
+                  // кнопка масштабируются по настройке пользователя, как раньше.
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final style = Theme.of(context).textTheme.bodyLarge!
+                          .merge(codeFieldStyle);
+                      final scaler = codeFieldTextScaler(
+                        style: style,
+                        userScaler: MediaQuery.textScalerOf(context),
+                        fieldWidth: constraints.maxWidth,
+                      );
+                      return MediaQuery(
+                        data: MediaQuery.of(context)
+                            .copyWith(textScaler: scaler),
+                        child: TextField(
+                          controller: _controller,
+                          enabled: !_busy,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          enableIMEPersonalizedLearning: false,
+                          textCapitalization: TextCapitalization.characters,
+                          textAlign: TextAlign.center,
+                          style: codeFieldStyle,
+                          inputFormatters: [ActivationCodeFormatter()],
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            hintText: codeFieldHint,
+                            hintStyle: codeFieldStyle,
+                            contentPadding: codeFieldContentPadding,
+                          ),
+                          onChanged: (_) => setState(() => _error = null),
+                          onSubmitted: (_) => _submit(),
+                        ),
+                      );
+                    },
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
