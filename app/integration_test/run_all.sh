@@ -1,0 +1,860 @@
+#!/usr/bin/env bash
+# Единый запускатель автоматических проверок приложения на iOS-симуляторе iPhone 16 Pro против настоящего бэкенда.
+# Показывается и запускается по отдельному слову: пишет в рабочую dev-базу `assistant` (выдаёт коды и токены демо-клиента)
+# и запускает локальный сервер на 127.0.0.1:8080. Том базы не трогает, docker down и prune не вызывает (из docker
+# только `docker compose --env-file backend/.env ps`).
+#
+# Слои (номер или имя):
+#   1 e2e     сквозной: вход, «Обзор», «Также отмечено», pull-to-refresh, выход, повторный код; прогон A (обычный шрифт,
+#             масштабы 1.0 и 2.0) и прогон B (настоящий максимум шрифта симулятора)
+#   2 errors  ошибки против живого бэкенда: неверный и короткий ввод, сервер остановлен (при вводе кода и при обновлении),
+#             «Сессия закончилась» после отзыва токена, повторный вход, лимиты 429 (карточка и активация)
+#   3 native  нативный слой: фон и возврат (simctl), «5 минут» через сдвиг часов приложения, блокировка, Face ID совпал и
+#             не совпал (notifyutil), перезапуск с Face ID, «Нет связи» при запуске
+#   4 golden  сравнение снимков экрана кода на трёх масштабах (экраны с данными в эталоны не входят) с эталонами в
+#             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
+#   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока (средствами Flutter, не XCUITest)
+#
+# Использование:
+#   bash run_all.sh                      все слои
+#   bash run_all.sh --layers 1,2         только слои 1 и 2
+#   bash run_all.sh --only native        только нативный слой (имя или номер)
+#   bash run_all.sh --update-goldens     принять снимки слоя 4 как эталоны, но только если слой 1 прошёл целиком (иначе эталоны не
+#                                        меняются, слой 4 = УПАЛ); без --layers идут все слои, для одного приёма достаточно
+#                                        `--layers 1,4 --update-goldens`
+#   bash run_all.sh --layer-timeout 20   предел на один прогон теста, минуты (по умолчанию 15)
+#   bash run_all.sh --fresh-sim          перед прогоном остановить, СТЕРЕТЬ (erase) и заново запустить симулятор и снова включить Face ID;
+#                                        по умолчанию выключено, нужно при застрявших системных окнах (стирает данные симулятора, не базы)
+#
+# Итог: «слой — прошёл / УПАЛ / пропущен» с причиной. Упавший слой не останавливает остальные.
+# Секреты: коды лежат в файлах 600 во временном каталоге 700 и передаются тесту только путём; тесту нужны лишь пути
+# (--dart-define с путём, не с кодом). Команды хосту тест отправляет файловым каналом, агент выполняет только команды из
+# белого списка (stop_server, start_server, restart_server, server_state, server_log_count ИМЯ, server_log_last ИМЯ, grant_faceid, revoke_app_tokens, exhaust_insight_quota, issue_code ИМЯ,
+# faceid_match, faceid_nomatch, background_for СЕК СДВИГ, screenshot ИМЯ). Вывод тестов печатается только после проверки
+# на отсутствие кода и токена. В конце отзываются ТОЛЬКО созданные этим запуском токены и коды (по снимку).
+# Снимки: ~/Desktop/app_screens (одна папка, имена по алфавиту совпадают с порядком просмотра).
+# Совместимо с bash 3.2 (системный bash macOS).
+
+set -u
+set +x
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+SIM_PINNED="2C82C3AB-F85E-40FC-9694-9DBE26410D6D"   # iPhone 16 Pro, iOS 18.1 (как в прежних проверках)
+SIM_NAME_RE='iPhone 16 Pro \('
+# Идентификатор приложения берётся из проекта (цель Runner, не RunnerTests), а не дублируется строкой.
+BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$REPO/app/ios/Runner.xcodeproj/project.pbxproj" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
+case "$BUNDLE_ID" in ''|*[!A-Za-z0-9.-]*) echo "не удалось прочитать идентификатор приложения из app/ios/Runner.xcodeproj/project.pbxproj"; exit 1 ;; esac
+CLIENT_NAME="ООО «Тёплый Дом» (демо)"
+ROLE_LABEL="директор"
+BASE="http://127.0.0.1:8080"
+SCREENS_DIR="$HOME/Desktop/app_screens"
+MAX_FONT="accessibility-extra-extra-extra-large"   # наибольший размер Dynamic Type на iOS (AX5)
+LAYER1_EXPECTED=4        # слой 1: запросов карточки и баланса за оба прогона: два входа + два pull-to-refresh
+ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
+
+LAYERS="1,2,3,4,5"
+UPDATE_GOLDENS=0
+FRESH_SIM=0
+LAYER_TIMEOUT_MIN=15
+
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --layers) LAYERS="${2:-}"; shift 2 ;;
+    --only) LAYERS="${2:-}"; shift 2 ;;
+    --update-goldens) UPDATE_GOLDENS=1; shift ;;
+    --fresh-sim) FRESH_SIM=1; shift ;;
+    --layer-timeout) LAYER_TIMEOUT_MIN="${2:-15}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
+  esac
+done
+
+# имена слоёв → номера
+LAYERS="$(printf '%s' "$LAYERS" | sed -e 's/e2e/1/g' -e 's/errors/2/g' -e 's/native/3/g' -e 's/golden/4/g' -e 's/a11y/5/g')"
+WANT1=0; WANT2=0; WANT3=0; WANT4=0; WANT5=0
+for n in $(printf '%s' "$LAYERS" | tr ',' ' '); do
+  case "$n" in
+    1) WANT1=1 ;; 2) WANT2=1 ;; 3) WANT3=1 ;; 4) WANT4=1 ;; 5) WANT5=1 ;;
+    *) echo "неизвестный слой: $n (допустимо 1-5 или e2e, errors, native, golden, a11y)"; exit 2 ;;
+  esac
+done
+[ "$UPDATE_GOLDENS" = "1" ] && WANT4=1
+RUN1=0; { [ "$WANT1" = "1" ] || [ "$WANT4" = "1" ]; } && RUN1=1
+if [ "$WANT1$WANT2$WANT3$WANT4$WANT5" = "00000" ]; then echo "не выбран ни один слой"; exit 2; fi
+TIMEOUT_SEC=$((LAYER_TIMEOUT_MIN * 60))
+# Сбой запуска приложения (flutter drive не подключился): тест ещё не стартовал, запуск можно повторить, но не больше стольки раз.
+# LAUNCH_GUARD_SEC отсчитывается от строки «Xcode build done» (сборка в него не входит, её ограничивает общий лимит слоя);
+# если такой строки в выводе нет, ждут LAUNCH_NOBUILD_SEC от начала запуска.
+LAUNCH_GUARD_SEC=240
+LAUNCH_NOBUILD_SEC=600
+MAX_LAUNCH_RETRIES=2
+LAUNCH_TOTAL=0; LAUNCH_LAYER=0
+LAUNCH_KEEP_DIR="$HOME/Desktop/app_launch_failures"
+
+umask 077
+T="$(mktemp -d)" || exit 1
+chmod 700 "$T"
+CTRL="$T/ctrl"; mkdir -p "$CTRL"; chmod 700 "$CTRL"
+SERVER_LOG="$T/server.log"
+: > "$SERVER_LOG"; chmod 600 "$SERVER_LOG"
+: > "$T/codes.all"; : > "$T/tokens.all"; : > "$T/server.pid"
+chmod 600 "$T/codes.all" "$T/tokens.all" "$T/server.pid"
+echo 0 > "$CTRL/clock_offset"
+
+SIM_ID=""
+AGENT_PID=""
+BEFORE_TOKENS=""
+BEFORE_CODES=""
+BEFORE_TAKEN=0
+ORIG_CONTENT_SIZE=""
+GOLDEN_MODE_ARG="compare"
+GOLDEN_RUN_DIR="$HERE/goldens"
+# Принятие эталонов: прогоны пишут снимки во временный каталог, в integration_test/goldens они попадают только после успешного
+# слоя 1 (оба прогона зелёные, проверки после них в порядке). Упавший или не запускавшийся слой 1 эталонов не меняет.
+if [ "$UPDATE_GOLDENS" = "1" ]; then GOLDEN_MODE_ARG="update"; GOLDEN_RUN_DIR="$T/goldens_stage"; mkdir -p "$GOLDEN_RUN_DIR"; fi
+
+say() { printf '\n=== %s\n' "$*"; LAUNCH_LAYER=0; }
+
+# Результат слоя N: status (прошёл, УПАЛ, пропущен) и причина.
+# Итог слоя; у слоёв с прогоном drive дописывается число повторов запуска приложения (слой 4 ничего не запускает).
+set_result() {
+  local extra=""
+  [ "$1" = "4" ] || extra="; повторов запуска: ${LAUNCH_LAYER:-0}"
+  printf -v "ST$1" '%s' "$2"; printf -v "RS$1" '%s' "$3$extra"
+}
+ST1="не выбран"; RS1=""; ST2="не выбран"; RS2=""; ST3="не выбран"; RS3=""; ST4="не выбран"; RS4=""; ST5="не выбран"; RS5=""
+
+demo_filter() { awk -v n="Тёплый Дом" 'index($0, n) {print}'; }
+ids_active()  { awk '$NF == "активен" {print $1}'; }
+ids_all()     { awk '{print $1}'; }
+active_demo_token_ids() { "$T/tokens" list 2>/dev/null | demo_filter | ids_active; }
+unused_demo_code_ids()  { "$T/tokens" codes 2>/dev/null | demo_filter | ids_all; }
+
+take_snapshot() {
+  local tl cl
+  tl="$("$T/tokens" list 2>/dev/null)" || return 1
+  cl="$("$T/tokens" codes 2>/dev/null)" || return 1
+  BEFORE_TOKENS="$(printf '%s\n' "$tl" | demo_filter | ids_active | tr '\n' ' ')"
+  BEFORE_CODES="$(printf '%s\n' "$cl" | demo_filter | ids_all | tr '\n' ' ')"
+  BEFORE_TAKEN=1
+}
+
+in_list() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+new_token_ids() { local id; for id in $(active_demo_token_ids); do in_list "$BEFORE_TOKENS" "$id" || echo "$id"; done; }
+new_code_ids()  { local id; for id in $(unused_demo_code_ids);  do in_list "$BEFORE_CODES"  "$id" || echo "$id"; done; }
+
+# ---------------------------------------------------------------- сервер (pid в файле: управляется и агентом)
+start_server() {
+  ( cd "$REPO/backend" && exec env LLM_API_KEY= LLM_PROJECT= "$T/server" >> "$SERVER_LOG" 2>&1 ) &
+  echo $! > "$T/server.pid"
+  local _
+  for _ in $(seq 1 30); do
+    [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "$BASE/health")" = "200" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+server_up() { [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "$BASE/health")" = "200" ]; }
+
+# Процесс жив, если он есть и не зомби (зомби отвечает на kill -0, пока родитель его не примет).
+pid_alive() {
+  local st; st="$(ps -o stat= -p "$1" 2>/dev/null)"
+  [ -n "$st" ] && [ "${st#Z}" = "$st" ]
+}
+
+# Останавливает сервер и проверяет, что порт закрыт: сначала kill, при необходимости kill -9 (до 5 с каждый), затем health
+# не должен отвечать (до 5 с). Выход 1, если сервер всё ещё отвечает.
+stop_server() {
+  local pid i; pid="$(cat "$T/server.pid" 2>/dev/null)"
+  if [ -n "$pid" ] && pid_alive "$pid"; then
+    kill "$pid" 2>/dev/null
+    for i in $(seq 1 20); do pid_alive "$pid" || break; sleep 0.25; done
+    if pid_alive "$pid"; then
+      kill -9 "$pid" 2>/dev/null
+      for i in $(seq 1 20); do pid_alive "$pid" || break; sleep 0.25; done
+    fi
+  fi
+  : > "$T/server.pid"
+  for i in $(seq 1 20); do server_up || return 0; sleep 0.25; done
+  return 1
+}
+
+count_requests() { grep -cF "\"$1\"" "$SERVER_LOG" | tr -d ' '; }
+
+# ---------------------------------------------------------------- коды и токены (в файлах, не в аргументах)
+# Выдаёт код в файл $1 (600). Код не печатается.
+issue_code_to() {
+  local out code
+  out="$("$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" 2>/dev/null)" || return 1
+  code="$(printf '%s\n' "$out" | awk '/^code:/ {print $2}')"
+  out=""
+  [ -n "$code" ] || return 1
+  printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
+  printf '%s' "$code" > "$1"; chmod 600 "$1"
+  code=""
+}
+
+# Обмен кода из файла $1 на токен; токен пишется в файл заголовков $2 (600). Выход 0, если обмен удался.
+exchange_to_header() {
+  local code tok
+  code="$(cat "$1")"
+  tok="$(printf '{"code":"%s","device_label":"e2e-host"}' "$code" \
+    | curl -s -m 10 -X POST -H 'Content-Type: application/json' --data-binary @- "$BASE/v1/auth/activate" \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])' 2>/dev/null)"
+  code=""
+  [ -n "$tok" ] || return 1
+  printf '%s\n' "$tok" >> "$T/tokens.all"
+  printf 'Authorization: Bearer %s\n' "$tok" > "$2"; chmod 600 "$2"
+  tok=""
+}
+
+# Эталон: карточка, баланс и профиль прямо с API (свой токен, сразу отзывается через logout) в файл $1.
+fetch_reference_to() {
+  issue_code_to "$T/code_ref" || { echo "    не выдан код для эталона"; return 1; }
+  exchange_to_header "$T/code_ref" "$T/hdr" || { echo "    обмен эталонного кода на токен не удался"; return 1; }
+  rm -f "$T/code_ref"
+  local c1 c2 c3 c4
+  c1="$(curl -s -m 15 -o "$T/insight.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/assistant/daily-insight")"
+  c2="$(curl -s -m 15 -o "$T/balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
+  c3="$(curl -s -m 15 -o "$T/me.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
+  c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
+  rm -f "$T/hdr"
+  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, выход $c4"
+  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] || { echo "    эталон не получен (ожидалось 200, 200, 200)"; return 1; }
+  case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
+  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$1" <<'PY' || return 1
+import json, sys
+try:
+    insight, balance, me = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:4])
+    assert insight["status"] and isinstance(insight["others"], list) and isinstance(insight["notes"], list)
+    assert isinstance(balance["balance_kopecks"], int)
+    assert me["name"]
+    json.dump({"insight": insight, "balance": balance, "me": me}, open(sys.argv[4], "w", encoding="utf-8"), ensure_ascii=False)
+except Exception:
+    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name)")
+    sys.exit(1)
+PY
+  chmod 600 "$1"
+  python3 -I - "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+i = d["insight"]
+print("    эталон: status=%s source=%s as_of=%s, остальных флагов %d, оговорок %d; клиент «%s»" % (i["status"], i["source"], i["as_of"], len(i["others"]), len(i["notes"]), d["me"]["name"]))
+PY
+}
+
+# ---------------------------------------------------------------- разрешение Face ID: правка TCC.db этого симулятора
+# Тест вызывает команду хоста grant_faceid БЕЗ аргументов; путей и SQL из теста нет, всё здесь. Меняется только файл
+# data/Library/TCC/TCC.db симулятора $SIM_ID этого запуска (встроенный sqlite3), с резервной копией в каталоге запуска.
+# Строка добавляется, только если её не было; в cleanup удаляется, только если её не было до нас. tccd трогается лишь внутри
+# симулятора (xcrun simctl spawn), процессы хоста не убиваются.
+TCC_COLUMNS="service,client,client_type,auth_value,auth_reason,auth_version,csreq,policy_id,indirect_object_identifier_type,indirect_object_identifier,indirect_object_code_identity,flags,last_modified,pid,pid_version,boot_uuid,last_reminded"
+TCC_SERVICE="kTCCServiceFaceID"
+
+tcc_db() { echo "$HOME/Library/Developer/CoreSimulator/Devices/$SIM_ID/data/Library/TCC/TCC.db"; }
+tcc_restart() { xcrun simctl spawn "$SIM_ID" launchctl stop com.apple.tccd >/dev/null 2>&1; echo $?; }
+
+grant_faceid() {
+  local db; db="$(tcc_db)"
+  [ -f "$db" ] || { echo "fail: нет файла TCC.db симулятора"; return 0; }
+  command -v sqlite3 >/dev/null 2>&1 || { echo "fail: sqlite3 не найден"; return 0; }
+  # схема: не угадываем, при расхождении останавливаемся с описанием
+  local cols; cols="$(sqlite3 -readonly "$db" "SELECT group_concat(name) FROM pragma_table_info('access');" 2>&1)"
+  if [ "$cols" != "$TCC_COLUMNS" ]; then
+    echo "fail: схема таблицы access не такая, как ожидалась; колонки сейчас: $cols"; return 0
+  fi
+  # резервная копия базы (одна, до первой правки в этом запуске)
+  mkdir -p "$T/tcc_backup"
+  if [ ! -f "$T/tcc_backup/TCC.db" ]; then
+    sqlite3 -cmd ".timeout 5000" "$db" ".backup '$T/tcc_backup/TCC.db'" >/dev/null 2>&1 && [ -s "$T/tcc_backup/TCC.db" ] \
+      || { echo "fail: не удалось сохранить резервную копию TCC.db"; return 0; }
+  fi
+  local where="service='$TCC_SERVICE' AND client='$BUNDLE_ID' AND client_type=0"
+  local before; before="$(sqlite3 -readonly "$db" "SELECT auth_value FROM access WHERE $where;" 2>&1)"
+  if [ -n "$before" ]; then
+    [ -f "$T/tcc.state" ] || echo existed > "$T/tcc.state"
+    if [ "$before" = "2" ]; then echo "ok строка Face ID уже была (auth_value=2), не менялась"; else echo "fail: строка Face ID уже есть с auth_value=$before, не 2; не угадываю, остановка"; fi
+    return 0
+  fi
+  local err
+  err="$(sqlite3 -cmd ".timeout 5000" "$db" "INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('$TCC_SERVICE', '$BUNDLE_ID', 0, 2, 2, 1, NULL, NULL, NULL, 'UNUSED', NULL, 0, CAST(strftime('%s','now') AS INTEGER));" 2>&1)" \
+    || { echo "fail: вставка не удалась: $err"; return 0; }
+  [ -f "$T/tcc.state" ] || echo inserted > "$T/tcc.state"
+  local back; back="$(sqlite3 -readonly "$db" "SELECT auth_value FROM access WHERE $where;" 2>&1)"
+  if [ "$back" != "2" ]; then echo "fail: после вставки строка читается как «${back}», ожидалось 2"; return 0; fi
+  local rc; rc="$(tcc_restart)"
+  echo "ok строка Face ID вставлена и прочитана обратно (auth_value=$back); tccd симулятора остановлен, код возврата $rc (launchd поднимет заново)"
+}
+
+# Возврат симулятора как был: строка удаляется, только если её не было до нас.
+tcc_cleanup() {
+  [ -n "$SIM_ID" ] && [ "$(cat "$T/tcc.state" 2>/dev/null)" = "inserted" ] || return 0
+  local db; db="$(tcc_db)"
+  [ -f "$db" ] || return 0
+  sqlite3 -cmd ".timeout 5000" "$db" "DELETE FROM access WHERE service='$TCC_SERVICE' AND client='$BUNDLE_ID' AND client_type=0;" >/dev/null 2>&1 \
+    && echo "    строка Face ID в TCC.db симулятора удалена (её не было до запуска); tccd симулятора остановлен, код $(tcc_restart)" \
+    || echo "    ВНИМАНИЕ: не удалось удалить строку Face ID из TCC.db симулятора; резервная копия: $T/tcc_backup/TCC.db (удаляется вместе с временным каталогом, скопируйте до завершения)"
+}
+
+# ---------------------------------------------------------------- агент команд хоста (белый список)
+agent_exec() {
+  # $1 — строка запроса. Печатает «ok» или «fail: причина»; секретов не печатает.
+  local cmd a1 a2
+  set -f                      # без раскрытия * и ? в аргументах запроса
+  set -- $1
+  set +f
+  cmd="${1:-}"; a1="${2:-}"; a2="${3:-}"
+  case "$cmd" in
+    stop_server)    stop_server && echo ok || echo "fail: сервер не остановился" ;;
+    server_state)   if server_up; then echo "ok up"; else echo "ok down"; fi ;;
+    start_server)   start_server && echo ok || echo "fail: сервер не поднялся" ;;
+    restart_server) stop_server || { echo "fail: сервер не остановился"; return 0; }; start_server && echo ok || echo "fail: сервер не поднялся" ;;
+    revoke_app_tokens)
+      local id n=0
+      for id in $(new_token_ids); do "$T/tokens" revoke "$id" >/dev/null 2>&1 && n=$((n + 1)); done
+      [ "$n" -gt 0 ] && echo ok || echo "fail: нет токена приложения для отзыва" ;;
+    exhaust_insight_quota)
+      issue_code_to "$T/code_q" || { echo "fail: не выдан код"; return 0; }
+      exchange_to_header "$T/code_q" "$T/hdr_q" || { echo "fail: обмен кода не удался"; return 0; }
+      rm -f "$T/code_q"
+      local i last=""
+      for i in $(seq 1 32); do
+        last="$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H @"$T/hdr_q" "$BASE/v1/assistant/daily-insight")"
+        [ "$last" = "429" ] && break
+      done
+      curl -s -m 10 -X POST -o /dev/null -H @"$T/hdr_q" "$BASE/v1/auth/logout"
+      rm -f "$T/hdr_q"
+      [ "$last" = "429" ] && echo ok || echo "fail: лимит не сработал (последний ответ $last)" ;;
+    issue_code)
+      case "$a1" in ''|*[!a-z0-9_]*) echo "fail: недопустимое имя"; return 0 ;; esac
+      issue_code_to "$CTRL/code_$a1" && echo ok || echo "fail: не выдан код" ;;
+    server_log_count)
+      local pat
+      case "$a1" in
+        activate) pat='/v1/auth/activate' ;;
+        insight)  pat='/v1/assistant/daily-insight' ;;
+        balance)  pat='/v1/reports/balance' ;;
+        me)       pat='/v1/me' ;;
+        *) echo "fail: недопустимое имя"; return 0 ;;
+      esac
+      echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
+    server_log_last)
+      local lpat lcode
+      case "$a1" in
+        activate) lpat='/v1/auth/activate' ;;
+        insight)  lpat='/v1/assistant/daily-insight' ;;
+        balance)  lpat='/v1/reports/balance' ;;
+        me)       lpat='/v1/me' ;;
+        *) echo "fail: недопустимое имя"; return 0 ;;
+      esac
+      # из последней строки журнала по маршруту берётся только код ответа (второе поле gin между «|»), и только три цифры
+      lcode="$(grep -F "\"$lpat\"" "$SERVER_LOG" | tail -1 | awk -F'|' '{gsub(/ /,"",$2); print $2}')"
+      case "$lcode" in
+        [0-9][0-9][0-9]) echo "ok $lcode" ;;
+        '') echo "ok none" ;;
+        *) echo "fail: код ответа не разобран" ;;
+      esac ;;
+    grant_faceid)
+      [ -z "$a1" ] || { echo "fail: команда без аргументов"; return 0; }
+      grant_faceid ;;
+    faceid_match)   xcrun simctl spawn "$SIM_ID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match >/dev/null 2>&1 && echo ok || echo "fail: notifyutil" ;;
+    faceid_nomatch) xcrun simctl spawn "$SIM_ID" notifyutil -p com.apple.BiometricKit_Sim.pearl.nomatch >/dev/null 2>&1 && echo ok || echo "fail: notifyutil" ;;
+    background_for)
+      case "$a1$a2" in ''|*[!0-9]*) echo "fail: недопустимые аргументы"; return 0 ;; esac
+      [ -n "$a2" ] || a2=0
+      xcrun simctl launch "$SIM_ID" com.apple.Preferences >/dev/null 2>&1 || { echo "fail: не удалось открыть другое приложение"; return 0; }
+      sleep 1.5
+      local cur; cur="$(cat "$CTRL/clock_offset" 2>/dev/null)"; [ -n "$cur" ] || cur=0
+      echo $((cur + a2)) > "$CTRL/clock_offset"       # часы приложения сдвигаются, пока оно в фоне
+      sleep "$a1"
+      xcrun simctl launch "$SIM_ID" "$BUNDLE_ID" >/dev/null 2>&1 && echo ok || echo "fail: не удалось вернуть приложение" ;;
+    screenshot)
+      case "$a1" in ''|*[!a-z0-9_]*) echo "fail: недопустимое имя"; return 0 ;; esac
+      mkdir -p "$SCREENS_DIR"
+      xcrun simctl io "$SIM_ID" screenshot "$SCREENS_DIR/$a1.png" >/dev/null 2>&1 && echo ok || echo "fail: снимок не сделан" ;;
+    *) echo "fail: неизвестная команда" ;;
+  esac
+}
+
+agent_loop() {
+  local f id line ans
+  while :; do
+    for f in "$CTRL"/req.*; do
+      [ -e "$f" ] || continue
+      id="${f##*/req.}"
+      line="$(cat "$f")"; rm -f "$f"
+      ans="$(agent_exec "$line" 2>/dev/null)"
+      printf '%s' "$ans" > "$CTRL/res.$id.tmp"; mv "$CTRL/res.$id.tmp" "$CTRL/res.$id"
+    done
+    sleep 0.3
+  done
+}
+
+agent_start() { agent_loop & AGENT_PID=$!; }
+agent_stop()  { [ -n "$AGENT_PID" ] && kill "$AGENT_PID" 2>/dev/null; wait "$AGENT_PID" 2>/dev/null; AGENT_PID=""; }
+
+# ---------------------------------------------------------------- прогон теста
+try_enroll_faceid() {
+  xcrun simctl spawn "$SIM_ID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 >/dev/null 2>&1
+  xcrun simctl spawn "$SIM_ID" notifyutil -p com.apple.BiometricKit.enrollmentChanged >/dev/null 2>&1
+}
+
+leaks_in() {
+  local f="$1" n
+  cat "$T/codes.all" "$T/tokens.all" 2>/dev/null | sort -u | grep -v '^$' > "$T/patterns.tmp"
+  n="$(grep -cFf "$T/patterns.tmp" "$f")"
+  echo "${n:-0}"
+}
+
+# Прогон одного теста. $1 имя прогона, $2 файл теста, $3 режим шрифта (a|max), $4 файл кода слоя 1 или "-", $5 размер шрифта
+# Сохраняет до очистки: журнал прогресса (после проверки на код и токен) и, при таймауте слоя, снимок симулятора, если по
+# признаку от теста на экране нет кода (признак обновляется сторожем теста раз в секунду; если он устарел или неизвестен, снимок
+# не делается).
+# Метка слоя в именах сохраняемых файлов: журналы слоёв не перезаписывают друг друга.
+layer_label() {
+  case "$1" in
+    e2e_a) echo l1a ;; e2e_max) echo l1max ;; errors) echo l2 ;; native) echo l3 ;; a11y) echo l5 ;; *) echo "$1" ;;
+  esac
+}
+
+# Последние 60 строк вывода flutter drive (если в нём нет кода и токена) в папку снимков: причина падения не теряется при очистке.
+save_drive_tail() {
+  local name="$1" suffix="$2" f="$T/drive_$1.log" n label
+  label="$(layer_label "$name")"
+  [ -s "$f" ] || return 0
+  n="$(leaks_in "$f")"
+  if [ "$n" = "0" ]; then
+    mkdir -p "$SCREENS_DIR"
+    tail -n 60 "$f" | cut -c1-400 > "$SCREENS_DIR/drive_tail_${label}${suffix}.log"
+    echo "    хвост вывода drive сохранён: $SCREENS_DIR/drive_tail_${label}${suffix}.log"
+    # Сбой запуска приложения: папка снимков стирается в начале следующего запуска, поэтому для разбора копия (первые 20 и
+    # последние 60 строк, с временем сборки и подключения) кладётся в отдельную папку, которую запускатель не очищает.
+    case "$suffix" in
+      _launch*)
+        local keep_file; keep_file="$LAUNCH_KEEP_DIR/$(date '+%Y%m%d_%H%M%S')_${label}${suffix}.log"
+        mkdir -p "$LAUNCH_KEEP_DIR" && chmod 700 "$LAUNCH_KEEP_DIR"
+        {
+          echo "# $(date '+%Y-%m-%d %H:%M:%S') слой $label, запуск $suffix; $(cat "$T/launch_timing_$name" 2>/dev/null)"
+          head -n 20 "$f" | cut -c1-400
+          echo "# ... (середина вывода пропущена) ..."
+          tail -n 60 "$f" | cut -c1-400
+        } > "$keep_file"
+        chmod 600 "$keep_file" 2>/dev/null
+        echo "    копия для разбора сбоев запуска: $LAUNCH_KEEP_DIR (запускатель её не стирает)"
+        ;;
+    esac
+  else
+    echo "    drive_tail_${label}${suffix}.log не сохранён: в выводе найден код или токен ($n строк)"
+  fi
+}
+
+# Время запуска приложения по выводу flutter drive: от начала команды до «Xcode build done» и от него до «Connected to Flutter
+# application». Строка печатается после каждого запуска (удачного и нет): по ней подбирается охрана LAUNCH_GUARD_SEC.
+print_launch_timing() {
+  local t b c total
+  t="$(cat "$T/launch_timing_$1" 2>/dev/null)"
+  [ -n "$t" ] || return 0
+  b="$(printf '%s' "$t" | sed -n 's/.*build=\([0-9-]*\).*/\1/p')"
+  c="$(printf '%s' "$t" | sed -n 's/.*connected=\([0-9-]*\).*/\1/p')"
+  total="$(printf '%s' "$t" | sed -n 's/.*total=\([0-9]*\).*/\1/p')"
+  if [ "$b" != "-" ] && [ "$c" != "-" ]; then
+    echo "    INFO запуск приложения ($1, попытка $2): «Xcode build done» через ${b} с от начала, «Connected» через $((c - b)) с после сборки (охрана ${LAUNCH_GUARD_SEC} с)"
+  elif [ "$b" != "-" ]; then
+    echo "    INFO запуск приложения ($1, попытка $2): «Xcode build done» через ${b} с от начала, «Connected» не появилось (всего ${total} с)"
+  elif [ "$c" != "-" ]; then
+    echo "    INFO запуск приложения ($1, попытка $2): строки «Xcode build done» не было, «Connected» через ${c} с от начала"
+  else
+    echo "    INFO запуск приложения ($1, попытка $2): ни «Xcode build done», ни «Connected» в выводе не было (всего ${total} с)"
+  fi
+}
+
+# Процессы ЭТОГО запуска (по уникальному каталогу CTRL_DIR в командной строке), оставшиеся после прогона drive.
+drive_leftovers() { pgrep -f -- "CTRL_DIR=$CTRL" 2>/dev/null | wc -l | tr -d ' '; }
+# Завершает их (TERM, затем KILL) и возвращает 0, если не осталось ни одного. Чужие процессы flutter и xcodebuild не трогаются.
+cleanup_drive_processes() {
+  local i
+  for i in 1 2 3 4 5 6; do
+    [ "$(drive_leftovers)" = "0" ] && return 0
+    if [ "$i" -le 3 ]; then pkill -TERM -f -- "CTRL_DIR=$CTRL" 2>/dev/null; else pkill -KILL -f -- "CTRL_DIR=$CTRL" 2>/dev/null; fi
+    sleep 1
+  done
+  [ "$(drive_leftovers)" = "0" ]
+}
+
+save_failure_artifacts() {
+  local name="$1" rc="$2" n st label
+  label="$(layer_label "$name")"
+  mkdir -p "$SCREENS_DIR"
+  n="$(leaks_in "$CTRL/progress.log")"
+  if [ "$n" = "0" ]; then
+    { echo "# прогон $name, код возврата $rc, $(date '+%H:%M:%S')"; cat "$CTRL/progress.log"; } > "$SCREENS_DIR/last_progress_${label}.log"
+    echo "    журнал прогресса сохранён: $SCREENS_DIR/last_progress_${label}.log"
+  else
+    echo "    last_progress_${label}.log не сохранён: в журнале найден код или токен ($n строк)"
+  fi
+  if [ "$rc" = "124" ]; then
+    st="$(cat "$CTRL/screen_state" 2>/dev/null)"
+    # признак переписывается тестом раз в секунду: старше 5 с (тест завис или уже завершён) считается неизвестным
+    local mt now age
+    mt="$(stat -f %m "$CTRL/screen_state" 2>/dev/null)"; now="$(date +%s)"
+    age=$(( now - ${mt:-0} ))
+    if [ -n "$mt" ] && [ "$age" -gt 5 ]; then st="устарел (${age} с)"; fi
+    if [ "$st" = "clear" ]; then
+      xcrun simctl io "$SIM_ID" screenshot "$SCREENS_DIR/timeout_$name.png" >/dev/null 2>&1 \
+        && echo "    снимок симулятора при таймауте: $SCREENS_DIR/timeout_$name.png"
+    else
+      echo "    снимок при таймауте не сделан: на экране код или состояние экрана неизвестно (${st:-нет признака})"
+    fi
+  fi
+}
+
+run_drive() {
+  local name="$1" target="$2" mode="$3" codefile="$4" font="$5"
+  local attempt=0 rc reason
+  while :; do
+    : > "$CTRL/progress.log"; echo 0 > "$CTRL/clock_offset"; rm -f "$CTRL"/req.* "$CTRL"/res.*
+    rm -f "$CTRL/screen_state" "$T/drive_$name.log" "$T/launch_reason_$name" "$T/launch_timing_$name"
+    xcrun simctl ui "$SIM_ID" content_size "$font" >/dev/null 2>&1
+    # перед прогоном завершаем приложение и программы, которые мы запускали (Настройки, Safari)
+    local app
+    for app in "$BUNDLE_ID" com.apple.Preferences com.apple.mobilesafari; do
+      xcrun simctl terminate "$SIM_ID" "$app" >/dev/null 2>&1
+    done
+    sleep 1
+    xcrun simctl uninstall "$SIM_ID" "$BUNDLE_ID" >/dev/null 2>&1
+    : > "$T/golden_$name.txt"
+    agent_start
+    ( cd "$REPO/app" && env SCREENS_DIR="$SCREENS_DIR" GOLDEN_MODE="$GOLDEN_MODE_ARG" GOLDEN_DIR="$GOLDEN_RUN_DIR" \
+        GOLDEN_REPORT="$T/golden_$name.txt" \
+        python3 "$HERE/tools/run_timeout.py" "$TIMEOUT_SEC" "$T/drive_$name.log" \
+        --launch-guard "$LAUNCH_GUARD_SEC" --build-fallback "$LAUNCH_NOBUILD_SEC" --progress "$CTRL/progress.log" --reason-file "$T/launch_reason_$name" --timing-file "$T/launch_timing_$name" -- \
+        flutter drive --driver=test_driver/integration_test.dart --target="integration_test/$target" -d "$SIM_ID" \
+        --dart-define=CTRL_DIR="$CTRL" --dart-define=REFERENCE_FILE="$T/ref.json" --dart-define=SCALE_MODE="$mode" \
+        --dart-define=CODE_FILE="$codefile" )
+    rc=$?
+    agent_stop
+    print_launch_timing "$name" "$((attempt + 1))"
+    # Повтор только при сбое запуска (код 126) и только пока тест не стартовал: в журнале прогресса нет ни одной строки.
+    # Упавший тест не повторяется никогда.
+    [ "$rc" = "126" ] || break
+    reason="$(head -n 1 "$T/launch_reason_$name" 2>/dev/null)"
+    [ -s "$CTRL/progress.log" ] && break
+    save_drive_tail "$name" "_launch$((attempt + 1))"
+    if [ "$attempt" -ge "$MAX_LAUNCH_RETRIES" ]; then
+      echo "    приложение не запустилось и после $MAX_LAUNCH_RETRIES повторов (причина: ${reason:-не указана})"
+      break
+    fi
+    if ! cleanup_drive_processes; then
+      echo "    после сбоя запуска остались зависшие процессы этого запуска, повтор не делается"
+      break
+    fi
+    attempt=$((attempt + 1)); LAUNCH_TOTAL=$((LAUNCH_TOTAL + 1)); LAUNCH_LAYER=$((LAUNCH_LAYER + 1))
+    echo "    WARN повторный запуск из-за сбоя запуска приложения (причина: ${reason:-не указана}), повтор $attempt из $MAX_LAUNCH_RETRIES"
+    sleep 5
+  done
+  cleanup_drive_processes >/dev/null 2>&1
+  cp "$CTRL/progress.log" "$T/progress_$name.log" 2>/dev/null
+  # Пустой снимок (приложение не рисовало кадры) — отказ прогона, даже если тест сам не упал
+  local blank; blank="$(grep '^BLANK' "$T/golden_$name.txt" 2>/dev/null | head -n 1)"
+  if [ -n "$blank" ]; then
+    printf 'FAIL %s\n' "${blank#BLANK }" >> "$T/progress_$name.log"
+    [ "$rc" = "0" ] && rc=3
+  fi
+  if [ "$rc" != "0" ]; then save_failure_artifacts "$name" "$rc"; save_drive_tail "$name" ""; fi
+  return $rc
+}
+
+# Строки прогресса прогона (без секретов) и хвост вывода при падении, если в выводе нет кода и токена.
+show_progress() { [ -s "$T/progress_$1.log" ] && sed 's/^/        /' "$T/progress_$1.log" | cut -c1-2500; }
+show_failure() {
+  local n; n="$(leaks_in "$T/drive_$1.log")"
+  if [ "$n" = "0" ]; then
+    echo "        --- последние строки вывода (проверено: кода и токена в нём нет) ---"
+    tail -n 40 "$T/drive_$1.log" | cut -c1-400 | sed 's/^/        /'
+  else
+    echo "        в выводе найден код или токен ($n строк): вывод не печатаю"
+  fi
+}
+last_fail() { grep -E '^(FAIL)' "$T/progress_$1.log" 2>/dev/null | tail -n 1 | cut -c1-200; }
+drive_reason() {
+  # $1 имя прогона, $2 код возврата
+  case "$2" in
+    0) echo "" ;;
+    124) echo "превышено время ($LAYER_TIMEOUT_MIN мин), прогон остановлен" ;;
+    125) echo "не удалось запустить flutter drive" ;;
+    126) echo "приложение не запустилось (flutter drive не подключился; причина и повторы выше), тест не стартовал" ;;
+    *) local lf; lf="$(last_fail "$1")"; [ -n "$lf" ] && echo "$lf" || echo "тест упал (код $2), см. вывод" ;;
+  esac
+}
+
+# Отзывает активные токены демо-клиента, появившиеся после снимка; печатает их число.
+revoke_new_tokens() {
+  local id n=0
+  for id in $(new_token_ids); do
+    "$T/tokens" revoke "$id" >/dev/null 2>&1 && n=$((n + 1))
+  done
+  echo "$n"
+}
+
+cleanup() {
+  say "Очистка"
+  agent_stop 2>/dev/null
+  cd "$REPO/backend" 2>/dev/null || true     # tokens читает .env из текущего каталога
+  if [ "$BEFORE_TAKEN" != "1" ]; then
+    echo "    снимок токенов и кодов до запуска не сделан: ничего не отзываю"
+  elif [ -x "$T/tokens" ]; then
+    local id
+    for id in $(new_token_ids); do
+      "$T/tokens" revoke "$id" >/dev/null 2>&1 && echo "    отозван токен $id"
+    done
+    for id in $(new_code_ids); do
+      "$T/tokens" revoke-code "$id" >/dev/null 2>&1 && echo "    отозван неиспользованный код $id"
+    done
+  fi
+  local pid; pid="$(cat "$T/server.pid" 2>/dev/null)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then stop_server; echo "    сервер остановлен"; fi
+  if [ -n "$SIM_ID" ] && [ -n "$ORIG_CONTENT_SIZE" ]; then
+    xcrun simctl ui "$SIM_ID" content_size "$ORIG_CONTENT_SIZE" >/dev/null 2>&1 && echo "    размер шрифта симулятора возвращён: $ORIG_CONTENT_SIZE"
+  fi
+  [ -n "$SIM_ID" ] && xcrun simctl terminate "$SIM_ID" "$BUNDLE_ID" >/dev/null 2>&1
+  tcc_cleanup
+  rm -rf "$T"
+  echo "    временные файлы удалены; снимки (если делались): $SCREENS_DIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# ================================================================ 0. Проверки перед началом
+say "0. Проверки перед началом (слои: $LAYERS$( [ "$UPDATE_GOLDENS" = "1" ] && echo ', принятие эталонов' ))"
+cd "$REPO" || exit 1
+git log -1 --oneline
+if lsof -iTCP:8080 -sTCP:LISTEN >/dev/null 2>&1; then echo "    порт 8080 занят, остановите то, что его слушает"; exit 1; fi
+if ! docker compose --env-file backend/.env ps --services --status running 2>/dev/null | grep -qx db; then
+  echo "    контейнер базы не запущен (docker compose --env-file backend/.env ps)"; exit 1
+fi
+if ! grep -q 'func OtherText' backend/internal/insights/text.go; then
+  echo "    в коде нет OtherText: эталон был бы без оговорок в others"; exit 1
+fi
+if xcrun simctl list devices available | grep -qF "$SIM_PINNED"; then
+  SIM_ID="$SIM_PINNED"
+else
+  SIM_ID="$(xcrun simctl list devices available | grep -E "$SIM_NAME_RE" | head -n 1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -n 1)"
+  echo "    закреплённый симулятор не найден, беру первый iPhone 16 Pro из списка"
+fi
+[ -n "$SIM_ID" ] || { echo "    симулятор iPhone 16 Pro не найден (xcrun simctl list devices available)"; exit 1; }
+echo "    симулятор: $(xcrun simctl list devices available | grep -F "$SIM_ID" | sed 's/^ *//')"
+echo "    среда выполнения: $(xcrun simctl list devices available | awk -v id="$SIM_ID" '/^-- /{rt=$0} index($0,id){print rt; exit}')"
+
+# ================================================================ 1. Сборка
+say "1. Сборка сервера и команд"
+cd "$REPO/backend" || exit 1
+( go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/tokens" ./cmd/tokens ) || exit 1
+take_snapshot || { echo "    не удалось снять снимок токенов и кодов (tokens завершился с ошибкой), остановка"; exit 1; }
+active_now="$(printf '%s\n' "$BEFORE_TOKENS" | wc -w | tr -d ' ')"
+echo "    активных токенов у демо-клиента до запуска: $active_now (допустимо не больше $ACTIVE_BEFORE_MAX: лимит сервера 10)"
+if [ "$active_now" -gt "$ACTIVE_BEFORE_MAX" ]; then echo "    слишком много активных токенов, отзовите лишние (tokens list / tokens revoke) и запустите заново"; exit 1; fi
+
+# ================================================================ 2. Сервер и эталон
+say "2. Сервер на 127.0.0.1:8080 без LLM и эталон"
+start_server || { echo "    сервер не поднялся"; exit 1; }
+grep -qF 'LLM: режим «только шаблоны»' "$SERVER_LOG" && echo "    LLM выключен (режим «только шаблоны»)" || { echo "    LLM НЕ выключен, остановка"; exit 1; }
+grep -qF 'сервер слушает 127.0.0.1:8080 (только этот компьютер)' "$SERVER_LOG" && echo "    слушает только 127.0.0.1:8080" || { echo "    сервер слушает не 127.0.0.1:8080, остановка"; exit 1; }
+grep -qF 'доступен не только с этого компьютера' "$SERVER_LOG" && { echo "    сервер предупреждает о доступе извне, остановка"; exit 1; }
+fetch_reference_to "$T/ref.json" || { echo "    эталон не получен, остановка"; exit 1; }
+
+# ================================================================ 3. Симулятор
+say "3. Симулятор: перезагрузка"
+# Перезагрузка закрывает системные окна прошлых прогонов (например, вопрос о разрешении Face ID переживает закрытие приложения).
+# Это shutdown и boot, данные не стираются; erase только с --fresh-sim.
+echo "    перезагрузка симулятора (shutdown, boot); данные не стираются"
+xcrun simctl shutdown "$SIM_ID" 2>/dev/null
+for _ in $(seq 1 40); do
+  xcrun simctl list devices 2>/dev/null | grep -F "$SIM_ID" | grep -q 'Shutdown' && break
+  sleep 0.5
+done
+if [ "$FRESH_SIM" = "1" ]; then
+  echo "    --fresh-sim: стирание симулятора (erase), затем запуск с нуля"
+  xcrun simctl erase "$SIM_ID" || { echo "    erase не удался, остановка"; exit 1; }
+fi
+xcrun simctl boot "$SIM_ID" 2>/dev/null
+python3 "$HERE/tools/run_timeout.py" 180 "$T/bootstatus.log" -- xcrun simctl bootstatus "$SIM_ID" -b
+if [ $? -ne 0 ]; then echo "    симулятор не загрузился за 180 с (bootstatus), остановка"; exit 1; fi
+echo "    симулятор загружен"
+open -a Simulator >/dev/null 2>&1 || true   # на Xcode 27 приложения «Simulator» нет, окно симулятора не нужно
+sleep 3
+ORIG_CONTENT_SIZE="$(xcrun simctl ui "$SIM_ID" content_size 2>/dev/null)"
+try_enroll_faceid
+if [ "$FRESH_SIM" = "1" ]; then
+  echo "    после erase Face ID включался заново; значение notifyutil -g com.apple.BiometricKit.enrollmentChanged = $(xcrun simctl spawn "$SIM_ID" notifyutil -g com.apple.BiometricKit.enrollmentChanged 2>/dev/null | awk '{print $NF}') (это установленное нами значение; принял ли симулятор включение, покажет первый вход в тесте)"
+fi
+echo "    Face ID: попытка включить сделана. Если тест остановится словами «не включён Face ID», включите вручную:"
+echo "    Device Hub, меню Device/Controls → Face ID → Enrolled, и запустите скрипт заново."
+rm -rf "$SCREENS_DIR"; mkdir -p "$SCREENS_DIR"
+
+# ================================================================ Разрешение Face ID для приложения (нужно слою 3)
+FACEID_NOTE=""
+if [ "$WANT3" = "1" ]; then
+  say "Шаг: Face ID разрешён"
+  echo "    Разрешение Face ID выдаёт сам слой 3 командой хоста grant_faceid (правка TCC.db этого симулятора, резервная копия в каталоге запуска,"
+  echo "    в конце строка удаляется, если её не было до запуска). Результат (чтение строки обратно) и поведение (окно биометрии появилось,"
+  echo "    «match» его закрыл) видны в строках слоя 3 ниже."
+fi
+
+# ================================================================ Слой 1 (и зависимость слоя 4)
+if [ "$RUN1" = "1" ]; then
+  say "Слой 1: сквозной (прогон A: обычный шрифт, масштабы 1.0 и 2.0; прогон B: максимальный шрифт)"
+  issue_code_to "$T/code_a"   || { echo "    не выдан код"; exit 1; }
+  issue_code_to "$T/code_max" || { echo "    не выдан код"; exit 1; }
+  INS0="$(count_requests /v1/assistant/daily-insight)"; BAL0="$(count_requests /v1/reports/balance)"
+  run_drive e2e_a app_flow_test.dart a "$T/code_a" large; RC_A=$?
+  show_progress e2e_a
+  [ "$RC_A" = "0" ] && echo "    прогон A: прошёл" || { echo "    прогон A: УПАЛ ($(drive_reason e2e_a "$RC_A"))"; show_failure e2e_a; }
+  run_drive e2e_max app_flow_test.dart max "$T/code_max" "$MAX_FONT"; RC_B=$?
+  show_progress e2e_max
+  [ "$RC_B" = "0" ] && echo "    прогон B: прошёл" || { echo "    прогон B: УПАЛ ($(drive_reason e2e_max "$RC_B"))"; show_failure e2e_max; }
+  INS1="$(count_requests /v1/assistant/daily-insight)"; BAL1="$(count_requests /v1/reports/balance)"
+  d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0))
+  # «Выйти» должен был отозвать токены приложения: проверка сразу после слоя 1, до любого отзыва
+  LEFT1="$(revoke_new_tokens)"
+  if [ "$LEFT1" = "0" ]; then
+    echo "    после «Выйти» новых активных токенов нет (в tokens list они не активны)"
+  else
+    echo "    ВНИМАНИЕ: после слоя 1 остались активные токены: $LEFT1 (отозваны запускателем)"
+  fi
+  # Слой 1 успешен, только если оба прогона зелёные, токены отозваны и число запросов сошлось; от этого зависит принятие эталонов.
+  L1_PASS=0; L1_WHY=""
+  if [ "$RC_A" != "0" ] || [ "$RC_B" != "0" ]; then
+    L1_WHY="A: $(drive_reason e2e_a "$RC_A") | B: $(drive_reason e2e_max "$RC_B")"
+    echo "    запросов за прогоны: карточка $d_ins, баланс $d_bal (проверка «ровно ${LAYER1_EXPECTED} и ${LAYER1_EXPECTED}» не применима: прогон упал, не все шаги выполнены)"
+  elif [ "$LEFT1" != "0" ]; then
+    L1_WHY="после «Выйти» остались активные токены: $LEFT1 (токен не отозван)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+  elif [ "$d_ins" != "$LAYER1_EXPECTED" ] || [ "$d_bal" != "$LAYER1_EXPECTED" ]; then
+    L1_WHY="число запросов: карточка $d_ins, баланс $d_bal вместо $LAYER1_EXPECTED и $LAYER1_EXPECTED (обновление не сработало или лишние запросы)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+  else
+    L1_PASS=1
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+  fi
+  if [ "$WANT1" = "1" ]; then
+    if [ "$L1_PASS" = "1" ]; then
+      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED"
+    else
+      set_result 1 "УПАЛ" "$L1_WHY"
+    fi
+  fi
+fi
+
+# ================================================================ Слой 4: эталоны
+if [ "$WANT4" = "1" ]; then
+  say "Слой 4: эталоны снимков"
+  if [ "$RUN1" != "1" ]; then
+    set_result 4 "пропущен" "нет снимков слоя 1"
+  elif [ "$UPDATE_GOLDENS" = "1" ] && [ "${L1_PASS:-0}" != "1" ]; then
+    set_result 4 "УПАЛ" "эталоны НЕ приняты: слой 1 упал или не запускался (${L1_WHY:-слой 1 не выполнен}); снимки берутся только из успешного прогона, integration_test/goldens не изменён"
+  elif [ "$RC_A" != "0" ] && [ "$RC_B" != "0" ]; then
+    set_result 4 "пропущен" "слой 1 упал, снимков для сравнения нет"
+  else
+    cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | sed 's/^/        /'
+    n_ok="$(cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | grep -c '^OK ')"
+    n_new="$(cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | grep -c '^NEW ')"
+    n_blank="$(cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | grep -c '^BLANK ')"
+    n_diff="$(cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | grep -c '^DIFF ')"
+    n_upd="$(cat "$T/golden_e2e_a.txt" "$T/golden_e2e_max.txt" 2>/dev/null | grep -c '^UPDATED ')"
+    if [ "$n_blank" != "0" ]; then
+      set_result 4 "УПАЛ" "пустых снимков: $n_blank (белая заливка вместо экрана, приложение не рисовало кадры); эталоны не сравнивались и не записывались"
+    elif [ "$UPDATE_GOLDENS" = "1" ]; then
+      if [ "$n_upd" = "3" ] && cp "$GOLDEN_RUN_DIR"/*.png "$HERE/goldens/" 2>/dev/null; then
+        set_result 4 "прошёл" "эталоны обновлены: $n_upd (integration_test/goldens), проверьте их глазами до коммита"
+      else
+        set_result 4 "УПАЛ" "эталоны НЕ приняты: записано снимков $n_upd вместо 3 (или не удалось скопировать); integration_test/goldens не изменён"
+      fi
+    elif [ "$n_diff" != "0" ]; then
+      set_result 4 "УПАЛ" "расхождений с эталоном: $n_diff (сравнение в $SCREENS_DIR/_golden_diff: expected, actual, diff)"
+    elif [ "$n_new" != "0" ]; then
+      set_result 4 "пропущен" "эталонов ещё нет ($n_new): посмотрите снимки в $SCREENS_DIR и примите командой --update-goldens"
+    elif [ "$n_ok" = "0" ]; then
+      set_result 4 "пропущен" "стабильные снимки не были сделаны"
+    else
+      set_result 4 "прошёл" "совпало с эталонами: $n_ok снимков"
+    fi
+  fi
+fi
+
+# ================================================================ Слои 2, 3, 5: прогон по файлу теста
+run_simple_layer() {
+  # $1 номер слоя, $2 название, $3 имя прогона, $4 файл теста
+  say "Слой $1: $2"
+  # Защита от каскада: токены, оставленные прошлым слоем, отзываются; сервер перезапускается (заодно сбрасываются лимиты в памяти)
+  cd "$REPO/backend" || true
+  local left; left="$(revoke_new_tokens)"
+  [ "$left" = "0" ] || echo "    предыдущий слой оставил активных токенов: $left (отозваны перед этим слоем)"
+  stop_server
+  if ! start_server; then
+    set_result "$1" "УПАЛ" "сервер не поднялся перед слоем (предыдущий слой мог оставить его остановленным)"
+    echo "    сервер не поднялся, слой не запускается"
+    return
+  fi
+  run_drive "$3" "$4" a "-" large; local rc=$?
+  show_progress "$3"
+  if [ "$rc" = "0" ]; then
+    local skips; skips="$(grep -c '^SKIP' "$T/progress_$3.log" 2>/dev/null)"
+    set_result "$1" "прошёл" "все шаги прошли$( [ "${skips:-0}" != "0" ] && echo ", не автоматизировано: $skips (строки SKIP выше)" )"
+  else
+    local why; why="$(drive_reason "$3" "$rc")"
+    if [ "$1" = "3" ] && grep -q '^FAIL Face ID разрешён' "$T/progress_$3.log" 2>/dev/null; then
+      FACEID_NOTE="разрешение Face ID не выдано: см. строки INFO grant_faceid выше"
+      echo "    ВНИМАНИЕ: Face ID не разрешён автоматически ($FACEID_NOTE). Системный вопрос «Хотите разрешить приложению использовать Face ID?»"
+      echo "    тест не нажимает; шаги слоя 3 с Face ID остановятся на нём."
+      why="$why | учтите: $FACEID_NOTE"
+    fi
+    set_result "$1" "УПАЛ" "$why"
+    show_failure "$3"
+  fi
+}
+[ "$WANT2" = "1" ] && run_simple_layer 2 "ошибки против живого бэкенда" errors errors_test.dart
+[ "$WANT3" = "1" ] && run_simple_layer 3 "нативный слой (фон, Face ID, перезапуск)" native native_test.dart
+[ "$WANT5" = "1" ] && run_simple_layer 5 "доступность (области нажатия, подписи, контраст)" a11y a11y_test.dart
+
+# ================================================================ Проверки после прогонов
+say "Проверки после прогонов"
+cd "$REPO/backend" || true
+OK=1
+left="$(new_token_ids | tr '\n' ' ')"
+if [ -z "${left// /}" ]; then
+  echo "    после последнего слоя новых активных токенов у демо-клиента нет"
+else
+  echo "    ВНИМАНИЕ: остались новые активные токены: $left (после очистки будут отозваны)"; OK=0
+fi
+echo "    запросов карточки за весь запуск: $(count_requests /v1/assistant/daily-insight), баланса: $(count_requests /v1/reports/balance) (лимит сервера 30 в час на клиента; сброс лимита перезапуском сервера — часть слоя 2)"
+for f in "$SERVER_LOG" "$T"/drive_*.log; do
+  [ -e "$f" ] || continue
+  echo "    $(basename "$f"): коды и токены запуска = $(leaks_in "$f"), строк с токеноподобным значением (43 знака) = $(grep -cE '[A-Za-z0-9_-]{43}' "$f"), упоминаний Authorization/Bearer = $(grep -ci 'bearer\|authorization' "$f")   (ожидается 0, 0, 0)"
+  [ "$(leaks_in "$f")" = "0" ] || OK=0
+done
+echo "    снимков экрана: $(ls "$SCREENS_DIR" 2>/dev/null | grep -c '\.png$') в $SCREENS_DIR"
+
+# ================================================================ Итог
+say "Итог по слоям"
+FAILED=0
+for n in 1 2 3 4 5; do
+  eval "st=\$ST$n; rs=\$RS$n"
+  printf '    слой %s — %s%s\n' "$n" "$st" "${rs:+: $rs}"
+  [ "$st" = "УПАЛ" ] && FAILED=1
+done
+# Замечания к приложению (не чинятся, для обсуждения): по строкам INFO из тестов
+if cat "$T"/progress_*.log 2>/dev/null | grep -q 'INFO поле кода.*НЕ помещается'; then
+  echo "    Замечания к приложению (не дефекты теста, не чинятся):"
+  cat "$T"/progress_*.log 2>/dev/null | grep 'INFO поле кода' | sed 's/^/        /'
+  echo "        при масштабе текста 2.0 и выше набранный код не помещается в поле (поле прокручивается внутри, код не виден целиком),"
+  echo "        подсказка «XXXX-XXXX-XXXX» обрезается; предложение для обсуждения: ограничить масштаб текста в поле кода"
+fi
+echo "    повторов запуска приложения за весь запуск: $LAUNCH_TOTAL   (повтор делается только при сбое запуска до старта теста; упавший тест не повторяется)"
+echo "    повторов ввода: $(cat "$T"/progress_*.log 2>/dev/null | grep -c '^WARN ввод кода')   (больше одного повтора в E2 или E3 — возможный дефект приложения: поле не принимает ввод, пока идёт запрос)"
+echo "    проверки после прогонов (токены, утечки): $([ "$OK" = "1" ] && echo в порядке || echo "ЕСТЬ ЗАМЕЧАНИЯ")"
+echo "    Дальше сработает очистка: отзыв своих токенов и кодов, остановка сервера, возврат шрифта, удаление временных файлов."
+if [ "$FAILED" = "0" ] && [ "$OK" = "1" ]; then exit 0; else exit 1; fi

@@ -218,6 +218,317 @@ void main() {
       });
     }
 
+    // Сквозной тест на симуляторе читает код активации из файла: его вывод и сообщения проверок не должны содержать
+    // ни код, ни токен. Печать запрещена целиком, секрет в reason и в поиске по тексту тоже.
+    group('сквозной тест (integration_test, test_driver)', () {
+      final e2e = [
+        for (final dir in ['integration_test', 'test_driver'])
+          if (Directory(dir).existsSync())
+            ...Directory(dir)
+                .listSync(recursive: true)
+                .whereType<File>()
+                .where((f) => f.path.endsWith('.dart')),
+      ];
+
+      test('найдены исходники', () {
+        expect(e2e.any((f) => f.path.endsWith('app_flow_test.dart')), isTrue);
+      });
+
+      final forbiddenE2e = <String, RegExp>{
+        'print(': RegExp(r'(?<![A-Za-z0-9_])print\s*\('),
+        'debugPrint(': RegExp(r'debugPrint\s*\('),
+        'dart:developer': RegExp(r'dart:developer'),
+        // Код или токен в тексте проверки попал бы в лог flutter drive.
+        'код или токен в reason': RegExp(
+          r'reason:[^;]*\$\{?(code|token|plain|typed)\b',
+        ),
+        'код или токен в сообщении fail': RegExp(
+          r'fail\([^;]*\$\{?(code|token|plain|typed)\b',
+        ),
+        // Права на Face ID выдаёт запускатель командой без аргументов; в тестах нет ни SQL, ни путей к базе разрешений.
+        'SQL или база разрешений в тесте': RegExp(
+          r'INSERT\s+INTO|DELETE\s+FROM|sqlite|kTCCService|Library/TCC',
+          caseSensitive: false,
+        ),
+        'поиск кода по тексту': RegExp(
+          r'find\.(text|textContaining)\(\s*(code|token)\b',
+        ),
+      };
+      // bash 3.2 (системный macOS) съедает первый байт не-ASCII символа, стоящего сразу после $имени: «$back» превращается в мусор.
+      // В run_all.sh за именем переменной не-ASCII знак идти не должен (нужно ${имя}).
+      test(
+        'в run_all.sh нет \$имя вплотную к не-ASCII знаку (ловушка bash 3.2)',
+        () {
+          final text = File('integration_test/run_all.sh').readAsStringSync();
+          final bad = RegExp(r'\$[A-Za-z_][A-Za-z_0-9]*[^\x00-\x7F]')
+              .allMatches(text)
+              .map((m) => m.group(0))
+              .toList();
+          expect(bad, isEmpty, reason: 'используйте \${имя}');
+        },
+      );
+
+      // Эталон `01_code_empty_*` сравнивается по пикселям, поэтому перед снимком поле кода не должно быть в фокусе
+      // (мигающий курсор делает сравнение нестабильным): сразу перед снимком стоит unfocusCodeField.
+      test('снимку 01_code_empty_ предшествует снятие фокуса с поля кода', () {
+        final flow = e2e.firstWhere(
+          (f) => f.path.endsWith('app_flow_test.dart'),
+        );
+        final text = code(flow);
+        final shots = RegExp(r"shot\('01_code_empty_")
+            .allMatches(text)
+            .toList();
+        expect(
+          shots,
+          hasLength(1),
+          reason: 'снимок эталона один, в цикле по масштабам',
+        );
+        final before = text.substring(0, shots.single.start);
+        final lastCall = before.lastIndexOf('await unfocusCodeField(');
+        expect(
+          lastCall,
+          greaterThanOrEqualTo(0),
+          reason: 'нет вызова unfocusCodeField',
+        );
+        expect(
+          before.substring(lastCall).split('\n').length,
+          lessThanOrEqualTo(2),
+          reason:
+              'unfocusCodeField должен стоять непосредственно перед снимком',
+        );
+        final helper = RegExp(
+          r'Future<void> unfocusCodeField\([^)]*\) async \{(.*?)\n          \}',
+          dotAll: true,
+        ).firstMatch(text);
+        expect(helper, isNotNull, reason: 'нет определения unfocusCodeField');
+        expect(helper!.group(1), contains('unfocus()'));
+        expect(helper.group(1), contains('hasFocus'));
+        expect(helper.group(1), contains('isFalse'));
+      });
+
+      // Ввод в поле кода идёт только через E2e.typeCode: он сначала нажимает на поле, вводит, проверяет длину и повторяет с WARN.
+      // Голый tester.enterText после снятия фокуса (перед снимком 01_code_empty_*) на симуляторе текст не вводил: поле
+      // оставалось пустым, а проверка формата в шаге 2 падала.
+      test('tester.enterText только внутри E2e.typeCode', () {
+        final bare = RegExp(r'tester\.enterText\(');
+        for (final f in e2e) {
+          final n = bare.allMatches(code(f)).length;
+          if (f.path.endsWith('e2e_support.dart')) {
+            expect(n, 1, reason: 'в поддержке один вызов, внутри typeCode');
+          } else {
+            expect(
+              n,
+              0,
+              reason: '${f.path}: ввод в поле только через typeCode',
+            );
+          }
+        }
+        final support = code(
+          e2e.firstWhere((f) => f.path.endsWith('e2e_support.dart')),
+        );
+        final typeCode = RegExp(
+          r'Future<void> typeCode\(.*?\n  \}',
+          dotAll: true,
+        ).firstMatch(support);
+        expect(typeCode, isNotNull);
+        final body = typeCode!.group(0)!;
+        expect(body, contains('tester.enterText('));
+        final tap = body.indexOf('tester.tap(field)');
+        expect(
+          tap,
+          greaterThanOrEqualTo(0),
+          reason: 'в typeCode нет нажатия на поле',
+        );
+        expect(
+          tap,
+          lessThan(body.indexOf('tester.enterText(')),
+          reason: 'нажатие на поле раньше ввода',
+        );
+        expect(body, contains('попытка'));
+        expect(body, contains('fieldLength() == expectedLength'));
+      });
+
+      // Все ожидания ограничены реальным временем: кадры ждутся только через E2e.pump / E2e.settle (они ставят отметку жизни
+      // для сторожа), весь сценарий идёт под E2e.guarded, а запуск начинается с проверки resumed. Прямой tester.pump мог бы
+      // повиснуть, если приложение не рисует кадры (висит системное окно), и сторож этого бы не заметил.
+      test('ожидания идут через обёртки со сторожем реального времени', () {
+        final direct = RegExp(r'tester\.(pump|pumpAndSettle)\(');
+        for (final f in e2e) {
+          final text = code(f);
+          if (f.path.endsWith('e2e_support.dart')) {
+            expect(
+              direct.allMatches(text).length,
+              2,
+              reason: 'в поддержке tester.pump и tester.pumpAndSettle только в E2e.pump и E2e.settle',
+            );
+          } else {
+            expect(
+              direct.hasMatch(text),
+              isFalse,
+              reason: '${f.path}: прямой tester.pump или tester.pumpAndSettle',
+            );
+          }
+          if (f.path.endsWith('_test.dart') &&
+              f.path.contains('integration_test/')) {
+            // Слой начинается с e2eLayer: он создаёт E2e, ставит сторожа и проверяет resumed; прямой guarded обошёл бы это.
+            expect(
+              text.contains('e2eLayer('),
+              isTrue,
+              reason: '${f.path}: слой не начинается с e2eLayer',
+            );
+            expect(
+              text.contains('.guarded(') || RegExp(r'\bE2e\(').hasMatch(text),
+              isFalse,
+              reason: '${f.path}: прямой E2e(...) или guarded в обход e2eLayer',
+            );
+            // Повторный запуск приложения в процессе без разбора дерева оставляет на экране прежнюю сессию (корень того же
+            // типа сохраняет состояние): `startApp(` разрешён только в лямбде-запуске (`=>`), сам запуск делают
+            // startKnown и restartApp.
+            for (final line in text.split('\n')) {
+              if (RegExp(r'(?<![A-Za-z])startApp\(').hasMatch(line) &&
+                  !line.contains('=>')) {
+                fail(
+                  '${f.path}: прямой запуск startApp( без restartApp: $line',
+                );
+              }
+            }
+          }
+          if (f.path.endsWith('e2e_support.dart')) {
+            final layerStart = text.indexOf('Future<void> e2eLayer(');
+            final layer = text.substring(
+              layerStart,
+              text.indexOf('class E2e {', layerStart),
+            );
+            expect(
+              layer.contains('.guarded(') && layer.contains('.requireResumed('),
+              isTrue,
+              reason: 'e2eLayer должен вызывать guarded и requireResumed',
+            );
+            expect(
+              RegExp(r'launch\(\)').allMatches(text).length,
+              1,
+              reason: 'запуск приложения (launch()) только в restartApp',
+            );
+            final restartStart = text.indexOf('Future<void> restartApp(');
+            final restart = text.substring(
+              restartStart,
+              text.indexOf('Future<void> startKnown(', restartStart),
+            );
+            final shrink = restart.indexOf('SizedBox.shrink()');
+            expect(
+              shrink >= 0 && shrink < restart.indexOf('launch()'),
+              isTrue,
+              reason: 'restartApp сначала разбирает дерево, потом запускает',
+            );
+          }
+        }
+      });
+
+      // Снимок экрана симулятора через хост берётся только в E2e.hostScreenshot, и там до обращения к хосту стоит проверка
+      // «код на экране» (secretVisible): иначе снимок мог бы захватить настоящий код.
+      test(
+        'снимок хоста только через hostScreenshot с проверкой кода на экране',
+        () {
+          final direct = RegExp(r"host\.call\(\s*'screenshot");
+          final outside = [
+            for (final f in e2e)
+              if (!f.path.endsWith('e2e_support.dart') &&
+                  direct.hasMatch(code(f)))
+                f.path,
+          ];
+          expect(
+            outside,
+            isEmpty,
+            reason: 'прямой вызов команды screenshot вне E2e.hostScreenshot',
+          );
+          final support = code(
+            e2e.firstWhere((f) => f.path.endsWith('e2e_support.dart')),
+          );
+          expect(
+            direct.allMatches(support).length,
+            1,
+            reason: 'команда screenshot должна вызываться ровно в одном месте',
+          );
+          final start = support.indexOf('Future<bool> hostScreenshot(');
+          expect(start, greaterThan(-1), reason: 'нет E2e.hostScreenshot');
+          final body = support.substring(
+            start,
+            support.indexOf('\n  }\n', start),
+          );
+          final guard = body.indexOf('if (secretVisible())');
+          final call = body.indexOf("host.call('screenshot");
+          expect(
+            guard,
+            greaterThan(-1),
+            reason: 'в hostScreenshot нет проверки secretVisible()',
+          );
+          expect(
+            body.substring(guard, call).contains('return false'),
+            isTrue,
+            reason: 'при коде на экране снимок должен пропускаться',
+          );
+          expect(
+            guard < call,
+            isTrue,
+            reason: 'проверка должна стоять до обращения к хосту',
+          );
+        },
+      );
+
+      // «Face ID совпал» шлётся только из E2e.unlockWithFaceId: там повтор до трёх раз, пока окно живо, и диагностика зависшего окна.
+      test('Face ID совпал только через unlockWithFaceId', () {
+        final direct = RegExp(r"host\.call\(\s*'faceid_match'");
+        final outside = [
+          for (final f in e2e)
+            if (!f.path.endsWith('e2e_support.dart') &&
+                direct.hasMatch(code(f)))
+              f.path,
+        ];
+        expect(
+          outside,
+          isEmpty,
+          reason: 'прямой вызов faceid_match вне E2e.unlockWithFaceId',
+        );
+        final support = code(
+          e2e.firstWhere((f) => f.path.endsWith('e2e_support.dart')),
+        );
+        expect(
+          direct.allMatches(support).length,
+          1,
+          reason: 'faceid_match должен вызываться ровно в одном месте',
+        );
+      });
+
+      // Каждый снимок Flutter проходит проверку «снимок пустой» (assertNotBlank): без неё белая заливка прошла бы как снимок.
+      test('каждый снимок Flutter проверяется на пустоту', () {
+        for (final f in e2e) {
+          final text = code(f);
+          final takes = RegExp(r'binding\.takeScreenshot\(')
+              .allMatches(text)
+              .length;
+          if (takes == 0) continue;
+          final checks = RegExp(r'await assertNotBlank\(')
+              .allMatches(text)
+              .length;
+          expect(
+            checks,
+            greaterThanOrEqualTo(takes),
+            reason: '${f.path}: снимков $takes, проверок на пустоту $checks',
+          );
+        }
+      });
+
+      for (final entry in forbiddenE2e.entries) {
+        test('в сквозном тесте нет ${entry.key}', () {
+          final hits = [
+            for (final f in e2e)
+              if (entry.value.hasMatch(code(f))) f.path,
+          ];
+          expect(hits, isEmpty);
+        });
+      }
+    });
+
     test('в api_client.dart перенаправления выключены явно', () {
       final source = code(
         files.firstWhere((f) => f.path.endsWith('api_client.dart')),
