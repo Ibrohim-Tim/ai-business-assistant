@@ -88,7 +88,7 @@ TIMEOUT_SEC=$((LAYER_TIMEOUT_MIN * 60))
 # Сбой запуска приложения (flutter drive не подключился): тест ещё не стартовал, запуск можно повторить, но не больше стольки раз.
 # LAUNCH_GUARD_SEC отсчитывается от строки «Xcode build done» (сборка в него не входит, её ограничивает общий лимит слоя);
 # если такой строки в выводе нет, ждут LAUNCH_NOBUILD_SEC от начала запуска.
-LAUNCH_GUARD_SEC=240
+LAUNCH_GUARD_SEC=120
 LAUNCH_NOBUILD_SEC=600
 MAX_LAUNCH_RETRIES=2
 LAUNCH_TOTAL=0; LAUNCH_LAYER=0
