@@ -12,8 +12,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../features/auth/ui/code_screen_test.dart' show pumpScreen;
+import '../features/deadlines/ui/deadlines_screen_test.dart' show pumpDeadlines;
+import '../features/more/ui/more_screen_test.dart' show pumpMore;
 import '../features/overview/ui/overview_screen_test.dart' as overview;
 import '../support/auth_fixture.dart';
+import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 
@@ -199,9 +202,60 @@ void main() {
         });
       }
 
-      testWidgets('«Обзор»: «Повторить» секций и «Выйти», $where', (
+      testWidgets('«Сроки»: «Повторить» при ошибке, $where', (tester) async {
+        await pumpDeadlines(
+          tester,
+          DeadlinesFixture()..throws(const ApiNetworkError()),
+          size: Size(width, 12000),
+          textScale: scale,
+        );
+        await check(tester, 'сроки', ['Повторить']);
+      });
+
+      testWidgets('«Ещё»: строка «Выйти» устроена как подпись кнопки, $where', (
         tester,
       ) async {
+        await pumpMore(tester, size: Size(width, 12000), textScale: scale);
+        // это строка списка, а не ButtonStyleButton, но подпись у неё та же: одна строка, уменьшается по ширине
+        expect(buttons(), isEmpty);
+        final row = find.byKey(const Key('logout'));
+        final label = find.descendant(
+          of: row,
+          matching: find.byType(ButtonLabel),
+        );
+        expect(label, findsOneWidget);
+        final fitted = find.descendant(
+          of: label,
+          matching: find.byType(FittedBox),
+        );
+        expect(tester.widget<FittedBox>(fitted).fit, BoxFit.scaleDown);
+        expect(
+          tester.widget<FittedBox>(fitted).alignment,
+          Alignment.centerLeft,
+        );
+        final paragraph =
+            find
+                    .descendant(of: fitted, matching: find.byType(RichText))
+                    .evaluate()
+                    .first
+                    .renderObject!
+                as RenderParagraph;
+        expect(
+          paragraph.getMinIntrinsicHeight(double.infinity),
+          closeTo(paragraph.size.height, 0.5),
+        );
+        final rowRect = tester.getRect(row);
+        final box = MatrixUtils.transformRect(
+          paragraph.getTransformTo(null),
+          Offset.zero & paragraph.size,
+        );
+        expect(box.left, greaterThanOrEqualTo(rowRect.left - 0.5));
+        expect(box.right, lessThanOrEqualTo(rowRect.right + 0.5));
+        expect(rowRect.height, greaterThanOrEqualTo(52));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('«Обзор»: «Повторить» секций, $where', (tester) async {
         await overview.pumpScreen(
           tester,
           OverviewFixture()
@@ -210,7 +264,7 @@ void main() {
           size: Size(width, 12000),
           textScale: scale,
         );
-        await check(tester, 'обзор', ['Повторить', 'Повторить', 'Выйти']);
+        await check(tester, 'обзор', ['Повторить', 'Повторить']);
       });
     }
 

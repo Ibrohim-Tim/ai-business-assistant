@@ -52,7 +52,7 @@ class OverviewCubit extends Cubit<OverviewState> {
     } on Object catch (e) {
       _emit(
         state.copyWith(
-          insight: state.insight.failed(_classify(e, hasQuota: true)),
+          insight: state.insight.failed(classifyFailure(e, hasQuota: true)),
         ),
       );
     }
@@ -67,25 +67,11 @@ class OverviewCubit extends Cubit<OverviewState> {
     } on Object catch (e) {
       _emit(
         state.copyWith(
-          balance: state.balance.failed(_classify(e, hasQuota: false)),
+          balance: state.balance.failed(classifyFailure(e, hasQuota: false)),
         ),
       );
     }
   }
-
-  /// Тип ошибки без текстов ответа. [hasQuota]: `429` значим только для секции с квотой.
-  static SectionFailure _classify(Object error, {required bool hasQuota}) =>
-      switch (error) {
-        ApiNetworkError() => SectionFailure.network,
-        ApiTimeout() => SectionFailure.timeout,
-        ApiRateLimited() when hasQuota => SectionFailure.rateLimited,
-        ApiRateLimited() ||
-        ApiServerError() ||
-        ApiRejected() ||
-        ApiRedirect() => SectionFailure.server,
-        ApiBadResponse() => SectionFailure.badResponse,
-        _ => SectionFailure.unexpected,
-      };
 
   /// Не выпускает состояние после [close] и повтор текущего (первый `emit` Cubit пропускает даже равное
   /// состояние, а лишняя перерисовка экрану ни к чему).

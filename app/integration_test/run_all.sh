@@ -5,7 +5,8 @@
 # только `docker compose --env-file backend/.env ps`).
 #
 # Слои (номер или имя):
-#   1 e2e     сквозной: вход, «Обзор», «Также отмечено», pull-to-refresh, выход, повторный код; прогон A (обычный шрифт,
+#   1 e2e     сквозной: вход, «Обзор», «Также отмечено», оболочка и «Сроки» против эталона с API, «Ещё», pull-to-refresh, выход
+#             через «Ещё», повторный код; прогон A (обычный шрифт,
 #             масштабы 1.0 и 2.0) и прогон B (настоящий максимум шрифта симулятора)
 #   2 errors  ошибки против живого бэкенда: неверный и короткий ввод, сервер остановлен (при вводе кода и при обновлении),
 #             «Сессия закончилась» после отзыва токена, повторный вход, лимиты 429 (карточка и активация)
@@ -13,7 +14,8 @@
 #             не совпал (notifyutil), перезапуск с Face ID, «Нет связи» при запуске
 #   4 golden  сравнение снимков экрана кода на трёх масштабах (экраны с данными в эталоны не входят) с эталонами в
 #             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
-#   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока (средствами Flutter, не XCUITest)
+#   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано»), «Сроки» и «Ещё»
+#             (средствами Flutter, не XCUITest)
 #
 # Использование:
 #   bash run_all.sh                      все слои
@@ -51,6 +53,7 @@ BASE="http://127.0.0.1:8080"
 SCREENS_DIR="$HOME/Desktop/app_screens"
 MAX_FONT="accessibility-extra-extra-extra-large"   # наибольший размер Dynamic Type на iOS (AX5)
 LAYER1_EXPECTED=4        # слой 1: запросов карточки и баланса за оба прогона: два входа + два pull-to-refresh
+LAYER1_DEADLINES=2       # слой 1: запросов «Сроков» за оба прогона: по одному на вход (вкладка грузится при первом открытии; возврат на вкладку не грузит заново)
 ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
 
 LAYERS="1,2,3,4,5"
@@ -212,30 +215,34 @@ exchange_to_header() {
   tok=""
 }
 
-# Эталон: карточка, баланс и профиль прямо с API (свой токен, сразу отзывается через logout) в файл $1.
+# Эталон: карточка, баланс, сроки и профиль прямо с API (свой токен, сразу отзывается через logout) в файл $1.
 fetch_reference_to() {
   issue_code_to "$T/code_ref" || { echo "    не выдан код для эталона"; return 1; }
   exchange_to_header "$T/code_ref" "$T/hdr" || { echo "    обмен эталонного кода на токен не удался"; return 1; }
   rm -f "$T/code_ref"
-  local c1 c2 c3 c4
+  local c1 c2 c3 c4 c5
   c1="$(curl -s -m 15 -o "$T/insight.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/assistant/daily-insight")"
   c2="$(curl -s -m 15 -o "$T/balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   c3="$(curl -s -m 15 -o "$T/me.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
+  c5="$(curl -s -m 15 -o "$T/deadlines.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/deadlines")"
   c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
   rm -f "$T/hdr"
-  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, выход $c4"
-  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] || { echo "    эталон не получен (ожидалось 200, 200, 200)"; return 1; }
+  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, выход $c4"
+  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] || { echo "    эталон не получен (ожидалось 200, 200, 200, 200)"; return 1; }
   case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
-  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$1" <<'PY' || return 1
+  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" <<'PY' || return 1
 import json, sys
 try:
-    insight, balance, me = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:4])
+    insight, balance, me, deadlines = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:5])
     assert insight["status"] and isinstance(insight["others"], list) and isinstance(insight["notes"], list)
     assert isinstance(balance["balance_kopecks"], int)
     assert me["name"]
-    json.dump({"insight": insight, "balance": balance, "me": me}, open(sys.argv[4], "w", encoding="utf-8"), ensure_ascii=False)
+    assert isinstance(deadlines["items"], list) and deadlines["as_of"]
+    for it in deadlines["items"]:
+        assert it["title"] and it["due_date"] and "amount_kopecks" in it and isinstance(it["days_until_due"], int)
+    json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
-    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name)")
+    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, deadlines.items)")
     sys.exit(1)
 PY
   chmod 600 "$1"
@@ -243,7 +250,7 @@ PY
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 i = d["insight"]
-print("    эталон: status=%s source=%s as_of=%s, остальных флагов %d, оговорок %d; клиент «%s»" % (i["status"], i["source"], i["as_of"], len(i["others"]), len(i["notes"]), d["me"]["name"]))
+print("    эталон: status=%s source=%s as_of=%s, остальных флагов %d, оговорок %d; сроков %d; клиент «%s»" % (i["status"], i["source"], i["as_of"], len(i["others"]), len(i["notes"]), len(d["deadlines"]["items"]), d["me"]["name"]))
 PY
 }
 
@@ -709,15 +716,15 @@ if [ "$RUN1" = "1" ]; then
   say "Слой 1: сквозной (прогон A: обычный шрифт, масштабы 1.0 и 2.0; прогон B: максимальный шрифт)"
   issue_code_to "$T/code_a"   || { echo "    не выдан код"; exit 1; }
   issue_code_to "$T/code_max" || { echo "    не выдан код"; exit 1; }
-  INS0="$(count_requests /v1/assistant/daily-insight)"; BAL0="$(count_requests /v1/reports/balance)"
+  INS0="$(count_requests /v1/assistant/daily-insight)"; BAL0="$(count_requests /v1/reports/balance)"; DL0="$(count_requests /v1/reports/deadlines)"
   run_drive e2e_a app_flow_test.dart a "$T/code_a" large; RC_A=$?
   show_progress e2e_a
   [ "$RC_A" = "0" ] && echo "    прогон A: прошёл" || { echo "    прогон A: УПАЛ ($(drive_reason e2e_a "$RC_A"))"; show_failure e2e_a; }
   run_drive e2e_max app_flow_test.dart max "$T/code_max" "$MAX_FONT"; RC_B=$?
   show_progress e2e_max
   [ "$RC_B" = "0" ] && echo "    прогон B: прошёл" || { echo "    прогон B: УПАЛ ($(drive_reason e2e_max "$RC_B"))"; show_failure e2e_max; }
-  INS1="$(count_requests /v1/assistant/daily-insight)"; BAL1="$(count_requests /v1/reports/balance)"
-  d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0))
+  INS1="$(count_requests /v1/assistant/daily-insight)"; BAL1="$(count_requests /v1/reports/balance)"; DL1="$(count_requests /v1/reports/deadlines)"
+  d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0)); d_dl=$((DL1 - DL0))
   # «Выйти» должен был отозвать токены приложения: проверка сразу после слоя 1, до любого отзыва
   LEFT1="$(revoke_new_tokens)"
   if [ "$LEFT1" = "0" ]; then
@@ -736,13 +743,16 @@ if [ "$RUN1" = "1" ]; then
   elif [ "$d_ins" != "$LAYER1_EXPECTED" ] || [ "$d_bal" != "$LAYER1_EXPECTED" ]; then
     L1_WHY="число запросов: карточка $d_ins, баланс $d_bal вместо $LAYER1_EXPECTED и $LAYER1_EXPECTED (обновление не сработало или лишние запросы)"
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+  elif [ "$d_dl" != "$LAYER1_DEADLINES" ]; then
+    L1_WHY="число запросов «Сроков»: $d_dl вместо $LAYER1_DEADLINES (вкладка грузится заново при возврате или не грузится)"
+    echo "    запросов «Сроков» за оба прогона: $d_dl (ожидается ровно $LAYER1_DEADLINES: по одному на вход)"
   else
     L1_PASS=1
-    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then
-      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED"
+      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES"
     else
       set_result 1 "УПАЛ" "$L1_WHY"
     fi

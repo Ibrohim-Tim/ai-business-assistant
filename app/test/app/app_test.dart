@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
+import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 
 Future<AuthCubit> pumpApp(
@@ -24,7 +25,11 @@ Future<AuthCubit> pumpApp(
   final cubit = f.cubit();
   addTearDown(cubit.close);
   await tester.pumpWidget(
-    AssistantApp(auth: cubit, overview: OverviewFixture().api),
+    AssistantApp(
+      auth: cubit,
+      overview: OverviewFixture().api,
+      deadlines: DeadlinesFixture().api,
+    ),
   );
   if (start) {
     await cubit.start();
@@ -36,7 +41,17 @@ Future<AuthCubit> pumpApp(
 final codeScreen = find.text('Введите код активации');
 final lockScreen = find.text('Приложение заблокировано');
 final retryButton = find.text('Повторить');
-final logoutButton = find.text('Выйти');
+
+/// Главный экран: заголовок «Обзор» (название клиента на «Обзоре» не показывается).
+final homeName = find.byKey(const Key('overview-title'));
+final navMore = find.byKey(const Key('nav-Ещё'));
+final logoutButton = find.byKey(const Key('logout'));
+
+/// Открывает вкладку «Ещё», где «Выйти».
+Future<void> openMore(WidgetTester tester) async {
+  await tester.tap(navMore);
+  await tester.pumpAndSettle();
+}
 
 Future<void> background(
   WidgetTester tester, {
@@ -87,10 +102,16 @@ void main() {
       expect(codeScreen, findsOneWidget);
     });
 
-    testWidgets('токен и Face ID — главный экран с именем клиента', (
+    testWidgets('токен и Face ID — «Обзор» без названия клиента, оно в «Ещё»', (
       tester,
     ) async {
       await pumpApp(tester, f);
+      expect(homeName, findsOneWidget);
+      expect(find.text('ООО Ромашка'), findsNothing);
+      expect(find.text('Розница'), findsNothing);
+      // «Выйти» и название клиента не на «Обзоре», а на вкладке «Ещё»
+      expect(logoutButton, findsNothing);
+      await openMore(tester);
       expect(find.text('ООО Ромашка'), findsOneWidget);
       expect(find.text('Розница'), findsOneWidget);
       expect(logoutButton, findsOneWidget);
@@ -106,7 +127,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(codeScreen, findsOneWidget);
-      expect(find.text('ООО Ромашка'), findsNothing);
+      expect(homeName, findsNothing);
     });
 
     testWidgets('переход на экран кода при входе возвращает на главный', (
@@ -114,18 +135,18 @@ void main() {
     ) async {
       await pumpApp(tester, f);
 
-      GoRouter.of(tester.element(logoutButton)).go('/code');
+      GoRouter.of(tester.element(homeName)).go('/code');
       await tester.pumpAndSettle();
 
-      expect(find.text('ООО Ромашка'), findsOneWidget);
+      expect(homeName, findsOneWidget);
       expect(codeScreen, findsNothing);
     });
 
     testWidgets('неизвестный путь заменяется допустимым', (tester) async {
       await pumpApp(tester, f);
-      GoRouter.of(tester.element(logoutButton)).go('/reports/secret');
+      GoRouter.of(tester.element(homeName)).go('/reports/secret');
       await tester.pumpAndSettle();
-      expect(find.text('ООО Ромашка'), findsOneWidget);
+      expect(homeName, findsOneWidget);
     });
   });
 
@@ -138,13 +159,13 @@ void main() {
 
         expect(lockScreen, findsOneWidget);
         expect(retryButton, findsOneWidget);
-        expect(find.text('ООО Ромашка'), findsNothing);
+        expect(homeName, findsNothing);
         expect(cubit.token, isNull);
 
         await tester.tap(retryButton);
         await tester.pumpAndSettle();
 
-        expect(find.text('ООО Ромашка'), findsOneWidget);
+        expect(homeName, findsOneWidget);
         expect(lockScreen, findsNothing);
         verify(() => f.biometrics.authenticate(reason: any(named: 'reason')))
             .called(2);
@@ -160,7 +181,11 @@ void main() {
       final cubit = f.cubit();
       addTearDown(cubit.close);
       await tester.pumpWidget(
-        AssistantApp(auth: cubit, overview: OverviewFixture().api),
+        AssistantApp(
+          auth: cubit,
+          overview: OverviewFixture().api,
+          deadlines: DeadlinesFixture().api,
+        ),
       );
       unawaited(cubit.start());
       await tester.pump();
@@ -190,18 +215,18 @@ void main() {
       'возврат из фона дольше 5 минут: блокировка, главный экран не виден',
       (tester) async {
         final cubit = await pumpApp(tester, f);
-        expect(find.text('ООО Ромашка'), findsOneWidget);
+        expect(homeName, findsOneWidget);
         f.faceIdReturns([UnlockResult.cancelled, UnlockResult.success]);
 
         await background(tester, f: f, away: const Duration(minutes: 6));
 
         expect(lockScreen, findsOneWidget);
-        expect(find.text('ООО Ромашка'), findsNothing);
+        expect(homeName, findsNothing);
         expect(cubit.token, isNull);
 
         await tester.tap(retryButton);
         await tester.pumpAndSettle();
-        expect(find.text('ООО Ромашка'), findsOneWidget);
+        expect(homeName, findsOneWidget);
       },
     );
 
@@ -210,7 +235,7 @@ void main() {
     ) async {
       await pumpApp(tester, f);
       await background(tester, f: f, away: const Duration(minutes: 4));
-      expect(find.text('ООО Ромашка'), findsOneWidget);
+      expect(homeName, findsOneWidget);
       expect(lockScreen, findsNothing);
     });
   });
@@ -230,7 +255,7 @@ void main() {
       await tester.tap(retryButton);
       await tester.pumpAndSettle();
 
-      expect(find.text('ООО Ромашка'), findsOneWidget);
+      expect(homeName, findsOneWidget);
     });
 
     testWidgets('сервер недоступен: свой текст', (tester) async {
@@ -259,6 +284,7 @@ void main() {
       (tester) async {
         await pumpApp(tester, f);
 
+        await openMore(tester);
         await tester.tap(logoutButton);
         await tester.pumpAndSettle();
 
@@ -276,6 +302,7 @@ void main() {
           .thenAnswer((_) async => throw const ApiNetworkError());
       await pumpApp(tester, f);
 
+      await openMore(tester);
       await tester.tap(logoutButton);
       await tester.pumpAndSettle();
 

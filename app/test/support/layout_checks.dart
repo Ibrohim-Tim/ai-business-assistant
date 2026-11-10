@@ -2,7 +2,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Строки шапки «Обзора», у которых предел в две строки задан намеренно.
+/// Название клиента и сфера на вкладке «Ещё»: предел в две строки задан намеренно.
 final Set<Key> headerClampedKeys = {
   const Key('company-name'),
   const Key('company-industry'),
@@ -22,7 +22,7 @@ void expectNothingClipped(
     final what = text.data ?? text.textSpan?.toPlainText() ?? '';
     final shortWhat = what.length > 40 ? '${what.substring(0, 40)}…' : what;
     if (headerClampedKeys.contains(text.key)) {
-      // Название клиента и сфера на «Обзоре»: не больше двух строк с многоточием (так задумано), полный текст остаётся в
+      // Название клиента и сфера на «Ещё»: не больше двух строк с многоточием (так задумано), полный текст остаётся в
       // дереве семантики; проверяется ровно этот предел, а не отсутствие предела.
       expect(text.maxLines, 2, reason: 'maxLines у «$shortWhat»');
       expect(

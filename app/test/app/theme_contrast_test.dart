@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:app/app/theme.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/insight_view.dart';
@@ -7,22 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/overview_fixture.dart';
+import '../support/wcag.dart';
 
 // Тема из палитры макета (docs/design/DESIGN.md): значения темы, контраст пар текст/фон (не ниже 4,5:1) и границ
 // элементов управления (не ниже 3:1). Спецификация (список пар и пороги) записана здесь отдельно от кода темы.
-
-double _channel(double c) =>
-    c <= 0.03928 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
-
-double _luminance(Color c) =>
-    0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b);
-
-/// Контраст по WCAG 2.x.
-double contrast(Color a, Color b) {
-  final la = _luminance(a), lb = _luminance(b);
-  final hi = math.max(la, lb), lo = math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 const _text = 4.5;
 const _border = 3.0;
@@ -73,9 +59,10 @@ void main() {
     pairs.forEach((name, pair) {
       test(name, () {
         expect(
-          contrast(pair.$1, pair.$2),
+          wcagContrast(pair.$1, pair.$2),
           greaterThanOrEqualTo(_text),
-          reason: '$name: ${contrast(pair.$1, pair.$2).toStringAsFixed(2)}:1',
+          reason:
+              '$name: ${wcagContrast(pair.$1, pair.$2).toStringAsFixed(2)}:1',
         );
       });
     });
@@ -110,7 +97,7 @@ void main() {
           buildAppTheme().scaffoldBackgroundColor,
         ),
       ]) {
-        expect(contrast(a, b), greaterThanOrEqualTo(_text), reason: name);
+        expect(wcagContrast(a, b), greaterThanOrEqualTo(_text), reason: name);
       }
     });
 
@@ -122,12 +109,12 @@ void main() {
           scheme,
         );
         expect(
-          contrast(look.foreground, look.background),
+          wcagContrast(look.foreground, look.background),
           greaterThanOrEqualTo(_text),
           reason: 'ярлык, $variant',
         );
         expect(
-          contrast(scheme.onSurface, look.background),
+          wcagContrast(scheme.onSurface, look.background),
           greaterThanOrEqualTo(_text),
           reason: 'главный текст, $variant',
         );
@@ -140,7 +127,7 @@ void main() {
     test('рамка поля ввода: к фону экрана и к белой заливке', () {
       for (final other in [AppColors.background, AppColors.card]) {
         expect(
-          contrast(AppColors.fieldBorder, other),
+          wcagContrast(AppColors.fieldBorder, other),
           greaterThanOrEqualTo(_border),
         );
       }
@@ -149,31 +136,34 @@ void main() {
     test('рамка поля в фокусе и при ошибке', () {
       for (final c in [AppColors.accent, AppColors.error]) {
         for (final other in [AppColors.background, AppColors.card]) {
-          expect(contrast(c, other), greaterThanOrEqualTo(_border));
+          expect(wcagContrast(c, other), greaterThanOrEqualTo(_border));
         }
       }
     });
 
     test('рамка неактивной кнопки и кнопки «Выйти»/«Повторить» с рамкой', () {
       expect(
-        contrast(AppColors.fieldBorder, AppColors.background),
+        wcagContrast(AppColors.fieldBorder, AppColors.background),
         greaterThanOrEqualTo(_border),
       );
       expect(
-        contrast(AppColors.fieldBorder, AppColors.card),
+        wcagContrast(AppColors.fieldBorder, AppColors.card),
         greaterThanOrEqualTo(_border),
       );
     });
 
     test('заливка неактивной кнопки без рамки не отличалась бы от фона: рамка нужна', () {
       expect(
-        contrast(AppColors.disabledButton, AppColors.background),
+        wcagContrast(AppColors.disabledButton, AppColors.background),
         lessThan(_border),
       );
     });
 
     test('рамка карточки декоративная: контраст ниже 3:1 допустим, содержимое подписано', () {
-      expect(contrast(AppColors.cardBorder, AppColors.card), lessThan(_border));
+      expect(
+        wcagContrast(AppColors.cardBorder, AppColors.card),
+        lessThan(_border),
+      );
     });
   });
 

@@ -5,6 +5,7 @@ import 'package:app/features/auth/bloc/auth_state.dart';
 import 'package:app/features/auth/ui/code_screen.dart';
 import 'package:app/features/auth/ui/lock_screen.dart';
 import 'package:app/features/auth/ui/retry_screen.dart';
+import 'package:app/features/deadlines/data/deadlines_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -15,8 +16,11 @@ import 'package:mocktail/mocktail.dart';
 
 import '../features/auth/ui/code_screen_test.dart'
     show pumpScreen, submitValidCode;
+import '../features/deadlines/ui/deadlines_screen_test.dart' show pumpDeadlines;
+import '../features/more/ui/more_screen_test.dart' show pumpMore;
 import '../features/overview/ui/overview_screen_test.dart' as overview;
 import '../support/auth_fixture.dart';
+import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 import '../support/word_checks.dart';
@@ -102,6 +106,10 @@ const Map<String, Map<String, (int, int)>> knownBroken = {
   'Обзор: данных ещё нет|402|3.12': {'синхронизация': (367, 336)},
   // «Сервер прислал непонятный ответ…»: «непонятный» шире колонки, из которой вычтены значок ошибки и отступ, на 5 pt.
   'Обзор: ошибки секций|360|3.12': {'непонятный': (273, 268)},
+  // «Сроки», 360: название срока из макета «Платежи контрагентам»: «контрагентам» шире колонки внутри карточки.
+  'Сроки: список|360|3.12': {'контрагентам': (310, 294)},
+  // «Сроки», ошибка секции: тот же текст ошибки, что у «Обзора», и тот же слово «непонятный» на 5 pt шире колонки.
+  'Сроки: ошибка|360|3.12': {'непонятный': (273, 268)},
   // Имя дебитора из текста карточки «Требует внимания» (тестовое длинное имя в кавычках).
   'Обзор: тревога с оговоркой и остальными флагами|360|3.12': {
     '«СтройАльянс»': (366, 294),
@@ -271,7 +279,6 @@ void main() {
             'Требует внимания': scale,
             'Главное предложение.': scale,
             'Остальной флаг.': scale,
-            'Выйти': scale,
           },
           scale,
           where: 'обзор',
@@ -362,6 +369,43 @@ void main() {
           expectNoBrokenWords(tester, 'нет связи ${reason.name}|$key');
         });
       }
+
+      testWidgets('«Сроки»: список, $where', (tester) async {
+        await pumpDeadlines(
+          tester,
+          DeadlinesFixture(),
+          size: Size(width, 12000),
+          textScale: scale,
+        );
+        expectNoBrokenWords(tester, 'Сроки: список|$key');
+      });
+
+      testWidgets('«Сроки»: ошибка, $where', (tester) async {
+        await pumpDeadlines(
+          tester,
+          DeadlinesFixture()..throws(const ApiBadResponse()),
+          size: Size(width, 12000),
+          textScale: scale,
+        );
+        expectNoBrokenWords(tester, 'Сроки: ошибка|$key');
+      });
+
+      testWidgets('«Сроки»: пусто, $where', (tester) async {
+        await pumpDeadlines(
+          tester,
+          DeadlinesFixture(
+            report: DeadlinesReport(asOf: deadlinesAsOf, items: const []),
+          ),
+          size: Size(width, 12000),
+          textScale: scale,
+        );
+        expectNoBrokenWords(tester, 'Сроки: пусто|$key');
+      });
+
+      testWidgets('«Ещё», $where', (tester) async {
+        await pumpMore(tester, size: Size(width, 12000), textScale: scale);
+        expectNoBrokenWords(tester, 'Ещё|$key');
+      });
 
       final overviews = <String, OverviewFixture Function()>{
         'тревога с оговоркой и остальными флагами': () => OverviewFixture(

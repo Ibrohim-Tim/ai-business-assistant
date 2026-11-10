@@ -17,6 +17,7 @@ import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
+import '../../../support/deadlines_fixture.dart';
 import '../../../support/capture_output.dart';
 import '../../../support/overview_fixture.dart';
 
@@ -38,6 +39,7 @@ Future<AuthCubit> pumpHome(
     AssistantApp(
       auth: auth,
       overview: overview,
+      deadlines: DeadlinesFixture().api,
       releaseCover: releaseCover ?? () async {},
     ),
   );
@@ -236,7 +238,13 @@ void main() {
             .thenAnswer((_) => gate.future);
         final auth = f.cubit();
         addTearDown(auth.close);
-        await tester.pumpWidget(AssistantApp(auth: auth, overview: o.api));
+        await tester.pumpWidget(
+          AssistantApp(
+            auth: auth,
+            overview: o.api,
+            deadlines: DeadlinesFixture().api,
+          ),
+        );
         unawaited(auth.start());
         for (var i = 0; i < 5; i++) {
           await tester.pump(const Duration(milliseconds: 50));
@@ -273,7 +281,10 @@ void main() {
       await pumpHome(tester, f, o.api);
       expect(find.text(amount), findsOneWidget);
 
-      await tester.tap(find.text('Выйти'));
+      // «Выйти» на вкладке «Ещё»
+      await tester.tap(find.byKey(const Key('nav-Ещё')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('logout')));
       await tester.pumpAndSettle();
 
       expect(codeScreen, findsOneWidget);
@@ -383,7 +394,11 @@ void main() {
         auth = f.cubit();
         addTearDown(auth.close);
         await tester.pumpWidget(
-          AssistantApp(auth: auth, overview: OverviewApi(client)),
+          AssistantApp(
+            auth: auth,
+            overview: OverviewApi(client),
+            deadlines: DeadlinesFixture().api,
+          ),
         );
         await auth.start();
         await tester.pumpAndSettle();
@@ -431,7 +446,11 @@ void main() {
             auth = AuthFixture().cubit();
             addTearDown(auth.close);
             await tester.pumpWidget(
-              AssistantApp(auth: auth, overview: OverviewApi(client)),
+              AssistantApp(
+                auth: auth,
+                overview: OverviewApi(client),
+                deadlines: DeadlinesFixture().api,
+              ),
             );
             await auth.start();
             await tester.pumpAndSettle();
@@ -439,7 +458,7 @@ void main() {
           expect(output, isEmpty, reason: 'в вывод попало: $output');
           expect(find.textContaining(secret), findsNothing);
           // Положительный контроль: «Обзор» действительно отрисован и показал свою ошибку, а не пустой экран.
-          expect(find.text('Выйти'), findsOneWidget, reason: entry.key);
+          expect(find.text(insightTitle), findsOneWidget, reason: entry.key);
           for (final failure in expected[entry.key]!.entries) {
             expect(
               find.text(failureText(failure.key)),
@@ -484,7 +503,11 @@ void main() {
         auth = AuthFixture().cubit();
         addTearDown(auth.close);
         await tester.pumpWidget(
-          AssistantApp(auth: auth, overview: OverviewApi(client)),
+          AssistantApp(
+            auth: auth,
+            overview: OverviewApi(client),
+            deadlines: DeadlinesFixture().api,
+          ),
         );
         await auth.start();
         await tester.pumpAndSettle();

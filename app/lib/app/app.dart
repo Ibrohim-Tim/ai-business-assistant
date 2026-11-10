@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/device/device_label.dart';
 import '../features/auth/bloc/auth_cubit.dart';
+import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
 import 'privacy_cover_channel.dart';
 import 'router.dart';
@@ -17,6 +18,7 @@ class AssistantApp extends StatefulWidget {
     super.key,
     required this.auth,
     required this.overview,
+    required this.deadlines,
     this.readLabel = readDeviceLabel,
     this.releaseCover = releasePrivacyCover,
   });
@@ -25,6 +27,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы «Обзора»; Cubit создаётся на маршруте `/home`.
   final OverviewApi overview;
+
+  /// Запрос «Сроков»; Cubit создаётся на маршруте `/deadlines`.
+  final DeadlinesApi deadlines;
 
   /// Название устройства для активации; подменяется в тестах.
   final Future<String> Function() readLabel;
@@ -42,6 +47,7 @@ class _AssistantAppState extends State<AssistantApp>
   late final GoRouter _router = buildRouter(
     widget.auth,
     overviewApi: widget.overview,
+    deadlinesApi: widget.deadlines,
     readLabel: widget.readLabel,
   );
 

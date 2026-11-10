@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
+import '../../../support/deadlines_fixture.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/capture_output.dart';
 
@@ -461,6 +462,7 @@ void main() {
         AssistantApp(
           auth: cubit,
           overview: OverviewFixture().api,
+          deadlines: DeadlinesFixture().api,
           readLabel: () async => deviceLabel,
         ),
       );
@@ -472,7 +474,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('Введите код активации'), findsNothing);
-      expect(find.text('ООО Ромашка'), findsOneWidget);
+      expect(find.byKey(const Key('overview-title')), findsOneWidget);
     });
   });
 

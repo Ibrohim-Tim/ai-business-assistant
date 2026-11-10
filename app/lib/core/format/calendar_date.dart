@@ -72,3 +72,7 @@ const List<String> _monthsGenitive = [
 /// «29 сентября 2026»: неразрывные пробелы между частями, чтобы дата не рвалась по строкам.
 String formatLongDate(CalendarDate date) =>
     '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}$_nbsp${date.year}';
+
+/// «6 октября»: день и месяц, неразрывный пробел между ними (год не показывается).
+String formatDayMonth(CalendarDate date) =>
+    '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}';

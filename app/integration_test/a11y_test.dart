@@ -2,12 +2,19 @@
 // контраст текста; плюс структура семантики заголовка блока «Также отмечено». Это замена `performAccessibilityAudit`
 // из XCUITest (он требует отдельной цели в проекте Xcode и здесь не используется). Dynamic Type по раскладке проверяют
 // слои 1 и 4. Каждое правило проверяется отдельно, чтобы в итоге были видны все замечания, а не только первое.
+import 'dart:ui' show Tristate;
+
+import 'package:app/features/deadlines/ui/deadlines_messages.dart'
+    show deadlinesSubtitle;
+import 'package:app/features/more/ui/more_screen.dart' show logoutLabel;
 import 'package:app/features/overview/ui/insight_view.dart' show othersHeading;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
+import 'support/nav_contrast.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -33,10 +40,24 @@ void main() {
             progress('OK $screen: $rule');
           } on TestFailure catch (error) {
             failures.add('$screen: $rule');
-            final first = error.message?.split('\n').first ?? '';
-            progress(
-              'FAIL $screen: $rule: ${first.length > 160 ? first.substring(0, 160) : first}',
-            );
+            final message = error.message ?? '';
+            if (guideline == textContrastExceptNavTabs) {
+              // Подробно: текст узла, найденный и требуемый коэффициент, цвета (INFO по строке на замечание, затем FAIL).
+              // На экране кода тексты узлов не выносятся вовсе: в узле поля может оказаться введённое.
+              for (final line in contrastLogLines(
+                screen,
+                rule,
+                message,
+                hideTexts: screen.startsWith('экран кода'),
+              )) {
+                progress(line);
+              }
+            } else {
+              final first = message.split('\n').first;
+              progress(
+                'FAIL $screen: $rule: ${first.length > 160 ? first.substring(0, 160) : first}',
+              );
+            }
           } on Object catch (error) {
             progress(
               'SKIP $screen: $rule: правило не выполнилось на устройстве (${error.runtimeType})',
@@ -44,7 +65,22 @@ void main() {
           }
         }
 
-        Future<void> auditScreen(String screen) async {
+        // Подписи вкладок панели: точный расчёт по цветам вместо пикселей (см. support/nav_contrast.dart): число узлов
+        // вкладок должно совпасть с числом вкладок панели, коэффициент не меньше 4,5.
+        void auditNavLabels(String screen) {
+          final result = checkNavLabelContrast(tester);
+          progress('INFO $screen: ${result.summary}');
+          if (result.ok) {
+            progress('OK $screen: контраст подписей вкладок (расчётом)');
+          } else {
+            failures.add('$screen: контраст подписей вкладок');
+            progress(
+              'FAIL $screen: контраст подписей вкладок: ${result.problems.join('; ')}',
+            );
+          }
+        }
+
+        Future<void> auditScreen(String screen, {bool navBar = true}) async {
           await audit(
             screen,
             'подписи нажимаемых элементов',
@@ -60,14 +96,16 @@ void main() {
             'область нажатия не меньше 48 dp (Android)',
             androidTapTargetGuideline,
           );
-          await audit(screen, 'контраст текста', textContrastGuideline);
+          // всё пикселями, кроме подписей вкладок (их считает auditNavLabels): исключение по идентификатору узла вкладки
+          await audit(screen, 'контраст текста', textContrastExceptNavTabs);
+          if (navBar) auditNavLabels(screen);
         }
 
         await e.startKnown(startApp);
         for (final scale in [1.0, 2.0]) {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           await e.settle();
-          await auditScreen('экран кода, масштаб $scale');
+          await auditScreen('экран кода, масштаб $scale', navBar: false);
         }
         tester.platformDispatcher.textScaleFactorTestValue = 1.0;
         await e.settle();
@@ -104,6 +142,47 @@ void main() {
               );
             }
           }
+
+          // вкладки: панель, «Сроки» и «Ещё» (подписи, цели касания, контраст) и пометка «выбрано» в семантике
+          bool selected(String label) =>
+              tester
+                  .getSemantics(find.byKey(Key('nav-$label')))
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isSelected ==
+              Tristate.isTrue;
+          void expectSelected(
+            String screen,
+            String label,
+            List<String> others,
+          ) {
+            final ok = selected(label) && others.every((o) => !selected(o));
+            if (ok) {
+              progress(
+                'OK $screen: на панели выбрана «$label» (семантика «выбрано»)',
+              );
+            } else {
+              failures.add('$screen: «$label» не помечена как выбранная');
+              progress(
+                'FAIL $screen: «$label» не помечена как выбранная или выбрана ещё и другая вкладка',
+              );
+            }
+          }
+
+          expectSelected('«Обзор», масштаб $scale', 'Обзор', ['Сроки', 'Ещё']);
+          await tester.tap(find.byKey(const Key('nav-Сроки')));
+          await e.settle();
+          await e.pumpUntil(find.text(deadlinesSubtitle));
+          expectSelected('«Сроки», масштаб $scale', 'Сроки', ['Обзор', 'Ещё']);
+          await auditScreen('«Сроки», масштаб $scale');
+          await tester.tap(find.byKey(const Key('nav-Ещё')));
+          await e.settle();
+          expect(find.text(logoutLabel), findsOneWidget);
+          expectSelected('«Ещё», масштаб $scale', 'Ещё', ['Обзор', 'Сроки']);
+          await auditScreen('«Ещё», масштаб $scale');
+          await tester.tap(find.byKey(const Key('nav-Обзор')));
+          await e.settle();
+          await e.scrollTop();
         }
         tester.platformDispatcher.textScaleFactorTestValue = 1.0;
         await e.settle();

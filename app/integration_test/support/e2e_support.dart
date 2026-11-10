@@ -796,32 +796,23 @@ class E2e {
     await pump(const Duration(milliseconds: 500));
   }
 
-  /// Выход из приложения. Экран «Обзор» (ListView) считается признаком входа: если он на экране, сначала прокрутка наверх,
-  /// затем вниз до «Выйти» (кнопка в конце списка, после всех карточек); не найдена после прокрутки — падение с диагностикой
-  /// (токен остался бы активным). Если приложение уже на экране кода, ничего не делает.
+  /// Выход из приложения. Признак входа — панель вкладок (`nav-Ещё`); «Выйти» лежит на вкладке «Ещё»: тест открывает её и
+  /// нажимает строку «Выйти». Не найдена — падение с диагностикой (токен остался бы активным). Если приложение уже на экране
+  /// кода (панели нет), ничего не делает.
   Future<void> logoutIfLoggedIn() async {
-    if (find.byType(ListView).evaluate().isEmpty) return;
-    await scrollTop();
-    if (find.text('Выйти').evaluate().isEmpty) {
-      try {
-        await tester.scrollUntilVisible(
-          find.text('Выйти'),
-          300,
-          scrollable: find.byType(Scrollable).first,
-          maxScrolls: 100,
-        );
-      } on StateError {
-        // не найдена: диагностика ниже
-      }
-    }
-    if (find.text('Выйти').evaluate().isEmpty) {
+    final more = find.byKey(const Key('nav-Ещё'));
+    if (more.evaluate().isEmpty) return;
+    await tester.tap(more);
+    await settle();
+    final logout = find.byKey(const Key('logout'));
+    if (logout.evaluate().isEmpty) {
       fail(
-        'пользователь вошёл (виден «Обзор»), но «Выйти» не найдена даже после прокрутки вниз: выход пропущен',
+        'пользователь вошёл (видна панель вкладок), но «Выйти» не найдена на вкладке «Ещё»: выход пропущен',
       );
     }
-    await tester.ensureVisible(find.text('Выйти'));
+    await tester.ensureVisible(logout);
     await pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Выйти'));
+    await tester.tap(logout);
     await pumpUntil(find.text(codeTitle));
   }
 

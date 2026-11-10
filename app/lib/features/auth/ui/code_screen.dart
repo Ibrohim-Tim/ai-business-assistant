@@ -135,26 +135,30 @@ class _CodeScreenState extends State<CodeScreen> {
                       return MediaQuery(
                         data: MediaQuery.of(context)
                             .copyWith(textScaler: scaler),
-                        child: TextField(
-                          controller: _controller,
-                          enabled: !_busy,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          enableIMEPersonalizedLearning: false,
-                          textCapitalization: TextCapitalization.characters,
-                          style: codeFieldStyle,
-                          inputFormatters: [ActivationCodeFormatter()],
-                          decoration: InputDecoration(
-                            hintText: codeFieldHint,
-                            hintStyle: codeFieldStyle,
-                            contentPadding: codeFieldContentPadding,
-                            // Красная рамка при ошибке (текст ошибки лежит под полем, а не в нём: иначе он шёл бы по
-                            // уменьшенному масштабу поля).
-                            enabledBorder: hasError ? fieldErrorBorder : null,
-                            focusedBorder: hasError ? fieldErrorBorder : null,
+                        // Видимой подписи у поля нет (заголовок экрана уже называет код); для чтения с экрана метка поля — на нём.
+                        child: Semantics(
+                          label: codeFieldLabel,
+                          child: TextField(
+                            controller: _controller,
+                            enabled: !_busy,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            enableIMEPersonalizedLearning: false,
+                            textCapitalization: TextCapitalization.characters,
+                            style: codeFieldStyle,
+                            inputFormatters: [ActivationCodeFormatter()],
+                            decoration: InputDecoration(
+                              hintText: codeFieldHint,
+                              hintStyle: codeFieldStyle,
+                              contentPadding: codeFieldContentPadding,
+                              // Красная рамка при ошибке (текст ошибки лежит под полем, а не в нём: иначе он шёл бы по
+                              // уменьшенному масштабу поля).
+                              enabledBorder: hasError ? fieldErrorBorder : null,
+                              focusedBorder: hasError ? fieldErrorBorder : null,
+                            ),
+                            onChanged: (_) => setState(() => _error = null),
+                            onSubmitted: (_) => _submit(),
                           ),
-                          onChanged: (_) => setState(() => _error = null),
-                          onSubmitted: (_) => _submit(),
                         ),
                       );
                     },
@@ -198,6 +202,13 @@ class _CodeScreenState extends State<CodeScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const ButtonLabel('Войти'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    codeFooterNote,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),

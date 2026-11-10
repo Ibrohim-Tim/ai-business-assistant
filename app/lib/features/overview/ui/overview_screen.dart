@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/section_problem.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
-import '../../auth/bloc/auth_cubit.dart';
-import '../../auth/bloc/auth_state.dart';
 import '../bloc/overview_cubit.dart';
 import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
@@ -17,22 +15,9 @@ import 'overview_messages.dart';
 /// Главный экран «Обзор»: карточка и баланс, каждая секция сама по себе (загрузка, пусто, успех, ошибка).
 ///
 /// Cubit создаёт маршрут `/home` и закрывает вместе с ним, поэтому при блокировке данные уничтожаются, а после
-/// разблокировки загружаются заново. В шапке имя клиента и «Выйти».
-class OverviewScreen extends StatefulWidget {
+/// разблокировки загружаются заново. Имя клиента, сфера и «Выйти» на вкладке «Ещё».
+class OverviewScreen extends StatelessWidget {
   const OverviewScreen({super.key});
-
-  @override
-  State<OverviewScreen> createState() => _OverviewScreenState();
-}
-
-class _OverviewScreenState extends State<OverviewScreen> {
-  bool _loggingOut = false;
-
-  Future<void> _logout() async {
-    setState(() => _loggingOut = true);
-    await context.read<AuthCubit>().logout();
-    if (mounted) setState(() => _loggingOut = false);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,11 +26,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
         child: RefreshIndicator(
           onRefresh: () => context.read<OverviewCubit>().refresh(),
           child: BlocBuilder<OverviewCubit, OverviewState>(
-            builder: (context, state) => _Body(
-              state: state,
-              header: const _Header(),
-              footer: _LogoutButton(loggingOut: _loggingOut, onLogout: _logout),
-            ),
+            builder: (context, state) =>
+                _Body(state: state, header: const _Header()),
           ),
         ),
       ),
@@ -53,83 +35,33 @@ class _OverviewScreenState extends State<OverviewScreen> {
   }
 }
 
-/// Название клиента и сфера: не больше двух строк каждое, с многоточием; полный текст остаётся в дереве семантики
-/// (`Text` отдаёт его читалке целиком, обрезка только на экране).
+/// Заголовок экрана «Обзор» (макет 12); название клиента и сфера лежат на вкладке «Ещё».
 class _Header extends StatelessWidget {
   const _Header();
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 4),
-      child: BlocBuilder<AuthCubit, AuthState>(
-        builder: (context, state) {
-          final profile = state is AuthAuthenticated ? state.profile : null;
-          return CappedScale(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  profile?.name ?? '',
-                  key: const Key('company-name'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.headlineLarge,
-                ),
-                if (profile != null && profile.industry.isNotEmpty)
-                  Text(
-                    profile.industry,
-                    key: const Key('company-industry'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.subtitle,
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// «Выйти» в конце списка, после всех карточек (на этапе B уйдёт в «Ещё»). Не в шапке: на крупном шрифте кнопка с
-/// рамкой в шапке съедала место карточки.
-class _LogoutButton extends StatelessWidget {
-  const _LogoutButton({required this.loggingOut, required this.onLogout});
-
-  final bool loggingOut;
-  final VoidCallback onLogout;
-
-  @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton(
-        key: const Key('logout'),
-        onPressed: loggingOut ? null : onLogout,
-        child: const ButtonLabel('Выйти'),
+    padding: const EdgeInsets.only(top: 20, bottom: 4),
+    child: Semantics(
+      container: true,
+      header: true,
+      child: CappedScale(
+        child: Text(
+          overviewTitle,
+          key: const Key('overview-title'),
+          style: Theme.of(context).textTheme.headlineLarge,
+        ),
       ),
     ),
   );
 }
 
 class _Body extends StatelessWidget {
-  const _Body({
-    required this.state,
-    required this.header,
-    required this.footer,
-  });
+  const _Body({required this.state, required this.header});
 
   final OverviewState state;
 
-  /// Кнопка «Выйти» после всех карточек.
-  final Widget footer;
-
-  /// Шапка лежит внутри прокрутки: при крупном шрифте и длинном названии компании она не вытесняет содержимое
-  /// и не вылезает за экран.
+  /// Заголовок лежит внутри прокрутки: при крупном шрифте он не вытесняет содержимое.
   final Widget header;
 
   @override
@@ -151,7 +83,6 @@ class _Body extends StatelessWidget {
         _InsightSection(section: state.insight, showDate: sharedDate == null),
         const SizedBox(height: cardGap),
         _BalanceSection(section: state.balance, showDate: sharedDate == null),
-        footer,
       ],
     );
   }
@@ -293,7 +224,12 @@ class _Loaded extends StatelessWidget {
               style: Theme.of(context).subtitle,
             ),
           ),
-        if (failure != null) _Problem(failure: failure, stale: true),
+        if (failure != null)
+          SectionProblem(
+            failure: failure,
+            stale: true,
+            onRetry: () => context.read<OverviewCubit>().load(),
+          ),
       ],
     );
   }
@@ -321,7 +257,11 @@ class _NoData<T> extends StatelessWidget {
     if (failure != null) {
       return _Box(
         title: title,
-        child: _Problem(failure: failure, stale: false),
+        child: SectionProblem(
+          failure: failure,
+          stale: false,
+          onRetry: () => context.read<OverviewCubit>().load(),
+        ),
       );
     }
     if (section.loading) {
@@ -388,53 +328,4 @@ class _EmptyBox extends StatelessWidget {
     title: title,
     child: Text(noDataText, style: Theme.of(context).textTheme.bodyLarge),
   );
-}
-
-/// Ошибка секции с кнопкой «Повторить» (кроме исчерпанной квоты). [stale]: данные ещё на экране.
-class _Problem extends StatelessWidget {
-  const _Problem({required this.failure, required this.stale});
-
-  final SectionFailure failure;
-  final bool stale;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(top: stale ? 8 : 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.error_outline,
-                  size: 18,
-                  color: theme.colorScheme.error,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  stale ? staleText(failure) : failureText(failure),
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            ],
-          ),
-          if (canRetry(failure))
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(
-                onPressed: () => context.read<OverviewCubit>().load(),
-                child: const ButtonLabel(retryLabel),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }

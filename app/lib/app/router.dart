@@ -11,11 +11,21 @@ import '../features/auth/ui/code_screen.dart';
 import '../features/auth/ui/lock_screen.dart';
 import '../features/auth/ui/retry_screen.dart';
 import '../features/auth/ui/splash_screen.dart';
+import '../features/deadlines/bloc/deadlines_cubit.dart';
+import '../features/deadlines/data/deadlines_api.dart';
+import '../features/deadlines/ui/deadlines_screen.dart';
+import '../features/more/ui/more_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
 import '../features/overview/data/overview_api.dart';
 import '../features/overview/ui/overview_screen.dart';
+import 'shell.dart';
 
-/// Единственный допустимый маршрут для состояния сессии.
+/// Вкладки основного экрана, в порядке [appDestinations]: «Обзор» (`/home`, он же маршрут по умолчанию после входа), «Сроки»,
+/// «Ещё». Новая вкладка — новая ветка в [buildRouter] и новая запись в [appDestinations].
+const List<String> tabPaths = ['/home', '/deadlines', '/more'];
+
+/// Единственный допустимый маршрут для состояния сессии. Для вошедшего это начальный маршрут; любая вкладка из [tabPaths]
+/// тоже допустима (см. `redirect`).
 String pathFor(AuthState state) => switch (state) {
   AuthStarting() || AuthConnecting() => '/start',
   AuthNeedsCode() => '/code',
@@ -43,6 +53,7 @@ class AuthRefresh extends ChangeNotifier {
 GoRouter buildRouter(
   AuthCubit auth, {
   required OverviewApi overviewApi,
+  required DeadlinesApi deadlinesApi,
   Future<String> Function() readLabel = readDeviceLabel,
 }) {
   final refresh = AuthRefresh(auth.stream);
@@ -51,6 +62,10 @@ GoRouter buildRouter(
     refreshListenable: refresh,
     redirect: (context, state) {
       final allowed = pathFor(auth.state);
+      // Вошедший может быть на любой вкладке; остальным допустим ровно один маршрут.
+      if (auth.state is AuthAuthenticated) {
+        return tabPaths.contains(state.matchedLocation) ? null : allowed;
+      }
       return state.matchedLocation == allowed ? null : allowed;
     },
     routes: [
@@ -61,14 +76,41 @@ GoRouter buildRouter(
       ),
       GoRoute(path: '/lock', builder: (_, _) => const LockScreen()),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
-      // Cubit «Обзора» живёт ровно столько, сколько маршрут: при блокировке или выходе роутер уводит с /home,
-      // Cubit закрывается и данные пропадают, после разблокировки загружаются заново.
-      GoRoute(
-        path: '/home',
-        builder: (_, _) => BlocProvider(
-          create: (_) => OverviewCubit(api: overviewApi)..load(),
-          child: const OverviewScreen(),
-        ),
+      // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit каждой
+      // вкладки живёт ровно столько, сколько ветка: при блокировке или выходе роутер уводит из оболочки, Cubit закрывается и
+      // данные пропадают, после разблокировки загружаются заново. Ветка строится при первом открытии вкладки: «Сроки»
+      // грузятся, когда их впервые открыли.
+      StatefulShellRoute.indexedStack(
+        builder: (_, _, shell) => AppShell(navigationShell: shell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/home',
+                builder: (_, _) => BlocProvider(
+                  create: (_) => OverviewCubit(api: overviewApi)..load(),
+                  child: const OverviewScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/deadlines',
+                builder: (_, _) => BlocProvider(
+                  create: (_) => DeadlinesCubit(api: deadlinesApi)..load(),
+                  child: const DeadlinesScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
+            ],
+          ),
+        ],
       ),
     ],
   );

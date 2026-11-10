@@ -27,7 +27,7 @@ class LockScreen extends StatelessWidget {
           icon: Icons.lock_outline,
           iconColor: AppColors.accent,
           iconBackground: AppColors.accentTint,
-          children: [
+          content: [
             Semantics(
               container: true,
               header: true,
@@ -50,15 +50,16 @@ class LockScreen extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 24),
-            if (lock.busy)
-              const Center(child: CircularProgressIndicator())
-            else
-              FilledButton(
-                onPressed: () => context.read<AuthCubit>().unlock(),
-                child: const ButtonLabel('Повторить'),
-              ),
           ],
+          bottom: lock.busy
+              ? const SizedBox(
+                  height: 52,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : FilledButton(
+                  onPressed: () => context.read<AuthCubit>().unlock(),
+                  child: const ButtonLabel('Повторить'),
+                ),
         );
       },
     );

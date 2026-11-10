@@ -25,7 +25,7 @@ class RetryScreen extends StatelessWidget {
           icon: Icons.wifi_off_rounded,
           iconColor: AppColors.noteText,
           iconBackground: AppColors.note,
-          children: [
+          content: [
             // Отдельного заголовка («Нет связи») в приложении нет: текст сообщения и есть заголовок экрана.
             Semantics(
               container: true,
@@ -38,12 +38,11 @@ class RetryScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: () => context.read<AuthCubit>().retry(),
-              child: const ButtonLabel('Повторить'),
-            ),
           ],
+          bottom: FilledButton(
+            onPressed: () => context.read<AuthCubit>().retry(),
+            child: const ButtonLabel('Повторить'),
+          ),
         );
       },
     );

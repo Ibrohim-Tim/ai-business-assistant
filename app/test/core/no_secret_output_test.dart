@@ -234,6 +234,62 @@ void main() {
         expect(e2e.any((f) => f.path.endsWith('app_flow_test.dart')), isTrue);
       });
 
+      // Провал проверки контраста печатается подробно (текст узла, коэффициенты, цвета), но только через contrastLogLines:
+      // она маскирует коды и длинные строки, обрезает записи и на экране кода не выносит тексты узлов вовсе (в узле поля
+      // могло оказаться введённое). Сырое сообщение Flutter с деревом узла в журнал не идёт.
+      test('журнал контраста: через contrastLogLines, тексты скрыты на экране кода', () {
+        final a11y = File('integration_test/a11y_test.dart');
+        expect(a11y.existsSync(), isTrue);
+        final text = code(a11y);
+        expect(text, contains('contrastLogLines('));
+        // подробный разбор включается именно для правила контраста и идёт первым в этой ветке
+        expect(
+          RegExp(
+            r'if \(guideline == textContrastExceptNavTabs\) \{\s*for \(final line in contrastLogLines\(',
+          ).hasMatch(text),
+          isTrue,
+          reason: 'contrastLogLines вызывается в ветке guideline == textContrastExceptNavTabs',
+        );
+        expect(text, contains("hideTexts: screen.startsWith('экран кода')"));
+        expect(
+          RegExp(r'progress\(\s*(message|error|error\.message)\b')
+              .hasMatch(text),
+          isFalse,
+          reason: 'сырое сообщение провала не должно идти в журнал',
+        );
+        // Контраст текста в слое 5: пикселями всё, кроме подписей вкладок (их считает расчёт); голая textContrastGuideline
+        // вернула бы пиксельную проверку подписей вкладок, а убранный расчёт оставил бы их без проверки.
+        expect(
+          RegExp(r"'контраст текста',\s*textContrastExceptNavTabs\)")
+              .hasMatch(text),
+          isTrue,
+          reason:
+              'правило «контраст текста» идёт через textContrastExceptNavTabs',
+        );
+        expect(text, isNot(contains('textContrastGuideline')));
+        expect(
+          RegExp(r'if \(navBar\) auditNavLabels\(screen\);').hasMatch(text),
+          isTrue,
+          reason:
+              'расчёт подписей вкладок запускается на каждом экране с панелью',
+        );
+        expect(text, contains('checkNavLabelContrast(tester)'));
+        // провал расчёта попадает в итог слоя (иначе строка FAIL в журнале была бы, а прогон прошёл)
+        expect(
+          RegExp(
+            r"failures\.add\('\$screen: контраст подписей вкладок'\);\s*progress\(\s*'FAIL",
+          ).hasMatch(text),
+          isTrue,
+          reason: 'провал расчёта подписей вкладок записывается в failures',
+        );
+        expect(text, contains("navBar: false"));
+        final report = code(
+          File('integration_test/support/contrast_report.dart'),
+        );
+        expect(report, contains('maskSecrets('));
+        expect(report, contains('hideTexts'));
+      });
+
       final forbiddenE2e = <String, RegExp>{
         'print(': RegExp(r'(?<![A-Za-z0-9_])print\s*\('),
         'debugPrint(': RegExp(r'debugPrint\s*\('),

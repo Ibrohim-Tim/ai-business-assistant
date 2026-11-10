@@ -10,6 +10,7 @@ import 'core/storage/token_store.dart';
 import 'features/auth/bloc/auth_cubit.dart';
 import 'features/auth/data/auth_api.dart';
 import 'features/auth/data/biometrics.dart';
+import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
 
 void main() {
@@ -45,7 +46,13 @@ AuthCubit? startApp({DateTime Function()? clock}) {
     clock: clock,
   );
 
-  runApp(AssistantApp(auth: auth, overview: OverviewApi(client)));
+  runApp(
+    AssistantApp(
+      auth: auth,
+      overview: OverviewApi(client),
+      deadlines: DeadlinesApi(client),
+    ),
+  );
   auth.start();
   return auth;
 }

@@ -110,7 +110,9 @@ class _Change extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20, color: color, semanticLabel: word),
+            // Стрелка растёт вместе с текстом до масштаба 2,0; направление названо словом рядом, поэтому у значка своей
+            // подписи для читалки нет.
+            Icon(icon, size: scaledIconSize(context, 20), color: color),
             const SizedBox(width: 4),
             // Flexible: в Row сумма получает ограниченную ширину и при крупном шрифте уменьшается, а не вылезает за край.
             Flexible(
@@ -120,6 +122,12 @@ class _Change extends StatelessWidget {
               ),
             ),
           ],
+        ),
+        // Слово направления: цвет и стрелка не единственный признак («−12 300 ₽ снижение»).
+        Text(
+          word,
+          key: const Key('balance-change-word'),
+          style: theme.textTheme.labelMedium?.copyWith(color: color),
         ),
         Text('за 30 дней', style: theme.subtitle),
       ],

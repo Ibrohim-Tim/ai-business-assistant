@@ -12,11 +12,15 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app/app/theme.dart' show AppColors;
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
 import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
+import 'package:app/features/deadlines/ui/deadlines_messages.dart';
+import 'package:app/features/more/ui/more_screen.dart'
+    show logoutLabel, moreTitle;
 import 'package:app/features/overview/ui/insight_view.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:app/main.dart' as app;
@@ -67,6 +71,7 @@ void main() {
           final insight = ref['insight'] as Map<String, dynamic>;
           final balance = ref['balance'] as Map<String, dynamic>;
           final me = ref['me'] as Map<String, dynamic>;
+          final deadlines = ref['deadlines'] as Map<String, dynamic>;
           final others = (insight['others'] as List).cast<String>();
           final notes = (insight['notes'] as List).cast<String>();
           final main = insight['main'] as String;
@@ -220,11 +225,16 @@ void main() {
           /// Проход по «Обзору» сверху вниз: тексты и вид против эталона, раскладка на каждой остановке, снимки.
           Future<void> walkOverview(String label) async {
             await jumpTo(0);
-            // верх: шапка, карточка, баланс, подпись свежести
+            // верх: заголовок «Обзор», карточка, баланс, подпись свежести; имя клиента и сфера из /me теперь на «Ещё»
+            expect(
+              find.byKey(const Key('overview-title')),
+              findsOneWidget,
+              reason: 'заголовок «Обзор»',
+            );
             expect(
               find.text(me['name'] as String),
-              findsOneWidget,
-              reason: 'имя клиента на экране',
+              findsNothing,
+              reason: 'имени клиента на «Обзоре» нет (оно на «Ещё»)',
             );
             expect(
               find.text(main),
@@ -528,6 +538,185 @@ void main() {
             findsNothing,
             reason: 'после обновления нет ошибки секции',
           );
+
+          // ---- 4a. оболочка: вкладки «Обзор» · «Сроки» · «Ещё», «Сроки» против эталона с сервера, «Ещё», возврат без новых запросов
+          e.stage('4a оболочка и Сроки');
+          const monthNames = [
+            'января',
+            'февраля',
+            'марта',
+            'апреля',
+            'мая',
+            'июня',
+            'июля',
+            'августа',
+            'сентября',
+            'октября',
+            'ноября',
+            'декабря',
+          ];
+          String refDate(String iso, String asOfIso) {
+            final d = iso.split('-').map(int.parse).toList();
+            final sameYear = iso.substring(0, 4) == asOfIso.substring(0, 4);
+            final day = '${d[2]}\u00A0${monthNames[d[1] - 1]}';
+            return sameYear ? day : '$day\u00A0${d[0]}';
+          }
+
+          String refDays(int days) {
+            if (days == 0) return 'сегодня';
+            final lastTwo = days % 100, last = days % 10;
+            final word = (last == 1 && lastTwo != 11)
+                ? 'день'
+                : (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14))
+                ? 'дня'
+                : 'дней';
+            return 'через $days $word';
+          }
+
+          Finder nav(String label) => find.byKey(Key('nav-$label'));
+
+          Future<void> openTab(String label) async {
+            await tester.tap(nav(label));
+            await e.settle();
+            expect(tester.takeException(), isNull);
+          }
+
+          TextStyle navStyle(String label) => tester
+              .widget<Text>(
+                find.descendant(of: nav(label), matching: find.byType(Text)),
+              )
+              .style!;
+
+          Future<void> walkTabs(String label) async {
+            await jumpTo(0);
+            // панель: три вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
+            for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+              expect(nav(l), findsOneWidget, reason: 'вкладка «$l»');
+              expect(
+                tester.getSize(nav(l)).height >= 44,
+                isTrue,
+                reason: 'цель касания вкладки «$l» меньше 44',
+              );
+            }
+            expect(
+              navStyle('Обзор').color,
+              AppColors.accent,
+              reason: 'выбрана «Обзор»',
+            );
+            expect(navStyle('Сроки').color, isNot(AppColors.accent));
+
+            // ---- «Сроки»
+            await openTab('Сроки');
+            await pumpUntil(find.text(deadlinesSubtitle));
+            expect(
+              navStyle('Сроки').color,
+              AppColors.accent,
+              reason: 'выбрана «Сроки»',
+            );
+            final items = (deadlines['items'] as List)
+                .cast<Map<String, dynamic>>();
+            final asOf = deadlines['as_of'] as String;
+            expect(
+              items.isNotEmpty,
+              isTrue,
+              reason: 'эталон: сроков нет, проверять нечего',
+            );
+            if (items.isNotEmpty) {
+              await pumpUntil(find.text(items.first['title'] as String));
+            }
+            for (final item in items) {
+              final title = item['title'] as String;
+              await tester.scrollUntilVisible(
+                find.text(title),
+                200,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await e.settle();
+              final card = find
+                  .ancestor(
+                    of: find.text(title),
+                    matching: find.byType(MergeSemantics),
+                  )
+                  .first;
+              final amount = item['amount_kopecks'];
+              Finder inCard(String text) =>
+                  find.descendant(of: card, matching: find.text(text));
+              expect(
+                inCard(refDate(item['due_date'] as String, asOf)),
+                findsOneWidget,
+                reason: 'дата срока',
+              );
+              expect(
+                inCard(refDays(item['days_until_due'] as int)),
+                findsOneWidget,
+                reason: 'дни до срока',
+              );
+              expect(
+                inCard(
+                  amount == null
+                      ? unknownAmountText
+                      : formatKopecks(amount as int),
+                ),
+                findsOneWidget,
+                reason: 'сумма срока против эталона',
+              );
+              expect(
+                inCard(nearestLabel),
+                (item['is_nearest'] as bool) ? findsOneWidget : findsNothing,
+                reason: 'слово «Ближайший» только у ближайшего срока',
+              );
+            }
+            expect(
+              find.text(retryLabel),
+              findsNothing,
+              reason: 'у «Сроков» нет ошибки',
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await jumpTo(0);
+            await shot('04a_deadlines_$label');
+
+            // ---- «Ещё»
+            await openTab('Ещё');
+            expect(
+              navStyle('Ещё').color,
+              AppColors.accent,
+              reason: 'выбрана «Ещё»',
+            );
+            expect(find.text(moreTitle), findsWidgets);
+            expect(
+              find.text(me['name'] as String),
+              findsOneWidget,
+              reason: 'организация из /me',
+            );
+            final industry = (me['industry'] ?? '') as String;
+            if (industry.isNotEmpty) {
+              expect(
+                find.text(industry),
+                findsOneWidget,
+                reason: 'сфера из /me',
+              );
+            }
+            expect(find.text(logoutLabel), findsOneWidget);
+            expect(find.byKey(const Key('logout')), findsOneWidget);
+            expectNothingClipped(tester, width);
+            await shot('04b_more_$label');
+
+            // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
+            await openTab('Обзор');
+            expect(
+              find.byKey(const Key('insight-card')),
+              findsOneWidget,
+              reason: 'данные «Обзора» после возврата',
+            );
+            expect(find.text(main), findsOneWidget);
+          }
+
+          for (final (scale, label) in labels) {
+            await setScale(scale);
+            await walkTabs(label);
+          }
+          await setScale(_scaleMode == 'max' ? null : 1.0);
 
           // ---- 5. выход: экран кода
           e.stage('5 выход');

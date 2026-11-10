@@ -1,6 +1,13 @@
 import '../bloc/auth_cubit.dart' show ActivationOutcome;
 import '../bloc/auth_state.dart';
 
+/// Метка поля кода для чтения с экрана (на экране не показывается).
+const String codeFieldLabel = 'Код активации';
+
+/// Строка под кнопкой «Войти».
+const String codeFooterNote =
+    'Дальше на этом телефоне вход будет по Face ID или код-паролю';
+
 /// Тексты пояснений на экране кода.
 String noticeText(AuthNotice notice) => switch (notice) {
   AuthNotice.sessionExpired => 'Сессия закончилась, введите новый код',

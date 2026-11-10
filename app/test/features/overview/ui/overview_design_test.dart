@@ -1,7 +1,4 @@
-import 'dart:async';
-
 import 'package:app/app/theme.dart';
-import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/insight_view.dart';
@@ -9,9 +6,7 @@ import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 
-import '../../../support/auth_fixture.dart';
 import '../../../support/layout_checks.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/roboto.dart';
@@ -173,30 +168,15 @@ void main() {
     const screens = [Size(320, 568), Size(402, 874)];
     const minVisibleCard = 64.0;
     const allScales = [1.0, 1.3, 2.0, 3.0, maxIosScale];
-    final longName =
-        'Общество с ограниченной ответственностью «Очень длинное название компании» ${'У' * 40}';
-    const longIndustry =
-        'Оптовая и розничная торговля строительными материалами и инструментами';
-
     Future<void> pumpFirstScreen(
       WidgetTester tester,
       Size size,
       double scale, {
-      String? name,
-      String? industry,
       InsightCard? insight,
     }) async {
-      final auth = AuthFixture();
-      when(() => auth.api.me()).thenAnswer(
-        (_) async => ClientProfile(
-          name: name ?? 'ООО Ромашка',
-          industry: industry ?? 'Розница',
-        ),
-      );
       await pumpScreen(
         tester,
         OverviewFixture(insight: insight ?? flag()),
-        authFixture: auth,
         size: size, // настоящая высота экрана, не «высокий» экран
         textScale: scale,
       );
@@ -204,115 +184,69 @@ void main() {
 
     for (final size in screens) {
       for (final scale in allScales) {
-        for (final long in [false, true]) {
-          testWidgets(
-            '${size.width.toInt()}×${size.height.toInt()}, масштаб $scale, ${long ? 'длинное название и сфера' : 'обычное название'}',
-            (tester) async {
-              await pumpFirstScreen(
-                tester,
-                size,
-                scale,
-                name: long ? longName : null,
-                industry: long ? longIndustry : null,
-              );
-              expect(tester.takeException(), isNull);
-              final card = find.byKey(const Key('insight-card'));
-              expect(
-                card,
-                findsOneWidget,
-                reason: 'карточка не построена: она ниже видимой части',
-              );
-              final rect = tester.getRect(card);
-              expect(
-                rect.top,
-                lessThan(size.height),
-                reason: 'верх карточки ниже экрана: ${rect.top}',
-              );
-              // видна не только кромка: не меньше 64 pt карточки (отступ 16 и первая строка ярлыка «Требует внимания»)
-              expect(
-                size.height - rect.top,
-                greaterThanOrEqualTo(minVisibleCard),
-                reason:
-                    'на первом экране видно ${size.height - rect.top} pt карточки',
-              );
-              // первая строка ярлыка начинается на экране
-              expect(
-                tester.getRect(find.text(attentionLabel)).top,
-                lessThan(size.height),
-                reason: 'ярлык карточки ниже экрана',
-              );
-              // и заголовок блока над ней
-              expect(
-                tester.getRect(find.text(insightTitle)).top,
-                lessThan(rect.top),
-              );
-            },
-          );
-        }
+        testWidgets(
+          '${size.width.toInt()}×${size.height.toInt()}, масштаб $scale',
+          (tester) async {
+            await pumpFirstScreen(tester, size, scale);
+            expect(tester.takeException(), isNull);
+            final card = find.byKey(const Key('insight-card'));
+            expect(
+              card,
+              findsOneWidget,
+              reason: 'карточка не построена: она ниже видимой части',
+            );
+            final rect = tester.getRect(card);
+            expect(
+              rect.top,
+              lessThan(size.height),
+              reason: 'верх карточки ниже экрана: ${rect.top}',
+            );
+            // видна не только кромка: не меньше 64 pt карточки (отступ 16 и первая строка ярлыка «Требует внимания»)
+            expect(
+              size.height - rect.top,
+              greaterThanOrEqualTo(minVisibleCard),
+              reason:
+                  'на первом экране видно ${size.height - rect.top} pt карточки',
+            );
+            // первая строка ярлыка начинается на экране
+            expect(
+              tester.getRect(find.text(attentionLabel)).top,
+              lessThan(size.height),
+              reason: 'ярлык карточки ниже экрана',
+            );
+            // и заголовок блока над ней
+            expect(
+              tester.getRect(find.text(insightTitle)).top,
+              lessThan(rect.top),
+            );
+          },
+        );
       }
     }
 
-    for (final size in screens) {
-      testWidgets(
-        '«Выйти» после всех карточек, находится прокруткой, ${size.width.toInt()}×${size.height.toInt()}, масштаб $maxIosScale',
-        (tester) async {
-          final auth = AuthFixture();
+    testWidgets(
+      'стрелка изменения остатка растёт вместе с текстом до масштаба 2,0 и дальше не растёт',
+      (tester) async {
+        for (final (scale, want) in const [
+          (1.0, 20.0),
+          (1.5, 30.0),
+          (2.0, 40.0),
+          (maxIosScale, 40.0),
+        ]) {
           await pumpScreen(
             tester,
-            OverviewFixture(
-              insight: flag(
-                others: const ['Аренда выросла на 33% к прошлому месяцу.'],
-              ),
-            ),
-            authFixture: auth,
-            size: size,
-            textScale: maxIosScale,
+            OverviewFixture(balanceValue: balance(change: -1230000)),
+            size: const Size(402, 2000),
+            textScale: scale,
           );
-          await tester.scrollUntilVisible(
-            find.text('Выйти'),
-            200,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await tester.ensureVisible(find.text('Выйти'));
-          await tester.pumpAndSettle();
-          final button = tester.getRect(
-            find.widgetWithText(OutlinedButton, 'Выйти'),
-          );
-          expect(button.bottom, lessThanOrEqualTo(size.height + 0.5));
-          // после баланса и блока «Также отмечено», не над ними
-          expect(
-            button.top,
-            greaterThan(
-              tester.getRect(find.byKey(const Key('balance-card'))).bottom,
+          final icon = tester.widget<Icon>(
+            find.descendant(
+              of: find.byKey(const Key('balance-card')),
+              matching: find.byIcon(Icons.arrow_downward),
             ),
           );
-          await tester.tap(find.text('Выйти'));
-          await tester.pumpAndSettle();
-          verify(() => auth.api.logout()).called(1);
-        },
-      );
-    }
-
-    testWidgets(
-      '«Выйти» во время выхода неактивна (второй тап не уходит на сервер)',
-      (tester) async {
-        final auth = AuthFixture();
-        final release = Completer<void>();
-        when(() => auth.api.logout()).thenAnswer((_) => release.future);
-        await pumpScreen(
-          tester,
-          OverviewFixture(),
-          authFixture: auth,
-          size: const Size(402, 2000),
-        );
-        final button = find.byKey(const Key('logout'));
-        expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
-        await tester.tap(button);
-        await tester.pump();
-        expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
-        release.complete();
-        await tester.pumpAndSettle();
-        verify(() => auth.api.logout()).called(1);
+          expect(icon.size, closeTo(want, 1e-9), reason: 'масштаб $scale');
+        }
       },
     );
 
@@ -343,99 +277,42 @@ void main() {
       },
     );
 
-    testWidgets(
-      '«Выйти» не в шапке: над карточкой «Главное сегодня» кнопок нет',
-      (tester) async {
-        await pumpFirstScreen(tester, const Size(402, 874), 1.0);
-        final cardTop = tester
-            .getRect(find.byKey(const Key('insight-card')))
-            .top;
-        for (final b in find.byType(OutlinedButton).evaluate()) {
-          expect(
-            tester.getRect(find.byWidget(b.widget)).top,
-            greaterThan(cardTop),
-          );
-        }
-      },
-    );
+    testWidgets('на «Обзоре» нет кнопки «Выйти» (она на вкладке «Ещё»)', (
+      tester,
+    ) async {
+      await pumpFirstScreen(tester, const Size(402, 874), 1.0);
+      expect(find.text('Выйти'), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.byKey(const Key('logout')), findsNothing);
+    });
+
+    testWidgets('заголовок «Обзор» — заголовок экрана для VoiceOver', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpFirstScreen(tester, const Size(402, 874), 1.0);
+      final data = tester
+          .getSemantics(find.byKey(const Key('overview-title')))
+          .getSemanticsData();
+      expect(data.label, 'Обзор');
+      expect(data.flagsCollection.isHeader, isTrue);
+      handle.dispose();
+    });
 
     testWidgets(
-      'название и сфера не больше двух строк с многоточием, полный текст остаётся для VoiceOver',
+      'заголовок не растёт выше масштаба 2: на 3,12 того же размера, что на 2,0',
       (tester) async {
-        final handle = tester.ensureSemantics();
-        await pumpFirstScreen(
-          tester,
-          const Size(320, 568),
-          maxIosScale,
-          name: longName,
-          industry: longIndustry,
-        );
-        final name = tester.widget<Text>(find.byKey(const Key('company-name')));
-        final industry = tester.widget<Text>(
-          find.byKey(const Key('company-industry')),
-        );
-        for (final t in [name, industry]) {
-          expect(t.maxLines, 2);
-          expect(t.overflow, TextOverflow.ellipsis);
-        }
-        // обрезанный текст на экране, полный в дереве семантики
-        // название и сфера читаются одним узлом: в метке оба текста целиком
-        final label = tester
-            .getSemantics(find.byKey(const Key('company-name')))
-            .label;
-        expect(label, contains(longName));
-        expect(label, contains(longIndustry));
-        for (final key in [
-          const Key('company-name'),
-          const Key('company-industry'),
-        ]) {
-          final paragraph =
-              find
-                      .descendant(
-                        of: find.byKey(key),
-                        matching: find.byType(RichText),
-                      )
-                      .evaluate()
-                      .first
-                      .renderObject!
-                  as RenderParagraph;
-          expect(
-            paragraph.didExceedMaxLines,
-            isTrue,
-            reason: 'длинный текст должен быть обрезан двумя строками',
-          );
-        }
-        handle.dispose();
-      },
-    );
-
-    testWidgets(
-      'шапка не растёт выше масштаба 2: на 3,12 название того же размера, что на 2,0',
-      (tester) async {
+        final title = find.byKey(const Key('overview-title'));
         await pumpFirstScreen(tester, const Size(402, 874), 2.0);
-        final at2 = tester.getSize(find.byKey(const Key('company-name')));
-        final atIndustry2 = tester.getSize(
-          find.byKey(const Key('company-industry')),
-        );
+        final at2 = tester.getSize(title);
         await pumpFirstScreen(tester, const Size(402, 874), maxIosScale);
-        expect(
-          tester.getSize(find.byKey(const Key('company-name'))).height,
-          closeTo(at2.height, 0.5),
-        );
-        expect(
-          tester.getSize(find.byKey(const Key('company-industry'))).height,
-          closeTo(atIndustry2.height, 0.5),
-        );
-        // до масштаба 1,3 шапка растёт как обычный текст
+        expect(tester.getSize(title).height, closeTo(at2.height, 0.5));
+        expect(tester.getSize(title).width, closeTo(at2.width, 0.5));
+        // до масштаба 1,3 заголовок растёт как обычный текст
         await pumpFirstScreen(tester, const Size(402, 874), 1.0);
-        final at1 = tester
-            .getSize(find.byKey(const Key('company-name')))
-            .height;
+        final at1 = tester.getSize(title).height;
         await pumpFirstScreen(tester, const Size(402, 874), 1.3);
-        expect(
-          tester.getSize(find.byKey(const Key('company-name'))).height,
-          greaterThan(at1),
-        );
+        expect(tester.getSize(title).height, greaterThan(at1));
       },
     );
   });
@@ -526,8 +403,14 @@ void main() {
           ),
         );
         expect(icon.color, spec.$2);
-        // Знак и стрелка различают направление и без цвета: слово остаётся в подписи значка.
-        expect(icon.semanticLabel, name);
+        // Направление названо словом рядом с суммой (цвет и стрелка не единственный признак); у стрелки своей подписи для
+        // читалки нет, чтобы не читать направление дважды.
+        final word = tester.widget<Text>(
+          find.byKey(const Key('balance-change-word')),
+        );
+        expect(word.data, name);
+        expect(word.style!.color, spec.$2);
+        expect(icon.semanticLabel, isNull);
       });
     });
 
@@ -549,17 +432,23 @@ void main() {
     );
 
     testWidgets(
-      'шапка: название клиента 28 жирным, подзаголовок 14, «Выйти» с рамкой 44+',
+      'шапка: «Обзор» 28 жирным, название клиента и сфера не показаны',
       (tester) async {
         await pumpScreen(tester, OverviewFixture());
-        final name = tester.widget<Text>(find.text('ООО Ромашка'));
-        expect(name.style!.fontSize, 28);
-        expect(name.style!.fontWeight, FontWeight.w700);
-        expect(tester.widget<Text>(find.text('Розница')).style!.fontSize, 14);
-        expect(
-          tester.getSize(find.widgetWithText(OutlinedButton, 'Выйти')).height,
-          greaterThanOrEqualTo(44),
+        final title = tester.widget<Text>(
+          find.byKey(const Key('overview-title')),
         );
+        expect(title.data, 'Обзор');
+        expect(title.style!.fontSize, 28);
+        expect(title.style!.fontWeight, FontWeight.w700);
+        // отступ сверху 20 и слева 16 (поля экрана)
+        final rect = tester.getRect(find.byKey(const Key('overview-title')));
+        expect(rect.top, 20);
+        expect(rect.left, 16);
+        expect(find.text('ООО Ромашка'), findsNothing);
+        expect(find.text('Розница'), findsNothing);
+        expect(find.byKey(const Key('company-name')), findsNothing);
+        expect(find.byKey(const Key('company-industry')), findsNothing);
       },
     );
 

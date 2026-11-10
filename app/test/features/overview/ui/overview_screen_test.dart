@@ -87,20 +87,14 @@ void main() {
   setUpAll(() => registerFallbackValue(''));
 
   group('шапка', () {
-    testWidgets('имя клиента, отрасль и «Выйти»', (tester) async {
+    testWidgets('заголовок «Обзор»; названия клиента и «Выйти» нет', (
+      tester,
+    ) async {
       await pumpScreen(tester, OverviewFixture());
-      expect(find.text('ООО Ромашка'), findsOneWidget);
-      expect(find.text('Розница'), findsOneWidget);
-      expect(find.text('Выйти'), findsOneWidget);
-    });
-
-    testWidgets('«Выйти» уходит на сервер и стирает токен', (tester) async {
-      final auth = AuthFixture();
-      await pumpScreen(tester, OverviewFixture(), authFixture: auth);
-      await tester.tap(find.text('Выйти'));
-      await tester.pumpAndSettle();
-      verify(() => auth.api.logout()).called(1);
-      verify(() => auth.tokens.delete()).called(1);
+      expect(find.byKey(const Key('overview-title')), findsOneWidget);
+      expect(find.text('ООО Ромашка'), findsNothing);
+      expect(find.text('Розница'), findsNothing);
+      expect(find.text('Выйти'), findsNothing);
     });
   });
 
@@ -710,7 +704,7 @@ void main() {
       expect(retry, findsNothing);
       expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(find.textContaining('₽'), findsNothing);
-      expect(find.text('Выйти'), findsOneWidget);
+      expect(find.byKey(const Key('overview-title')), findsOneWidget);
     });
   });
 
