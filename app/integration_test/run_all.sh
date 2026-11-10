@@ -194,6 +194,8 @@ issue_code_to() {
   local out code
   out="$("$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" 2>/dev/null)" || return 1
   code="$(printf '%s\n' "$out" | awk '/^code:/ {print $2}')"
+  # client_id демо-клиента (не секрет): по нему выставляется подписка, см. set_demo_subscription
+  printf '%s\n' "$out" | awk '/^client_id:/ {print $2}' | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1 > "$T/demo_client_id"
   out=""
   [ -n "$code" ] || return 1
   printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
@@ -215,34 +217,73 @@ exchange_to_header() {
   tok=""
 }
 
+# Подписка демо-клиента. Отчёты и ассистент закрыты, пока подписка не оплачена (403 subscription_inactive), поэтому перед
+# эталоном и слоями демо-клиенту выставляется «оплачено до» = сегодня + 30 дней по Москве. Пишется ТОЛЬКО клиент, id которого
+# напечатал issuecode для CLIENT_NAME (демо-клиент), одним вызовом `subscription set --client <id> --until <дата>`: других
+# клиентов скрипт не трогает (команда меняет одну колонку одной строки). Вывод команды не содержит секретов.
+msk_date() { TZ=Europe/Moscow date -v"$1" +%Y-%m-%d; }   # BSD date (macOS): msk_date +30d, msk_date -1d
+set_demo_subscription() {
+  local id; id="$(cat "$T/demo_client_id" 2>/dev/null)"
+  [ -n "$id" ] || { echo "    нет client_id демо-клиента (issuecode его не напечатал)"; return 1; }
+  "$T/subscription" set --client "$id" --until "$1" > "$T/subscription.out" 2>&1 \
+    || { echo "    не удалось выставить подписку демо-клиента (subscription set, код $?)"; sed 's/^/      /' "$T/subscription.out"; return 1; }
+  echo "    подписка демо-клиента: оплачено до $1"
+}
+
 # Эталон: карточка, баланс, сроки и профиль прямо с API (свой токен, сразу отзывается через logout) в файл $1.
 fetch_reference_to() {
   issue_code_to "$T/code_ref" || { echo "    не выдан код для эталона"; return 1; }
   exchange_to_header "$T/code_ref" "$T/hdr" || { echo "    обмен эталонного кода на токен не удался"; return 1; }
   rm -f "$T/code_ref"
-  local c1 c2 c3 c4 c5
+  local PAID_UNTIL; PAID_UNTIL="$(msk_date +30d)"
+  set_demo_subscription "$PAID_UNTIL" || return 1
+  local c1 c2 c3 c4 c5 k3
   c1="$(curl -s -m 15 -o "$T/insight.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/assistant/daily-insight")"
   c2="$(curl -s -m 15 -o "$T/balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   c3="$(curl -s -m 15 -o "$T/me.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
   c5="$(curl -s -m 15 -o "$T/deadlines.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/deadlines")"
+  # Закрытие по подписке на живом сервере: при «оплачено до» вчера отчёт отвечает 403 subscription_inactive, а /v1/me 200 со
+  # статусом expired (клиент видит экран оплаты). Меняется только демо-клиент; подписка сразу возвращается и проверяется.
+  local PAST; PAST="$(msk_date -1d)"
+  set_demo_subscription "$PAST" || return 1
+  local k1 k2
+  k1="$(curl -s -m 15 -o "$T/blocked.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
+  k2="$(curl -s -m 15 -o "$T/me_expired.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
+  set_demo_subscription "$PAID_UNTIL" || return 1
+  k3="$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
+  echo "    закрытие по подписке: при «оплачено до» вчера отчёт $k1 (ожидалось 403), профиль $k2 (200); после возврата подписки отчёт $k3 (200)"
+  if [ "$k1" != "403" ] || [ "$k2" != "200" ] || [ "$k3" != "200" ]; then rm -f "$T/hdr"; echo "    закрытие по подписке работает не так, как ожидалось"; return 1; fi
+  python3 -I - "$T/blocked.json" "$T/me_expired.json" "$PAST" <<'PY' || { rm -f "$T/hdr"; return 1; }
+import json, sys
+try:
+    blocked = json.load(open(sys.argv[1], encoding="utf-8"))
+    me = json.load(open(sys.argv[2], encoding="utf-8"))
+    assert blocked == {"error": "subscription_inactive"}
+    assert me["subscription"] == {"status": "expired", "paid_until": sys.argv[3]}
+except Exception:
+    print("    ответы при истёкшей подписке не те (ожидалось {\"error\":\"subscription_inactive\"} и status=expired в /v1/me)")
+    sys.exit(1)
+PY
   c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
   rm -f "$T/hdr"
   echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, выход $c4"
   [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] || { echo "    эталон не получен (ожидалось 200, 200, 200, 200)"; return 1; }
   case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
-  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" <<'PY' || return 1
+  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" "$PAID_UNTIL" <<'PY' || return 1
 import json, sys
 try:
     insight, balance, me, deadlines = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:5])
     assert insight["status"] and isinstance(insight["others"], list) and isinstance(insight["notes"], list)
     assert isinstance(balance["balance_kopecks"], int)
     assert me["name"]
+    assert me["subscription"] == {"status": "active", "paid_until": sys.argv[6]} and isinstance(me["payment"], dict)
+    me = {k: v for k, v in me.items() if k != "payment"}   # реквизиты оплаты в эталон не переносим
     assert isinstance(deadlines["items"], list) and deadlines["as_of"]
     for it in deadlines["items"]:
         assert it["title"] and it["due_date"] and "amount_kopecks" in it and isinstance(it["days_until_due"], int)
     json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
-    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, deadlines.items)")
+    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items)")
     sys.exit(1)
 PY
   chmod 600 "$1"
@@ -659,7 +700,7 @@ echo "    среда выполнения: $(xcrun simctl list devices available
 # ================================================================ 1. Сборка
 say "1. Сборка сервера и команд"
 cd "$REPO/backend" || exit 1
-( go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/tokens" ./cmd/tokens ) || exit 1
+( go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/tokens" ./cmd/tokens && go build -o "$T/subscription" ./cmd/subscription ) || exit 1
 take_snapshot || { echo "    не удалось снять снимок токенов и кодов (tokens завершился с ошибкой), остановка"; exit 1; }
 active_now="$(printf '%s\n' "$BEFORE_TOKENS" | wc -w | tr -d ' ')"
 echo "    активных токенов у демо-клиента до запуска: $active_now (допустимо не больше $ACTIVE_BEFORE_MAX: лимит сервера 10)"

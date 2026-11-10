@@ -18,6 +18,7 @@ import (
 	appdb "assistant-backend/internal/db"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/security"
+	"assistant-backend/internal/subscription"
 )
 
 // Pepper — тестовый pepper (>= 32 символов).
@@ -189,13 +190,29 @@ func loadDotEnv() {
 	}
 }
 
+// CreateClient создаёт клиента с АКТИВНОЙ подпиской (оплачено на 30 дней вперёд по Москве): иначе защищённые
+// маршруты ответили бы 403, и тесты отчётов, ассистента и токенов проверяли бы не то. Для статусов expired и none
+// есть SetPaidUntil.
 func CreateClient(t *testing.T, db *gorm.DB, name, industry string) models.Client {
 	t.Helper()
-	client := models.Client{Name: name, Industry: industry}
+	paid := subscription.Today(time.Now()).AddDays(30).Time()
+	client := models.Client{Name: name, Industry: industry, PaidUntil: &paid}
 	if err := db.Create(&client).Error; err != nil {
 		t.Fatalf("создание клиента: %v", err)
 	}
 	return client
+}
+
+// SetPaidUntil выставляет клиенту дату «оплачено до»; nil — подписка не оформлялась.
+func SetPaidUntil(t *testing.T, db *gorm.DB, clientID uuid.UUID, d *subscription.Date) {
+	t.Helper()
+	var v any
+	if d != nil {
+		v = d.Time()
+	}
+	if err := db.Exec("UPDATE clients SET paid_until = ? WHERE id = ?", v, clientID).Error; err != nil {
+		t.Fatalf("paid_until: %v", err)
+	}
 }
 
 // CreateToken создаёт AuthToken и возвращает открытый токен.

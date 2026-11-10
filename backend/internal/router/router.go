@@ -29,6 +29,12 @@ const (
 )
 
 func New(db *gorm.DB, cfg config.Config) *gin.Engine {
+	return NewWithClock(db, cfg, time.Now)
+}
+
+// NewWithClock — New с заданным источником времени для проверки подписки (граница суток по Москве); в тестах
+// время фиксируется.
+func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Engine {
 	r := gin.Default()
 	// Сервер пока без reverse proxy перед собой — не доверяем
 	// X-Forwarded-For/X-Real-IP от кого попало.
@@ -65,12 +71,18 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 	// бессмыслен, а лимит по IP ударил бы по клиентам за общим NAT.
 	protected := v1.Group("", middleware.RequireAuth(db, cfg.AuthHashPepper, cfg.AuthTokenTTL))
 	protected.POST("/auth/logout", authHandler.Logout)
-	protected.GET("/me", (&handlers.MeHandler{DB: db}).Me)
+	// /me и /auth/logout подпиской не закрыты: клиенту с истёкшей подпиской приложение показывает экран оплаты по
+	// ответу /me (статус и реквизиты), а выйти из аккаунта можно всегда.
+	protected.GET("/me", (&handlers.MeHandler{DB: db, Payment: cfg.Payment, Now: now}).Me)
+
+	// Закрытие по подписке: только status = active. Стоит после RequireAuth (клиент из токена) и ДО лимитов запросов
+	// ассистента, чтобы закрытые запросы не тратили квоту. Сбой чтения подписки закрывает доступ (503).
+	requireSubscription := middleware.RequireSubscription(db, now)
 
 	// Отчёты: подгруппа от protected, поэтому RequireAuth наследуется. Клиент
 	// берётся только из контекста токена (см. handlers.serve).
 	reportsHandler := &handlers.ReportsHandler{Service: &reports.Service{DB: db}}
-	reportsGroup := protected.Group("/reports")
+	reportsGroup := protected.Group("/reports", requireSubscription)
 	reportsGroup.GET("/balance", reportsHandler.Balance)
 	reportsGroup.GET("/receivables", reportsHandler.Receivables)
 	reportsGroup.GET("/payables", reportsHandler.Payables)
@@ -95,7 +107,7 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 	// рассчитан на один экземпляр.
 	insightLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
 	askLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
-	assistantGroup := protected.Group("/assistant")
+	assistantGroup := protected.Group("/assistant", requireSubscription)
 	assistantGroup.GET("/daily-insight", middleware.RateLimitPerClient(insightLimiter), assistantHandler.DailyInsight)
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
 

@@ -14,6 +14,7 @@ import (
 
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/subscription"
 	"assistant-backend/internal/testutil"
 )
 
@@ -36,6 +37,9 @@ func seedDemo(t *testing.T, db *gorm.DB) (models.Client, string) {
 	if err := db.Where("name = ?", demodata.ClientName).First(&client).Error; err != nil {
 		t.Fatalf("демо-клиент не найден: %v", err)
 	}
+	// демо-датасет подписку не выдаёт (её выставляет саппорт): без неё защищённые маршруты ответили бы 403
+	paid := subscription.Today(time.Now()).AddDays(30)
+	testutil.SetPaidUntil(t, db, client.ID, &paid)
 	return client, testutil.CreateToken(t, db, client.ID, time.Now().Add(time.Hour), false)
 }
 

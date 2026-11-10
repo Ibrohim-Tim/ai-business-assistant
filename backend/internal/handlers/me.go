@@ -4,25 +4,48 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/config"
 	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/subscription"
 )
 
 type MeHandler struct {
 	DB *gorm.DB
+	// Payment — реквизиты оплаты из настроек сервера; отдаются только заданные поля.
+	Payment config.PaymentConfig
+	// Now — источник времени для статуса подписки; пусто — time.Now.
+	Now func() time.Time
 }
 
 type meResponse struct {
-	Name     string `json:"name"`
-	Industry string `json:"industry"`
+	Name         string         `json:"name"`
+	Industry     string         `json:"industry"`
+	Subscription meSubscription `json:"subscription"`
+	Payment      mePayment      `json:"payment"`
 }
 
-// Me — GET /v1/me. Возвращает имя и сферу деятельности клиента текущего
-// токена. client_id берётся только из контекста, заданного middleware.
+// meSubscription — статус подписки и дата «оплачено до» (YYYY-MM-DD, null, если подписка не оформлялась).
+type meSubscription struct {
+	Status    subscription.Status `json:"status"`
+	PaidUntil *string             `json:"paid_until"`
+}
+
+// mePayment — реквизиты оплаты; незаданное поле в ответ не попадает (объект бывает пустым).
+type mePayment struct {
+	SBPPhone       string `json:"sbp_phone,omitempty"`
+	AmountRub      int    `json:"amount_rub,omitempty"`
+	SupportContact string `json:"support_contact,omitempty"`
+}
+
+// Me — GET /v1/me. Возвращает имя и сферу деятельности клиента текущего токена, статус его подписки
+// (active, expired, none) с датой «оплачено до» и реквизиты оплаты из настроек. Подпиской не закрыт: по нему
+// приложение узнаёт, что показывать вместо отчётов. client_id берётся только из контекста, заданного middleware.
 func (h *MeHandler) Me(c *gin.Context) {
 	clientID, ok := middleware.ClientIDFrom(c)
 	if !ok {
@@ -43,5 +66,24 @@ func (h *MeHandler) Me(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, meResponse{Name: client.Name, Industry: client.Industry})
+	now := time.Now
+	if h.Now != nil {
+		now = h.Now
+	}
+	info := subscription.InfoOf(client.PaidUntil, now())
+	var paidUntil *string
+	if info.PaidUntil != nil {
+		s := info.PaidUntil.String()
+		paidUntil = &s
+	}
+	c.JSON(http.StatusOK, meResponse{
+		Name:         client.Name,
+		Industry:     client.Industry,
+		Subscription: meSubscription{Status: info.Status, PaidUntil: paidUntil},
+		Payment: mePayment{
+			SBPPhone:       h.Payment.SBPPhone,
+			AmountRub:      h.Payment.AmountRub,
+			SupportContact: h.Payment.SupportContact,
+		},
+	})
 }

@@ -19,7 +19,7 @@ func setEnv(t *testing.T, llm map[string]string) {
 	t.Helper()
 	t.Setenv("AUTH_HASH_PEPPER", strings.Repeat("p", 32))
 	t.Setenv("DATABASE_URL", testDSN)
-	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT"} {
+	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT", "PAYMENT_SBP_PHONE", "PAYMENT_AMOUNT_RUB", "PAYMENT_SUPPORT_CONTACT"} {
 		t.Setenv(name, "")
 	}
 	for k, v := range llm {

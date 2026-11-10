@@ -29,6 +29,7 @@ type Config struct {
 	AuthHashPepper string
 	AuthTokenTTL   time.Duration
 	LLM            LLMConfig
+	Payment        PaymentConfig
 }
 
 // host — адрес прослушивания; пустое значение (конфигурация собрана руками, не через Load)
@@ -64,6 +65,45 @@ func parseListenHost(raw string) (string, error) {
 		return "", fmt.Errorf("LISTEN_HOST должен быть IP-адресом (например, 127.0.0.1 или 0.0.0.0), получено %q", raw)
 	}
 	return ip.String(), nil
+}
+
+// PaymentConfig — реквизиты оплаты подписки, которые приложение показывает на экране «Оплата истекла» и в «Ещё»
+// (ТЗ, «Биллинг»). Все поля необязательны: значение, которого нет, в ответ /v1/me не попадает. Реквизиты нигде не
+// печатаются: String и GoString показывают только, какие поля заданы.
+type PaymentConfig struct {
+	SBPPhone       string // PAYMENT_SBP_PHONE: номер для оплаты по СБП
+	AmountRub      int    // PAYMENT_AMOUNT_RUB: сумма в рублях за период, 0 — не задана
+	SupportContact string // PAYMENT_SUPPORT_CONTACT: куда писать по оплате
+}
+
+// String печатает только наличие полей, без значений.
+func (p PaymentConfig) String() string {
+	has := func(b bool) string {
+		if b {
+			return "задан"
+		}
+		return "нет"
+	}
+	return fmt.Sprintf("PaymentConfig{SBPPhone: %s, AmountRub: %s, SupportContact: %s}",
+		has(p.SBPPhone != ""), has(p.AmountRub > 0), has(p.SupportContact != ""))
+}
+
+// GoString — то же для %#v.
+func (p PaymentConfig) GoString() string { return p.String() }
+
+// loadPayment читает PAYMENT_SBP_PHONE, PAYMENT_AMOUNT_RUB и PAYMENT_SUPPORT_CONTACT. Сумма — положительное целое;
+// текст ошибки значения не содержит.
+func loadPayment() (PaymentConfig, error) {
+	get := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
+	p := PaymentConfig{SBPPhone: get("PAYMENT_SBP_PHONE"), SupportContact: get("PAYMENT_SUPPORT_CONTACT")}
+	if raw := get("PAYMENT_AMOUNT_RUB"); raw != "" {
+		amount, err := strconv.Atoi(raw)
+		if err != nil || amount <= 0 {
+			return PaymentConfig{}, errors.New("PAYMENT_AMOUNT_RUB должен быть положительным целым числом рублей")
+		}
+		p.AmountRub = amount
+	}
+	return p, nil
 }
 
 // Провайдеры LLM.
@@ -155,6 +195,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	payment, err := loadPayment()
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		DatabaseDSN:    dsn,
 		Port:           port,
@@ -162,6 +207,7 @@ func Load() (Config, error) {
 		AuthHashPepper: pepper,
 		AuthTokenTTL:   time.Duration(ttlDays) * 24 * time.Hour,
 		LLM:            llm,
+		Payment:        payment,
 	}, nil
 }
 
