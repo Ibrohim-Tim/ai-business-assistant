@@ -4,6 +4,10 @@
 #   bash backend/tools/asklive/run.sh                 план и оценка стоимости, подтверждение [y/N], прогон
 #   bash backend/tools/asklive/run.sh --ping          один платный вызов: ключ и адрес рабочие?
 #   bash backend/tools/asklive/run.sh --rounds 2 --max-calls 80 --probe-scale 0.5 --yes     (параметры см. cmd/asklive)
+#   bash backend/tools/asklive/run.sh --chat-probe    этап 0 чата: вопросы планировщику через response_format json_schema и
+#                                                     заголовок x-data-logging-enabled на aliceai-llm и aliceai-llm-flash; ровно 52
+#                                                     платных вызова (потолок не больше 60), данных клиента нет, результат
+#                                                     ~/Desktop/chat_probe_<дата>.txt (занятое имя не перезаписывается: _2, _3 …)
 #
 # Платные вызовы: перед стартом печатается их ТОЧНЫЙ ПРЕДЕЛ и грубая оценка стоимости, без «y» вызовов нет; жёсткий потолок
 # по умолчанию 120 (--max-calls). Ключ берётся только из backend/.env (читает сама программа), его нет ни на экране, ни в файле

@@ -13,6 +13,11 @@
 //     «дебитор больше 60 дней», рост и снижение статьи. Нужны для решений по хвостам: TemplateOnly исчезнувшей статьи,
 //     повторы «дней дней», склонение имени контрагента после предлога, слова направления «падают/убывают».
 //
+// Режим --chat-probe (этап 0 чата «Спросить у ИИ», chatprobe.go): без базы и без данных клиента проверяет на aliceai-llm и
+// aliceai-llm-flash, как отвечает планировщик на вопросы через response_format json_schema (tools не проверяются: не работают) и
+// принимается ли заголовок x-data-logging-enabled: false. Платных вызовов ровно 52 (потолок не больше 60). Занятое имя файла
+// результата не перезаписывается: берётся следующее (_2, _3 …).
+//
 // В результат (файл и экран): на каждый вызов — вопрос, источник ответа, причина отказа проверки, задержка, ответ модели;
 // в итоге — доля ответов модели против шаблона по каждому отчёту, причины отказов, повторы-огрехи, медиана и максимум задержки.
 package main
@@ -51,6 +56,8 @@ type options struct {
 	maxCalls      int
 	yes           bool
 	ping          bool
+	chatProbe     bool
+	maxCallsSet   bool
 	out           string
 	deadline      time.Duration
 	probeDeadline time.Duration
@@ -82,6 +89,9 @@ func run(args []string, in io.Reader, stdout, stderr io.Writer) int {
 	if client == nil {
 		fmt.Fprintln(stderr, "LLM выключена (нет ключа или провайдер none в backend/.env): проверять нечего")
 		return 1
+	}
+	if opt.chatProbe {
+		return runChatProbeMode(opt, cfg.LLM, in, stdout, stderr)
 	}
 	rec := &recorder{inner: client, max: opt.maxCalls}
 	log.SetOutput(io.Discard) // Narrator пишет в журнал причины сам; здесь они в файле результата
@@ -116,7 +126,7 @@ func run(args []string, in io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	outFile, outPath, err := openOutput(opt.out)
+	outFile, outPath, err := openOutput(opt.out, "ask_live_")
 	if err != nil {
 		fmt.Fprintln(stderr, "не удалось создать файл результата:", err)
 		return 1
@@ -159,6 +169,9 @@ func parseOptions(args []string) (options, error) {
 			fmt.Sscan(next(), &o.rounds)
 		case "-max-calls", "--max-calls":
 			fmt.Sscan(next(), &o.maxCalls)
+			o.maxCallsSet = true
+		case "-chat-probe", "--chat-probe":
+			o.chatProbe = true
 		case "-out", "--out":
 			o.out = next()
 		case "-deadline", "--deadline":
@@ -362,19 +375,44 @@ func demoClient(gdb *gorm.DB) (uuid.UUID, error) {
 	return found[0].ID, nil
 }
 
-func openOutput(path string) (*os.File, string, error) {
+// maxOutputSuffix — сколько файлов результата с одним именем можно завести за день (_2 … _99), дальше остановка.
+const maxOutputSuffix = 99
+
+// resolveOutputPath выбирает имя файла результата, не создавая его. Имя по умолчанию Desktop/<prefix><дата>.txt; занятое имя
+// (своё или заданное через -out) никогда не перезаписывается: берётся следующее свободное <имя>_2.txt, _3 … до _99, после чего
+// ошибка с понятным текстом. renamed — имя занято, взято следующее.
+func resolveOutputPath(path, prefix string) (resolved string, renamed bool, err error) {
 	if path == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, "", err
+			return "", false, err
 		}
-		path = filepath.Join(home, "Desktop", "ask_live_"+time.Now().Format("20060102")+".txt")
+		path = filepath.Join(home, "Desktop", prefix+time.Now().Format("20060102")+".txt")
 	}
-	if _, err := os.Stat(path); err == nil {
-		path = strings.TrimSuffix(path, ".txt") + "_" + time.Now().Format("150405") + ".txt"
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	if !exists(path) {
+		return path, false, nil
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	return f, path, err
+	base := strings.TrimSuffix(path, ".txt")
+	for n := 2; n <= maxOutputSuffix; n++ {
+		if candidate := fmt.Sprintf("%s_%d.txt", base, n); !exists(candidate) {
+			return candidate, true, nil
+		}
+	}
+	return "", false, fmt.Errorf("файл %s и его варианты до _%d уже заняты: удалите лишние результаты или задайте другое имя через -out", path, maxOutputSuffix)
+}
+
+// openOutput создаёт файл результата (права 600) под именем из resolveOutputPath; существующий файл не трогается.
+func openOutput(path, prefix string) (*os.File, string, error) {
+	resolved, _, err := resolveOutputPath(path, prefix)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := os.OpenFile(resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, "", fmt.Errorf("не удалось создать %s (файл занят другим запуском?): %w", resolved, err)
+	}
+	return f, resolved, nil
 }
 
 // --- результаты ---
@@ -858,4 +896,67 @@ func maxDur(d []time.Duration) time.Duration {
 		}
 	}
 	return m
+}
+
+// runChatProbeMode — режим --chat-probe: тот же каркас, что у основного прогона (ключ только из .env, план и оценка,
+// подтверждение, потолок вызовов, файл результата с правами 600), но без базы и без данных клиента.
+func runChatProbeMode(opt options, c config.LLMConfig, in io.Reader, stdout, stderr io.Writer) int {
+	capCalls := maxChatProbeCalls
+	if opt.maxCallsSet {
+		if opt.maxCalls > maxChatProbeCalls {
+			fmt.Fprintf(stderr, "потолок вызовов в --chat-probe не больше %d\n", maxChatProbeCalls)
+			return 2
+		}
+		capCalls = opt.maxCalls
+	}
+	models, err := newProbeModels(c)
+	if err != nil {
+		fmt.Fprintln(stderr, "LLM:", err)
+		return 1
+	}
+	names := make([]string, 0, len(models))
+	for _, m := range models {
+		names = append(names, m.name)
+	}
+	resultPath, renamed, err := resolveOutputPath(opt.out, "chat_probe_")
+	if err != nil {
+		fmt.Fprintln(stderr, "файл результата:", err)
+		return 2
+	}
+	plan := buildChatPlan(names)
+	printChatPlan(stdout, plan, names, capCalls)
+	if renamed {
+		fmt.Fprintf(stdout, "результат будет записан в %s (прежнее имя занято, существующие файлы не трогаются)\n", resultPath)
+	} else {
+		fmt.Fprintf(stdout, "результат будет записан в %s\n", resultPath)
+	}
+	if plan.calls > capCalls {
+		fmt.Fprintf(stderr, "потолок вызовов %d меньше плана %d\n", capCalls, plan.calls)
+		return 2
+	}
+	if !opt.yes && !confirm(in, stdout) {
+		fmt.Fprintln(stdout, "отменено, вызовов модели не было")
+		return 0
+	}
+	outFile, outPath, err := openOutput(resultPath, "chat_probe_")
+	if err != nil {
+		fmt.Fprintln(stderr, "не удалось создать файл результата:", err)
+		return 1
+	}
+	defer outFile.Close()
+	log.SetOutput(io.Discard)
+	progress = stdout
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	b := &budget{max: capCalls}
+	fmt.Fprintf(outFile, "# chat_probe %s, модели %s, вызовов по плану %d, потолок %d\n", time.Now().Format("2006-01-02 15:04:05"), strings.Join(names, ", "), plan.calls, capCalls)
+	results := runChatProbe(ctx, outFile, models, b)
+	fmt.Fprintln(stdout)
+	summarizeChat(io.MultiWriter(stdout, outFile), results, b.count(), capCalls)
+	fmt.Fprintf(stdout, "\nрезультат: %s\n", outPath)
+	if ctx.Err() != nil {
+		fmt.Fprintln(stdout, "прервано: итог по тому, что успело выполниться")
+	}
+	return 0
 }

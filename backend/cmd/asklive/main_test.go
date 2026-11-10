@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -185,7 +186,7 @@ func TestConfirmNeedsAnExplicitYes(t *testing.T) {
 func TestOpenOutputIsPrivateAndNeverOverwrites(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ask_live_test.txt")
-	f, p1, err := openOutput(path)
+	f, p1, err := openOutput(path, "ask_live_")
 	if err != nil || p1 != path {
 		t.Fatalf("%v %q", err, p1)
 	}
@@ -194,13 +195,82 @@ func TestOpenOutputIsPrivateAndNeverOverwrites(t *testing.T) {
 	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
 		t.Errorf("права %v, ожидались 0600", st.Mode().Perm())
 	}
-	f2, p2, err := openOutput(path)
-	if err != nil || p2 == path {
-		t.Fatalf("существующий файл перезаписан или ошибка: %v %q", err, p2)
+	f2, p2, err := openOutput(path, "ask_live_")
+	if err != nil || p2 != strings.TrimSuffix(path, ".txt")+"_2.txt" {
+		t.Fatalf("существующий файл перезаписан или взято не следующее имя: %v %q", err, p2)
 	}
 	f2.Close()
 	if data, _ := os.ReadFile(path); string(data) != "первый" {
 		t.Errorf("первый файл изменён: %q", data)
+	}
+}
+
+// Имя результата: занятое не перезаписывается и не пересоздаётся, берётся следующее свободное; resolveOutputPath ничего не создаёт.
+func TestResolveOutputPathTakesTheNextFreeNameAndCreatesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "r.txt")
+	got, renamed, err := resolveOutputPath(path, "x_")
+	if err != nil || got != path || renamed {
+		t.Fatalf("свободное имя: %q %v %v", got, renamed, err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("resolveOutputPath создал файл")
+	}
+	for i, want := range []string{path, filepath.Join(dir, "r_2.txt"), filepath.Join(dir, "r_3.txt")} {
+		got, renamed, err := resolveOutputPath(path, "x_")
+		if err != nil || got != want || renamed != (i > 0) {
+			t.Fatalf("шаг %d: %q %v %v, ожидалось %q", i, got, renamed, err, want)
+		}
+		if err := os.WriteFile(got, []byte("результат "+want), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"r.txt", "r_2.txt", "r_3.txt"} {
+		if data, _ := os.ReadFile(filepath.Join(dir, name)); string(data) != "результат "+filepath.Join(dir, name) {
+			t.Errorf("%s изменён: %q", name, data)
+		}
+	}
+}
+
+func TestResolveOutputPathStopsWithAClearMessageWhenAllNamesAreTaken(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "r.txt")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for n := 2; n <= 99; n++ {
+		if err := os.WriteFile(filepath.Join(dir, "r_"+strconv.Itoa(n)+".txt"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := resolveOutputPath(path, "x_")
+	if err == nil || !strings.Contains(err.Error(), "заняты") || !strings.Contains(err.Error(), "-out") || !strings.Contains(err.Error(), "_99") {
+		t.Fatalf("ошибка: %v", err)
+	}
+	if _, _, err := openOutput(path, "x_"); err == nil {
+		t.Error("openOutput при занятых именах не остановился")
+	}
+	// сотый файл не создан
+	if _, err := os.Stat(filepath.Join(dir, "r_100.txt")); err == nil {
+		t.Error("создан файл сверх предела")
+	}
+}
+
+// Граница: последнее допустимое имя _99 свободно — оно берётся; занято — остановка (проверяет предыдущий тест).
+func TestResolveOutputPathUsesTheLastAllowedSuffix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "r.txt")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for n := 2; n <= 98; n++ {
+		if err := os.WriteFile(filepath.Join(dir, "r_"+strconv.Itoa(n)+".txt"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, renamed, err := resolveOutputPath(path, "x_")
+	if err != nil || !renamed || got != filepath.Join(dir, "r_99.txt") {
+		t.Fatalf("%q %v %v", got, renamed, err)
 	}
 }
 
