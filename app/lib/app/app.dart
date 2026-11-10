@@ -9,6 +9,7 @@ import '../features/auth/bloc/auth_cubit.dart';
 import '../features/overview/data/overview_api.dart';
 import 'privacy_cover_channel.dart';
 import 'router.dart';
+import 'theme.dart';
 
 /// Корень приложения: маршруты по состоянию сессии и повторная блокировка при возврате из фона.
 class AssistantApp extends StatefulWidget {
@@ -89,7 +90,7 @@ class _AssistantAppState extends State<AssistantApp>
       value: widget.auth,
       child: MaterialApp.router(
         title: 'Ассистент',
-        theme: ThemeData(colorSchemeSeed: Colors.indigo),
+        theme: buildAppTheme(),
         routerConfig: _router,
       ),
     );

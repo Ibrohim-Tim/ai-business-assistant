@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/capped_scale.dart';
+import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
 import 'overview_messages.dart';
 
@@ -41,24 +43,28 @@ class BalanceView extends StatelessWidget {
       key: const Key('balance-card'),
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+      decoration: cardDecoration(
         color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderColor: theme.colorScheme.outlineVariant,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(balanceTitle, style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
-          FittedAmount(
-            formatKopecks(balanceKopecks),
-            style: theme.textTheme.displaySmall?.copyWith(
-              fontWeight: FontWeight.w700,
+          CappedScale(
+            child: Text(
+              balanceTitle,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
+          const SizedBox(height: 2),
+          FittedAmount(
+            formatKopecks(balanceKopecks),
+            style: theme.textTheme.displaySmall,
+          ),
           if (change != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             _Change(kopecks: change),
           ],
         ],
@@ -75,24 +81,47 @@ class _Change extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final (IconData icon, String text, String word) = kopecks > 0
-        ? (Icons.arrow_upward, '+${formatKopecks(kopecks)}', 'рост')
+    // Рост зелёным, снижение коричнево-оранжевым, без изменений серым; стрелка и знак различают и без цвета.
+    final (IconData icon, String text, String word, Color color) = kopecks > 0
+        ? (
+            Icons.arrow_upward,
+            '+${formatKopecks(kopecks)}',
+            'рост',
+            AppColors.calmText,
+          )
         : kopecks < 0
-        ? (Icons.arrow_downward, formatKopecks(kopecks), 'снижение')
-        : (Icons.remove, formatKopecks(kopecks), 'без изменений');
+        ? (
+            Icons.arrow_downward,
+            formatKopecks(kopecks),
+            'снижение',
+            AppColors.warnText,
+          )
+        : (
+            Icons.remove,
+            formatKopecks(kopecks),
+            'без изменений',
+            theme.colorScheme.onSurfaceVariant,
+          );
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
+      spacing: 8,
       runSpacing: 2,
       children: [
-        Icon(icon, size: 20, semanticLabel: word),
-        FittedAmount(
-          text,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: color, semanticLabel: word),
+            const SizedBox(width: 4),
+            // Flexible: в Row сумма получает ограниченную ширину и при крупном шрифте уменьшается, а не вылезает за край.
+            Flexible(
+              child: FittedAmount(
+                text,
+                style: theme.textTheme.labelMedium?.copyWith(color: color),
+              ),
+            ),
+          ],
         ),
-        Text('за 30 дней', style: theme.textTheme.bodyMedium),
+        Text('за 30 дней', style: theme.subtitle),
       ],
     );
   }

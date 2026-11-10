@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/button_label.dart';
+import '../../../app/capped_scale.dart';
+import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -40,7 +43,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
           child: BlocBuilder<OverviewCubit, OverviewState>(
             builder: (context, state) => _Body(
               state: state,
-              header: _Header(loggingOut: _loggingOut, onLogout: _logout),
+              header: const _Header(),
+              footer: _LogoutButton(loggingOut: _loggingOut, onLogout: _logout),
             ),
           ),
         ),
@@ -49,42 +53,40 @@ class _OverviewScreenState extends State<OverviewScreen> {
   }
 }
 
+/// Название клиента и сфера: не больше двух строк каждое, с многоточием; полный текст остаётся в дереве семантики
+/// (`Text` отдаёт его читалке целиком, обрезка только на экране).
 class _Header extends StatelessWidget {
-  const _Header({required this.loggingOut, required this.onLogout});
-
-  final bool loggingOut;
-  final VoidCallback onLogout;
+  const _Header();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.only(top: 20, bottom: 4),
       child: BlocBuilder<AuthCubit, AuthState>(
         builder: (context, state) {
           final profile = state is AuthAuthenticated ? state.profile : null;
-          // Wrap, а не Row: длинное название занимает всю ширину, а «Выйти» уходит на следующую строку, вместо
-          // того чтобы сжимать название до узкой колонки.
-          return Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 8,
-            children: [
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(profile?.name ?? '', style: theme.textTheme.titleLarge),
-                  if (profile != null && profile.industry.isNotEmpty)
-                    Text(profile.industry, style: theme.textTheme.bodyMedium),
-                ],
-              ),
-              FilledButton(
-                onPressed: loggingOut ? null : onLogout,
-                child: const Text('Выйти'),
-              ),
-            ],
+          return CappedScale(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  profile?.name ?? '',
+                  key: const Key('company-name'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineLarge,
+                ),
+                if (profile != null && profile.industry.isNotEmpty)
+                  Text(
+                    profile.industry,
+                    key: const Key('company-industry'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.subtitle,
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -92,10 +94,39 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// «Выйти» в конце списка, после всех карточек (на этапе B уйдёт в «Ещё»). Не в шапке: на крупном шрифте кнопка с
+/// рамкой в шапке съедала место карточки.
+class _LogoutButton extends StatelessWidget {
+  const _LogoutButton({required this.loggingOut, required this.onLogout});
+
+  final bool loggingOut;
+  final VoidCallback onLogout;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 24),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton(
+        key: const Key('logout'),
+        onPressed: loggingOut ? null : onLogout,
+        child: const ButtonLabel('Выйти'),
+      ),
+    ),
+  );
+}
+
 class _Body extends StatelessWidget {
-  const _Body({required this.state, required this.header});
+  const _Body({
+    required this.state,
+    required this.header,
+    required this.footer,
+  });
 
   final OverviewState state;
+
+  /// Кнопка «Выйти» после всех карточек.
+  final Widget footer;
 
   /// Шапка лежит внутри прокрутки: при крупном шрифте и длинном названии компании она не вытесняет содержимое
   /// и не вылезает за экран.
@@ -112,14 +143,15 @@ class _Body extends StatelessWidget {
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: const EdgeInsets.fromLTRB(screenPadding, 0, screenPadding, 24),
       children: [
         header,
         if (sharedDate != null) _Freshness(sharedDate),
-        const SizedBox(height: 8),
+        const SizedBox(height: cardGap),
         _InsightSection(section: state.insight, showDate: sharedDate == null),
-        const SizedBox(height: 16),
+        const SizedBox(height: cardGap),
         _BalanceSection(section: state.balance, showDate: sharedDate == null),
+        footer,
       ],
     );
   }
@@ -133,10 +165,12 @@ class _Freshness extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 4),
-    child: Text(
-      freshnessText(formatLongDate(date)),
-      key: const Key('freshness'),
-      style: Theme.of(context).textTheme.bodySmall,
+    child: CappedScale(
+      child: Text(
+        freshnessText(formatLongDate(date)),
+        key: const Key('freshness'),
+        style: Theme.of(context).subtitle,
+      ),
     ),
   );
 }
@@ -151,23 +185,55 @@ class _InsightSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final card = section.data;
     if (card != null) {
-      return _Loaded(
-        date: showDate ? card.asOf : null,
-        failure: section.failure,
-        // Пусто, только если сервер так сказал (no_data) и нет ни тревоги, ни остальных флагов; любая другая карточка
-        // без даты рисуется как есть (см. [InsightCard.showsAsEmpty]).
-        child: card.showsAsEmpty
-            ? const _EmptyBox(title: insightTitle)
-            : InsightCardView(card: card),
+      return _WithHeading(
+        child: _Loaded(
+          date: showDate ? card.asOf : null,
+          failure: section.failure,
+          // Пусто, только если сервер так сказал (no_data) и нет ни тревоги, ни остальных флагов; любая другая карточка
+          // без даты рисуется как есть (см. [InsightCard.showsAsEmpty]).
+          child: card.showsAsEmpty
+              ? const _EmptyBox()
+              : InsightCardView(card: card),
+        ),
       );
     }
-    return _NoData(
-      section: section,
-      title: insightTitle,
-      skeletonKey: const Key('insight-skeleton'),
-      skeletonHeight: 120,
+    final empty = !section.loading && section.failure == null;
+    // После `401` секция ничего не рисует, и заголовок над пустотой не нужен.
+    if (empty) return const SizedBox.shrink();
+    return _WithHeading(
+      child: _NoData(
+        section: section,
+        skeletonKey: const Key('insight-skeleton'),
+        skeletonHeight: 120,
+      ),
     );
   }
+}
+
+/// Заголовок блока «Главное сегодня» над карточкой (макет), одинаково в любом состоянии секции.
+class _WithHeading extends StatelessWidget {
+  const _WithHeading({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Semantics(
+        container: true,
+        header: true,
+        child: CappedScale(
+          child: Text(
+            insightTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      child,
+    ],
+  );
 }
 
 class _BalanceSection extends StatelessWidget {
@@ -224,7 +290,7 @@ class _Loaded extends StatelessWidget {
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               freshnessText(formatLongDate(date!)),
-              style: Theme.of(context).textTheme.bodySmall,
+              style: Theme.of(context).subtitle,
             ),
           ),
         if (failure != null) _Problem(failure: failure, stale: true),
@@ -237,13 +303,15 @@ class _Loaded extends StatelessWidget {
 class _NoData<T> extends StatelessWidget {
   const _NoData({
     required this.section,
-    required this.title,
+    this.title,
     required this.skeletonKey,
     required this.skeletonHeight,
   });
 
   final Section<T> section;
-  final String title;
+
+  /// Заголовок внутри карточки ошибки; у блока «Главное сегодня» его нет (заголовок над карточкой).
+  final String? title;
   final Key skeletonKey;
   final double skeletonHeight;
 
@@ -264,7 +332,7 @@ class _NoData<T> extends StatelessWidget {
           height: skeletonHeight,
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(cardRadius),
           ),
         ),
       );
@@ -274,9 +342,9 @@ class _NoData<T> extends StatelessWidget {
 }
 
 class _Box extends StatelessWidget {
-  const _Box({required this.title, required this.child});
+  const _Box({this.title, required this.child});
 
-  final String title;
+  final String? title;
   final Widget child;
 
   @override
@@ -285,16 +353,24 @@ class _Box extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+      decoration: cardDecoration(
         color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderColor: theme.colorScheme.outlineVariant,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: theme.textTheme.titleSmall),
-          const SizedBox(height: 8),
+          if (title != null) ...[
+            CappedScale(
+              child: Text(
+                title!,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           child,
         ],
       ),
@@ -303,9 +379,9 @@ class _Box extends StatelessWidget {
 }
 
 class _EmptyBox extends StatelessWidget {
-  const _EmptyBox({required this.title});
+  const _EmptyBox({this.title});
 
-  final String title;
+  final String? title;
 
   @override
   Widget build(BuildContext context) => _Box(
@@ -354,7 +430,7 @@ class _Problem extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8),
               child: OutlinedButton(
                 onPressed: () => context.read<OverviewCubit>().load(),
-                child: const Text(retryLabel),
+                child: const ButtonLabel(retryLabel),
               ),
             ),
         ],

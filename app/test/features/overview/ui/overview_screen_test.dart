@@ -12,6 +12,7 @@ import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:app/features/overview/ui/overview_screen.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
+import 'package:app/app/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -61,7 +62,7 @@ Future<Screen> pumpScreen(
         BlocProvider<OverviewCubit>.value(value: cubit),
       ],
       child: MaterialApp(
-        theme: ThemeData(colorSchemeSeed: Colors.indigo),
+        theme: buildAppTheme(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(textScale)),
@@ -732,7 +733,7 @@ void main() {
     );
 
     testWidgets(
-      'строки в порядке сервера под карточкой и оговорками; у заголовка и каждой строки значок и текст',
+      'строки в порядке сервера под карточкой и оговорками; у каждой строки значок и текст, у заголовка значка нет (макет)',
       (tester) async {
         await pumpScreen(
           tester,
@@ -756,7 +757,7 @@ void main() {
             of: find.byKey(headingKey),
             matching: find.byType(Icon),
           ),
-          findsOneWidget,
+          findsNothing,
         );
 
         final ys = [
@@ -787,23 +788,40 @@ void main() {
     ) async {
       await pumpScreen(
         tester,
-        OverviewFixture(insight: flagCard(others: const ['Первая.'])),
+        OverviewFixture(
+          insight: flagCard(others: const ['Первая.', 'Вторая.']),
+        ),
       );
       final scheme = Theme.of(tester.element(tile(0))).colorScheme;
-      final box =
+      // Одна карточка на весь блок: белая, с обычной рамкой; у строки своей рамки нет, только линия сверху.
+      final card =
           tester
-                  .widget<Container>(
-                    find
-                        .descendant(
-                          of: tile(0),
-                          matching: find.byType(Container),
-                        )
-                        .first,
-                  )
+                  .widget<Container>(find.byKey(const Key('others-card')))
                   .decoration!
               as BoxDecoration;
-      expect(box.color, scheme.surface);
-      expect((box.border! as Border).top.color, scheme.outlineVariant);
+      expect(card.color, scheme.surface);
+      expect((card.border! as Border).top.color, scheme.outlineVariant);
+      expect(card.borderRadius, BorderRadius.circular(cardRadius));
+      for (var i = 0; i < 2; i++) {
+        final row =
+            tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: tile(i),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration;
+        expect(row.color, isNull, reason: 'у строки нет своей заливки');
+        final border = row.border! as Border;
+        expect(border.top.color, scheme.outlineVariant);
+        expect(border.bottom, BorderSide.none);
+        expect(border.left, BorderSide.none);
+        expect(border.right, BorderSide.none);
+      }
       final icon = tester.widget<Icon>(
         find.descendant(of: tile(0), matching: find.byType(Icon)),
       );

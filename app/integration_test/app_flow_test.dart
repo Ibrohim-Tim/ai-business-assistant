@@ -328,7 +328,7 @@ void main() {
               reason: 'подпись «Данные на …» на экране',
             );
             layoutChecks();
-            // последний элемент списка — карточка остатка: она целиком в видимой области
+            // последняя карточка списка — остаток (после неё только кнопка «Выйти»): она целиком в видимой области
             final balanceCard = find.byKey(const Key('balance-card'));
             expect(
               balanceCard,
@@ -379,27 +379,23 @@ void main() {
                 scrollable: find.byType(Scrollable).first,
               );
               final scheme = Theme.of(tester.element(tile(i))).colorScheme;
-              final box =
+              // одна карточка на весь блок (белая, обычная рамка); у строки только линия сверху
+              final card =
                   tester
                           .widget<Container>(
-                            find
-                                .descendant(
-                                  of: tile(i),
-                                  matching: find.byType(Container),
-                                )
-                                .first,
+                            find.byKey(const Key('others-card')),
                           )
                           .decoration!
                       as BoxDecoration;
               expect(
-                box.color,
+                card.color,
                 scheme.surface,
-                reason: 'фон строки ${i + 1} нейтральный',
+                reason: 'фон блока нейтральный',
               );
               expect(
-                (box.border! as Border).top.color,
+                (card.border! as Border).top.color,
                 scheme.outlineVariant,
-                reason: 'рамка строки ${i + 1} нейтральная',
+                reason: 'рамка блока нейтральная',
               );
               final icon = tester.widget<Icon>(
                 find.descendant(of: tile(i), matching: find.byType(Icon)),

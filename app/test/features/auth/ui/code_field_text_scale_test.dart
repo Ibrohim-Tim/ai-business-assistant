@@ -1,15 +1,12 @@
-import 'dart:io';
-import 'dart:typed_data';
-
 import 'package:app/features/auth/domain/activation_code.dart';
 import 'package:app/features/auth/ui/code_field_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/auth_fixture.dart';
 import '../../../support/layout_checks.dart';
+import '../../../support/roboto.dart';
 import 'code_screen_test.dart' show pumpScreen;
 
 // Поле кода при крупном шрифте: код и подсказка целиком в одну строку на любой ширине и любом масштабе, а остальной текст
@@ -22,34 +19,6 @@ const double _maxIosScale =
     3.1176; // AX5, наибольший размер Dynamic Type на iOS (53 / 17)
 const List<double> _widths = [320, 375, 402];
 const List<double> _scales = [1.0, 2.0, 3.0, _maxIosScale];
-
-/// Roboto из кэша Flutter SDK: шрифт по умолчанию в тестах (Ahem) даёт всем знакам одну ширину и не отличил бы широкий знак
-/// от узкого. Нет шрифта — тест падает, а не пропускается.
-Future<void> _loadRoboto() async {
-  Directory? dir;
-  final root = Platform.environment['FLUTTER_ROOT'];
-  if (root != null) dir = Directory('$root/bin/cache/artifacts/material_fonts');
-  if (dir == null || !dir.existsSync()) {
-    var up = File(Platform.resolvedExecutable).parent;
-    for (var i = 0; i < 8 && (dir == null || !dir.existsSync()); i++) {
-      dir = Directory('${up.path}/artifacts/material_fonts');
-      if (!dir.existsSync()) {
-        dir = Directory('${up.path}/bin/cache/artifacts/material_fonts');
-      }
-      up = up.parent;
-    }
-  }
-  final font = File('${dir!.path}/Roboto-Regular.ttf');
-  if (!font.existsSync()) {
-    fail(
-      'не найден Roboto-Regular.ttf в кэше Flutter SDK (${dir.path}): тесты ширины поля кода без него бессмысленны',
-    );
-  }
-  final bytes = font.readAsBytesSync();
-  final loader = FontLoader('Roboto')
-    ..addFont(Future.value(ByteData.sublistView(Uint8List.fromList(bytes))));
-  await loader.load();
-}
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -92,7 +61,7 @@ TextPainter _painter(String text, double scale) => TextPainter(
 )..layout();
 
 void main() {
-  setUpAll(_loadRoboto);
+  setUpAll(loadRoboto);
 
   group('поле кода: на любой ширине и масштабе', () {
     for (final width in _widths) {
@@ -158,18 +127,24 @@ void main() {
     }
   });
 
-  group('остальной текст экрана масштабируется как раньше', () {
+  group('остальной текст экрана масштабируется как раньше, заголовок не крупнее 2,0', () {
     for (final width in _widths) {
       for (final scale in _scales) {
         testWidgets('ширина $width, масштаб $scale', (tester) async {
           await _pump(tester, width: width, scale: scale);
-          for (final text in [_title, _explanation, 'Войти']) {
+          for (final text in [_explanation, 'Войти']) {
             expect(
               _scaleOf(_paragraph(text)),
               closeTo(scale, 1e-9),
               reason: '«$text» зажат (ширина $width, масштаб $scale)',
             );
           }
+          // заголовок растёт до 2,0 и дальше не растёт (иначе «активации» рвётся посреди слова)
+          expect(
+            _scaleOf(_paragraph(_title)),
+            closeTo(scale < 2.0 ? scale : 2.0, 1e-9),
+            reason: 'заголовок (ширина $width, масштаб $scale)',
+          );
         });
       }
     }

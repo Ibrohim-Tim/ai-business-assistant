@@ -2,6 +2,12 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Строки шапки «Обзора», у которых предел в две строки задан намеренно.
+final Set<Key> headerClampedKeys = {
+  const Key('company-name'),
+  const Key('company-industry'),
+};
+
 /// Тексты не обрезаются многоточием и не ограничены по строкам; все они по горизонтали внутри экрана.
 /// [skipLimits] — тексты, у которых само приложение или Material ставит `maxLines`/многоточие (подсказка поля ввода): для
 /// них ограничения не проверяются (их отсутствие обрезки проверяют отдельно по `didExceedMaxLines`), но по горизонтали они
@@ -15,7 +21,16 @@ void expectNothingClipped(
     final text = element.widget as Text;
     final what = text.data ?? text.textSpan?.toPlainText() ?? '';
     final shortWhat = what.length > 40 ? '${what.substring(0, 40)}…' : what;
-    if (!skipLimits.contains(what)) {
+    if (headerClampedKeys.contains(text.key)) {
+      // Название клиента и сфера на «Обзоре»: не больше двух строк с многоточием (так задумано), полный текст остаётся в
+      // дереве семантики; проверяется ровно этот предел, а не отсутствие предела.
+      expect(text.maxLines, 2, reason: 'maxLines у «$shortWhat»');
+      expect(
+        text.overflow,
+        TextOverflow.ellipsis,
+        reason: 'overflow у «$shortWhat»',
+      );
+    } else if (!skipLimits.contains(what)) {
       expect(text.maxLines, isNull, reason: 'maxLines у «$shortWhat»');
       expect(
         text.overflow == null || text.overflow == TextOverflow.clip,

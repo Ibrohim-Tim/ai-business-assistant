@@ -3,7 +3,11 @@ import 'package:flutter/material.dart';
 import '../domain/activation_code.dart';
 
 /// Стиль текста поля кода: набранный код и подсказка используют один и тот же (подсказка берёт его через `hintStyle`).
-const TextStyle codeFieldStyle = TextStyle(fontSize: 22, letterSpacing: 2);
+const TextStyle codeFieldStyle = TextStyle(
+  fontSize: 22,
+  letterSpacing: 2,
+  height: 1.1, // строка 24 + отступы 2 × 16: поле высотой 56, как в макете
+);
 
 /// Подсказка в пустом поле.
 const String codeFieldHint = 'XXXX-XXXX-XXXX';

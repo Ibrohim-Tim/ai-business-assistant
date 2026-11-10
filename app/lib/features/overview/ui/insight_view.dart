@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/capped_scale.dart';
+import '../../../app/theme.dart';
 import '../data/overview_models.dart';
 
 const String attentionLabel = 'Требует внимания';
@@ -28,20 +30,17 @@ class InsightLook {
   const InsightLook({
     required this.badges,
     required this.background,
+    required this.border,
     required this.foreground,
   });
 
   final List<InsightBadge> badges;
   final Color background;
+  final Color border;
   final Color foreground;
 
-  static const _alertBackground = Color(0xFFFFF4D6);
-  static const _alertForeground = Color(0xFF7A4B00);
-
-  /// Цвет значка тревоги; в блоке остальных флагов только им и отмечено, рамки нейтральные.
-  static const alertForeground = _alertForeground;
-  static const _calmBackground = Color(0xFFE6F4EA);
-  static const _calmForeground = Color(0xFF0B5D1E);
+  /// Цвет значка в блоке остальных флагов: только им и отмечена строка.
+  static const alertForeground = AppColors.alertText;
 
   factory InsightLook.of(InsightCard card, ColorScheme scheme) {
     final variantBadge = switch (card.variant) {
@@ -65,18 +64,22 @@ class InsightLook {
     return switch (card.variant) {
       InsightVariant.alert => InsightLook(
         badges: badges,
-        background: _alertBackground,
-        foreground: _alertForeground,
+        background: AppColors.alertBackground,
+        border: AppColors.alertBorder,
+        foreground: AppColors.alertText,
       ),
       InsightVariant.calm => InsightLook(
         badges: badges,
-        background: _calmBackground,
-        foreground: _calmForeground,
+        background: AppColors.calmBackground,
+        border: AppColors.calmBorder,
+        foreground: AppColors.calmText,
       ),
+      // Нейтральная справка: белая карточка с обычной рамкой, ярлык серо-синим (макет «Данных ещё нет»).
       InsightVariant.info => InsightLook(
         badges: badges,
-        background: scheme.surfaceContainerHighest,
-        foreground: scheme.onSurface,
+        background: scheme.surface,
+        border: scheme.outlineVariant,
+        foreground: AppColors.noteText,
       ),
     };
   }
@@ -99,10 +102,9 @@ class InsightCardView extends StatelessWidget {
           key: const Key('insight-card'),
           width: double.infinity,
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
+          decoration: cardDecoration(
             color: look.background,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: look.foreground.withValues(alpha: 0.4)),
+            borderColor: look.border,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,7 +117,7 @@ class InsightCardView extends StatelessWidget {
                     _Badge(badge: badge, color: look.foreground),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(card.main, style: theme.textTheme.bodyLarge),
             ],
           ),
@@ -135,7 +137,14 @@ class InsightCardView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: Text(note, style: theme.textTheme.bodySmall)),
+                Expanded(
+                  child: Text(
+                    note,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -149,8 +158,9 @@ class InsightCardView extends StatelessWidget {
 /// Остальные флаги под оговорками главной находки: порядок сервера, ничего не сворачивается и не обрезается.
 ///
 /// Оговорки (`notes`) относятся к главной находке и правилам вообще; блок отделён отступом и собственным
-/// заголовком, а каждая строка лежит в своей рамке, поэтому оговорка не читается как относящаяся к чужой строке.
-/// Рамки нейтральные, цветом отмечен только значок; значок и текст вместе, цвет не единственный признак.
+/// заголовком, а строки лежат в одной карточке и разделены линиями (макет), поэтому оговорка не читается как
+/// относящаяся к чужой строке. Рамка нейтральная, цветом отмечен только значок; значок и текст вместе, цвет не
+/// единственный признак.
 class _Others extends StatelessWidget {
   const _Others({required this.texts, required this.unreadable});
 
@@ -161,44 +171,47 @@ class _Others extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (texts.isNotEmpty)
-            Semantics(
-              key: const Key('others-heading'),
-              header: true,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.flag_outlined,
-                    size: 20,
-                    color: InsightLook.alertForeground,
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
+      padding: const EdgeInsets.only(top: cardGap),
+      child: Container(
+        key: const Key('others-card'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        decoration: cardDecoration(
+          color: theme.colorScheme.surface,
+          borderColor: theme.colorScheme.outlineVariant,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (texts.isNotEmpty)
+              Semantics(
+                key: const Key('others-heading'),
+                container: true,
+                header: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: CappedScale(
                     child: Text(
                       othersHeading,
-                      style: theme.textTheme.titleSmall,
+                      style: theme.textTheme.titleMedium,
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          for (var i = 0; i < texts.length; i++)
-            _OtherTile(
-              key: Key('other-$i'),
-              icon: Icons.warning_amber_rounded,
-              text: texts[i],
-            ),
-          if (unreadable)
-            const _OtherTile(
-              key: Key('others-unreadable'),
-              icon: Icons.error_outline,
-              text: othersUnreadableText,
-            ),
-        ],
+            for (var i = 0; i < texts.length; i++)
+              _OtherTile(
+                key: Key('other-$i'),
+                icon: Icons.warning_amber_rounded,
+                text: texts[i],
+              ),
+            if (unreadable)
+              const _OtherTile(
+                key: Key('others-unreadable'),
+                icon: Icons.error_outline,
+                text: othersUnreadableText,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -213,27 +226,32 @@ class _OtherTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: theme.colorScheme.outlineVariant),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(icon, size: 20, color: InsightLook.alertForeground),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 20, color: InsightLook.alertForeground),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14,
+                height: 20 / 14,
+              ),
             ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -250,13 +268,14 @@ class _Badge extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(badge.icon, size: 22, color: color),
+        // Значок растёт вместе с текстом ярлыка, но не дальше масштаба 2,0.
+        Icon(badge.icon, size: scaledIconSize(context, 20), color: color),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
             badge.label,
             style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(color: color, fontWeight: FontWeight.w700),
+                ?.copyWith(color: color, fontWeight: FontWeight.w600),
           ),
         ),
       ],

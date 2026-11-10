@@ -797,16 +797,30 @@ class E2e {
   }
 
   /// Выход из приложения. Экран «Обзор» (ListView) считается признаком входа: если он на экране, сначала прокрутка наверх,
-  /// затем «Выйти»; не найдена после прокрутки — падение с диагностикой (токен остался бы активным). Если приложение уже на
-  /// экране кода, ничего не делает.
+  /// затем вниз до «Выйти» (кнопка в конце списка, после всех карточек); не найдена после прокрутки — падение с диагностикой
+  /// (токен остался бы активным). Если приложение уже на экране кода, ничего не делает.
   Future<void> logoutIfLoggedIn() async {
     if (find.byType(ListView).evaluate().isEmpty) return;
     await scrollTop();
     if (find.text('Выйти').evaluate().isEmpty) {
+      try {
+        await tester.scrollUntilVisible(
+          find.text('Выйти'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+          maxScrolls: 100,
+        );
+      } on StateError {
+        // не найдена: диагностика ниже
+      }
+    }
+    if (find.text('Выйти').evaluate().isEmpty) {
       fail(
-        'пользователь вошёл (виден «Обзор»), но «Выйти» не найдена даже после прокрутки наверх: выход пропущен',
+        'пользователь вошёл (виден «Обзор»), но «Выйти» не найдена даже после прокрутки вниз: выход пропущен',
       );
     }
+    await tester.ensureVisible(find.text('Выйти'));
+    await pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Выйти'));
     await pumpUntil(find.text(codeTitle));
   }

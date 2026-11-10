@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/button_label.dart';
+import '../../../app/capped_scale.dart';
+import '../../../app/theme.dart';
 import '../../../core/device/device_label.dart';
 import '../bloc/auth_cubit.dart';
 import '../bloc/auth_state.dart';
 import '../domain/activation_code.dart';
 import 'auth_messages.dart';
 import 'code_field_scale.dart';
+import 'state_view.dart';
 
 /// Экран ввода кода активации. Код живёт только в поле на экране: не сохраняется и не логируется.
 class CodeScreen extends StatefulWidget {
@@ -59,26 +63,45 @@ class _CodeScreenState extends State<CodeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasError = _error != null;
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            screenPadding,
+            24,
+            screenPadding,
+            screenPadding,
+          ),
+          child: Align(
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Введите код активации',
-                    style: TextStyle(fontSize: 22),
-                    textAlign: TextAlign.center,
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppLogoTile(),
+                  ),
+                  const SizedBox(height: 24),
+                  Semantics(
+                    container: true,
+                    header: true,
+                    child: CappedScale(
+                      child: Text(
+                        'Введите код активации',
+                        style: theme.textTheme.headlineMedium,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Код выдаёт поддержка. Он действует 24 часа и подходит один раз.',
-                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                   BlocBuilder<AuthCubit, AuthState>(
                     builder: (context, state) {
@@ -90,8 +113,9 @@ class _CodeScreenState extends State<CodeScreen> {
                         padding: const EdgeInsets.only(top: 12),
                         child: Text(
                           noticeText(notice),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: theme.colorScheme.primary),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.primary,
+                          ),
                         ),
                       );
                     },
@@ -118,14 +142,16 @@ class _CodeScreenState extends State<CodeScreen> {
                           enableSuggestions: false,
                           enableIMEPersonalizedLearning: false,
                           textCapitalization: TextCapitalization.characters,
-                          textAlign: TextAlign.center,
                           style: codeFieldStyle,
                           inputFormatters: [ActivationCodeFormatter()],
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
                             hintText: codeFieldHint,
                             hintStyle: codeFieldStyle,
                             contentPadding: codeFieldContentPadding,
+                            // Красная рамка при ошибке (текст ошибки лежит под полем, а не в нём: иначе он шёл бы по
+                            // уменьшенному масштабу поля).
+                            enabledBorder: hasError ? fieldErrorBorder : null,
+                            focusedBorder: hasError ? fieldErrorBorder : null,
                           ),
                           onChanged: (_) => setState(() => _error = null),
                           onSubmitted: (_) => _submit(),
@@ -134,14 +160,35 @@ class _CodeScreenState extends State<CodeScreen> {
                     },
                   ),
                   if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: theme.colorScheme.error),
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.warning_amber_rounded,
+                              size: 20,
+                              color: scheme.error,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.error,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _canSubmit ? _submit : null,
                     child: _busy
@@ -150,7 +197,7 @@ class _CodeScreenState extends State<CodeScreen> {
                             width: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Войти'),
+                        : const ButtonLabel('Войти'),
                   ),
                 ],
               ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app/app/app.dart';
+import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/core/storage/token_store.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -41,6 +42,7 @@ Future<AuthCubit> pumpScreen(
     BlocProvider<AuthCubit>.value(
       value: cubit,
       child: MaterialApp(
+        theme: buildAppTheme(),
         home: CodeScreen(readLabel: readLabel ?? () async => deviceLabel),
       ),
     ),
