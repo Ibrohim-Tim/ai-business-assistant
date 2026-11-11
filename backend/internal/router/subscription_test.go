@@ -110,6 +110,9 @@ func TestSubscription_EveryProtectedRouteByStatus(t *testing.T) {
 				if got := w.Header().Get("Cache-Control"); got != "no-store" {
 					t.Errorf("%s, %s: Cache-Control %q, ожидалось no-store", c.name, route.name, got)
 				}
+				if got := w.Header().Get("Pragma"); got != "no-cache" {
+					t.Errorf("%s, %s: Pragma %q, ожидалось no-cache", c.name, route.name, got)
+				}
 			}
 		}
 	}
@@ -265,6 +268,9 @@ func TestSubscription_DatabaseErrorFailsClosed(t *testing.T) {
 				}
 				if got := w.Header().Get("Cache-Control"); got != "no-store" {
 					t.Errorf("%s: Cache-Control %q", route.name, got)
+				}
+				if got := w.Header().Get("Pragma"); got != "no-cache" {
+					t.Errorf("%s: Pragma %q, ожидалось no-cache", route.name, got)
 				}
 			}
 			if modelCalls.Load() != 0 {
@@ -428,6 +434,19 @@ func TestMe_SubscriptionAndPaymentFields(t *testing.T) {
 		}
 		if pay := got["payment"].(map[string]any); strings.Join(keysOf(pay), ",") != "sbp_phone" {
 			t.Errorf("payment: только заданные поля, получено %v", pay)
+		}
+	})
+	t.Run("статус считается по поданным часам, не по часам хоста", func(t *testing.T) {
+		// Часы далеко в прошлом: «оплачено до» этого дня по ним активно, по настоящим часам хоста истекло.
+		past := newClock(time.Date(2020, 6, 15, 9, 0, 0, 0, time.UTC))
+		r := subRouter(db, past.now, nil)
+		testutil.SetPaidUntil(t, db, client.ID, date("2020-06-15"))
+		if sub := meJSON(t, r, token)["subscription"].(map[string]any); sub["status"] != "active" {
+			t.Errorf("в день окончания по поданным часам статус active, получено %v", sub)
+		}
+		testutil.SetPaidUntil(t, db, client.ID, date("2020-06-14"))
+		if sub := meJSON(t, r, token)["subscription"].(map[string]any); sub["status"] != "expired" {
+			t.Errorf("на следующий день статус expired, получено %v", sub)
 		}
 	})
 	t.Run("none, реквизитов нет", func(t *testing.T) {

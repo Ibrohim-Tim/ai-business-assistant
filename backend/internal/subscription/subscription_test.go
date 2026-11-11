@@ -1,8 +1,12 @@
 package subscription_test
 
 import (
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"assistant-backend/internal/subscription"
 	"assistant-backend/internal/testutil"
@@ -193,5 +197,52 @@ func TestLoadUnknownClient(t *testing.T) {
 	db := testutil.NewDB(t)
 	if _, err := subscription.Load(db, [16]byte{1}, time.Now()); err != subscription.ErrClientNotFound {
 		t.Errorf("ошибка %v, ожидалась ErrClientNotFound", err)
+	}
+}
+
+// Запись даты читает строку клиента под блокировкой FOR NO KEY UPDATE: два одновременных вызова (команда саппорта и ещё
+// одна) не перепишут друг друга вслепую, а «было» в выводе совпадёт с тем, что заменено. Результат запроса блокировку не
+// показывает, поэтому проверяется текст запроса, который уходит в базу.
+func TestSetLocksTheClientRow(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Блокировка", "тест")
+	var mu sync.Mutex
+	var sqls []string
+	name := "test:capture_sql"
+	capture := func(tx *gorm.DB) {
+		mu.Lock()
+		defer mu.Unlock()
+		sqls = append(sqls, tx.Statement.SQL.String())
+	}
+	// чтение (Raw + Scan) идёт цепочкой Row (или Query), запись (Exec) цепочкой Raw
+	if err := db.Callback().Query().Before("gorm:query").Register(name, capture); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Row().Before("gorm:row").Register(name, capture); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Raw().Before("gorm:raw").Register(name, capture); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = db.Callback().Query().Remove(name)
+		_ = db.Callback().Row().Remove(name)
+		_ = db.Callback().Raw().Remove(name)
+	})
+
+	until := d("2026-12-10")
+	if _, err := subscription.Set(db, c.ID, &until); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	locked := 0
+	for _, q := range sqls {
+		if strings.Contains(q, "FROM clients") && strings.Contains(q, "FOR NO KEY UPDATE") {
+			locked++
+		}
+	}
+	if locked != 1 {
+		t.Errorf("запросов чтения клиента под блокировкой %d, ожидался 1; запросы: %q", locked, sqls)
 	}
 }

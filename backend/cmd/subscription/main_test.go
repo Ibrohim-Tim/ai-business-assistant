@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/db"
@@ -271,5 +273,120 @@ func TestOldSchemaMessage(t *testing.T) {
 		if strings.Contains(errOut, "SQLSTATE") && !strings.Contains(errOut, "устарела") {
 			t.Errorf("текст ошибки базы: %q", errOut)
 		}
+	}
+}
+
+// Каждая ошибка использования называет свою причину: «не указан клиент» не подменяется «клиент не UUID» (оба дают код 2).
+func TestUsageErrorReasons(t *testing.T) {
+	gdb := newDB(t)
+	id := uuid.New().String()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"show"}, "--client обязателен"},
+		{[]string{"clear"}, "--client обязателен"},
+		{[]string{"show", "--client", "не-uuid"}, "--client должен быть UUID"},
+		{[]string{"set", "--client", id}, "--until обязателен"},
+		{[]string{"set", "--client", id, "--until", "2026-02-30"}, "--until:"},
+		{[]string{"show", "--client", id, "лишнее"}, "лишние аргументы"},
+		{[]string{}, "не указана команда"},
+		{[]string{"nope"}, "неизвестная команда"},
+	} {
+		code, _, errOut, calls := exec(t, gdb, tc.args...)
+		if code != 2 || calls != 0 || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%q: код %d, обращений %d, ошибки %q; ожидалось «%s»", tc.args, code, calls, errOut, tc.want)
+		}
+	}
+}
+
+// «Было» печатается только там, где что-то меняется (set, clear), не у show.
+func TestWasLineOnlyForChanges(t *testing.T) {
+	gdb := newDB(t)
+	c := client(t, gdb, "К", utc(2026, 11, 20))
+	id := c.ID.String()
+	for _, tc := range []struct {
+		args    []string
+		wantWas bool
+	}{
+		{[]string{"show", "--client", id}, false},
+		{[]string{"set", "--client", id, "--until", "2026-12-01"}, true},
+		{[]string{"clear", "--client", id}, true},
+	} {
+		code, out, _, _ := exec(t, gdb, tc.args...)
+		if code != 0 {
+			t.Fatalf("%v: код %d", tc.args, code)
+		}
+		if got := strings.Contains(out, "Было:"); got != tc.wantWas {
+			t.Errorf("%v: строка «Было» есть=%v, ожидалось %v:\n%s", tc.args, got, tc.wantWas, out)
+		}
+	}
+}
+
+// Текст ошибки базы (в нём значения запроса и параметры подключения) не печатается ни для обычной ошибки, ни для ошибки
+// Postgres: только фиксированная фраза и SQLSTATE.
+func TestDatabaseErrorTextIsNeverPrinted(t *testing.T) {
+	const secret = "SECRET-TEXT-7f3a"
+	gdb := newDB(t)
+	c := client(t, gdb, "К", nil)
+	var injected error
+	name := "test:inject_error"
+	inject := func(tx *gorm.DB) {
+		if injected != nil {
+			_ = tx.AddError(injected)
+		}
+	}
+	if err := gdb.Callback().Query().Before("gorm:query").Register(name, inject); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Callback().Row().Before("gorm:row").Register(name, inject); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Callback().Raw().Before("gorm:raw").Register(name, inject); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = gdb.Callback().Query().Remove(name)
+		_ = gdb.Callback().Row().Remove(name)
+		_ = gdb.Callback().Raw().Remove(name)
+	})
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"обычная ошибка", errors.New(secret), "Ошибка базы данных."},
+		{"ошибка Postgres", &pgconn.PgError{Code: "23505", Message: secret}, "SQLSTATE 23505"},
+	} {
+		injected = tc.err
+		for _, args := range [][]string{
+			{"show", "--client", c.ID.String()},
+			{"set", "--client", c.ID.String(), "--until", "2026-12-10"},
+		} {
+			code, out, errOut, _ := exec(t, gdb, args...)
+			if code != 1 {
+				t.Errorf("%s, %v: код %d, ожидался 1", tc.name, args, code)
+			}
+			if strings.Contains(out+errOut, secret) {
+				t.Errorf("%s, %v: в выводе текст ошибки базы:\n%s%s", tc.name, args, out, errOut)
+			}
+			if !strings.Contains(errOut, tc.want) {
+				t.Errorf("%s, %v: в ошибках нет «%s»: %q", tc.name, args, tc.want, errOut)
+			}
+		}
+	}
+}
+
+// Имя клиента печатается очищенным: управляющие знаки (в том числе ESC) терминал не получает.
+func TestClientNameIsSanitized(t *testing.T) {
+	gdb := newDB(t)
+	c := client(t, gdb, "ООО\x1b[31m Красный\r\nвторая строка", nil)
+	_, out, _, _ := exec(t, gdb, "show", "--client", c.ID.String())
+	if strings.ContainsAny(out, "\x1b\r") {
+		t.Errorf("в выводе управляющие знаки: %q", out)
+	}
+	if !strings.Contains(out, "Красный") {
+		t.Errorf("имя клиента пропало:\n%s", out)
 	}
 }
