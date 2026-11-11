@@ -57,5 +57,41 @@ class SubscriptionInRunAll(unittest.TestCase):
         self.assertIn('go build -o "$T/subscription" ./cmd/subscription', script_text())
 
 
+def block(text, start, end):
+    i = text.index(start)
+    return text[i : text.index(end, i)]
+
+
+class HostCommandsForTheExpiredScreen(unittest.TestCase):
+    """Слой 2 и слой 5 просрочивают подписку ДЕМО-клиента командами хоста и возвращают её; других записей нет."""
+
+    def test_commands_are_in_the_whitelist_comment(self):
+        text = script_text()
+        self.assertIn("expire_demo_subscription, restore_demo_subscription", text)
+
+    def test_expire_sets_yesterday_and_marks_the_flag(self):
+        body = block(code_lines(script_text()), "expire_demo_subscription)", "restore_demo_subscription)")
+        self.assertIn('set_demo_subscription "$(msk_date -1d)"', body)
+        self.assertIn('touch "$T/sub_expired"', body)
+        self.assertNotIn("--client", body)  # id берётся только внутри set_demo_subscription
+
+    def test_restore_sets_plus_thirty_and_clears_the_flag(self):
+        body = block(code_lines(script_text()), "restore_demo_subscription)", "exhaust_insight_quota)")
+        self.assertIn('set_demo_subscription "$(msk_date +30d)"', body)
+        self.assertIn('rm -f "$T/sub_expired"', body)
+        self.assertNotIn("--client", body)
+
+    def test_cleanup_restores_the_subscription_when_the_flag_is_left(self):
+        body = block(code_lines(script_text()), "cleanup() {", "trap cleanup EXIT")
+        self.assertIn('[ -f "$T/sub_expired" ]', body)
+        self.assertIn('set_demo_subscription "$(msk_date +30d)"', body)
+        # возврат идёт до остановки сервера и удаления временного каталога
+        self.assertLess(body.index("sub_expired"), body.index('rm -rf "$T"'))
+
+    def test_only_one_subscription_write_exists_still(self):
+        calls = re.findall(r'"\$T/subscription"\s+[a-z][^\n]*', code_lines(script_text()))
+        self.assertEqual(len(calls), 1, calls)
+
+
 if __name__ == "__main__":
     unittest.main()

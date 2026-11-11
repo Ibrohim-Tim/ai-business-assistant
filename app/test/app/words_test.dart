@@ -18,6 +18,7 @@ import '../features/auth/ui/code_screen_test.dart'
     show pumpScreen, submitValidCode;
 import '../features/deadlines/ui/deadlines_screen_test.dart' show pumpDeadlines;
 import '../features/more/ui/more_screen_test.dart' show pumpMore;
+import '../features/subscription/ui/expired_screen_test.dart' as expired;
 import '../features/overview/ui/overview_screen_test.dart' as overview;
 import '../support/auth_fixture.dart';
 import '../support/deadlines_fixture.dart';
@@ -47,7 +48,8 @@ void expectNoBrokenWords(WidgetTester tester, String id) {
     measured,
     reason: '$id: способы расходятся: разорвано $broken, шире абзаца $tooWide',
   );
-  final known = knownBroken[id] ?? const <String, (int, int)>{};
+  final known =
+      knownBroken[id] ?? expiredKnownBroken[id] ?? const <String, (int, int)>{};
   expect(
     measured,
     known.keys.toSet(),
@@ -116,6 +118,26 @@ const Map<String, Map<String, (int, int)>> knownBroken = {
   },
   'Обзор: тревога с оговоркой и остальными флагами|402|3.12': {
     '«СтройАльянс»': (366, 336),
+  },
+};
+
+/// «Оплата истекла» на самом крупном шрифте (3,12): слова основного текста шире колонки (текст идёт по настройке
+/// пользователя, предела у него нет, как у прочих экранов выше). Заголовок ограничен масштабом 2,0. Ширины измерены на
+/// Roboto: слово -> (ширина слова, ширина колонки). Колонка шагов — экран минус поля, отступы карточки и круг с номером.
+final Map<String, Map<String, (int, int)>> expiredKnownBroken = {
+  for (final c in expired.combos) ...{
+    // пояснение под заголовком (без карточки): на 360 «подтверждена.» шире колонки 328
+    'Оплата истекла: ${c.name}|360|3.12': {
+      'подтверждена.': (336, 328),
+      if (c.steps.length > 1) ...{
+        'Переведите': (264, 254),
+        '«Проверить': (263, 254),
+        'подтверждения.': (364, 254),
+      },
+    },
+    'Оплата истекла: ${c.name}|402|3.12': {
+      if (c.steps.length > 1) 'подтверждения.': (364, 296),
+    },
   },
 };
 
@@ -257,6 +279,25 @@ void main() {
         );
       });
 
+      testWidgets('«Оплата истекла», масштаб $scale', (tester) async {
+        await expired.pumpExpired(
+          tester,
+          expired.inactive(expired.allPayment),
+          width: 402,
+          height: 4000,
+          scale: scale,
+        );
+        expectScales(
+          {
+            'Оплата истекла': capped,
+            'Доступ к отчётам закрыт, пока оплата не подтверждена.': scale,
+            'Проверить оплату': scale,
+          },
+          scale,
+          where: 'оплата истекла',
+        );
+      });
+
       testWidgets('«Обзор», масштаб $scale', (tester) async {
         await overview.pumpScreen(
           tester,
@@ -291,6 +332,19 @@ void main() {
     for (final scale in scales) {
       final where = 'ширина $width, масштаб $scale';
       final key = '${width.toInt()}|${scale == maxIosScale ? '3.12' : scale}';
+
+      for (final c in expired.combos) {
+        testWidgets('Оплата истекла: ${c.name}, $where', (tester) async {
+          await expired.pumpExpired(
+            tester,
+            expired.inactive(c.payment),
+            width: width,
+            height: 4000,
+            scale: scale,
+          );
+          expectNoBrokenWords(tester, 'Оплата истекла: ${c.name}|$key');
+        });
+      }
 
       testWidgets('код активации: пустой, $where', (tester) async {
         tester.view.physicalSize = Size(width, 4000);

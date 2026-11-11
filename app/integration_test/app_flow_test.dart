@@ -697,10 +697,17 @@ void main() {
                 reason: 'сфера из /me',
               );
             }
-            expect(find.text(logoutLabel), findsOneWidget);
-            expect(find.byKey(const Key('logout')), findsOneWidget);
             expectNothingClipped(tester, width);
             await shot('04b_more_$label');
+            // «Ещё» длинная (подписка, СБП, поддержка), список ленивый: на крупном шрифте «Выйти» не построена, пока до неё не
+            // докрутили. Докрутка до строки; она целиком над панелью, область нажатия не меньше 44 pt, ничего не обрезано.
+            await e.revealLogout();
+            expect(find.text(logoutLabel), findsOneWidget);
+            expect(find.byKey(const Key('logout')), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04c_more_bottom_$label');
+            await e.scrollMoreTop();
 
             // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
             await openTab('Обзор');

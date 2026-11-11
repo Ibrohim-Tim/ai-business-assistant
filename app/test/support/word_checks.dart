@@ -120,3 +120,103 @@ Set<String> brokenWords(WidgetTester tester) {
   }
   return broken;
 }
+
+/// Раскладка выделяемого текста (`SelectableText`): у него нет `RenderParagraph`, поэтому [wordsThatDoNotFit] и
+/// [brokenWords] его не видят. Здесь тот же независимый способ: слова, которые шире колонки, и слова, разорванные посреди
+/// слова, считаются отдельной раскладкой `TextPainter` в стиле, масштабе и ширине самого поля, а совпадение высоты этой
+/// раскладки с настоящей показывает, что обе раскладки одинаковы.
+class SelectableFit {
+  SelectableFit({
+    required this.tooWide,
+    required this.broken,
+    required this.painterHeight,
+    required this.actualHeight,
+    required this.rect,
+    required this.maxLines,
+    required this.available,
+  });
+
+  /// Слова шире колонки: их разрыв посреди слова допустим.
+  final Set<String> tooWide;
+
+  /// Слова, разорванные посреди слова.
+  final Set<String> broken;
+  final double painterHeight;
+  final double actualHeight;
+
+  /// Прямоугольник поля на экране.
+  final Rect rect;
+  final int? maxLines;
+  final double available;
+}
+
+SelectableFit selectableFit(WidgetTester tester, Finder selectable) {
+  final editableFinder = find.descendant(
+    of: selectable,
+    matching: find.byType(EditableText),
+  );
+  final widget = tester.widget<EditableText>(editableFinder);
+  final editable = tester
+      .state<EditableTextState>(editableFinder)
+      .renderEditable;
+  final span = editable.text!;
+  final text = span.toPlainText(includePlaceholders: false);
+  final style = span is TextSpan ? span.style : null;
+  // Ширина, в которой RenderEditable раскладывает текст: ширина поля без запаса под курсор (его ширина и зазор 1).
+  final available = editable.size.width - editable.cursorWidth - 1;
+  final tooWide = <String>{};
+  for (final raw in text.split(RegExp(r'[ \n\t]+'))) {
+    if (raw.isEmpty) continue;
+    final word = TextPainter(
+      text: TextSpan(text: raw, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: editable.textScaler,
+    )..layout();
+    if (word.width > available + 0.5) tooWide.add(raw);
+    word.dispose();
+  }
+  final painter = TextPainter(
+    text: span,
+    textDirection: editable.textDirection,
+    textAlign: editable.textAlign,
+    textScaler: editable.textScaler,
+    locale: editable.locale,
+    strutStyle: editable.strutStyle,
+    textWidthBasis: editable.textWidthBasis,
+    textHeightBehavior: editable.textHeightBehavior,
+  )..layout(maxWidth: available);
+  final broken = <String>{};
+  var offset = 0;
+  while (offset < text.length) {
+    final range = painter.getLineBoundary(TextPosition(offset: offset));
+    if (range.end <= offset) break;
+    final at = range.end;
+    if (at < text.length) {
+      final before = text[at - 1], after = text[at];
+      const soft = {' ', '\n', '\t', '-', '–', '—'};
+      if (!soft.contains(before) && !soft.contains(after)) {
+        final start = text.lastIndexOf(RegExp(r'[ \n\t]'), at - 1) + 1;
+        var end = text.indexOf(RegExp(r'[ \n\t]'), at);
+        if (end < 0) end = text.length;
+        broken.add(text.substring(start, end));
+      }
+    }
+    offset = at;
+  }
+  final box = editable;
+  final rect = MatrixUtils.transformRect(
+    box.getTransformTo(null),
+    Offset.zero & box.size,
+  );
+  final result = SelectableFit(
+    tooWide: tooWide,
+    broken: broken,
+    painterHeight: painter.height,
+    actualHeight: editable.size.height,
+    rect: rect,
+    maxLines: widget.maxLines,
+    available: available,
+  );
+  painter.dispose();
+  return result;
+}

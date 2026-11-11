@@ -31,7 +31,7 @@
 # Итог: «слой — прошёл / УПАЛ / пропущен» с причиной. Упавший слой не останавливает остальные.
 # Секреты: коды лежат в файлах 600 во временном каталоге 700 и передаются тесту только путём; тесту нужны лишь пути
 # (--dart-define с путём, не с кодом). Команды хосту тест отправляет файловым каналом, агент выполняет только команды из
-# белого списка (stop_server, start_server, restart_server, server_state, server_log_count ИМЯ, server_log_last ИМЯ, grant_faceid, revoke_app_tokens, exhaust_insight_quota, issue_code ИМЯ,
+# белого списка (stop_server, start_server, restart_server, server_state, server_log_count ИМЯ, server_log_last ИМЯ, grant_faceid, revoke_app_tokens, expire_demo_subscription, restore_demo_subscription, exhaust_insight_quota, issue_code ИМЯ,
 # faceid_match, faceid_nomatch, background_for СЕК СДВИГ, screenshot ИМЯ). Вывод тестов печатается только после проверки
 # на отсутствие кода и токена. В конце отзываются ТОЛЬКО созданные этим запуском токены и коды (по снимку).
 # Снимки: ~/Desktop/app_screens (одна папка, имена по алфавиту совпадают с порядком просмотра).
@@ -365,6 +365,13 @@ agent_exec() {
       local id n=0
       for id in $(new_token_ids); do "$T/tokens" revoke "$id" >/dev/null 2>&1 && n=$((n + 1)); done
       [ "$n" -gt 0 ] && echo ok || echo "fail: нет токена приложения для отзыва" ;;
+    expire_demo_subscription)
+      # «оплачено до» вчера (по Москве) ТОЛЬКО у демо-клиента: приложение должно показать «Оплата истекла». Флаг нужен очистке:
+      # если сценарий упал, подписка возвращается в cleanup.
+      touch "$T/sub_expired"
+      set_demo_subscription "$(msk_date -1d)" >/dev/null 2>&1 && echo ok || echo "fail: не удалось выставить подписку демо-клиента" ;;
+    restore_demo_subscription)
+      set_demo_subscription "$(msk_date +30d)" >/dev/null 2>&1 && { rm -f "$T/sub_expired"; echo ok; } || echo "fail: не удалось вернуть подписку демо-клиента" ;;
     exhaust_insight_quota)
       issue_code_to "$T/code_q" || { echo "fail: не выдан код"; return 0; }
       exchange_to_header "$T/code_q" "$T/hdr_q" || { echo "fail: обмен кода не удался"; return 0; }
@@ -662,6 +669,13 @@ cleanup() {
     for id in $(new_code_ids); do
       "$T/tokens" revoke-code "$id" >/dev/null 2>&1 && echo "    отозван неиспользованный код $id"
     done
+  fi
+  # Подписка демо-клиента возвращается всегда, если сценарий её просрочил и не вернул (иначе следующие слои и ручные
+  # проверки упёрлись бы в «Оплата истекла»); пишется тот же демо-клиент той же командой.
+  if [ -f "$T/sub_expired" ] && [ -x "$T/subscription" ]; then
+    set_demo_subscription "$(msk_date +30d)" >/dev/null 2>&1 \
+      && echo "    подписка демо-клиента возвращена (оплачено до +30 дней)" \
+      || echo "    ВНИМАНИЕ: не удалось вернуть подписку демо-клиента: bash не смог выполнить subscription set; выставьте вручную (subscription show/set)"
   fi
   local pid; pid="$(cat "$T/server.pid" 2>/dev/null)"
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then stop_server; echo "    сервер остановлен"; fi

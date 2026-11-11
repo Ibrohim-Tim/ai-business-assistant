@@ -8,7 +8,7 @@ import '../data/deadlines_api.dart';
 import 'deadlines_state.dart';
 
 /// Экран «Сроки»: [load] и [refresh] запускают один цикл; пока он идёт, повторный вызов новых запросов не создаёт.
-/// `401` состояния не рисует (сессию уже закончил [ApiClient], роутер уводит на экран кода); после [close] запросов и
+/// `401`, `403 subscription_inactive` и `503 subscription_unavailable` (всё [ApiAccessClosed]) состояния не рисуют (сессию уже закончил [ApiClient], роутер уводит на экран кода); после [close] запросов и
 /// состояний нет. Последний удачный ответ остаётся на экране, если обновление не удалось.
 class DeadlinesCubit extends Cubit<DeadlinesState> {
   DeadlinesCubit({required this._api}) : super(const Section.loading());
@@ -35,7 +35,7 @@ class DeadlinesCubit extends Cubit<DeadlinesState> {
     try {
       final report = await _api.deadlines();
       _emit(state.loaded(report));
-    } on ApiUnauthorized {
+    } on ApiAccessClosed {
       _emit(state.stopped());
     } on Object catch (e) {
       _emit(state.failed(classifyFailure(e, hasQuota: false)));

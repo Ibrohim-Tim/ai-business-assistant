@@ -7,12 +7,16 @@ import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/data/auth_api.dart';
+import '../../subscription/data/subscription_models.dart';
+import '../../subscription/ui/subscription_messages.dart';
+import '../../subscription/ui/support_contact.dart';
 
 const String moreTitle = 'Ещё';
 const String logoutLabel = 'Выйти';
 
-/// Экран «Ещё»: организация и сфера из `GET /v1/me` и «Выйти». Статуса подписки, даты оплаты, СБП, «Поддержки» и
-/// «Финансов» здесь пока нет: `/me` отдаёт только имя и сферу, остальное ждёт значений владельца и следующего этапа.
+/// Экран «Ещё»: организация, сфера и подписка из `GET /v1/me` (статус, дата следующей оплаты, номер для СБП и сумма,
+/// контакт поддержки: что пришло, то и показывается, пустых строк нет) и «Выйти». «Финансов» здесь пока нет: ждут
+/// следующего этапа.
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
 
@@ -85,55 +89,198 @@ class _OrganizationCard extends StatelessWidget {
     final theme = Theme.of(context);
     final name = profile?.name ?? '';
     final industry = profile?.industry ?? '';
+    final subscription = profile == null
+        ? null
+        : _SubscriptionBlock.visibleFor(profile!)
+        ? _SubscriptionBlock(profile: profile!)
+        : null;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: cardDecoration(),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ExcludeSemantics(
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: const BoxDecoration(
-                color: AppColors.accentTint,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.person_outline_rounded,
-                size: 24,
-                color: AppColors.accent,
-              ),
+          _identity(theme, name, industry),
+          if (subscription != null) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1, thickness: 1),
+            const SizedBox(height: 16),
+            subscription,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _identity(ThemeData theme, String name, String industry) {
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: AppColors.accentTint,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.person_outline_rounded,
+              size: 24,
+              color: AppColors.accent,
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: CappedScale(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: CappedScale(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  key: const Key('company-name'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontSize: 17,
+                    height: 22 / 17,
+                  ),
+                ),
+                if (industry.isNotEmpty)
                   Text(
-                    name,
-                    key: const Key('company-name'),
+                    industry,
+                    key: const Key('company-industry'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontSize: 17,
-                      height: 22 / 17,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w400,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  if (industry.isNotEmpty)
-                    Text(
-                      industry,
-                      key: const Key('company-industry'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w400,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Блок подписки внутри карточки организации (макет 18): «Подписка» и плашка статуса, «Следующая оплата до …», «Оплата по
+/// СБП: …», «Поддержка» с контактом. Показывается, только когда `/me` загружен и в нём есть подписка или реквизиты;
+/// строки без значения не выводятся. Контакт — выделяемый текст с переносом по словам, без ссылок.
+class _SubscriptionBlock extends StatelessWidget {
+  const _SubscriptionBlock({required this.profile});
+
+  final ClientProfile profile;
+
+  static bool visibleFor(ClientProfile profile) =>
+      profile.subscription != null || !profile.payment.isEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final subscription = profile.subscription;
+    final status = subscription?.status ?? SubscriptionStatus.unknown;
+    final next = subscription == null ? null : nextPaymentText(subscription);
+    final line = paymentLineText(profile.payment);
+    final contact = profile.payment.supportContact;
+    final secondary = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      key: const Key('subscription-block'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                subscriptionLabel,
+                style: theme.textTheme.titleSmall?.copyWith(color: secondary),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _StatusChip(status: status),
+          ],
+        ),
+        if (next != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            next,
+            key: const Key('next-payment'),
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
+        if (line != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            line,
+            key: const Key('payment-line'),
+            style: theme.textTheme.bodySmall?.copyWith(color: secondary),
+          ),
+        ],
+        if (contact != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            supportLabel,
+            style: theme.textTheme.titleSmall?.copyWith(color: secondary),
+          ),
+          const SizedBox(height: 2),
+          SupportContactText(
+            contact: contact,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Плашка статуса: «Активна» зелёная (как «Всё в порядке»), «Истекла» предупреждающая, «Нет данных» нейтральная.
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.status});
+
+  final SubscriptionStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (background, foreground, icon) = switch (status) {
+      SubscriptionStatus.active => (
+        AppColors.calmBackground,
+        AppColors.calmText,
+        Icons.check_circle_outline_rounded,
+      ),
+      SubscriptionStatus.expired => (
+        AppColors.warnBackground,
+        AppColors.warnText,
+        Icons.error_outline_rounded,
+      ),
+      SubscriptionStatus.none || SubscriptionStatus.unknown => (
+        AppColors.note,
+        AppColors.noteText,
+        Icons.help_outline_rounded,
+      ),
+    };
+    return Container(
+      key: const Key('subscription-status'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(child: Icon(icon, size: 14, color: foreground)),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              subscriptionStatusText(status),
+              style: TextStyle(
+                fontSize: 12,
+                height: 16 / 12,
+                fontWeight: FontWeight.w600,
+                color: foreground,
               ),
             ),
           ),

@@ -76,3 +76,37 @@ final class AuthAuthenticated extends AuthState {
   @override
   List<Object?> get props => [profile];
 }
+
+/// Чем кончилась проверка оплаты на экране «Оплата истекла».
+enum PaymentCheckNotice {
+  /// Сервер ответил, подписка всё ещё не действует.
+  notConfirmed,
+
+  /// Запрос не дошёл или сервер не ответил вовремя.
+  network,
+
+  /// Сервер недоступен.
+  server,
+}
+
+/// Подписка не действует (`/me` отдал `expired` или `none`, либо отчёт или ассистент ответили `403 subscription_inactive`):
+/// вместо основного приложения экран «Оплата истекла». Профиль нужен экрану ради реквизитов оплаты. Роутер выводит из
+/// оболочки вкладок, поэтому их Cubit закрываются, а данные отчётов пропадают.
+final class AuthSubscriptionInactive extends AuthState {
+  const AuthSubscriptionInactive(
+    this.profile, {
+    this.checking = false,
+    this.notice,
+  });
+
+  final ClientProfile profile;
+
+  /// Идёт проверка оплаты по кнопке.
+  final bool checking;
+
+  /// Итог последней проверки по кнопке (на экране под кнопкой).
+  final PaymentCheckNotice? notice;
+
+  @override
+  List<Object?> get props => [profile, checking, notice];
+}

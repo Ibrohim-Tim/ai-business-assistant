@@ -10,7 +10,7 @@ import 'overview_state.dart';
 ///
 /// - [load] и [refresh] запускают один и тот же цикл (первая загрузка и «Повторить» / pull-to-refresh);
 ///   пока цикл идёт, повторный вызов новых запросов не создаёт и возвращает то же ожидание;
-/// - `401` состояния не рисует: [ApiClient] уже сообщил `AuthCubit`, роутер уведёт на экран кода;
+/// - `401`, `403 subscription_inactive` и `503 subscription_unavailable` (всё [ApiAccessClosed]) состояния не рисуют: [ApiClient] уже сообщил `AuthCubit`, роутер уведёт на экран кода;
 ///   секция просто перестаёт грузиться ([Section.isIdle]), данные остаются как были;
 /// - `429` — только у карточки (у отчётов квоты нет); у баланса он считается обычным отказом сервера;
 /// - после [close] запросы не начинаются и состояний не выпускается.
@@ -47,7 +47,7 @@ class OverviewCubit extends Cubit<OverviewState> {
     try {
       final card = await _api.dailyInsight();
       _emit(state.copyWith(insight: state.insight.loaded(card)));
-    } on ApiUnauthorized {
+    } on ApiAccessClosed {
       _emit(state.copyWith(insight: state.insight.stopped()));
     } on Object catch (e) {
       _emit(
@@ -62,7 +62,7 @@ class OverviewCubit extends Cubit<OverviewState> {
     try {
       final balance = await _api.balance();
       _emit(state.copyWith(balance: state.balance.loaded(balance)));
-    } on ApiUnauthorized {
+    } on ApiAccessClosed {
       _emit(state.copyWith(balance: state.balance.stopped()));
     } on Object catch (e) {
       _emit(

@@ -9,6 +9,10 @@ import 'api_error.dart';
 /// Единственный маршрут без `Authorization`: обмен кода активации на токен.
 const String activatePath = '/v1/auth/activate';
 
+/// Значения `error` в теле `403` и `503`, которыми сервер закрывает отчёты и ассистента (ТЗ, «Биллинг»).
+const String subscriptionInactiveError = 'subscription_inactive';
+const String subscriptionUnavailableError = 'subscription_unavailable';
+
 typedef TokenReader = String? Function();
 
 /// HTTP-клиент приложения.
@@ -20,6 +24,9 @@ typedef TokenReader = String? Function();
 /// - `401` на защищённом маршруте один раз вызывает [onUnauthorized] для данного токена, даже при
 ///   параллельных запросах, и только если токен ещё текущий (запоздавший ответ на старый токен
 ///   новую сессию не сбрасывает);
+/// - `403 subscription_inactive` и `503 subscription_unavailable` на защищённом маршруте один раз на ответ вызывают
+///   [onSubscriptionInactive] и [onSubscriptionUnavailable] (тоже только для текущего токена; повторы гасит `AuthCubit`);
+///   любые другие `403` и `503` остаются обычными отказами;
 /// - ошибки типизированы ([ApiException]) и не содержат текстов ответов; ничего не логируется.
 class ApiClient {
   ApiClient({
@@ -27,6 +34,8 @@ class ApiClient {
     required http.Client httpClient,
     required this._readToken,
     required this._onUnauthorized,
+    this._onSubscriptionInactive,
+    this._onSubscriptionUnavailable,
     this.activationTimeout = defaultActivationTimeout,
     this.requestTimeout = defaultRequestTimeout,
   }) : _http = httpClient;
@@ -41,6 +50,8 @@ class ApiClient {
   final http.Client _http;
   final TokenReader _readToken;
   final void Function() _onUnauthorized;
+  final void Function()? _onSubscriptionInactive;
+  final void Function()? _onSubscriptionUnavailable;
 
   String? _invalidatedToken;
 
@@ -114,10 +125,36 @@ class ApiClient {
       if (token != null) _notifyUnauthorized(token);
       throw const ApiUnauthorized();
     }
+    if (status == 403 && _errorCode(response) == subscriptionInactiveError) {
+      if (token != null && _readToken() == token) {
+        _onSubscriptionInactive?.call();
+      }
+      throw const ApiSubscriptionInactive();
+    }
+    if (status == 503 && _errorCode(response) == subscriptionUnavailableError) {
+      if (token != null && _readToken() == token) {
+        _onSubscriptionUnavailable?.call();
+      }
+      throw const ApiSubscriptionUnavailable();
+    }
     if (status == 429) throw const ApiRateLimited();
     if (status >= 400 && status < 500) throw ApiRejected(status);
     if (status >= 500) throw ApiServerError(status);
     throw const ApiBadResponse();
+  }
+
+  /// Поле `error` тела ответа; `null`, если тело не JSON-объект или поля нет. Больше ничего из тела не читается.
+  String? _errorCode(http.Response response) {
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) {
+        final code = decoded['error'];
+        if (code is String) return code;
+      }
+    } on FormatException {
+      // не JSON: обычный отказ
+    }
+    return null;
   }
 
   void _notifyUnauthorized(String usedToken) {

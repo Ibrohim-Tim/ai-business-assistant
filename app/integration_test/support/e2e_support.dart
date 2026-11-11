@@ -12,11 +12,13 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/core/storage/token_store.dart' show SecureTokenStore;
 import 'package:app/features/auth/bloc/auth_cubit.dart'
     show ActivationOutcome, AuthCubit;
 import 'package:app/features/auth/ui/auth_messages.dart'
     show activationErrorText;
+import 'package:app/features/more/ui/more_screen.dart' show MoreScreen;
 import 'package:app/features/overview/ui/overview_messages.dart'
     show retryLabel;
 import 'package:flutter/material.dart';
@@ -796,6 +798,50 @@ class E2e {
     await pump(const Duration(milliseconds: 500));
   }
 
+  /// Прокручиваемый список экрана «Ещё». Он ленивый: на крупном шрифте всё, что ниже первого экрана (в том числе «Выйти»),
+  /// пока не прокрутили, в дереве не построено, и `find` её не видит.
+  Finder get moreScrollable => find
+      .descendant(
+        of: find.byType(MoreScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+
+  Future<void> scrollMoreTop() async {
+    tester.state<ScrollableState>(moreScrollable).position.jumpTo(0);
+    await settle();
+  }
+
+  /// Докручивает «Ещё» до строки «Выйти» и проверяет, что она построена, видна целиком (не выше верхнего края и не под
+  /// нижней панелью) и что её область нажатия не меньше 44 pt. Строку, которой нет и после прокрутки, это не маскирует:
+  /// `scrollUntilVisible` падает, не найдя её.
+  Future<void> revealLogout() async {
+    final logout = find.byKey(const Key('logout'));
+    await tester.scrollUntilVisible(logout, 120, scrollable: moreScrollable);
+    await settle();
+    expect(logout, findsOneWidget, reason: '«Выйти» построена после прокрутки');
+    final row = tester.getRect(logout);
+    final bar = tester.getRect(find.byType(AppNavBar));
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(
+      row.top,
+      greaterThanOrEqualTo(0),
+      reason: '«Выйти» ниже верхнего края',
+    );
+    expect(
+      row.bottom,
+      lessThanOrEqualTo(bar.top),
+      reason: '«Выйти» целиком над нижней панелью, а не под ней',
+    );
+    expect(row.left, greaterThanOrEqualTo(0));
+    expect(row.right, lessThanOrEqualTo(width));
+    expect(
+      row.height,
+      greaterThanOrEqualTo(44),
+      reason: 'область нажатия «Выйти»',
+    );
+  }
+
   /// Выход из приложения. Признак входа — панель вкладок (`nav-Ещё`); «Выйти» лежит на вкладке «Ещё»: тест открывает её и
   /// нажимает строку «Выйти». Не найдена — падение с диагностикой (токен остался бы активным). Если приложение уже на экране
   /// кода (панели нет), ничего не делает.
@@ -805,12 +851,14 @@ class E2e {
     await tester.tap(more);
     await settle();
     final logout = find.byKey(const Key('logout'));
-    if (logout.evaluate().isEmpty) {
+    // список ленивый: «Выйти» строится только после прокрутки; не найдена и после неё — падение с диагностикой
+    try {
+      await revealLogout();
+    } on Object catch (error) {
       fail(
-        'пользователь вошёл (видна панель вкладок), но «Выйти» не найдена на вкладке «Ещё»: выход пропущен',
+        'пользователь вошёл (видна панель вкладок), но «Выйти» не найдена на вкладке «Ещё»: выход пропущен ($error)',
       );
     }
-    await tester.ensureVisible(logout);
     await pump(const Duration(milliseconds: 300));
     await tester.tap(logout);
     await pumpUntil(find.text(codeTitle));

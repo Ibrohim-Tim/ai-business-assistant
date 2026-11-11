@@ -15,6 +15,7 @@ import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/subscription/ui/expired_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
 import '../features/overview/data/overview_api.dart';
 import '../features/overview/ui/overview_screen.dart';
@@ -24,7 +25,7 @@ import 'shell.dart';
 /// «Ещё». Новая вкладка — новая ветка в [buildRouter] и новая запись в [appDestinations].
 const List<String> tabPaths = ['/home', '/deadlines', '/more'];
 
-/// Единственный допустимый маршрут для состояния сессии. Для вошедшего это начальный маршрут; любая вкладка из [tabPaths]
+/// Единственный допустимый маршрут для состояния сессии (при неактивной подписке — экран «Оплата истекла»). Для вошедшего это начальный маршрут; любая вкладка из [tabPaths]
 /// тоже допустима (см. `redirect`).
 String pathFor(AuthState state) => switch (state) {
   AuthStarting() || AuthConnecting() => '/start',
@@ -32,6 +33,7 @@ String pathFor(AuthState state) => switch (state) {
   AuthLocked() => '/lock',
   AuthUnavailable() => '/unavailable',
   AuthAuthenticated() => '/home',
+  AuthSubscriptionInactive() => '/expired',
 };
 
 /// Уведомляет go_router о смене состояния сессии.
@@ -76,6 +78,8 @@ GoRouter buildRouter(
       ),
       GoRoute(path: '/lock', builder: (_, _) => const LockScreen()),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
+      // «Оплата истекла» вне оболочки вкладок: без нижней панели, а Cubit вкладок закрываются вместе с оболочкой.
+      GoRoute(path: '/expired', builder: (_, _) => const ExpiredScreen()),
       // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit каждой
       // вкладки живёт ровно столько, сколько ветка: при блокировке или выходе роутер уводит из оболочки, Cubit закрывается и
       // данные пропадают, после разблокировки загружаются заново. Ветка строится при первом открытии вкладки: «Сроки»

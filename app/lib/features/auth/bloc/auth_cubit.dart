@@ -6,6 +6,7 @@ import '../../../core/network/api_error.dart';
 import '../../../core/storage/install_marker.dart';
 import '../../../core/storage/token_store.dart';
 import '../data/auth_api.dart';
+import '../../subscription/data/subscription_models.dart';
 import '../data/biometrics.dart';
 import 'auth_state.dart';
 
@@ -128,7 +129,7 @@ class AuthCubit extends Cubit<AuthState> {
     try {
       final profile = await _api.me();
       if (_token == null) return;
-      _emit(AuthAuthenticated(profile));
+      _emit(_stateFor(profile));
     } on ApiException catch (e) {
       if (_token == null) return;
       switch (e) {
@@ -142,6 +143,12 @@ class AuthCubit extends Cubit<AuthState> {
     }
   }
 
+  /// Состояние для загруженного профиля: подписка не действует — «Оплата истекла», иначе основное приложение (в том числе
+  /// когда поля подписки нет или статус незнакомый: решает сервер).
+  AuthState _stateFor(ClientProfile profile) => profile.accessClosed
+      ? AuthSubscriptionInactive(profile)
+      : AuthAuthenticated(profile);
+
   /// Повтор из экрана «нет связи».
   Future<void> retry() async {
     if (state is! AuthUnavailable) return;
@@ -154,6 +161,79 @@ class AuthCubit extends Cubit<AuthState> {
 
   /// Хук для `ApiClient`: сервер ответил `401` на защищённый запрос.
   void sessionExpired() => unawaited(expireSession());
+
+  /// Хук для `ApiClient`: отчёт или ассистент ответили `403 subscription_inactive`. Действует, только пока приложение в
+  /// основном режиме: запоздавший ответ после выхода, блокировки или уже открытого экрана оплаты ничего не меняет.
+  /// Профиль для экрана берётся прежний (реквизиты оплаты в нём те же), статус в нём становится `expired`; заново `/me`
+  /// здесь не запрашивается: если сервер и `/me` расходятся, запросы зациклились бы между «Обзором» и экраном оплаты.
+  void subscriptionInactive() {
+    final current = state;
+    if (_token == null || current is! AuthAuthenticated) return;
+    _emit(
+      AuthSubscriptionInactive(
+        current.profile.withSubscriptionStatus(SubscriptionStatus.expired),
+      ),
+    );
+  }
+
+  /// Хук для `ApiClient`: `503 subscription_unavailable`. Подписка не просрочена, её не удалось проверить: экран
+  /// «нет связи» с «Повторить» (повтор заново читает `/me`).
+  void subscriptionUnavailable() {
+    if (_token == null || state is! AuthAuthenticated) return;
+    _emit(const AuthUnavailable(UnavailableReason.server));
+  }
+
+  bool _checkingPayment = false;
+
+  /// Проверка оплаты: заново `/me`. Подписка действует (или статус незнакомый) — основное приложение, роутер ведёт на
+  /// «Обзор». Не действует — остаётся экран оплаты (по кнопке с пометкой «пока не подтверждена»). Нет связи или сервер
+  /// недоступен — остаётся экран оплаты, под кнопкой причина. `401` — сессия закончена. С [silent] (возврат из фона)
+  /// экран не меняется, пока не появится решение: ни индикатора, ни сообщений об ошибке.
+  Future<void> checkPayment({bool silent = false}) async {
+    final current = state;
+    if (current is! AuthSubscriptionInactive || _token == null) return;
+    if (_checkingPayment) return;
+    final token = _token;
+    _checkingPayment = true;
+    if (!silent) {
+      _emit(AuthSubscriptionInactive(current.profile, checking: true));
+    }
+    try {
+      final profile = await _api.me();
+      if (_token != token || state is! AuthSubscriptionInactive) return;
+      if (profile.accessClosed) {
+        _emit(
+          AuthSubscriptionInactive(
+            profile,
+            notice: silent ? null : PaymentCheckNotice.notConfirmed,
+          ),
+        );
+      } else {
+        _emit(AuthAuthenticated(profile));
+      }
+    } on ApiException catch (e) {
+      if (_token != token || state is! AuthSubscriptionInactive) return;
+      if (e is ApiUnauthorized) {
+        await expireSession();
+        return;
+      }
+      final previous = (state as AuthSubscriptionInactive).profile;
+      _emit(
+        AuthSubscriptionInactive(
+          previous,
+          notice: silent
+              ? null
+              : switch (e) {
+                  ApiNetworkError() ||
+                  ApiTimeout() => PaymentCheckNotice.network,
+                  _ => PaymentCheckNotice.server,
+                },
+        ),
+      );
+    } finally {
+      _checkingPayment = false;
+    }
+  }
 
   /// Сбрасывает сессию: токен из памяти и из Keychain, экран кода с пояснением. Повторные вызовы ничего не делают.
   Future<void> expireSession() async {
@@ -264,14 +344,20 @@ class AuthCubit extends Cubit<AuthState> {
     if (_token != null) _pausedAt = _clock();
   }
 
-  /// Приложение вернулось: если в фоне было дольше [relockAfter], токен убирается из памяти и нужен Face ID.
+  /// Приложение вернулось: если в фоне было дольше [relockAfter], токен убирается из памяти и нужен Face ID; иначе на экране
+  /// оплаты подписка проверяется заново.
   Future<void> onAppResumed() async {
     final pausedAt = _pausedAt;
     _pausedAt = null;
-    if (pausedAt == null || _token == null) return;
-    if (_clock().difference(pausedAt) <= relockAfter) return;
-    _token = null;
-    _emit(const AuthLocked());
-    await unlock();
+    if (_token == null) return;
+    if (pausedAt != null && _clock().difference(pausedAt) > relockAfter) {
+      _token = null;
+      _emit(const AuthLocked());
+      await unlock();
+      return;
+    }
+    // На экране оплаты возврат из фона заново проверяет подписку (оплату могли подтвердить, пока приложение было свёрнуто);
+    // в остальных состояниях `checkPayment` ничего не делает и `/me` не запрашивает.
+    await checkPayment(silent: true);
   }
 }

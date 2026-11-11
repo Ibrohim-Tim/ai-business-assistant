@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../subscription/data/subscription_models.dart';
 
 /// Ответ `POST /v1/auth/activate`. Токен показывается сервером один раз; в `toString` его нет.
 class ActivatedSession {
@@ -19,15 +20,37 @@ class ActivatedSession {
   String toString() => 'ActivatedSession(clientId: $clientId)';
 }
 
-/// Ответ `GET /v1/me`.
+/// Ответ `GET /v1/me`: название и сфера клиента, подписка и реквизиты оплаты. Подписки и реквизитов в ответе может не
+/// быть (старый сервер, поле не задано): тогда [subscription] пуст, [payment] пустой набор, и ничего не блокируется.
 class ClientProfile extends Equatable {
-  const ClientProfile({required this.name, required this.industry});
+  const ClientProfile({
+    required this.name,
+    required this.industry,
+    this.subscription,
+    this.payment = PaymentInfo.empty,
+  });
 
   final String name;
   final String industry;
+  final SubscriptionInfo? subscription;
+  final PaymentInfo payment;
+
+  /// Подписка не действует: показывается «Оплата истекла» вместо основного приложения.
+  bool get accessClosed => subscription?.status.closesAccess ?? false;
+
+  /// Тот же клиент с подпиской в статусе [status] (дата сохраняется): так профиль отражает `403 subscription_inactive`.
+  ClientProfile withSubscriptionStatus(SubscriptionStatus status) =>
+      ClientProfile(
+        name: name,
+        industry: industry,
+        subscription:
+            subscription?.withStatus(status) ??
+            SubscriptionInfo(status: status),
+        payment: payment,
+      );
 
   @override
-  List<Object?> get props => [name, industry];
+  List<Object?> get props => [name, industry, subscription, payment];
 }
 
 /// Вызовы авторизации. Ошибки — [ApiException] из [ApiClient]; для `activate` `401` означает неверный код.
@@ -80,6 +103,8 @@ class AuthApi {
     return ClientProfile(
       name: name,
       industry: industry is String ? industry : '',
+      subscription: SubscriptionInfo.fromJson(json['subscription']),
+      payment: PaymentInfo.fromJson(json['payment']),
     );
   }
 }

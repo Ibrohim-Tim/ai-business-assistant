@@ -3,8 +3,8 @@ import 'package:http/http.dart' as http;
 
 import 'app/app.dart';
 import 'app/config_error_screen.dart';
+import 'app/session_client.dart';
 import 'core/config/api_config.dart';
-import 'core/network/api_client.dart';
 import 'core/storage/install_marker.dart';
 import 'core/storage/token_store.dart';
 import 'features/auth/bloc/auth_cubit.dart';
@@ -32,11 +32,10 @@ AuthCubit? startApp({DateTime Function()? clock}) {
   }
 
   late final AuthCubit auth;
-  final client = ApiClient(
+  final client = buildSessionClient(
     baseUrl: config.baseUrl,
     httpClient: http.Client(),
-    readToken: () => auth.token,
-    onUnauthorized: () => auth.sessionExpired(),
+    auth: () => auth,
   );
   auth = AuthCubit(
     tokens: SecureTokenStore(),

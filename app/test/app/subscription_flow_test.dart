@@ -1,0 +1,552 @@
+import 'dart:convert';
+
+import 'package:app/app/app.dart';
+import 'package:app/app/session_client.dart';
+import 'package:app/features/auth/bloc/auth_cubit.dart';
+import 'package:app/features/auth/data/auth_api.dart';
+import 'package:app/features/deadlines/data/deadlines_api.dart';
+import 'package:app/features/overview/data/overview_api.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../features/subscription/bloc/data_cubits_access_closed_test.dart'
+    show protectedDataPaths;
+import '../support/auth_fixture.dart';
+import '../support/roboto.dart';
+
+// Центральная реакция на ответы подписки через настоящие ApiClient, AuthCubit, роутер и экраны (сервер подменён): 403 и 503
+// на каждом запросе данных, исчезновение данных, «Проверить оплату», возврат из фона. Новый запрос данных обязан получить
+// строку в таблице `entryPoints` (страж в data_cubits_access_closed_test.dart сверяет список путей).
+
+const Map<String, Object> insightJson = {
+  'status': 'all_clear',
+  'variant': 'calm',
+  'rule': '',
+  'tone': '',
+  'main': 'Всё стабильно: ничего тревожного не найдено.',
+  'source': 'template',
+  'notes': <String>[],
+  'others': <String>[],
+  'as_of': '2026-09-29',
+};
+
+Map<String, Object?> balanceJson(int kopecks) => {
+  'as_of': '2026-09-29',
+  'balance_kopecks': kopecks,
+  'change_30d_kopecks': null,
+  'history': <Object>[],
+};
+
+const Map<String, Object> deadlinesJson = {
+  'as_of': '2026-09-29',
+  'items': [
+    {
+      'title': 'Платежи контрагентам',
+      'due_date': '2026-10-06',
+      'amount_kopecks': 38000000,
+      'days_until_due': 7,
+      'is_nearest': true,
+    },
+  ],
+};
+
+const String nb = '\u00A0';
+
+typedef Reply = ({int status, Object? body});
+
+/// Сервер: по пути отвечает заданным; пути, которых нет в таблице, дают 404.
+class Server {
+  Server() {
+    reset();
+  }
+
+  final Map<String, Reply> routes = {};
+  final List<String> hits = [];
+
+  void reset() {
+    routes
+      ..clear()
+      ..['/v1/me'] = (status: 200, body: meJson('active'))
+      ..['/v1/reports/balance'] = (status: 200, body: balanceJson(150000000))
+      ..['/v1/reports/deadlines'] = (status: 200, body: deadlinesJson)
+      ..['/v1/assistant/daily-insight'] = (status: 200, body: insightJson)
+      ..['/v1/auth/logout'] = (status: 204, body: null);
+  }
+
+  static Map<String, Object?> meJson(
+    String status, {
+    Map<String, Object?>? payment,
+  }) => {
+    'name': 'ООО Ромашка',
+    'industry': 'Розница',
+    'subscription': {
+      'status': status,
+      'paid_until': status == 'none' ? null : '2026-10-28',
+    },
+    'payment':
+        payment ??
+        {
+          'sbp_phone': '+7 900 000-00-00',
+          'amount_rub': 15000,
+          'support_contact': '@support_example',
+        },
+  };
+
+  void set(String path, int status, [Object? body]) =>
+      routes[path] = (status: status, body: body);
+
+  void inactive(String path) =>
+      set(path, 403, {'error': 'subscription_inactive'});
+
+  void unavailable(String path) =>
+      set(path, 503, {'error': 'subscription_unavailable'});
+
+  Future<http.Response> handle(http.Request request) async {
+    hits.add(request.url.path);
+    final reply = routes[request.url.path];
+    if (reply == null) return http.Response('{}', 404);
+    return http.Response.bytes(
+      reply.body == null ? const [] : utf8.encode(jsonEncode(reply.body)),
+      reply.status,
+    );
+  }
+}
+
+class Rig {
+  Rig(this.server, this.f, this.auth);
+
+  final Server server;
+  final AuthFixture f;
+  final AuthCubit auth;
+}
+
+Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
+  tester.view.physicalSize = const Size(402, 874);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final f = AuthFixture();
+  late final AuthCubit auth;
+  final client = buildSessionClient(
+    baseUrl: Uri.parse('http://127.0.0.1:8080'),
+    httpClient: MockClient(server.handle),
+    auth: () => auth,
+  );
+  auth = f.cubit(realApi: AuthApi(client));
+  addTearDown(auth.close);
+  await tester.pumpWidget(
+    AssistantApp(
+      auth: auth,
+      overview: OverviewApi(client),
+      deadlines: DeadlinesApi(client),
+    ),
+  );
+  await auth.start();
+  await tester.pumpAndSettle();
+  return Rig(server, f, auth);
+}
+
+final expiredTitle = find.byKey(const Key('expired-title'));
+final checkButton = find.byKey(const Key('check-payment'));
+final overviewTitle = find.byKey(const Key('overview-title'));
+final navBar = find.byKey(const Key('nav-Ещё'));
+final retry = find.text('Повторить');
+const String oldBalance = '1${nb}500${nb}000$nb₽';
+const String newBalance = '2${nb}000${nb}000$nb₽';
+
+Future<void> openTab(WidgetTester tester, String label) async {
+  await tester.tap(find.byKey(Key('nav-$label')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> pullToRefresh(WidgetTester tester) async {
+  await tester.fling(find.byType(Scrollable).first, const Offset(0, 400), 1000);
+  await tester.pumpAndSettle();
+}
+
+/// Как приложение доходит до каждого запроса данных. Ключи — пути запросов.
+final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
+  '/v1/reports/balance': (tester) async {},
+  '/v1/assistant/daily-insight': (tester) async {},
+  '/v1/reports/deadlines': (tester) => openTab(tester, 'Сроки'),
+};
+
+void main() {
+  setUpAll(() {
+    registerFallbackValue('');
+  });
+  setUpAll(loadRoboto);
+
+  test('таблица входов покрывает ровно защищённые пути приложения', () {
+    expect(entryPoints.keys.toSet(), protectedDataPaths);
+  });
+
+  for (final path in protectedDataPaths) {
+    group(path, () {
+      testWidgets(
+        '403 subscription_inactive: «Оплата истекла» без нижней панели и без прежних экранов',
+        (tester) async {
+          final s = Server()..inactive(path);
+          await pumpFlow(tester, s);
+          await entryPoints[path]!(tester);
+          await tester.pumpAndSettle();
+          expect(expiredTitle, findsOneWidget);
+          expect(checkButton, findsOneWidget);
+          expect(navBar, findsNothing);
+          expect(overviewTitle, findsNothing);
+          expect(find.text('Обзор'), findsNothing);
+          expect(find.text('Сроки'), findsNothing);
+          expect(retry, findsNothing);
+        },
+      );
+
+      testWidgets(
+        '503 subscription_unavailable: «Нет связи» с «Повторить», не экран оплаты',
+        (tester) async {
+          final s = Server()..unavailable(path);
+          await pumpFlow(tester, s);
+          await entryPoints[path]!(tester);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Сервер временно недоступен. Повторите чуть позже.'),
+            findsOneWidget,
+          );
+          expect(retry, findsOneWidget);
+          expect(expiredTitle, findsNothing);
+          expect(navBar, findsNothing);
+        },
+      );
+
+      testWidgets(
+        '«Повторить» после 503: сервер ожил — основное приложение, снова 503 — тот же экран',
+        (tester) async {
+          final s = Server()..unavailable(path);
+          await pumpFlow(tester, s);
+          await entryPoints[path]!(tester);
+          await tester.pumpAndSettle();
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          // экран повтора ведёт в «Обзор», который снова упрётся в тот же 503 или (для «Сроков») откроется
+          if (path == '/v1/reports/deadlines') {
+            expect(overviewTitle, findsOneWidget);
+          } else {
+            expect(retry, findsOneWidget);
+          }
+          s.set(path, 200, switch (path) {
+            '/v1/reports/balance' => balanceJson(150000000),
+            '/v1/reports/deadlines' => deadlinesJson,
+            _ => insightJson,
+          });
+          if (retry.evaluate().isNotEmpty) {
+            await tester.tap(retry);
+            await tester.pumpAndSettle();
+          }
+          expect(overviewTitle, findsOneWidget);
+          expect(navBar, findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        '403 с другим телом — обычная ошибка секции, приложение остаётся',
+        (tester) async {
+          final s = Server()..set(path, 403, {'error': 'forbidden'});
+          await pumpFlow(tester, s);
+          await entryPoints[path]!(tester);
+          await tester.pumpAndSettle();
+          expect(expiredTitle, findsNothing);
+          expect(navBar, findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        '503 с другим телом — обычная ошибка секции, приложение остаётся',
+        (tester) async {
+          final s = Server()..set(path, 503, {'error': 'internal_error'});
+          await pumpFlow(tester, s);
+          await entryPoints[path]!(tester);
+          await tester.pumpAndSettle();
+          expect(expiredTitle, findsNothing);
+          expect(navBar, findsOneWidget);
+        },
+      );
+    });
+  }
+
+  group('статус из /me', () {
+    for (final status in ['expired', 'none']) {
+      testWidgets(
+        '$status при входе: «Оплата истекла», отчёты не запрашиваются',
+        (tester) async {
+          final s = Server()..set('/v1/me', 200, Server.meJson(status));
+          await pumpFlow(tester, s);
+          expect(expiredTitle, findsOneWidget);
+          expect(navBar, findsNothing);
+          expect(
+            s.hits.where(
+              (p) =>
+                  p.startsWith('/v1/reports') || p.startsWith('/v1/assistant'),
+            ),
+            isEmpty,
+          );
+        },
+      );
+    }
+
+    for (final body in [
+      {'status': 'frozen', 'paid_until': null},
+      {'paid_until': '2026-10-28'},
+    ]) {
+      testWidgets('незнакомый статус ($body): интерфейс не блокируется', (
+        tester,
+      ) async {
+        final s = Server()
+          ..set('/v1/me', 200, {
+            ...Server.meJson('active'),
+            'subscription': body,
+          });
+        await pumpFlow(tester, s);
+        expect(expiredTitle, findsNothing);
+        expect(overviewTitle, findsOneWidget);
+      });
+    }
+
+    testWidgets(
+      'сервер без полей подписки и реквизитов: интерфейс не блокируется',
+      (tester) async {
+        final s = Server()
+          ..set('/v1/me', 200, {'name': 'ООО Ромашка', 'industry': 'Розница'});
+        await pumpFlow(tester, s);
+        expect(overviewTitle, findsOneWidget);
+      },
+    );
+  });
+
+  group('данные исчезают и не мелькают', () {
+    testWidgets(
+      'показанный «Обзор»: после 403 на обновлении старого остатка нигде нет, после оплаты сначала загрузка, затем только новые данные',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        expect(find.text(oldBalance), findsOneWidget);
+
+        s.inactive('/v1/reports/balance');
+        s.inactive('/v1/assistant/daily-insight');
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(find.text(oldBalance), findsNothing);
+        expect(find.textContaining('Всё стабильно'), findsNothing);
+        expect(find.text('Остаток денег'), findsNothing);
+
+        // оплата подтверждена, и данные уже другие: прежний остаток не должен показаться ни в одном кадре
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.set('/v1/reports/balance', 200, balanceJson(200000000));
+        s.set('/v1/assistant/daily-insight', 200, insightJson);
+        await tester.tap(checkButton);
+        var frames = 0;
+        while (frames < 60) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(
+            find.text(oldBalance),
+            findsNothing,
+            reason: 'старый остаток показан в кадре $frames',
+          );
+          frames++;
+        }
+        await tester.pumpAndSettle();
+        expect(overviewTitle, findsOneWidget);
+        expect(find.text(newBalance), findsOneWidget);
+        expect(find.text(oldBalance), findsNothing);
+        expect(expiredTitle, findsNothing);
+      },
+    );
+
+    testWidgets(
+      '«Сроки»: показанные сроки пропадают при 403 и не возвращаются из памяти',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Сроки');
+        expect(find.text('Платежи контрагентам'), findsOneWidget);
+        s.inactive('/v1/reports/deadlines');
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(find.text('Платежи контрагентам'), findsNothing);
+
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.set('/v1/reports/deadlines', 200, {
+          'as_of': '2026-09-29',
+          'items': [
+            {
+              'title': 'Аренда офиса',
+              'due_date': '2026-10-10',
+              'amount_kopecks': 1000000,
+              'days_until_due': 11,
+              'is_nearest': true,
+            },
+          ],
+        });
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        // возврат всегда на «Обзор»; вкладка «Сроки» строится заново, прежних сроков в памяти нет
+        expect(overviewTitle, findsOneWidget);
+        await openTab(tester, 'Сроки');
+        expect(find.text('Аренда офиса'), findsOneWidget);
+        expect(find.text('Платежи контрагентам'), findsNothing);
+      },
+    );
+  });
+
+  group('«Проверить оплату»', () {
+    testWidgets('оплачено: возврат на «Обзор» с загрузкой данных', (
+      tester,
+    ) async {
+      final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+      await pumpFlow(tester, s);
+      expect(expiredTitle, findsOneWidget);
+      s.set('/v1/me', 200, Server.meJson('active'));
+      s.hits.clear();
+      await tester.tap(checkButton);
+      await tester.pumpAndSettle();
+      expect(overviewTitle, findsOneWidget);
+      expect(navBar, findsOneWidget);
+      expect(
+        s.hits,
+        containsAll([
+          '/v1/me',
+          '/v1/reports/balance',
+          '/v1/assistant/daily-insight',
+        ]),
+      );
+      expect(find.text(oldBalance), findsOneWidget);
+    });
+
+    testWidgets('ещё не оплачено: остаёмся с пометкой, без перехода', (
+      tester,
+    ) async {
+      final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+      await pumpFlow(tester, s);
+      await tester.tap(checkButton);
+      await tester.pumpAndSettle();
+      expect(expiredTitle, findsOneWidget);
+      expect(find.text('Оплата пока не подтверждена.'), findsOneWidget);
+      expect(checkButton, findsOneWidget);
+    });
+
+    testWidgets('нет связи: остаёмся, причина под кнопкой', (tester) async {
+      final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+      await pumpFlow(tester, s);
+      s.set('/v1/me', 500, null);
+      await tester.tap(checkButton);
+      await tester.pumpAndSettle();
+      expect(expiredTitle, findsOneWidget);
+      expect(
+        find.text('Сервер временно недоступен. Повторите чуть позже.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('401: экран кода с пояснением', (tester) async {
+      final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+      await pumpFlow(tester, s);
+      s.set('/v1/me', 401, {'error': 'unauthorized'});
+      await tester.tap(checkButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Введите код активации'), findsOneWidget);
+      expect(expiredTitle, findsNothing);
+    });
+  });
+
+  group('возврат из фона', () {
+    Future<void> background(
+      WidgetTester tester,
+      Duration away,
+      AuthFixture f,
+    ) async {
+      final binding = tester.binding;
+      for (final st in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        binding.handleAppLifecycleStateChanged(st);
+      }
+      f.now = f.now.add(away);
+      for (final st in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        binding.handleAppLifecycleStateChanged(st);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'на экране оплаты оплата подтверждена, пока приложение было свёрнуто: «Обзор»',
+      (tester) async {
+        final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+        final rig = await pumpFlow(tester, s);
+        expect(expiredTitle, findsOneWidget);
+        s.set('/v1/me', 200, Server.meJson('active'));
+        await background(tester, const Duration(minutes: 1), rig.f);
+        expect(overviewTitle, findsOneWidget);
+        expect(expiredTitle, findsNothing);
+      },
+    );
+
+    testWidgets('оплаты всё нет: экран на месте, без пометок и индикатора', (
+      tester,
+    ) async {
+      final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+      final rig = await pumpFlow(tester, s);
+      await background(tester, const Duration(minutes: 1), rig.f);
+      expect(expiredTitle, findsOneWidget);
+      expect(find.byKey(const Key('payment-notice')), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets(
+      'связи нет при возврате: экран оплаты остаётся, ошибок не показывает',
+      (tester) async {
+        final s = Server()..set('/v1/me', 200, Server.meJson('expired'));
+        final rig = await pumpFlow(tester, s);
+        s.set('/v1/me', 500, null);
+        await background(tester, const Duration(minutes: 1), rig.f);
+        expect(expiredTitle, findsOneWidget);
+        expect(find.byKey(const Key('payment-notice')), findsNothing);
+      },
+    );
+  });
+
+  group('прежнее поведение', () {
+    testWidgets('401 на запросе данных по-прежнему ведёт на экран кода', (
+      tester,
+    ) async {
+      final s = Server()
+        ..set('/v1/reports/balance', 401, {'error': 'unauthorized'});
+      await pumpFlow(tester, s);
+      expect(find.text('Введите код активации'), findsOneWidget);
+    });
+
+    testWidgets('всё в порядке: «Обзор» с данными и панелью', (tester) async {
+      await pumpFlow(tester, Server());
+      expect(overviewTitle, findsOneWidget);
+      expect(navBar, findsOneWidget);
+      expect(find.text(oldBalance), findsOneWidget);
+      expect(expiredTitle, findsNothing);
+    });
+
+    testWidgets('«Ещё» показывает подписку из /me', (tester) async {
+      await pumpFlow(tester, Server());
+      await openTab(tester, 'Ещё');
+      expect(find.text('Активна'), findsOneWidget);
+      expect(
+        find.text('Следующая оплата до 28$nbоктября${nb}2026'),
+        findsOneWidget,
+      );
+      expect(find.text('@support_example'), findsOneWidget);
+    });
+  });
+}

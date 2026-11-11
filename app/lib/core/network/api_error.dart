@@ -4,9 +4,16 @@ sealed class ApiException implements Exception {
   const ApiException();
 }
 
+/// Ответ, после которого доступ к данным закрыт и экран данных ничего не рисует: сессию или подписку уже перевёл
+/// `AuthCubit`, роутер уводит на другой экран. Каждый Cubit данных ловит именно этот тип (а не отдельные ответы), поэтому
+/// новый вид такого ответа и новые экраны получают реакцию без правок (проверяет `access_closed_guard_test.dart`).
+sealed class ApiAccessClosed extends ApiException {
+  const ApiAccessClosed();
+}
+
 /// `401`. На защищённом маршруте означает, что токен не действует; на `/v1/auth/activate` —
 /// `invalid_code` (причину сервер скрывает намеренно).
-final class ApiUnauthorized extends ApiException {
+final class ApiUnauthorized extends ApiAccessClosed {
   const ApiUnauthorized();
 
   @override
@@ -73,4 +80,22 @@ final class ApiBadResponse extends ApiException {
 
   @override
   String toString() => 'ApiBadResponse';
+}
+
+/// `403 {"error":"subscription_inactive"}` на отчёте или ассистенте: подписка истекла или не оформлена. Любой другой `403`
+/// остаётся [ApiRejected].
+final class ApiSubscriptionInactive extends ApiAccessClosed {
+  const ApiSubscriptionInactive();
+
+  @override
+  String toString() => 'ApiSubscriptionInactive';
+}
+
+/// `503 {"error":"subscription_unavailable"}`: сервер не смог прочитать подписку и закрыл доступ. Подписка не просрочена,
+/// её не удалось проверить: это не экран оплаты, а «нет связи» с повтором. Любой другой `503` остаётся [ApiServerError].
+final class ApiSubscriptionUnavailable extends ApiAccessClosed {
+  const ApiSubscriptionUnavailable();
+
+  @override
+  String toString() => 'ApiSubscriptionUnavailable';
 }

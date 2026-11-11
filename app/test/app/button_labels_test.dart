@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../features/auth/ui/code_screen_test.dart' show pumpScreen;
 import '../features/deadlines/ui/deadlines_screen_test.dart' show pumpDeadlines;
 import '../features/more/ui/more_screen_test.dart' show pumpMore;
+import '../features/subscription/ui/expired_screen_test.dart' as expired;
 import '../features/overview/ui/overview_screen_test.dart' as overview;
 import '../support/auth_fixture.dart';
 import '../support/deadlines_fixture.dart';
@@ -71,11 +72,8 @@ double checkButton(
     closeTo(paragraph.size.height, 0.5),
     reason: '$where: «$label» перенесена на вторую строку',
   );
-  expect(
-    label.contains(' '),
-    isFalse,
-    reason: 'проверка рассчитана на подписи из одного слова',
-  );
+  // подпись из нескольких слов («Проверить оплату») тоже одна строка: перенос между словами исключён проверкой выше, поэтому
+  // разрыва посреди слова нет, а ширину по рамке кнопки проверяют следующие утверждения
   // подпись целиком внутри кнопки по ширине (не вылезает за её рамку)
   final box = button.renderObject! as RenderBox;
   final buttonRect = MatrixUtils.transformRect(
@@ -201,6 +199,19 @@ void main() {
           await check(tester, 'нет связи', ['Повторить']);
         });
       }
+
+      testWidgets('«Оплата истекла»: «Проверить оплату», $where', (
+        tester,
+      ) async {
+        await expired.pumpExpired(
+          tester,
+          expired.inactive(expired.allPayment),
+          width: width,
+          height: 4000,
+          scale: scale,
+        );
+        await check(tester, 'оплата истекла', ['Проверить оплату']);
+      });
 
       testWidgets('«Сроки»: «Повторить» при ошибке, $where', (tester) async {
         await pumpDeadlines(

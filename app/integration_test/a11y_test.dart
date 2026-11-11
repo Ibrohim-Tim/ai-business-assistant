@@ -8,6 +8,8 @@ import 'package:app/features/deadlines/ui/deadlines_messages.dart'
     show deadlinesSubtitle;
 import 'package:app/features/more/ui/more_screen.dart' show logoutLabel;
 import 'package:app/features/overview/ui/insight_view.dart' show othersHeading;
+import 'package:app/features/subscription/ui/subscription_messages.dart'
+    show checkPaymentLabel, expiredTitle;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -177,10 +179,42 @@ void main() {
           await auditScreen('«Сроки», масштаб $scale');
           await tester.tap(find.byKey(const Key('nav-Ещё')));
           await e.settle();
-          expect(find.text(logoutLabel), findsOneWidget);
+          await e.scrollMoreTop();
           expectSelected('«Ещё», масштаб $scale', 'Ещё', ['Обзор', 'Сроки']);
-          await auditScreen('«Ещё», масштаб $scale');
+          await auditScreen('«Ещё», масштаб $scale, верх');
+          // «Ещё» длинная, список ленивый: «Выйти» строится только после прокрутки; докручиваем и проверяем нижнюю часть
+          // (контакт поддержки и «Выйти») теми же правилами
+          await e.revealLogout();
+          expect(find.text(logoutLabel), findsOneWidget);
+          await auditScreen('«Ещё», масштаб $scale, низ');
+          await e.scrollMoreTop();
           await tester.tap(find.byKey(const Key('nav-Обзор')));
+          await e.settle();
+          await e.scrollTop();
+
+          // «Оплата истекла»: хост просрочивает подписку демо-клиента, «Обзор» по обновлению сам уходит на экран оплаты
+          try {
+            await e.host.call('expire_demo_subscription');
+            await e.pullToRefresh();
+            await e.pumpUntil(find.text(expiredTitle));
+            await auditScreen(
+              '«Оплата истекла», масштаб $scale',
+              navBar: false,
+            );
+            await e.shot(
+              'a11y_expired_${scale.toString().replaceAll('.', '_')}',
+            );
+          } finally {
+            try {
+              await e.host.call('restore_demo_subscription');
+            } on Object {
+              // очистка запускателя вернёт подписку
+            }
+          }
+          await tester.tap(
+            find.widgetWithText(FilledButton, checkPaymentLabel),
+          );
+          await e.pumpUntil(find.byKey(const Key('overview-title')));
           await e.settle();
           await e.scrollTop();
         }

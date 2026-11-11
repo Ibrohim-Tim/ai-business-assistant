@@ -1,9 +1,11 @@
+import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/core/storage/install_marker.dart';
 import 'package:app/core/storage/token_store.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/features/auth/data/biometrics.dart';
+import 'package:app/features/subscription/data/subscription_models.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockTokens extends Mock implements TokenStore {}
@@ -17,6 +19,28 @@ class MockAuthApi extends Mock implements AuthApi {}
 const ClientProfile testProfile = ClientProfile(
   name: 'ООО Ромашка',
   industry: 'Розница',
+);
+
+/// Выдуманные реквизиты оплаты (настоящих в тестах нет).
+const PaymentInfo testPayment = PaymentInfo(
+  sbpPhone: '+7 900 000-00-00',
+  amountRub: 15000,
+  supportContact: '@support_example',
+);
+
+/// Профиль с подпиской в статусе [status] и датой «оплачено до» (по умолчанию 28 октября 2026).
+ClientProfile profileWith(
+  SubscriptionStatus status, {
+  PaymentInfo payment = testPayment,
+  CalendarDate? paidUntil,
+}) => ClientProfile(
+  name: 'ООО Ромашка',
+  industry: 'Розница',
+  subscription: SubscriptionInfo(
+    status: status,
+    paidUntil: paidUntil ?? CalendarDate(2026, 10, 28),
+  ),
+  payment: payment,
 );
 
 const String storedToken = 'stored-token';
@@ -71,6 +95,9 @@ class AuthFixture {
           (_) async => results[i < results.length ? i++ : results.length - 1],
         );
   }
+
+  void meReturns(ClientProfile profile) =>
+      when(() => api.me()).thenAnswer((_) async => profile);
 
   void meThrows(ApiException error) =>
       when(() => api.me()).thenAnswer((_) async => throw error);
