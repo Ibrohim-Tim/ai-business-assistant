@@ -95,3 +95,44 @@ class HostCommandsForTheExpiredScreen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChartsInRunAll(unittest.TestCase):
+    """Живые проверки графиков в эталоне run_all.sh: эталонная команда, 403 по подписке, сверка до копейки, без значений в выводе."""
+
+    def test_chartref_is_built_from_the_repository_and_run_without_database(self):
+        text = code_lines(script_text())
+        self.assertIn('go build -o "$T/chartref" ./cmd/chartref', text)
+        self.assertEqual(len(re.findall(r'"\$T/chartref"\s+--months', text)), 1)
+
+    def test_balance_and_cashflow_are_fetched_with_the_token_header(self):
+        text = code_lines(script_text())
+        for metric in ("balance&months=6", "cashflow&months=6"):
+            self.assertRegex(text, r'-H @"\$T/hdr" "\$BASE/v1/charts/series\?metric=' + re.escape(metric) + '"')
+
+    def test_all_five_metrics_are_closed_by_an_expired_subscription(self):
+        text = code_lines(script_text())
+        self.assertIn("for m in balance cashflow expenses_by_category receivables_aging payments_30d", text)
+        self.assertIn('[ "$k4" != " 403 403 403 403 403" ]', text)
+        # и после возврата подписки график снова открыт
+        self.assertIn('[ "$k5" != "200" ]', text)
+
+    def test_comparison_prints_what_differs_but_not_values(self):
+        text = script_text()
+        i = text.index("графики не совпали с независимым эталоном")
+        message = text[i - 200:i + 400]
+        self.assertIn("(%s)", message)
+        # в сообщении о расхождении нет значений ответа (форматирование только названия проверки)
+        self.assertNotIn("%d", message)
+        self.assertNotIn("kopecks", message[message.index("print("):])
+
+    def test_no_writing_commands_added_for_charts(self):
+        # график только читается: никаких записей в базу и новых вызовов subscription/tokens ради графиков
+        text = code_lines(script_text())
+        self.assertEqual(len(re.findall(r'"\$T/subscription"\s+[a-z][^\n]*', text)), 1)
+        self.assertNotRegex(text, r'chartref[^\n]*(psql|DATABASE_URL)')
+
+    def test_limit_remark_is_not_misleading(self):
+        text = script_text()
+        self.assertIn("лимит сервера 30 в час на клиента действует только на карточку и /ask", text)
+        self.assertIn("отчёты и графики без лимита", text)

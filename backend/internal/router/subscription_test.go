@@ -27,7 +27,7 @@ import (
 const inactiveBody = `{"error":"subscription_inactive"}`
 const unavailableBody = `{"error":"subscription_unavailable"}`
 
-// protectedRoutes — все маршруты, закрываемые подпиской: шесть отчётов и два маршрута ассистента.
+// protectedRoutes — все маршруты, закрываемые подпиской: шесть отчётов, пять метрик графиков и два маршрута ассистента.
 var protectedRoutes = []struct {
 	name, method, path, body string
 }{
@@ -37,6 +37,11 @@ var protectedRoutes = []struct {
 	{"deadlines", http.MethodGet, "/v1/reports/deadlines", ""},
 	{"expenses", http.MethodGet, "/v1/reports/expenses", ""},
 	{"profit", http.MethodGet, "/v1/reports/profit", ""},
+	{"charts balance", http.MethodGet, "/v1/charts/series?metric=balance", ""},
+	{"charts cashflow", http.MethodGet, "/v1/charts/series?metric=cashflow", ""},
+	{"charts expenses_by_category", http.MethodGet, "/v1/charts/series?metric=expenses_by_category", ""},
+	{"charts receivables_aging", http.MethodGet, "/v1/charts/series?metric=receivables_aging", ""},
+	{"charts payments_30d", http.MethodGet, "/v1/charts/series?metric=payments_30d", ""},
 	{"daily-insight", http.MethodGet, insightURL, ""},
 	{"ask", http.MethodPost, askURL, `{"report":"balance"}`},
 }

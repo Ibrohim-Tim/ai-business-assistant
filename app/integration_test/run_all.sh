@@ -5,6 +5,7 @@
 # только `docker compose --env-file backend/.env ps`).
 #
 # Слои (номер или имя):
+#   (в эталоне перед слоями: «Оплата истекла» по подписке и графики остатка и доходов/расходов против независимого расчёта по генератору)
 #   1 e2e     сквозной: вход, «Обзор», «Также отмечено», оболочка и «Сроки» против эталона с API, «Ещё», pull-to-refresh, выход
 #             через «Ещё», повторный код; прогон A (обычный шрифт,
 #             масштабы 1.0 и 2.0) и прогон B (настоящий максимум шрифта симулятора)
@@ -242,23 +243,35 @@ fetch_reference_to() {
   c2="$(curl -s -m 15 -o "$T/balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   c3="$(curl -s -m 15 -o "$T/me.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
   c5="$(curl -s -m 15 -o "$T/deadlines.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/deadlines")"
+  # Графики (бэкенд «Графики»): остаток и доходы/расходы за 6 месяцев, ниже сверка с независимым эталоном (chartref)
+  local c6 c7
+  c6="$(curl -s -m 15 -o "$T/chart_balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=balance&months=6")"
+  c7="$(curl -s -m 15 -o "$T/chart_cashflow.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=cashflow&months=6")"
   # Закрытие по подписке на живом сервере: при «оплачено до» вчера отчёт отвечает 403 subscription_inactive, а /v1/me 200 со
   # статусом expired (клиент видит экран оплаты). Меняется только демо-клиент; подписка сразу возвращается и проверяется.
   local PAST; PAST="$(msk_date -1d)"
   set_demo_subscription "$PAST" || return 1
-  local k1 k2
+  local k1 k2 k4 k5 m
   k1="$(curl -s -m 15 -o "$T/blocked.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   k2="$(curl -s -m 15 -o "$T/me_expired.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
+  # графики закрыты тем же замком: все пять метрик отвечают 403 subscription_inactive (так же, как отчёт)
+  k4=""
+  for m in balance cashflow expenses_by_category receivables_aging payments_30d; do
+    k4="$k4 $(curl -s -m 15 -o "$T/blocked_chart_$m.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=$m")"
+  done
   set_demo_subscription "$PAID_UNTIL" || return 1
   k3="$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
-  echo "    закрытие по подписке: при «оплачено до» вчера отчёт $k1 (ожидалось 403), профиль $k2 (200); после возврата подписки отчёт $k3 (200)"
-  if [ "$k1" != "403" ] || [ "$k2" != "200" ] || [ "$k3" != "200" ]; then rm -f "$T/hdr"; echo "    закрытие по подписке работает не так, как ожидалось"; return 1; fi
-  python3 -I - "$T/blocked.json" "$T/me_expired.json" "$PAST" <<'PY' || { rm -f "$T/hdr"; return 1; }
+  k5="$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=balance")"
+  echo "    закрытие по подписке: при «оплачено до» вчера отчёт $k1 (ожидалось 403), профиль $k2 (200), графики (5 метрик)$k4 (403 ×5); после возврата подписки отчёт $k3 (200), график $k5 (200)"
+  if [ "$k1" != "403" ] || [ "$k2" != "200" ] || [ "$k3" != "200" ] || [ "$k4" != " 403 403 403 403 403" ] || [ "$k5" != "200" ]; then rm -f "$T/hdr"; echo "    закрытие по подписке работает не так, как ожидалось"; return 1; fi
+  python3 -I - "$T/blocked.json" "$T/me_expired.json" "$PAST" "$T" <<'PY' || { rm -f "$T/hdr"; return 1; }
 import json, sys
 try:
     blocked = json.load(open(sys.argv[1], encoding="utf-8"))
     me = json.load(open(sys.argv[2], encoding="utf-8"))
     assert blocked == {"error": "subscription_inactive"}
+    for m in ("balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d"):
+        assert json.load(open("%s/blocked_chart_%s.json" % (sys.argv[4], m), encoding="utf-8")) == {"error": "subscription_inactive"}
     assert me["subscription"] == {"status": "expired", "paid_until": sys.argv[3]}
 except Exception:
     print("    ответы при истёкшей подписке не те (ожидалось {\"error\":\"subscription_inactive\"} и status=expired в /v1/me)")
@@ -266,8 +279,37 @@ except Exception:
 PY
   c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
   rm -f "$T/hdr"
-  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, выход $c4"
-  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] || { echo "    эталон не получен (ожидалось 200, 200, 200, 200)"; return 1; }
+  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, график остатка $c6, график доходов и расходов $c7, выход $c4"
+  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] && [ "$c6" = "200" ] && [ "$c7" = "200" ] || { echo "    эталон не получен (ожидалось 200 на карточку, баланс, профиль, сроки и оба графика)"; return 1; }
+  # Графики против независимого расчёта по строкам генератора демо-датасета (cmd/chartref: без БД и сервера): остаток на конец
+  # месяца и доходы, расходы, прибыль по месяцам должны совпасть до копейки. Значения в вывод не попадают, только что не совпало.
+  "$T/chartref" --months 6 > "$T/chart_ref.json" || { echo "    chartref не отработал"; return 1; }
+  python3 -I - "$T/chart_balance.json" "$T/chart_cashflow.json" "$T/chart_ref.json" <<'PY' || return 1
+import json, sys
+bad = None
+try:
+    bal, flow, ref = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:4])
+    bad = "метрики и as_of"
+    assert bal["metric"] == "balance" and flow["metric"] == "cashflow"
+    assert bal["as_of"] == ref["as_of"] == flow["as_of"] and bal["data_from"] == ref["data_from"]
+    bad = "число точек"
+    assert len(bal["points"]) == 6 == len(flow["points"]) == len(ref["balance"]) == len(ref["cashflow"])
+    bad = "остаток по месяцам"
+    for p, r in zip(bal["points"], ref["balance"]):
+        assert p["key"] == r["key"] and p["value_kopecks"] == r["value_kopecks"] and p["date"] == r["date"] and p["partial"] == r["partial"]
+    assert bal["balance_kopecks"] == bal["points"][-1]["value_kopecks"]
+    bad = "доходы, расходы, прибыль по месяцам"
+    for p, r in zip(flow["points"], ref["cashflow"]):
+        assert p["key"] == r["key"] and p["partial"] == r["partial"]
+        assert p["income_kopecks"] == r["income_kopecks"] and p["expense_kopecks"] == r["expense_kopecks"] and p["profit_kopecks"] == r["profit_kopecks"]
+        assert p["profit_kopecks"] == p["income_kopecks"] - p["expense_kopecks"]
+    bad = "тексты"
+    assert bal["summary_text"] and bal["speech_text"] and flow["summary_text"] and flow["speech_text"]
+except Exception:
+    print("    графики не совпали с независимым эталоном демо-датасета (%s); возможно, данные демо-клиента в базе не из нынешнего генератора (seeddemo --reset)" % bad)
+    sys.exit(1)
+print("    графики (остаток и доходы/расходы за 6 месяцев) совпали с независимым эталоном демо-датасета до копейки")
+PY
   case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
   python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" "$PAID_UNTIL" <<'PY' || return 1
 import json, sys
@@ -714,7 +756,7 @@ echo "    среда выполнения: $(xcrun simctl list devices available
 # ================================================================ 1. Сборка
 say "1. Сборка сервера и команд"
 cd "$REPO/backend" || exit 1
-( go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/tokens" ./cmd/tokens && go build -o "$T/subscription" ./cmd/subscription ) || exit 1
+( go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/tokens" ./cmd/tokens && go build -o "$T/subscription" ./cmd/subscription && go build -o "$T/chartref" ./cmd/chartref ) || exit 1
 take_snapshot || { echo "    не удалось снять снимок токенов и кодов (tokens завершился с ошибкой), остановка"; exit 1; }
 active_now="$(printf '%s\n' "$BEFORE_TOKENS" | wc -w | tr -d ' ')"
 echo "    активных токенов у демо-клиента до запуска: $active_now (допустимо не больше $ACTIVE_BEFORE_MAX: лимит сервера 10)"
@@ -895,7 +937,7 @@ if [ -z "${left// /}" ]; then
 else
   echo "    ВНИМАНИЕ: остались новые активные токены: $left (после очистки будут отозваны)"; OK=0
 fi
-echo "    запросов карточки за весь запуск: $(count_requests /v1/assistant/daily-insight), баланса: $(count_requests /v1/reports/balance) (лимит сервера 30 в час на клиента; сброс лимита перезапуском сервера — часть слоя 2)"
+echo "    запросов карточки за весь запуск: $(count_requests /v1/assistant/daily-insight) (лимит сервера 30 в час на клиента действует только на карточку и /ask; сброс лимита перезапуском сервера — часть слоя 2), баланса: $(count_requests /v1/reports/balance) (отчёты и графики без лимита)"
 for f in "$SERVER_LOG" "$T"/drive_*.log; do
   [ -e "$f" ] || continue
   echo "    $(basename "$f"): коды и токены запуска = $(leaks_in "$f"), строк с токеноподобным значением (43 знака) = $(grep -cE '[A-Za-z0-9_-]{43}' "$f"), упоминаний Authorization/Bearer = $(grep -ci 'bearer\|authorization' "$f")   (ожидается 0, 0, 0)"

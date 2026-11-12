@@ -90,6 +90,12 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	reportsGroup.GET("/expenses", reportsHandler.Expenses)
 	reportsGroup.GET("/profit", reportsHandler.Profit)
 
+	// Графики: те же данные и тот же замок подписки, что у отчётов (за RequireAuth и requireSubscription). Лимитера нет:
+	// как у отчётов, это чтения БД без модели (лимит 30 в час стоит только на маршрутах ассистента).
+	chartsHandler := &handlers.ChartsHandler{Service: &reports.Service{DB: db}}
+	chartsGroup := protected.Group("/charts", requireSubscription)
+	chartsGroup.GET("/series", chartsHandler.Series)
+
 	// Ассистент. Формулировщик из конфигурации: без ключа его нет (nil), и карточки
 	// строятся из шаблонов. Адрес и схему main проверил при старте, поэтому ошибка
 	// здесь невозможна, а не «неверная настройка пользователя».
