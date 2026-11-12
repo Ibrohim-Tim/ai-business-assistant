@@ -6,7 +6,8 @@
 #
 # Слои (номер или имя):
 #   (в эталоне перед слоями: «Оплата истекла» по подписке и графики остатка и доходов/расходов против независимого расчёта по генератору)
-#   1 e2e     сквозной: вход, «Обзор», «Также отмечено», оболочка и «Сроки» против эталона с API, «Ещё», pull-to-refresh, выход
+#   1 e2e     сквозной: вход, «Обзор», «Также отмечено», оболочка, «Сроки» и «Графики» против эталона с API (остаток и доходы,
+#             расходы, прибыль — против независимого расчёта по генератору), «Ещё», pull-to-refresh, выход
 #             через «Ещё», повторный код; прогон A (обычный шрифт,
 #             масштабы 1.0 и 2.0) и прогон B (настоящий максимум шрифта симулятора)
 #   2 errors  ошибки против живого бэкенда: неверный и короткий ввод, сервер остановлен (при вводе кода и при обновлении),
@@ -15,8 +16,8 @@
 #             не совпал (notifyutil), перезапуск с Face ID, «Нет связи» при запуске
 #   4 golden  сравнение снимков экрана кода на трёх масштабах (экраны с данными в эталоны не входят) с эталонами в
 #             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
-#   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано»), «Сроки» и «Ещё»
-#             (средствами Flutter, не XCUITest)
+#   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано»), «Графики» (карточки:
+#             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки» и «Ещё» (средствами Flutter, не XCUITest)
 #
 # Использование:
 #   bash run_all.sh                      все слои
@@ -55,6 +56,14 @@ SCREENS_DIR="$HOME/Desktop/app_screens"
 MAX_FONT="accessibility-extra-extra-extra-large"   # наибольший размер Dynamic Type на iOS (AX5)
 LAYER1_EXPECTED=4        # слой 1: запросов карточки и баланса за оба прогона: два входа + два pull-to-refresh
 LAYER1_DEADLINES=2       # слой 1: запросов «Сроков» за оба прогона: по одному на вход (вкладка грузится при первом открытии; возврат на вкладку не грузит заново)
+# Слой 1, «Графики» (/v1/charts/series, считается по метрикам: в журнале сервера путь с параметром `?metric=…`). Вкладка грузится при
+# первом открытии на вход: по одному запросу на каждую из пяти метрик; возврат на вкладку и переходы между вкладками не грузят заново.
+# В первом проходе по вкладке на вход переключается период: «12 мес» и обратно «6 мес» (LAYER1_CHART_SWITCHES переключений), каждое
+# переключение даёт по одному запросу остатка (balance) и потока (cashflow), то есть два запроса на переключение.
+LAYER1_LOGINS=2                                   # входов за слой: прогон A и прогон B
+LAYER1_CHART_SWITCHES=2                           # переключений периода на один вход
+LAYER1_CHARTS_PERIODIC=$((LAYER1_LOGINS * (1 + LAYER1_CHART_SWITCHES)))   # balance и cashflow: открытие + переключения, на каждую метрику
+LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # expenses_by_category, receivables_aging, payments_30d: только открытие вкладки
 ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
 
 LAYERS="1,2,3,4,5"
@@ -188,6 +197,9 @@ stop_server() {
 }
 
 count_requests() { grep -cF "\"$1\"" "$SERVER_LOG" | tr -d ' '; }
+# Графики: gin пишет путь вместе с запросом (`"/v1/charts/series?metric=balance&months=6"`), поэтому по метрике и по префиксу.
+count_chart_metric() { grep -cF "\"/v1/charts/series?metric=$1" "$SERVER_LOG" | tr -d ' '; }
+count_charts_all() { grep -cF '"/v1/charts/series?' "$SERVER_LOG" | tr -d ' '; }
 
 # ---------------------------------------------------------------- коды и токены (в файлах, не в аргументах)
 # Выдаёт код в файл $1 (600). Код не печатается.
@@ -247,6 +259,12 @@ fetch_reference_to() {
   local c6 c7
   c6="$(curl -s -m 15 -o "$T/chart_balance.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=balance&months=6")"
   c7="$(curl -s -m 15 -o "$T/chart_cashflow.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=cashflow&months=6")"
+  # остальные три метрики (статьи расходов, кто должен, платежи на 30 дней): независимого расчёта по ним нет, эталон берётся из ответа API
+  # для проверок вида «карточка с данными, подпись сервера показана как есть»
+  local c8 c9 c10
+  c8="$(curl -s -m 15 -o "$T/chart_expenses.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=expenses_by_category")"
+  c9="$(curl -s -m 15 -o "$T/chart_aging.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=receivables_aging")"
+  c10="$(curl -s -m 15 -o "$T/chart_payments.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=payments_30d")"
   # Закрытие по подписке на живом сервере: при «оплачено до» вчера отчёт отвечает 403 subscription_inactive, а /v1/me 200 со
   # статусом expired (клиент видит экран оплаты). Меняется только демо-клиент; подписка сразу возвращается и проверяется.
   local PAST; PAST="$(msk_date -1d)"
@@ -279,8 +297,8 @@ except Exception:
 PY
   c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
   rm -f "$T/hdr"
-  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, график остатка $c6, график доходов и расходов $c7, выход $c4"
-  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] && [ "$c6" = "200" ] && [ "$c7" = "200" ] || { echo "    эталон не получен (ожидалось 200 на карточку, баланс, профиль, сроки и оба графика)"; return 1; }
+  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, график остатка $c6, график доходов и расходов $c7, графики статей, долгов и платежей $c8 $c9 $c10, выход $c4"
+  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] && [ "$c6" = "200" ] && [ "$c7" = "200" ] && [ "$c8" = "200" ] && [ "$c9" = "200" ] && [ "$c10" = "200" ] || { echo "    эталон не получен (ожидалось 200 на карточку, баланс, профиль, сроки и все пять графиков)"; return 1; }
   # Графики против независимого расчёта по строкам генератора демо-датасета (cmd/chartref: без БД и сервера): остаток на конец
   # месяца и доходы, расходы, прибыль по месяцам должны совпасть до копейки. Значения в вывод не попадают, только что не совпало.
   "$T/chartref" --months 6 > "$T/chart_ref.json" || { echo "    chartref не отработал"; return 1; }
@@ -311,7 +329,7 @@ except Exception:
 print("    графики (остаток и доходы/расходы за 6 месяцев) совпали с независимым эталоном демо-датасета до копейки")
 PY
   case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
-  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" "$PAID_UNTIL" <<'PY' || return 1
+  python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" "$PAID_UNTIL" "$T/chart_balance.json" "$T/chart_cashflow.json" "$T/chart_ref.json" "$T/chart_expenses.json" "$T/chart_aging.json" "$T/chart_payments.json" <<'PY' || return 1
 import json, sys
 try:
     insight, balance, me, deadlines = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:5])
@@ -323,9 +341,25 @@ try:
     assert isinstance(deadlines["items"], list) and deadlines["as_of"]
     for it in deadlines["items"]:
         assert it["title"] and it["due_date"] and "amount_kopecks" in it and isinstance(it["days_until_due"], int)
-    json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
+    # Графики для приложения: числа остатка и доходов/расходов — из независимого расчёта (chartref, он уже сверен с ответом API выше),
+    # тексты под графиками — из ответов API (приложение показывает их как есть), признаки «есть что рисовать» — по ответам
+    cbal, cflow, cref, cexp, cage, cpay = (json.load(open(p, encoding="utf-8")) for p in sys.argv[7:13])
+    for m, d in (("balance", cbal), ("cashflow", cflow), ("expenses_by_category", cexp), ("receivables_aging", cage), ("payments_30d", cpay)):
+        assert d["metric"] == m and d["summary_text"] and d["speech_text"] and d["as_of"] == cref["as_of"]
+    charts = {
+        "as_of": cref["as_of"],
+        "balance": cref["balance"],
+        "cashflow": cref["cashflow"],
+        "texts": {"balance": cbal["summary_text"], "cashflow": cflow["summary_text"], "expenses": cexp["summary_text"], "receivables": cage["summary_text"], "payments": cpay["summary_text"]},
+        "has_values": {
+            "expenses": any(i["amount_kopecks"] > 0 for i in cexp["items"]),
+            "receivables": any(b["amount_kopecks"] > 0 for b in cage["buckets"]),
+            "payments": any(w["amount_kopecks"] > 0 or w["unknown_amount_count"] > 0 for w in cpay["weeks"]),
+        },
+    }
+    json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
-    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items)")
+    print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items, пять графиков с текстами)")
     sys.exit(1)
 PY
   chmod 600 "$1"
@@ -436,6 +470,7 @@ agent_exec() {
         insight)  pat='/v1/assistant/daily-insight' ;;
         balance)  pat='/v1/reports/balance' ;;
         me)       pat='/v1/me' ;;
+        charts)   echo "ok $(count_charts_all)"; return 0 ;;     # все запросы /v1/charts/series (путь в журнале идёт с параметрами)
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
@@ -814,6 +849,8 @@ if [ "$RUN1" = "1" ]; then
   issue_code_to "$T/code_a"   || { echo "    не выдан код"; exit 1; }
   issue_code_to "$T/code_max" || { echo "    не выдан код"; exit 1; }
   INS0="$(count_requests /v1/assistant/daily-insight)"; BAL0="$(count_requests /v1/reports/balance)"; DL0="$(count_requests /v1/reports/deadlines)"
+  CH_METRICS="balance cashflow expenses_by_category receivables_aging payments_30d"
+  for m in $CH_METRICS; do eval "CH0_$m=\"\$(count_chart_metric $m)\""; done
   run_drive e2e_a app_flow_test.dart a "$T/code_a" large; RC_A=$?
   show_progress e2e_a
   [ "$RC_A" = "0" ] && echo "    прогон A: прошёл" || { echo "    прогон A: УПАЛ ($(drive_reason e2e_a "$RC_A"))"; show_failure e2e_a; }
@@ -822,6 +859,15 @@ if [ "$RUN1" = "1" ]; then
   [ "$RC_B" = "0" ] && echo "    прогон B: прошёл" || { echo "    прогон B: УПАЛ ($(drive_reason e2e_max "$RC_B"))"; show_failure e2e_max; }
   INS1="$(count_requests /v1/assistant/daily-insight)"; BAL1="$(count_requests /v1/reports/balance)"; DL1="$(count_requests /v1/reports/deadlines)"
   d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0)); d_dl=$((DL1 - DL0))
+  # графики: запросов по каждой метрике за оба прогона (ожидается: balance и cashflow — открытие и переключения периода, остальные — открытие)
+  CH_GOT=""; CH_BAD=""
+  for m in $CH_METRICS; do
+    eval "c0=\$CH0_$m"
+    got=$(( $(count_chart_metric "$m") - c0 ))
+    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
+    CH_GOT="$CH_GOT $m=$got/$want"
+    [ "$got" = "$want" ] || CH_BAD="$CH_BAD $m"
+  done
   # «Выйти» должен был отозвать токены приложения: проверка сразу после слоя 1, до любого отзыва
   LEFT1="$(revoke_new_tokens)"
   if [ "$LEFT1" = "0" ]; then
@@ -843,13 +889,17 @@ if [ "$RUN1" = "1" ]; then
   elif [ "$d_dl" != "$LAYER1_DEADLINES" ]; then
     L1_WHY="число запросов «Сроков»: $d_dl вместо $LAYER1_DEADLINES (вкладка грузится заново при возврате или не грузится)"
     echo "    запросов «Сроков» за оба прогона: $d_dl (ожидается ровно $LAYER1_DEADLINES: по одному на вход)"
+  elif [ -n "$CH_BAD" ]; then
+    L1_WHY="число запросов графиков (получено/ожидалось):$CH_GOT; не сошлось:$CH_BAD (вкладка грузится заново при возврате, период переключается не так или не открывалась)"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT; не сошлось:$CH_BAD"
   else
     L1_PASS=1
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику, balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then
-      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES"
+      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES, графиков по метрикам$CH_GOT"
     else
       set_result 1 "УПАЛ" "$L1_WHY"
     fi

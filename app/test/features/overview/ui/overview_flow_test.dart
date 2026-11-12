@@ -18,6 +18,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
 import '../../../support/deadlines_fixture.dart';
+import '../../../support/charts_fixture.dart';
 import '../../../support/capture_output.dart';
 import '../../../support/overview_fixture.dart';
 
@@ -40,6 +41,7 @@ Future<AuthCubit> pumpHome(
       auth: auth,
       overview: overview,
       deadlines: DeadlinesFixture().api,
+      charts: ChartsFixture().api,
       releaseCover: releaseCover ?? () async {},
     ),
   );
@@ -243,6 +245,7 @@ void main() {
             auth: auth,
             overview: o.api,
             deadlines: DeadlinesFixture().api,
+            charts: ChartsFixture().api,
           ),
         );
         unawaited(auth.start());
@@ -398,6 +401,7 @@ void main() {
             auth: auth,
             overview: OverviewApi(client),
             deadlines: DeadlinesFixture().api,
+            charts: ChartsFixture().api,
           ),
         );
         await auth.start();
@@ -450,6 +454,7 @@ void main() {
                 auth: auth,
                 overview: OverviewApi(client),
                 deadlines: DeadlinesFixture().api,
+                charts: ChartsFixture().api,
               ),
             );
             await auth.start();
@@ -507,6 +512,7 @@ void main() {
             auth: auth,
             overview: OverviewApi(client),
             deadlines: DeadlinesFixture().api,
+            charts: ChartsFixture().api,
           ),
         );
         await auth.start();

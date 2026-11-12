@@ -76,3 +76,21 @@ String formatLongDate(CalendarDate date) =>
 /// «6 октября»: день и месяц, неразрывный пробел между ними (год не показывается).
 String formatDayMonth(CalendarDate date) =>
     '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}';
+
+const List<String> _monthsNominative = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+];
+
+/// Название месяца (1–12) в именительном падеже: «сентябрь».
+String monthNominative(int month) => _monthsNominative[month - 1];

@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
 import '../support/deadlines_fixture.dart';
+import '../support/charts_fixture.dart';
 import '../support/overview_fixture.dart';
 
 Future<AuthCubit> pumpApp(
@@ -29,6 +30,7 @@ Future<AuthCubit> pumpApp(
       auth: cubit,
       overview: OverviewFixture().api,
       deadlines: DeadlinesFixture().api,
+      charts: ChartsFixture().api,
     ),
   );
   if (start) {
@@ -185,6 +187,7 @@ void main() {
           auth: cubit,
           overview: OverviewFixture().api,
           deadlines: DeadlinesFixture().api,
+          charts: ChartsFixture().api,
         ),
       );
       unawaited(cubit.start());

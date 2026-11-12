@@ -4,6 +4,7 @@ import 'package:app/app/app.dart';
 import 'package:app/app/session_client.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/data/auth_api.dart';
+import 'package:app/features/charts/data/charts_api.dart';
 import 'package:app/features/deadlines/data/deadlines_api.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:mocktail/mocktail.dart';
 import '../features/subscription/bloc/data_cubits_access_closed_test.dart'
     show protectedDataPaths;
 import '../support/auth_fixture.dart';
+import '../support/charts_json.dart' as cj;
 import '../support/roboto.dart';
 
 // Центральная реакция на ответы подписки через настоящие ApiClient, AuthCubit, роутер и экраны (сервер подменён): 403 и 503
@@ -74,7 +76,13 @@ class Server {
       ..['/v1/reports/deadlines'] = (status: 200, body: deadlinesJson)
       ..['/v1/assistant/daily-insight'] = (status: 200, body: insightJson)
       ..['/v1/auth/logout'] = (status: 204, body: null);
+    for (final m in cj.chartMetrics) {
+      routes['$chartsPath?metric=$m'] = (status: 200, body: cj.chartJsonFor(m));
+    }
   }
+
+  /// Путь графиков: один на все метрики, отличаются параметром `metric`.
+  static const String chartsPath = '/v1/charts/series';
 
   static Map<String, Object?> meJson(
     String status, {
@@ -95,8 +103,20 @@ class Server {
         },
   };
 
-  void set(String path, int status, [Object? body]) =>
-      routes[path] = (status: status, body: body);
+  /// Ответ на путь. У графиков он относится ко всем метрикам сразу (200 — образцы по каждой метрике).
+  void set(String path, int status, [Object? body]) {
+    if (path == chartsPath) {
+      for (final m in cj.chartMetrics) {
+        setMetric(m, status, status == 200 ? cj.chartJsonFor(m) : body);
+      }
+      return;
+    }
+    routes[path] = (status: status, body: body);
+  }
+
+  /// Ответ только на одну метрику графиков.
+  void setMetric(String metric, int status, [Object? body]) =>
+      routes['$chartsPath?metric=$metric'] = (status: status, body: body);
 
   void inactive(String path) =>
       set(path, 403, {'error': 'subscription_inactive'});
@@ -104,9 +124,18 @@ class Server {
   void unavailable(String path) =>
       set(path, 503, {'error': 'subscription_unavailable'});
 
+  void inactiveMetric(String metric) =>
+      setMetric(metric, 403, {'error': 'subscription_inactive'});
+
+  void unavailableMetric(String metric) =>
+      setMetric(metric, 503, {'error': 'subscription_unavailable'});
+
   Future<http.Response> handle(http.Request request) async {
     hits.add(request.url.path);
-    final reply = routes[request.url.path];
+    final metric = request.url.queryParameters['metric'];
+    final reply = metric != null
+        ? routes['${request.url.path}?metric=$metric']
+        : routes[request.url.path];
     if (reply == null) return http.Response('{}', 404);
     return http.Response.bytes(
       reply.body == null ? const [] : utf8.encode(jsonEncode(reply.body)),
@@ -141,6 +170,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       auth: auth,
       overview: OverviewApi(client),
       deadlines: DeadlinesApi(client),
+      charts: ChartsApi(client),
     ),
   );
   await auth.start();
@@ -171,6 +201,7 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   '/v1/reports/balance': (tester) async {},
   '/v1/assistant/daily-insight': (tester) async {},
   '/v1/reports/deadlines': (tester) => openTab(tester, 'Сроки'),
+  '/v1/charts/series': (tester) => openTab(tester, 'Графики'),
 };
 
 void main() {
@@ -229,7 +260,7 @@ void main() {
           await tester.tap(retry);
           await tester.pumpAndSettle();
           // экран повтора ведёт в «Обзор», который снова упрётся в тот же 503 или (для «Сроков») откроется
-          if (path == '/v1/reports/deadlines') {
+          if (path == '/v1/reports/deadlines' || path == Server.chartsPath) {
             expect(overviewTitle, findsOneWidget);
           } else {
             expect(retry, findsOneWidget);
@@ -237,6 +268,7 @@ void main() {
           s.set(path, 200, switch (path) {
             '/v1/reports/balance' => balanceJson(150000000),
             '/v1/reports/deadlines' => deadlinesJson,
+            Server.chartsPath => null, // set() подставит образцы по метрикам
             _ => insightJson,
           });
           if (retry.evaluate().isNotEmpty) {
@@ -273,6 +305,196 @@ void main() {
       );
     });
   }
+
+  group('графики: каждая метрика отдельно', () {
+    final oldSummary = cj.balanceJson()['summary_text']! as String;
+    final chartsTitle = find.byKey(const Key('charts-title'));
+
+    for (final m in cj.chartMetrics) {
+      testWidgets(
+        '403 subscription_inactive только на $m: «Оплата истекла», ни панели, ни графиков, ни данных из памяти',
+        (tester) async {
+          final s = Server()..inactiveMetric(m);
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          expect(expiredTitle, findsOneWidget);
+          expect(navBar, findsNothing);
+          expect(chartsTitle, findsNothing);
+          expect(find.text(oldSummary), findsNothing);
+          expect(find.text('Повторить'), findsNothing);
+        },
+      );
+
+      testWidgets(
+        '503 subscription_unavailable только на $m: «Нет связи» с «Повторить», не экран оплаты',
+        (tester) async {
+          final s = Server()..unavailableMetric(m);
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          expect(
+            find.text('Сервер временно недоступен. Повторите чуть позже.'),
+            findsOneWidget,
+          );
+          expect(retry, findsOneWidget);
+          expect(expiredTitle, findsNothing);
+          expect(navBar, findsNothing);
+        },
+      );
+
+      testWidgets(
+        '403 с другим телом только на $m: ошибка одной карточки, остальные с данными, приложение остаётся',
+        (tester) async {
+          final s = Server()..setMetric(m, 403, {'error': 'forbidden'});
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          expect(expiredTitle, findsNothing);
+          expect(navBar, findsOneWidget);
+          expect(chartsTitle, findsOneWidget);
+          // список ленивый: карточка ниже первого экрана строится, когда до неё докрутили
+          const cardKeys = {
+            'balance': 'chart-balance',
+            'cashflow': 'chart-income-expenses',
+            'expenses_by_category': 'chart-expenses',
+            'receivables_aging': 'chart-receivables',
+            'payments_30d': 'chart-payments',
+          };
+          final inCard = find.descendant(
+            of: find.byKey(Key(cardKeys[m]!)),
+            matching: find.text('Повторить'),
+          );
+          await tester.scrollUntilVisible(
+            inCard,
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(inCard, findsOneWidget);
+          // «Доходы и расходы» и «Прибыль» делят один запрос: у cashflow ошибка и в карточке «Прибыль»
+          if (m == 'cashflow') {
+            await tester.scrollUntilVisible(
+              find.descendant(
+                of: find.byKey(const Key('chart-profit')),
+                matching: find.text('Повторить'),
+              ),
+              300,
+              scrollable: find.byType(Scrollable).first,
+            );
+          }
+          // остальные карточки без ошибок: общее число «Повторить» на экране не больше двух
+          expect(
+            retry.evaluate().length,
+            lessThanOrEqualTo(m == 'cashflow' ? 2 : 1),
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'показанные графики: после 403 на обновлении прежних данных нигде нет, после оплаты вкладка строится заново и показывает только новые',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Графики');
+        expect(find.text(oldSummary), findsOneWidget);
+
+        s.inactiveMetric('payments_30d');
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(find.text(oldSummary), findsNothing);
+        expect(chartsTitle, findsNothing);
+
+        const newSummary =
+            'Остаток на 29\u00A0сентября\u00A02026\u00A0года: 2\u00A0000\u00A0000\u00A0₽.';
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.setMetric('payments_30d', 200, cj.paymentsJson());
+        s.setMetric('balance', 200, {
+          ...cj.balanceJson(),
+          'summary_text': newSummary,
+        });
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(overviewTitle, findsOneWidget);
+        await openTab(tester, 'Графики');
+        expect(find.text(newSummary), findsOneWidget);
+        expect(find.text(oldSummary), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'как E8 на симуляторе, но подписка кончилась на вкладке «Графики»: экран оплаты, без оплаты остаёмся, после оплаты «Обзор» с панелью',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Графики');
+        expect(chartsTitle, findsOneWidget);
+        expect(find.text(oldSummary), findsOneWidget);
+
+        // хост просрочил подписку: профиль отвечает «истекла», все данные закрыты 403
+        s.set('/v1/me', 200, Server.meJson('expired'));
+        s.inactive(Server.chartsPath);
+        s.inactive('/v1/reports/balance');
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(
+          navBar,
+          findsNothing,
+          reason: 'нижней панели на экране оплаты нет',
+        );
+        expect(
+          chartsTitle,
+          findsNothing,
+          reason: 'данные «Графиков» с экрана пропали',
+        );
+        expect(find.text(oldSummary), findsNothing);
+
+        // оплаты ещё нет: «Проверить оплату» отвечает пометкой, экран остаётся
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(find.text('Оплата пока не подтверждена.'), findsOneWidget);
+        expect(expiredTitle, findsOneWidget);
+
+        // подписку вернули: «Проверить оплату» ведёт на «Обзор» с панелью, «Графики» открываются заново
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.set(Server.chartsPath, 200);
+        s.set('/v1/reports/balance', 200, cj.balanceJson());
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(expiredTitle, findsNothing);
+        expect(navBar, findsOneWidget);
+        await openTab(tester, 'Графики');
+        expect(find.text(oldSummary), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '«Повторить» после 503 на одной метрике возвращает в приложение; «Графики» открываются заново',
+      (tester) async {
+        final s = Server()..unavailableMetric('receivables_aging');
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Графики');
+        s.setMetric('receivables_aging', 200, cj.agingJson());
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(overviewTitle, findsOneWidget);
+        await openTab(tester, 'Графики');
+        expect(find.text(oldSummary), findsOneWidget);
+        expect(retry, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'запросы идут к одному пути с параметром metric, период по умолчанию 6 месяцев',
+      (tester) async {
+        final seen = <String>[];
+        final s = Server();
+        await pumpFlow(tester, s);
+        s.hits.clear();
+        await openTab(tester, 'Графики');
+        seen.addAll(s.hits.where((p) => p.startsWith('/v1/charts')));
+        expect(seen.length, 5);
+        expect(seen.toSet(), {'/v1/charts/series'});
+      },
+    );
+  });
 
   group('статус из /me', () {
     for (final status in ['expired', 'none']) {

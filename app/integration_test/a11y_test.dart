@@ -1,9 +1,19 @@
 // Слой 5: доступность средствами Flutter (`meetsGuideline`): размер областей нажатия, подписи нажимаемых элементов,
-// контраст текста; плюс структура семантики заголовка блока «Также отмечено». Это замена `performAccessibilityAudit`
+// контраст текста; плюс структура семантики заголовка блока «Также отмечено» и карточек «Графиков» (одна подпись
+// `speech_text` на карточку, график и подписи вне дерева семантики, контраст линий и столбцов расчётом по цветам, 3:1;
+// пиксельная проверка узлы карточек пропускает по `chartSemanticsId`). Это замена `performAccessibilityAudit`
 // из XCUITest (он требует отдельной цели в проекте Xcode и здесь не используется). Dynamic Type по раскладке проверяют
 // слои 1 и 4. Каждое правило проверяется отдельно, чтобы в итоге были видны все замечания, а не только первое.
 import 'dart:ui' show Tristate;
 
+import 'package:app/features/charts/ui/charts_messages.dart'
+    show
+        balanceCardTitle,
+        expensesCardTitle,
+        incomeExpensesCardTitle,
+        paymentsCardTitle,
+        profitCardTitle,
+        receivablesCardTitle;
 import 'package:app/features/deadlines/ui/deadlines_messages.dart'
     show deadlinesSubtitle;
 import 'package:app/features/more/ui/more_screen.dart' show logoutLabel;
@@ -14,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/chart_checks.dart';
 import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
 import 'support/nav_contrast.dart';
@@ -103,6 +114,52 @@ void main() {
           if (navBar) auditNavLabels(screen);
         }
 
+        // «Графики»: каждая карточка отдельно (одна подпись, график вне семантики, заголовок, цвета текстов) и общий расчёт цветов
+        const chartCards = <(String, String)>[
+          ('balance', balanceCardTitle),
+          ('income-expenses', incomeExpensesCardTitle),
+          ('profit', profitCardTitle),
+          ('expenses', expensesCardTitle),
+          ('receivables', receivablesCardTitle),
+          ('payments', paymentsCardTitle),
+        ];
+
+        final chartView = ChartReader(tester, e.settle);
+
+        Future<void> auditChartCards(String screen) async {
+          await e.scrollTop();
+          for (final (id, title) in chartCards) {
+            final problems = await chartView.check(id, title: title);
+            if (problems.isEmpty) {
+              progress(
+                'OK $screen: карточка «$title»: одна подпись speech_text, график и подписи вне дерева семантики, заголовок, цвет текстов расчётом',
+              );
+            } else {
+              failures.add('$screen: карточка «$title»');
+              for (final problem in problems) {
+                progress('FAIL $screen: $problem');
+              }
+            }
+          }
+          progress(
+            'INFO $screen: узлов карточек (chartSemanticsId) в дереве сейчас ${chartSemanticsNodeCount(tester)}',
+          );
+        }
+
+        void auditChartColors(String screen) {
+          final problems = chartColorProblems();
+          if (problems.isEmpty) {
+            progress(
+              'OK $screen: контраст линий и столбцов к фону карточки не меньше 3:1, подписей осей 4,5:1 (расчётом из цветов)',
+            );
+          } else {
+            failures.add('$screen: контраст графиков');
+            for (final problem in problems) {
+              progress('FAIL $screen: контраст графиков: $problem');
+            }
+          }
+        }
+
         await e.startKnown(startApp);
         for (final scale in [1.0, 2.0]) {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -171,16 +228,48 @@ void main() {
             }
           }
 
-          expectSelected('«Обзор», масштаб $scale', 'Обзор', ['Сроки', 'Ещё']);
+          expectSelected('«Обзор», масштаб $scale', 'Обзор', [
+            'Графики',
+            'Сроки',
+            'Ещё',
+          ]);
+
+          // «Графики»: вкладка грузится при первом открытии; ждём все пять карточек, затем верх, карточки и низ теми же правилами
+          await tester.tap(find.byKey(const Key('nav-Графики')));
+          await e.settle();
+          await e.pumpUntil(find.byKey(const Key('charts-title')));
+          await waitChartsLoaded(e, tester);
+          await e.scrollTop();
+          expectSelected('«Графики», масштаб $scale', 'Графики', [
+            'Обзор',
+            'Сроки',
+            'Ещё',
+          ]);
+          await auditScreen('«Графики», масштаб $scale, верх');
+          auditChartColors('«Графики», масштаб $scale');
+          await auditChartCards('«Графики», масштаб $scale');
+          e.position().jumpTo(e.position().maxScrollExtent);
+          await e.settle();
+          await auditScreen('«Графики», масштаб $scale, низ');
+          await e.scrollTop();
+
           await tester.tap(find.byKey(const Key('nav-Сроки')));
           await e.settle();
           await e.pumpUntil(find.text(deadlinesSubtitle));
-          expectSelected('«Сроки», масштаб $scale', 'Сроки', ['Обзор', 'Ещё']);
+          expectSelected('«Сроки», масштаб $scale', 'Сроки', [
+            'Обзор',
+            'Графики',
+            'Ещё',
+          ]);
           await auditScreen('«Сроки», масштаб $scale');
           await tester.tap(find.byKey(const Key('nav-Ещё')));
           await e.settle();
           await e.scrollMoreTop();
-          expectSelected('«Ещё», масштаб $scale', 'Ещё', ['Обзор', 'Сроки']);
+          expectSelected('«Ещё», масштаб $scale', 'Ещё', [
+            'Обзор',
+            'Графики',
+            'Сроки',
+          ]);
           await auditScreen('«Ещё», масштаб $scale, верх');
           // «Ещё» длинная, список ленивый: «Выйти» строится только после прокрутки; докручиваем и проверяем нижнюю часть
           // (контакт поддержки и «Выйти») теми же правилами

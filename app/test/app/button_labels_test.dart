@@ -17,6 +17,8 @@ import '../features/more/ui/more_screen_test.dart' show pumpMore;
 import '../features/subscription/ui/expired_screen_test.dart' as expired;
 import '../features/overview/ui/overview_screen_test.dart' as overview;
 import '../support/auth_fixture.dart';
+import '../features/charts/ui/charts_screen_test.dart' show pumpCharts;
+import '../support/charts_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
@@ -277,6 +279,26 @@ void main() {
         );
         await check(tester, 'обзор', ['Повторить', 'Повторить']);
       });
+
+      testWidgets(
+        '«Графики»: «3 мес», «6 мес», «12 мес» и «Повторить» карточек, $where',
+        (tester) async {
+          await pumpCharts(
+            tester,
+            ChartsFixture()..allThrow(const ApiNetworkError()),
+            width: width,
+            scale: scale,
+            height: 30000,
+          );
+          // кнопки периода, затем «Повторить» шести карточек (две из них делят один запрос cashflow)
+          await check(tester, 'графики', [
+            '3 мес',
+            '6 мес',
+            '12 мес',
+            for (var i = 0; i < 6; i++) 'Повторить',
+          ]);
+        },
+      );
     }
 
     // высота кнопки не уменьшается с ростом масштаба (допуск 1 pt)

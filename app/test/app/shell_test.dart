@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
+import '../support/charts_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
@@ -40,6 +41,7 @@ Future<Harness> pumpShell(
   AuthFixture? authFixture,
   OverviewFixture? overview,
   DeadlinesFixture? deadlines,
+  ChartsFixture? charts,
 }) async {
   // размер и вставки заданы ДО первого кадра: после него проверки попадания и контраста дают ложные результаты
   tester.view.physicalSize = size * devicePixelRatio;
@@ -55,7 +57,12 @@ Future<Harness> pumpShell(
   final o = overview ?? OverviewFixture();
   final d = deadlines ?? DeadlinesFixture();
   await tester.pumpWidget(
-    AssistantApp(auth: auth, overview: o.api, deadlines: d.api),
+    AssistantApp(
+      auth: auth,
+      overview: o.api,
+      deadlines: d.api,
+      charts: (charts ?? ChartsFixture()).api,
+    ),
   );
   await auth.start();
   await tester.pumpAndSettle();
@@ -82,16 +89,17 @@ void main() {
 
   group('вкладки и переключение', () {
     testWidgets(
-      'после входа три вкладки в порядке Обзор · Сроки · Ещё, открыт «Обзор»',
+      'после входа четыре вкладки в порядке Обзор · Графики · Сроки · Ещё, открыт «Обзор»',
       (tester) async {
         await pumpShell(tester);
         expect(find.byType(AppNavBar), findsOneWidget);
         final x = [
-          for (final l in ['Обзор', 'Сроки', 'Ещё'])
+          for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё'])
             tester.getCenter(nav(l)).dx,
         ];
         expect(x[0], lessThan(x[1]));
         expect(x[1], lessThan(x[2]));
+        expect(x[2], lessThan(x[3]));
         expect(find.text('Главное сегодня'), findsOneWidget);
       },
     );
@@ -287,13 +295,13 @@ void main() {
               .color,
           AppColors.cardBorder,
         );
-        for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+        for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
           final r = tester.getRect(nav(l));
           expect(r.height, greaterThanOrEqualTo(44), reason: l);
           expect(r.width, greaterThanOrEqualTo(44), reason: l);
         }
         // вкладки делят ширину поровну
-        expect(tester.getRect(nav('Обзор')).width, closeTo(402 / 3, 0.5));
+        expect(tester.getRect(nav('Обзор')).width, closeTo(402 / 4, 0.5));
       },
     );
 

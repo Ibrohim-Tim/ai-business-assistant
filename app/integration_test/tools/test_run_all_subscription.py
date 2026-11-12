@@ -136,3 +136,78 @@ class ChartsInRunAll(unittest.TestCase):
         text = script_text()
         self.assertIn("лимит сервера 30 в час на клиента действует только на карточку и /ask", text)
         self.assertIn("отчёты и графики без лимита", text)
+
+
+class ChartsTabInLayer1(unittest.TestCase):
+    """Слой 1 для «Графиков»: эталон для приложения, точные числа запросов по метрикам, согласованность с app_flow_test.dart."""
+
+    FLOW = os.path.join(HERE, "..", "app_flow_test.dart")
+
+    def flow_text(self):
+        with open(self.FLOW, encoding="utf-8") as f:
+            return f.read()
+
+    def test_all_five_metrics_are_fetched_for_the_reference_with_the_token_header(self):
+        text = code_lines(script_text())
+        for metric in ("expenses_by_category", "receivables_aging", "payments_30d"):
+            self.assertRegex(text, r'-H @"\$T/hdr" "\$BASE/v1/charts/series\?metric=' + metric + '"')
+        self.assertIn('[ "$c8" = "200" ] && [ "$c9" = "200" ] && [ "$c10" = "200" ]', text)
+
+    def test_reference_file_gets_charts_from_chartref_and_api_texts(self):
+        text = script_text()
+        self.assertIn('"charts": charts', text)
+        self.assertIn('"balance": cref["balance"]', text)   # числа остатка и потока из независимого расчёта, не из ответа API
+        self.assertIn('"cashflow": cref["cashflow"]', text)
+        self.assertIn('"texts":', text)
+        self.assertIn('"has_values":', text)
+        # файл эталона получает пути в этом порядке (чтение sys.argv[7:13])
+        self.assertIn("sys.argv[7:13]", text)
+        for name in ("chart_balance", "chart_cashflow", "chart_ref", "chart_expenses", "chart_aging", "chart_payments"):
+            self.assertIn('"$T/%s.json"' % name, text)
+
+    def test_charts_are_counted_per_metric_by_prefix_because_gin_logs_the_query(self):
+        text = code_lines(script_text())
+        self.assertIn('grep -cF "\\"/v1/charts/series?metric=$1"', text)
+        self.assertIn("grep -cF '\"/v1/charts/series?'", text)
+        self.assertIn('for m in $CH_METRICS', text)
+        self.assertIn("CH_METRICS=\"balance cashflow expenses_by_category receivables_aging payments_30d\"", text)
+
+    def test_host_command_for_charts_returns_only_a_number(self):
+        text = code_lines(script_text())
+        body = block(text, "server_log_count)", "server_log_last)")
+        self.assertIn('charts)   echo "ok $(count_charts_all)"; return 0', body)
+        self.assertNotIn("cat ", body)
+
+    def test_expected_numbers_follow_logins_switches_and_the_flow_test(self):
+        text = code_lines(script_text())
+        logins = int(re.search(r"^LAYER1_LOGINS=(\d+)", text, re.M).group(1))
+        switches = int(re.search(r"^LAYER1_CHART_SWITCHES=(\d+)", text, re.M).group(1))
+        self.assertEqual(logins, 2)       # прогон A и прогон B
+        self.assertEqual(switches, 2)     # 12 мес и обратно 6 мес
+        self.assertIn("LAYER1_CHARTS_PERIODIC=$((LAYER1_LOGINS * (1 + LAYER1_CHART_SWITCHES)))", text)
+        self.assertIn("LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))", text)
+        self.assertEqual(logins * (1 + switches), 6)   # balance и cashflow
+        # app_flow_test.dart считает то же самое на одном входе: пять запросов на открытие и по два на переключение
+        flow = self.flow_text()
+        self.assertIn("const chartSwitchesPerLogin = %d;" % switches, flow)
+        self.assertIn("const chartRequestsFirstVisit = 5 + 2 * chartSwitchesPerLogin;", flow)
+        # balance и cashflow ждут «периодические» числа, остальные — «постоянные»
+        self.assertIn("balance|cashflow) want=$LAYER1_CHARTS_PERIODIC", text)
+        self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
+
+    def test_the_flow_switches_period_once_per_login_and_goes_back_to_the_default(self):
+        flow = self.flow_text()
+        self.assertEqual(flow.count("switchChartsPeriod(12)"), 1)
+        self.assertEqual(flow.count("switchChartsPeriod(6)"), 1)
+        self.assertIn("if (!chartsVisited)", flow)
+
+    def test_count_lines_print_numbers_and_metric_names_only(self):
+        text = script_text()
+        i = text.index("запросов графиков за оба прогона (получено/ожидалось):$CH_GOT; не сошлось")
+        line = text[i - 20:i + 160]
+        self.assertNotIn("kopecks", line)
+        self.assertNotIn("summary", line)
+
+    def test_no_new_database_or_subscription_writes_for_the_charts_tab(self):
+        text = code_lines(script_text())
+        self.assertEqual(len(re.findall(r'"\$T/subscription"\s+[a-z][^\n]*', text)), 1)

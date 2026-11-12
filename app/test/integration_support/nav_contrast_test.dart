@@ -1,3 +1,4 @@
+import 'package:app/features/charts/ui/chart_widgets.dart' show ChartSemantics;
 import 'package:app/app/shell.dart';
 import 'package:app/app/theme.dart';
 import 'package:flutter/material.dart';
@@ -118,9 +119,9 @@ void main() {
     });
 
     for (final scale in const [1.0, 2.0]) {
-      for (final selected in const ['Обзор', 'Сроки', 'Ещё']) {
+      for (final selected in const ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
         testWidgets(
-          'масштаб $scale, выбрана «$selected»: три подписи, у выбранной акцент, у остальных второстепенный цвет',
+          'масштаб $scale, выбрана «$selected»: четыре подписи, у выбранной акцент, у остальных второстепенный цвет',
           (tester) async {
             final handle = tester.ensureSemantics();
             await pumpShell(
@@ -133,8 +134,13 @@ void main() {
             final r = checkNavLabelContrast(tester);
             expect(r.problems, isEmpty);
             expect(r.ok, isTrue);
-            expect(r.tabs, 3);
-            expect(r.ratios.keys.toList(), ['Обзор', 'Сроки', 'Ещё']);
+            expect(r.tabs, 4);
+            expect(r.ratios.keys.toList(), [
+              'Обзор',
+              'Графики',
+              'Сроки',
+              'Ещё',
+            ]);
             for (final label in r.ratios.keys) {
               final color = label == selected
                   ? AppColors.accent
@@ -148,7 +154,7 @@ void main() {
             }
             expect(r.minRatio, closeTo(6.17, 0.01));
             expect(
-              RegExp(r'^подписи вкладок: 3, контраст \d\.\d\d:1 расчётом$')
+              RegExp(r'^подписи вкладок: 4, контраст \d\.\d\d:1 расчётом$')
                   .hasMatch(r.summary),
               isTrue,
               reason: r.summary,
@@ -184,10 +190,8 @@ void main() {
         await _pumpBar(tester, current: 0);
         final r = checkNavLabelContrast(tester, minimum: 7);
         expect(r.ok, isFalse);
-        expect(
-          r.problems.length,
-          2,
-        ); // «Сроки» и «Ещё» (6,17); у выбранной «Обзор» 7,38 проходит
+        expect(r.problems.length, 3); // «Графики», «Сроки» и «Ещё» (6,17); у выбранной «Обзор» 7,38 проходит
+        expect(r.problems.join(), contains('«Графики»'));
         expect(r.problems.join(), contains('«Сроки»'));
         expect(r.problems.join(), contains('«Ещё»'));
         expect(r.problems.join(), isNot(contains('«Обзор»')));
@@ -204,7 +208,7 @@ void main() {
       expect(r.ok, isFalse);
       expect(
         r.problems.join(),
-        contains('узлов вкладок 4, а вкладок на панели 3'),
+        contains('узлов вкладок 5, а вкладок на панели 4'),
       );
       handle.dispose();
     });
@@ -237,6 +241,37 @@ void main() {
         await expectLater(tester, doesNotMeetGuideline(textContrastGuideline));
         expect(checkNavLabelContrast(tester).ok, isFalse);
         handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'узел карточки графика (chartSemanticsId) пропущен, такой же узел без идентификатора — нет',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pumpBar(
+          tester,
+          body: ChartSemantics(
+            speech: 'Подпись карточки',
+            child: _badText('Подпись карточки'),
+          ),
+        );
+        await expectLater(tester, meetsGuideline(textContrastExceptNavTabs));
+        handle.dispose();
+        final other = tester.ensureSemantics();
+        await _pumpBar(
+          tester,
+          body: Semantics(
+            container: true,
+            label: 'Подпись карточки',
+            excludeSemantics: true,
+            child: _badText('Подпись карточки'),
+          ),
+        );
+        await expectLater(
+          tester,
+          doesNotMeetGuideline(textContrastExceptNavTabs),
+        );
+        other.dispose();
       },
     );
 

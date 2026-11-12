@@ -1,0 +1,254 @@
+import 'package:app/core/format/calendar_date.dart';
+import 'package:app/features/charts/data/charts_api.dart';
+import 'package:app/features/charts/data/charts_models.dart';
+import 'package:mocktail/mocktail.dart';
+
+class MockChartsApi extends Mock implements ChartsApi {}
+
+final CalendarDate chartsAsOf = CalendarDate(2026, 9, 29);
+
+ChartPeriod samplePeriod({bool partial = true}) => ChartPeriod(
+  key: '2026-09',
+  from: CalendarDate(2026, 9, 1),
+  to: partial ? chartsAsOf : CalendarDate(2026, 9, 30),
+  partial: partial,
+);
+
+const List<String> _labels = ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'];
+const List<String> _keys = [
+  '2026-04',
+  '2026-05',
+  '2026-06',
+  '2026-07',
+  '2026-08',
+  '2026-09',
+];
+
+/// Остаток по месяцам, как в макете (выдуманные числа): снижается с 2,4 млн до 1,5 млн, последний месяц неполный.
+BalanceChart sampleBalance({
+  List<int?>? values,
+  bool partialLast = true,
+  int? balance = 152948200,
+}) {
+  final v =
+      values ??
+      [240000000, 210000000, 190000000, 170000000, 150000000, 152948200];
+  return BalanceChart(
+    asOf: chartsAsOf,
+    period: samplePeriod(partial: partialLast),
+    balanceKopecks: balance,
+    dataFrom: CalendarDate(2024, 12, 1),
+    points: [
+      for (var i = 0; i < v.length; i++)
+        BalancePoint(
+          key: _keys[i],
+          label: _labels[i],
+          partial: partialLast && i == v.length - 1,
+          date: v[i] == null
+              ? null
+              : CalendarDate(2026, 4 + i, i == v.length - 1 ? 29 : 28),
+          valueKopecks: v[i],
+        ),
+    ],
+    summaryText: 'Остаток на 29 сентября 2026 года: 1 529 482 ₽.',
+    speechText: 'Деньги на счёте. Остаток на конец месяца: апрель 2026 — 2 400 000 ₽; сентябрь 2026, на 29 сентября — 1 529 482 ₽.',
+  );
+}
+
+CashflowChart sampleCashflow({bool partialLast = true, bool empty = false}) {
+  final income = [
+    250000000,
+    250400000,
+    249700000,
+    250300000,
+    249800000,
+    250000000,
+  ];
+  final expense = [
+    210000000,
+    211000000,
+    212000000,
+    213000000,
+    215895200,
+    224158600,
+  ];
+  return CashflowChart(
+    asOf: chartsAsOf,
+    period: samplePeriod(partial: partialLast),
+    dataFrom: CalendarDate(2024, 12, 1),
+    points: [
+      for (var i = 0; i < 6; i++)
+        CashflowPoint(
+          key: _keys[i],
+          label: _labels[i],
+          partial: partialLast && i == 5,
+          incomeKopecks: empty ? null : income[i],
+          expenseKopecks: empty ? null : expense[i],
+          profitKopecks: empty ? null : income[i] - expense[i],
+        ),
+    ],
+    summaryText: empty ? 'За эти месяцы данных ещё нет.' : 'С 1 по 29 сентября: доходы 2 500 000 ₽, расходы 2 241 586 ₽, прибыль 258 414 ₽.',
+    speechText: 'Доходы, расходы и прибыль по месяцам: апрель 2026 — доходы 2 500 000 ₽, расходы 2 100 000 ₽, прибыль 400 000 ₽.',
+  );
+}
+
+ExpensesChart sampleExpenses({bool empty = false}) {
+  ExpenseItem item(
+    String name,
+    int amount,
+    int prev, {
+    bool other = false,
+    int count = 1,
+  }) => ExpenseItem(
+    category: name,
+    other: other,
+    count: count,
+    amountKopecks: amount,
+    shareBps: 0,
+    previousAmountKopecks: prev,
+    changeKopecks: amount - prev,
+    changeBps: prev == 0 ? null : ((amount - prev) * 10000 ~/ prev),
+  );
+  return ExpensesChart(
+    asOf: chartsAsOf,
+    period: samplePeriod(),
+    dataFrom: CalendarDate(2024, 12, 1),
+    totalKopecks: empty ? 0 : 224158600,
+    items: empty
+        ? const []
+        : [
+            item('Зарплата', 108000000, 108000000),
+            item('Материалы', 52000000, 54000000),
+            item('Аренда', 24000000, 18000000),
+            item('Транспорт и логистика', 24000000, 22000000),
+            item('Налоги и взносы', 12000000, 12000000),
+            item('Остальные статьи', 4158600, 4000000, other: true, count: 3),
+          ],
+    summaryText: empty ? 'С 1 по 29 сентября расходов не было.' : 'С 1 по 29 сентября расходы: 2 241 586 ₽. Больше всего — «Зарплата»: 1 080 000 ₽, 48%.',
+    speechText: 'Расходы по статьям. С 1 по 29 сентября всего 2 241 586 ₽.',
+  );
+}
+
+AgingChart sampleAging({bool empty = false}) => AgingChart(
+  asOf: chartsAsOf,
+  totalKopecks: empty ? 0 : 180000000,
+  buckets: [
+    AgingBucket(
+      key: 'current',
+      amountKopecks: empty ? 0 : 88000000,
+      count: empty ? 0 : 2,
+    ),
+    AgingBucket(
+      key: 'overdue_1_30',
+      amountKopecks: empty ? 0 : 18500000,
+      count: empty ? 0 : 1,
+    ),
+    AgingBucket(
+      key: 'overdue_31_60',
+      amountKopecks: empty ? 0 : 9500000,
+      count: empty ? 0 : 1,
+    ),
+    AgingBucket(
+      key: 'overdue_60_plus',
+      amountKopecks: empty ? 0 : 64000000,
+      count: empty ? 0 : 1,
+    ),
+    const AgingBucket(key: 'no_due_date', amountKopecks: 0, count: 0),
+    const AgingBucket(key: 'unknown', amountKopecks: 0, count: 0),
+  ],
+  overdueKopecks: empty ? 0 : 92000000,
+  summaryText: empty
+      ? 'Долгов клиентов перед вами нет.'
+      : 'Вам должны 1 800 000 ₽, из них просрочено 920 000 ₽.',
+  speechText: 'Кто должен. Вам должны всего 1 800 000 ₽.',
+);
+
+PaymentsChart samplePayments({bool empty = false, int unknownInWeek3 = 1}) {
+  PaymentsWeek week(int i, int amount, int unknown) => PaymentsWeek(
+    from: _weekFrom(i),
+    to: _weekTo(i),
+    days: i == 4 ? 3 : 7,
+    amountKopecks: amount,
+    unknownAmountCount: unknown,
+  );
+  return PaymentsChart(
+    asOf: chartsAsOf,
+    windowFrom: chartsAsOf,
+    windowTo: CalendarDate(2026, 10, 29),
+    weeks: [
+      week(0, empty ? 0 : 38000000, 0),
+      week(1, empty ? 0 : 9500000, 0),
+      week(2, empty ? 0 : 12000000, 0),
+      week(3, empty ? 0 : 21000000, empty ? 0 : unknownInWeek3),
+      week(4, empty ? 0 : 34400000, 0),
+    ],
+    totalKopecks: empty ? 0 : 114900000,
+    unknownAmountCount: empty ? 0 : unknownInWeek3,
+    overdueKopecks: 0,
+    overdueCount: 0,
+    undatedKopecks: 0,
+    undatedCount: 0,
+    summaryText: empty
+        ? 'Известных платежей на 30 дней по 29 октября 2026 года нет.'
+        : 'Известные платежи на 30 дней по 29 октября 2026 года: 1 149 000 ₽.',
+    speechText: 'Платежи на 30 дней. Известные платежи: 1 149 000 ₽.',
+  );
+}
+
+CalendarDate _weekFrom(int i) {
+  const starts = [(9, 29), (10, 6), (10, 13), (10, 20), (10, 27), (11, 3)];
+  return CalendarDate(2026, starts[i].$1, starts[i].$2);
+}
+
+CalendarDate _weekTo(int i) {
+  const ends = [(10, 5), (10, 12), (10, 19), (10, 26), (10, 29)];
+  return CalendarDate(2026, ends[i].$1, ends[i].$2);
+}
+
+/// Фальшивый `ChartsApi`: по умолчанию отвечает макетными образцами; месяцы запоминаются, сбои задаются по метрикам.
+class ChartsFixture {
+  ChartsFixture() {
+    returnsBalance(sampleBalance());
+    returnsCashflow(sampleCashflow());
+    returnsExpenses(sampleExpenses());
+    returnsAging(sampleAging());
+    returnsPayments(samplePayments());
+  }
+
+  final MockChartsApi api = MockChartsApi();
+
+  void returnsBalance(BalanceChart v) =>
+      when(() => api.balance(months: any(named: 'months')))
+          .thenAnswer((_) async => v);
+  void returnsCashflow(CashflowChart v) =>
+      when(() => api.cashflow(months: any(named: 'months')))
+          .thenAnswer((_) async => v);
+  void returnsExpenses(ExpensesChart v) =>
+      when(api.expensesByCategory).thenAnswer((_) async => v);
+  void returnsAging(AgingChart v) =>
+      when(api.receivablesAging).thenAnswer((_) async => v);
+  void returnsPayments(PaymentsChart v) =>
+      when(api.payments30d).thenAnswer((_) async => v);
+
+  void balanceThrows(Object e) =>
+      when(() => api.balance(months: any(named: 'months')))
+          .thenAnswer((_) async => throw e);
+  void cashflowThrows(Object e) =>
+      when(() => api.cashflow(months: any(named: 'months')))
+          .thenAnswer((_) async => throw e);
+  void expensesThrows(Object e) =>
+      when(api.expensesByCategory).thenAnswer((_) async => throw e);
+  void agingThrows(Object e) =>
+      when(api.receivablesAging).thenAnswer((_) async => throw e);
+  void paymentsThrows(Object e) =>
+      when(api.payments30d).thenAnswer((_) async => throw e);
+
+  /// Все пять запросов падают одной ошибкой.
+  void allThrow(Object e) {
+    balanceThrows(e);
+    cashflowThrows(e);
+    expensesThrows(e);
+    agingThrows(e);
+    paymentsThrows(e);
+  }
+}

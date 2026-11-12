@@ -1,0 +1,561 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/capped_scale.dart';
+import '../../../app/section_problem.dart';
+import '../../../app/theme.dart';
+import '../../../core/format/calendar_date.dart';
+import '../../../core/format/compact_money.dart';
+import '../../../core/format/money.dart';
+import '../../../core/state/section.dart';
+import '../bloc/chart_cubit.dart';
+import '../data/charts_models.dart';
+import 'chart_colors.dart';
+import 'chart_painters.dart';
+import 'chart_widgets.dart';
+import 'charts_messages.dart';
+
+/// Карточка раздела: своя загрузка, своя ошибка и свои данные ([ChartCubit] именно этой карточки). Ошибка показывается
+/// внутри карточки с «Повторить», остальные карточки от неё не зависят. После закрытия доступа (подписка, сессия) карточка
+/// ничего не рисует: экран уже уходит.
+class ChartSectionCard<T> extends StatelessWidget {
+  const ChartSectionCard({
+    super.key,
+    required this.title,
+    required this.builder,
+    this.skeletonHeight = 160,
+  });
+
+  final String title;
+  final Widget Function(BuildContext context, T data) builder;
+  final double skeletonHeight;
+
+  @override
+  Widget build(BuildContext context) => BlocBuilder<ChartCubit<T>, Section<T>>(
+    builder: (context, state) {
+      final onRetry = context.read<ChartCubit<T>>().load;
+      final data = state.data;
+      if (data != null) {
+        return ChartCardFrame(
+          title: title,
+          children: [
+            builder(context, data),
+            if (state.failure != null)
+              SectionProblem(
+                failure: state.failure!,
+                stale: true,
+                onRetry: onRetry,
+              ),
+          ],
+        );
+      }
+      if (state.failure != null) {
+        return ChartCardFrame(
+          title: title,
+          children: [
+            SectionProblem(
+              failure: state.failure!,
+              stale: false,
+              onRetry: onRetry,
+            ),
+          ],
+        );
+      }
+      if (state.loading) {
+        return ChartCardFrame(
+          title: title,
+          children: [
+            Semantics(
+              label: loadingLabel,
+              child: Container(
+                height: skeletonHeight,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+      return const SizedBox.shrink();
+    },
+  );
+}
+
+TextStyle _big(BuildContext context) =>
+    Theme.of(context).textTheme.headlineLarge!
+        .copyWith(fontSize: 28, height: 36 / 28);
+
+/// Крупное число карточки: не переносится, а уменьшается по ширине; масштаб заголовка ограничен.
+class _BigNumber extends StatelessWidget {
+  const _BigNumber(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => CappedScale(
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(text, style: _big(context)),
+      ),
+    ),
+  );
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption(this.text, {this.secondary = false});
+
+  final String text;
+  final bool secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: secondary ? theme.subtitle : theme.textTheme.bodyMedium,
+    );
+  }
+}
+
+/// Только текст сервера (нет данных, пусто): без графика.
+class _TextOnly extends StatelessWidget {
+  const _TextOnly({required this.summary, required this.speech});
+
+  final String summary;
+  final String speech;
+
+  @override
+  Widget build(BuildContext context) =>
+      ChartSemantics(speech: speech, child: _Caption(summary));
+}
+
+int _labelChars(Iterable<String> labels) =>
+    labels.fold<int>(1, (m, l) => l.length > m ? l.length : m);
+
+// ---- Деньги на счёте
+
+class BalanceCardBody extends StatelessWidget {
+  const BalanceCardBody({super.key, required this.chart});
+
+  final BalanceChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    final balance = chart.balanceKopecks;
+    if (!chart.hasValues || balance == null) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final values = [for (final p in chart.points) p.valueKopecks];
+    final labels = [for (final p in chart.points) p.label];
+    final partialLast = chart.points.last.partial;
+    final unit = axisUnitFor([for (final v in values) ?v]);
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _BigNumber(formatKopecks(balance)),
+          const SizedBox(height: 12),
+          ChartOrList(
+            points: values.length,
+            labelChars: _labelChars(labels),
+            chart: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LineChartView(
+                  values: values,
+                  labels: labels,
+                  partialLast: partialLast,
+                  unit: unit,
+                ),
+                if (partialLast) ...[
+                  const SizedBox(height: 4),
+                  const _Caption(partialMonthNote, secondary: true),
+                ],
+              ],
+            ),
+            list: (_) => ValueRows(
+              rows: [
+                for (final p in chart.points)
+                  ValueRow(
+                    monthYearText(p.key) + (p.partial ? partialSuffix : ''),
+                    [
+                      p.valueKopecks == null
+                          ? noDataValue
+                          : formatKopecks(p.valueKopecks!),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _Caption(chart.summaryText),
+        ],
+      ),
+    );
+  }
+}
+
+// ---- Доходы и расходы по месяцам
+
+class IncomeExpensesCardBody extends StatelessWidget {
+  const IncomeExpensesCardBody({super.key, required this.chart});
+
+  final CashflowChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final all = [
+      for (final p in chart.points) ...[?p.incomeKopecks, ?p.expenseKopecks],
+    ];
+    final unit = axisUnitFor(all);
+    final labels = [for (final p in chart.points) p.label];
+    final partialLast = chart.points.last.partial;
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ChartOrList(
+            points: chart.points.length,
+            labelChars: _labelChars(labels),
+            chart: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Caption(
+                  unitRangeText(unit.label, labels.first, labels.last),
+                  secondary: true,
+                ),
+                const SizedBox(height: 8),
+                const _Legend(),
+                const SizedBox(height: 8),
+                BarChartView(
+                  groups: [
+                    for (final p in chart.points)
+                      BarGroup(
+                        label: p.label,
+                        values: [p.incomeKopecks, p.expenseKopecks],
+                        partial: p.partial,
+                      ),
+                  ],
+                  colors: const [ChartColors.income, ChartColors.expense],
+                  unit: unit,
+                ),
+                if (partialLast) ...[
+                  const SizedBox(height: 4),
+                  const _Caption(partialMonthNote, secondary: true),
+                ],
+              ],
+            ),
+            list: (_) => ValueRows(rows: _cashflowRows(chart)),
+          ),
+          const SizedBox(height: 12),
+          _Caption(chart.summaryText),
+        ],
+      ),
+    );
+  }
+}
+
+List<ValueRow> _cashflowRows(CashflowChart chart) => [
+  for (final p in chart.points)
+    ValueRow(
+      monthYearText(p.key) + (p.partial ? partialSuffix : ''),
+      p.hasValues
+          ? <String>[
+              '$incomeLegend: ${formatKopecks(p.incomeKopecks!)}',
+              '$expenseLegend: ${formatKopecks(p.expenseKopecks!)}',
+              '$profitCardTitle: ${formatKopecks(p.profitKopecks!)}',
+            ]
+          : <String>[noDataValue],
+    ),
+];
+
+class _Legend extends StatelessWidget {
+  const _Legend();
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 16,
+    runSpacing: 4,
+    children: [
+      for (final (color, text) in [
+        (ChartColors.income, incomeLegend),
+        (ChartColors.expense, expenseLegend),
+      ])
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(text, style: Theme.of(context).textTheme.bodyMedium),
+          ],
+        ),
+    ],
+  );
+}
+
+// ---- Прибыль
+
+class ProfitCardBody extends StatelessWidget {
+  const ProfitCardBody({super.key, required this.chart});
+
+  final CashflowChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final values = [for (final p in chart.points) p.profitKopecks];
+    final labels = [for (final p in chart.points) p.label];
+    final last = chart.points.lastWhere((p) => p.hasValues);
+    final unit = axisUnitFor([for (final v in values) ?v]);
+    final partialLast = chart.points.last.partial;
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _BigNumber(formatKopecks(last.profitKopecks!)),
+          const SizedBox(height: 8),
+          ChartOrList(
+            points: values.length,
+            labelChars: _labelChars(labels),
+            chart: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Caption(unit.label, secondary: true),
+                const SizedBox(height: 4),
+                LineChartView(
+                  values: values,
+                  labels: labels,
+                  partialLast: partialLast,
+                  unit: unit,
+                  showEndValues: true,
+                ),
+                if (partialLast) ...[
+                  const SizedBox(height: 4),
+                  const _Caption(partialMonthNote, secondary: true),
+                ],
+              ],
+            ),
+            list: (_) => ValueRows(rows: _cashflowRows(chart)),
+          ),
+          const SizedBox(height: 12),
+          _Caption(chart.summaryText),
+        ],
+      ),
+    );
+  }
+}
+
+// ---- Расходы по статьям
+
+/// Статьи для легенды: первые [limit], остальные собраны в одну строку «Остальные статьи» (вместе со свёрткой сервера).
+List<({String name, int amount, Color color})> expenseLegendRows(
+  ExpensesChart chart, {
+  int limit = 4,
+}) {
+  final rows = <({String name, int amount, Color color})>[];
+  var restAmount = 0;
+  var hasRest = false;
+  for (var i = 0; i < chart.items.length; i++) {
+    final item = chart.items[i];
+    if (item.amountKopecks <= 0) continue;
+    if (i < limit && !item.other) {
+      rows.add((
+        name: item.category,
+        amount: item.amountKopecks,
+        color: ChartColors.category(i, other: false),
+      ));
+    } else {
+      hasRest = true;
+      restAmount += item.amountKopecks;
+    }
+  }
+  if (hasRest) {
+    rows.add((
+      name: otherCategoriesName,
+      amount: restAmount,
+      color: ChartColors.otherCategory,
+    ));
+  }
+  return rows;
+}
+
+class ExpensesCardBody extends StatelessWidget {
+  const ExpensesCardBody({super.key, required this.chart});
+
+  final ExpensesChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final shown = [
+      for (var i = 0; i < chart.items.length; i++)
+        if (chart.items[i].amountKopecks > 0)
+          BarSegment(
+            chart.items[i].amountKopecks,
+            ChartColors.category(i, other: chart.items[i].other),
+          ),
+    ];
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Caption(chart.summaryText),
+          const SizedBox(height: 12),
+          SegmentedBar(segments: _scaled(shown)),
+          const SizedBox(height: 6),
+          for (final row in expenseLegendRows(chart))
+            LegendRow(
+              color: row.color,
+              label: row.name,
+              value: formatKopecks(row.amount),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Доли сегментов целыми числами: сумма копеек не влезает в `flex` как есть, берётся пропорция на 1000.
+List<BarSegment> _scaled(List<BarSegment> segments) {
+  final total = segments.fold<int>(0, (s, e) => s + e.flex);
+  if (total <= 0) return segments;
+  return [
+    for (final s in segments)
+      BarSegment((s.flex * 1000 / total).round().clamp(1, 1000), s.color),
+  ];
+}
+
+// ---- Кто должен
+
+class AgingCardBody extends StatelessWidget {
+  const AgingCardBody({super.key, required this.chart});
+
+  final AgingChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final buckets = [
+      for (final b in chart.buckets)
+        if (b.amountKopecks > 0) b,
+    ];
+    Color colorOf(String key) =>
+        ChartColors.aging[key] ?? ChartColors.otherCategory;
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Caption(chart.summaryText),
+          const SizedBox(height: 12),
+          SegmentedBar(
+            segments: _scaled([
+              for (final b in buckets)
+                BarSegment(b.amountKopecks, colorOf(b.key)),
+            ]),
+          ),
+          const SizedBox(height: 6),
+          for (final b in buckets)
+            LegendRow(
+              color: colorOf(b.key),
+              label: agingBucketLabel(b.key),
+              value: formatKopecks(b.amountKopecks),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---- Платежи на 30 дней
+
+class PaymentsCardBody extends StatelessWidget {
+  const PaymentsCardBody({super.key, required this.chart});
+
+  final PaymentsChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
+    }
+    final unit = axisUnitFor([for (final w in chart.weeks) w.amountKopecks]);
+    final labels = [for (final w in chart.weeks) weekAxisLabel(w.from)];
+    final anyUnknown = chart.weeks.any((w) => w.unknownAmountCount > 0);
+    return ChartSemantics(
+      speech: chart.speechText,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Caption(chart.summaryText),
+          const SizedBox(height: 12),
+          ChartOrList(
+            points: chart.weeks.length,
+            labelChars: _labelChars(labels),
+            chart: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Caption(paymentsUnitText(unit.label), secondary: true),
+                const SizedBox(height: 8),
+                BarChartView(
+                  groups: [
+                    for (var i = 0; i < chart.weeks.length; i++)
+                      BarGroup(
+                        label: labels[i],
+                        values: [chart.weeks[i].amountKopecks],
+                        unknownAbove: chart.weeks[i].unknownAmountCount > 0,
+                      ),
+                  ],
+                  colors: const [ChartColors.payment],
+                  unit: unit,
+                  showValues: true,
+                ),
+                if (anyUnknown) ...[
+                  const SizedBox(height: 4),
+                  const _Caption(unknownAmountNote, secondary: true),
+                ],
+              ],
+            ),
+            list: (_) => ValueRows(
+              rows: [
+                for (final w in chart.weeks)
+                  ValueRow(
+                    '${formatDayMonth(w.from)} — ${formatDayMonth(w.to)}',
+                    [
+                      formatKopecks(w.amountKopecks),
+                      if (w.unknownAmountCount > 0) weekUnknownAmount,
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

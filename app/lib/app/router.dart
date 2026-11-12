@@ -11,6 +11,10 @@ import '../features/auth/ui/code_screen.dart';
 import '../features/auth/ui/lock_screen.dart';
 import '../features/auth/ui/retry_screen.dart';
 import '../features/auth/ui/splash_screen.dart';
+import '../features/charts/bloc/chart_cubit.dart';
+import '../features/charts/data/charts_api.dart';
+import '../features/charts/data/charts_models.dart';
+import '../features/charts/ui/charts_screen.dart';
 import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
@@ -21,9 +25,10 @@ import '../features/overview/data/overview_api.dart';
 import '../features/overview/ui/overview_screen.dart';
 import 'shell.dart';
 
-/// Вкладки основного экрана, в порядке [appDestinations]: «Обзор» (`/home`, он же маршрут по умолчанию после входа), «Сроки»,
-/// «Ещё». Новая вкладка — новая ветка в [buildRouter] и новая запись в [appDestinations].
-const List<String> tabPaths = ['/home', '/deadlines', '/more'];
+/// Вкладки основного экрана, в порядке [appDestinations]: «Обзор» (`/home`, он же маршрут по умолчанию после входа),
+/// «Графики», «Сроки», «Ещё». Новая вкладка — новая ветка в [buildRouter], новый путь здесь и новая запись в
+/// [appDestinations] на том же месте (тест сверяет длины и порядок).
+const List<String> tabPaths = ['/home', '/charts', '/deadlines', '/more'];
 
 /// Единственный допустимый маршрут для состояния сессии (при неактивной подписке — экран «Оплата истекла»). Для вошедшего это начальный маршрут; любая вкладка из [tabPaths]
 /// тоже допустима (см. `redirect`).
@@ -56,6 +61,7 @@ GoRouter buildRouter(
   AuthCubit auth, {
   required OverviewApi overviewApi,
   required DeadlinesApi deadlinesApi,
+  required ChartsApi chartsApi,
   Future<String> Function() readLabel = readDeviceLabel,
 }) {
   final refresh = AuthRefresh(auth.stream);
@@ -94,6 +100,45 @@ GoRouter buildRouter(
                 builder: (_, _) => BlocProvider(
                   create: (_) => OverviewCubit(api: overviewApi)..load(),
                   child: const OverviewScreen(),
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              // Графики: пять Cubit (по одному на запрос, «Доходы и расходы» с «Прибылью» делят ряд), создаются и грузятся,
+              // когда вкладку впервые открыли; ошибка одной карточки не трогает остальные.
+              GoRoute(
+                path: '/charts',
+                builder: (_, _) => MultiBlocProvider(
+                  providers: [
+                    BlocProvider(
+                      create: (_) => ChartCubit<BalanceChart>(
+                        loader: (m) => chartsApi.balance(months: m),
+                      )..load(),
+                    ),
+                    BlocProvider(
+                      create: (_) => ChartCubit<CashflowChart>(
+                        loader: (m) => chartsApi.cashflow(months: m),
+                      )..load(),
+                    ),
+                    BlocProvider(
+                      create: (_) => ChartCubit<ExpensesChart>(
+                        loader: (_) => chartsApi.expensesByCategory(),
+                      )..load(),
+                    ),
+                    BlocProvider(
+                      create: (_) => ChartCubit<AgingChart>(
+                        loader: (_) => chartsApi.receivablesAging(),
+                      )..load(),
+                    ),
+                    BlocProvider(
+                      create: (_) => ChartCubit<PaymentsChart>(
+                        loader: (_) => chartsApi.payments30d(),
+                      )..load(),
+                    ),
+                  ],
+                  child: const ChartsScreen(),
                 ),
               ),
             ],

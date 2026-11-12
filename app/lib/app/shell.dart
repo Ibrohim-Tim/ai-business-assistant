@@ -36,13 +36,19 @@ class NavDestination {
   final String? keyName;
 }
 
-/// Вкладки приложения по порядку ветвей роутера. «Графики» и «Чат» (по центру, `emphasized`) добавляются сюда и новой
-/// веткой в `router.dart`; панель и оболочка при этом не меняются.
+/// Вкладки приложения по порядку ветвей роутера: Обзор · Графики · Сроки · Ещё. «Чат» (по центру, `emphasized`) добавляется
+/// сюда и новой веткой в `router.dart`, панель и оболочка при этом не меняются; индексы нигде не зашиты, вкладка находится
+/// по `keyName` (`Key('nav-<имя>')`).
 const List<NavDestination> appDestinations = [
   NavDestination(
     label: 'Обзор',
     icon: Icons.home_outlined,
     selectedIcon: Icons.home_rounded,
+  ),
+  NavDestination(
+    label: 'Графики',
+    icon: Icons.bar_chart_outlined,
+    selectedIcon: Icons.bar_chart_rounded,
   ),
   NavDestination(
     label: 'Сроки',

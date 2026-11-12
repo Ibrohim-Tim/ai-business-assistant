@@ -166,6 +166,7 @@ void main() {
 /// Защищённые замком подписки пути, к которым приложение обращается сейчас. Новый запрос данных сначала добавляется сюда
 /// (и получает проверку реакции в `subscription_flow_test.dart`), иначе страж выше падает.
 const Set<String> protectedDataPaths = {
+  '/v1/charts/series',
   '/v1/reports/balance',
   '/v1/reports/deadlines',
   '/v1/assistant/daily-insight',

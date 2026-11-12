@@ -1,6 +1,7 @@
 // Сквозной сценарий на симуляторе iOS против настоящего сервера (запускает integration_test/run_on_simulator.sh):
 // чистая установка, вход по демо-коду, «Обзор» против эталона с сервера, блок «Также отмечено», крупный шрифт,
-// pull-to-refresh, выход и повторный ввод потраченного кода. Снимки экрана складывает test_driver/integration_test.dart.
+// pull-to-refresh, вкладки «Сроки», «Графики» (против независимого расчёта по генератору демо-датасета) и «Ещё», выход и
+// повторный ввод потраченного кода. Снимки экрана складывает test_driver/integration_test.dart.
 //
 // Правила обращения с секретами:
 //  - код активации читается из файла (путь в CODE_FILE); в --dart-define значение кода не передаётся: оно попало бы в
@@ -12,12 +13,16 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/app/theme.dart' show AppColors;
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
 import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
+import 'package:app/features/charts/ui/chart_widgets.dart'
+    show BarChartView, LineChartView, SegmentedBar, ValueRows;
+import 'package:app/features/charts/ui/charts_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart';
 import 'package:app/features/more/ui/more_screen.dart'
     show logoutLabel, moreTitle;
@@ -29,6 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/support/layout_checks.dart';
+import 'support/chart_checks.dart' show ChartReader, waitChartsLoaded;
 import 'support/e2e_support.dart';
 
 const _codeFile = String.fromEnvironment('CODE_FILE');
@@ -72,6 +78,7 @@ void main() {
           final balance = ref['balance'] as Map<String, dynamic>;
           final me = ref['me'] as Map<String, dynamic>;
           final deadlines = ref['deadlines'] as Map<String, dynamic>;
+          final charts = ref['charts'] as Map<String, dynamic>;
           final others = (insight['others'] as List).cast<String>();
           final notes = (insight['notes'] as List).cast<String>();
           final main = insight['main'] as String;
@@ -587,10 +594,298 @@ void main() {
               )
               .style!;
 
+          // ---- «Графики»: эталон (числа остатка и доходов/расходов из независимого расчёта chartref, тексты под графиками из
+          // ответов API, которые приложение показывает как есть), признаки «есть что рисовать» по остальным метрикам
+          final chartBalanceRef = (charts['balance'] as List)
+              .cast<Map<String, dynamic>>();
+          final chartFlowRef = (charts['cashflow'] as List)
+              .cast<Map<String, dynamic>>();
+          final chartTexts = (charts['texts'] as Map).cast<String, String>();
+          final chartHas = (charts['has_values'] as Map).cast<String, bool>();
+          final chartAsOf = CalendarDate.tryParse(charts['as_of'] as String)!;
+          const chartIds = [
+            'balance',
+            'income-expenses',
+            'profit',
+            'expenses',
+            'receivables',
+            'payments',
+          ];
+          const chartTitleOf = {
+            'balance': balanceCardTitle,
+            'income-expenses': incomeExpensesCardTitle,
+            'profit': profitCardTitle,
+            'expenses': expensesCardTitle,
+            'receivables': receivablesCardTitle,
+            'payments': paymentsCardTitle,
+          };
+          const chartTextKey = {
+            'balance': 'balance',
+            'income-expenses': 'cashflow',
+            'profit': 'cashflow',
+            'expenses': 'expenses',
+            'receivables': 'receivables',
+            'payments': 'payments',
+          };
+          // за вход: открытие вкладки — по запросу на каждую из пяти метрик, переключение периода — по два (остаток и поток)
+          const chartSwitchesPerLogin = 2;
+          const chartRequestsFirstVisit = 5 + 2 * chartSwitchesPerLogin;
+          var chartsVisited = false;
+
+          // Чтение карточек «Графиков» только через ChartReader: он сначала показывает ту карточку, из которой читает (список ленивый).
+          final chartView = ChartReader(tester, e.settle);
+
+          double currentScale() =>
+              MediaQuery.textScalerOf(
+                tester.element(find.byType(Scaffold).first),
+              ).scale(10) /
+              10;
+
+          /// Проход по «Графикам» сверху вниз: загрузка, «Данные на …», рисование (при крупном шрифте список значений), числа
+          /// против независимого расчёта, раскладка на каждой остановке, снимки, возврат наверх.
+          Future<void> walkCharts(String label) async {
+            await pumpUntil(find.byKey(const Key('charts-title')));
+            await waitChartsLoaded(e, tester);
+            await jumpTo(0);
+            final listMode = currentScale() > 2.5;
+            expect(
+              chartHas.values.every((v) => v),
+              isTrue,
+              reason: 'эталон: у метрики графиков нет данных, проверять нечего',
+            );
+            expect(
+              chartBalanceRef.length,
+              6,
+              reason: 'эталон остатка: 6 месяцев',
+            );
+            expect(chartFlowRef.length, 6, reason: 'эталон потока: 6 месяцев');
+            final balanceNow = chartBalanceRef.last['value_kopecks'] as int;
+            final profitNow = chartFlowRef.last['profit_kopecks'] as int;
+
+            // верх: заголовок, подпись «Данные на …», переключатель периода; шесть карточек в порядке макета
+            expect(find.byKey(const Key('charts-title')), findsOneWidget);
+            expect(
+              tester.widget<Text>(find.byKey(const Key('charts-as-of'))).data,
+              chartsAsOfText(chartAsOf),
+              reason: 'подпись «Данные на …» против эталона',
+            );
+            for (final months in [3, 6, 12]) {
+              expect(
+                find.byKey(Key('period-$months')),
+                findsOneWidget,
+                reason: 'кнопка периода $months мес',
+              );
+              expect(
+                tester.getSize(find.byKey(Key('period-$months'))).height >= 44,
+                isTrue,
+                reason: 'цель касания «$months мес» меньше 44',
+              );
+            }
+            expect(
+              find.byKey(const Key('period-6')).evaluate().single.widget,
+              isA<FilledButton>(),
+              reason: 'по умолчанию выбран период 6 мес',
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04d_charts_top_$label');
+
+            // карточки сверху вниз
+            final ys = <double>[];
+            for (final id in chartIds) {
+              ys.add(await chartView.topOffset(id));
+              await chartView.expectIn(
+                id,
+                find.text(chartTitleOf[id]!),
+                findsOneWidget,
+                reason: 'заголовок карточки «$id»',
+              );
+              await chartView.expectIn(
+                id,
+                find.text(retryLabel),
+                findsNothing,
+                reason: 'у карточки «$id» нет ошибки',
+              );
+              await chartView.expectIn(
+                id,
+                find.text(loadingLabel),
+                findsNothing,
+                reason: 'карточка «$id» дозагрузилась',
+              );
+              await chartView.expectIn(
+                id,
+                find.text(chartTexts[chartTextKey[id]]!),
+                findsOneWidget,
+                reason: 'строка сервера под графиком «$id» как есть',
+              );
+              final shown = switch (id) {
+                'balance' || 'profit' => (
+                  line: !listMode,
+                  bars: false,
+                  strip: false,
+                  rows: listMode,
+                ),
+                'income-expenses' || 'payments' => (
+                  line: false,
+                  bars: !listMode,
+                  strip: false,
+                  rows: listMode,
+                ),
+                _ => (line: false, bars: false, strip: true, rows: false),
+              };
+              Matcher one(bool present) =>
+                  present ? findsOneWidget : findsNothing;
+              await chartView.expectIn(
+                id,
+                find.byType(LineChartView),
+                one(shown.line),
+                reason: 'линия «$id»',
+              );
+              await chartView.expectIn(
+                id,
+                find.byType(BarChartView),
+                one(shown.bars),
+                reason: 'столбцы «$id»',
+              );
+              await chartView.expectIn(
+                id,
+                find.byType(SegmentedBar),
+                one(shown.strip),
+                reason: 'полоса «$id»',
+              );
+              await chartView.expectIn(
+                id,
+                find.byType(ValueRows),
+                one(shown.rows),
+                reason: 'список значений «$id»',
+              );
+              expect(tester.takeException(), isNull);
+              expectNothingClipped(tester, width);
+            }
+            for (var i = 1; i < ys.length; i++) {
+              expect(
+                ys[i] > ys[i - 1],
+                isTrue,
+                reason: 'порядок карточек не как в макете',
+              );
+            }
+
+            // числа против независимого расчёта: крупные числа остатка и прибыли последнего месяца
+            await chartView.expectIn(
+              'balance',
+              find.text(formatKopecks(balanceNow)),
+              listMode ? findsWidgets : findsOneWidget,
+              reason: 'остаток на as_of против эталона',
+            );
+            await chartView.expectIn(
+              'profit',
+              find.text(formatKopecks(profitNow)),
+              findsOneWidget,
+              reason: 'прибыль последнего месяца против эталона',
+            );
+            if (!listMode) {
+              // ряд, переданный рисованию, равен эталону по каждому месяцу
+              expect(
+                (await chartView.widget<LineChartView>('balance')).values,
+                [for (final r in chartBalanceRef) r['value_kopecks']],
+                reason: 'ряд остатка по месяцам против эталона',
+              );
+              expect((await chartView.widget<LineChartView>('profit')).values, [
+                for (final r in chartFlowRef) r['profit_kopecks'],
+              ], reason: 'ряд прибыли по месяцам против эталона');
+              final groups = (await chartView.widget<BarChartView>(
+                'income-expenses',
+              )).groups;
+              expect(groups.length, 6);
+              for (var i = 0; i < 6; i++) {
+                expect(groups[i].values, [
+                  chartFlowRef[i]['income_kopecks'],
+                  chartFlowRef[i]['expense_kopecks'],
+                ], reason: 'доходы и расходы месяца ${i + 1} против эталона');
+                expect(
+                  groups[i].partial,
+                  chartFlowRef[i]['partial'],
+                  reason: 'признак неполного месяца ${i + 1}',
+                );
+              }
+            } else {
+              // список значений: каждая строка месяца с числами из независимого расчёта
+              String monthLabel(Map<String, dynamic> r) =>
+                  monthYearText(r['key'] as String) +
+                  ((r['partial'] as bool) ? partialSuffix : '');
+              for (final r in chartBalanceRef) {
+                await chartView.expectRow('balance', monthLabel(r), [
+                  formatKopecks(r['value_kopecks'] as int),
+                ], reason: 'остаток месяца ${r['key']} против эталона');
+              }
+              for (final id in ['income-expenses', 'profit']) {
+                for (final r in chartFlowRef) {
+                  await chartView.expectRow(id, monthLabel(r), [
+                    '$incomeLegend: ${formatKopecks(r['income_kopecks'] as int)}',
+                    '$expenseLegend: ${formatKopecks(r['expense_kopecks'] as int)}',
+                    '$profitCardTitle: ${formatKopecks(r['profit_kopecks'] as int)}',
+                  ], reason: 'строка месяца ${r['key']} в «$id» против эталона');
+                }
+              }
+            }
+
+            // низ: последняя карточка целиком над панелью вкладок
+            final paymentsBottom = await chartView.lastBottomAtEnd();
+            final barTop = tester.getRect(find.byType(AppNavBar)).top;
+            expect(
+              paymentsBottom <= barTop + 0.5,
+              isTrue,
+              reason: 'низ карточки платежей под панелью вкладок',
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04d_charts_bottom_$label');
+            // возврат прокрутки наверх: «Данные на …» снова на экране
+            await jumpTo(0);
+            expect(position().pixels, 0);
+            expect(find.byKey(const Key('charts-as-of')), findsOneWidget);
+          }
+
+          /// Переключатель периода: список «3 / 6 / 12 мес». Данные меняются без ошибок, подпись «Данные на …» и последний месяц те же.
+          Future<void> switchChartsPeriod(int months) async {
+            await jumpTo(0);
+            await tester.tap(find.byKey(Key('period-$months')));
+            await e.settle();
+            await waitChartsLoaded(e, tester);
+            expect(
+              find.byKey(Key('period-$months')).evaluate().single.widget,
+              isA<FilledButton>(),
+              reason: 'выбран период $months мес',
+            );
+            expect(find.text(retryLabel), findsNothing);
+            expect(
+              tester.widget<Text>(find.byKey(const Key('charts-as-of'))).data,
+              chartsAsOfText(chartAsOf),
+            );
+            for (final id in ['balance', 'income-expenses', 'profit']) {
+              expect(
+                await chartView.points(id),
+                months,
+                reason: 'точек в карточке «$id» при периоде $months мес',
+              );
+            }
+            await chartView.expectIn(
+              'balance',
+              find.text(
+                formatKopecks(chartBalanceRef.last['value_kopecks'] as int),
+              ),
+              findsWidgets,
+              reason: 'остаток на as_of не зависит от периода',
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await jumpTo(0);
+          }
+
           Future<void> walkTabs(String label) async {
             await jumpTo(0);
-            // панель: три вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
-            for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+            // панель: четыре вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
+            for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
               expect(nav(l), findsOneWidget, reason: 'вкладка «$l»');
               expect(
                 tester.getSize(nav(l)).height >= 44,
@@ -604,6 +899,7 @@ void main() {
               reason: 'выбрана «Обзор»',
             );
             expect(navStyle('Сроки').color, isNot(AppColors.accent));
+            expect(navStyle('Графики').color, isNot(AppColors.accent));
 
             // ---- «Сроки»
             await openTab('Сроки');
@@ -676,6 +972,30 @@ void main() {
             await jumpTo(0);
             await shot('04a_deadlines_$label');
 
+            // ---- «Графики»: первое открытие на вход грузит пять запросов (и по два на каждое переключение периода), возврат на
+            // вкладку и переходы между вкладками запросов не добавляют (число считает хост по журналу сервера)
+            final chartRequestsBefore = await e.requestCount('charts');
+            await openTab('Графики');
+            expect(
+              navStyle('Графики').color,
+              AppColors.accent,
+              reason: 'выбрана «Графики»',
+            );
+            await walkCharts(label);
+            if (!chartsVisited) {
+              await switchChartsPeriod(12);
+              await switchChartsPeriod(6);
+            }
+            final chartRequestsAfter = await e.requestCount('charts');
+            expect(
+              chartRequestsAfter - chartRequestsBefore,
+              chartsVisited ? 0 : chartRequestsFirstVisit,
+              reason: chartsVisited
+                  ? 'возврат на «Графики» не должен грузить заново'
+                  : 'первое открытие «Графиков»: по запросу на метрику и по два на переключение периода',
+            );
+            chartsVisited = true;
+
             // ---- «Ещё»
             await openTab('Ещё');
             expect(
@@ -717,6 +1037,11 @@ void main() {
               reason: 'данные «Обзора» после возврата',
             );
             expect(find.text(main), findsOneWidget);
+            expect(
+              await e.requestCount('charts'),
+              chartRequestsAfter,
+              reason: 'после ухода с «Графиков» новых запросов графиков нет',
+            );
           }
 
           for (final (scale, label) in labels) {

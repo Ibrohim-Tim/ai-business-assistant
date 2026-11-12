@@ -14,6 +14,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
 import '../../../support/deadlines_fixture.dart';
+import '../../../support/charts_fixture.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/capture_output.dart';
 
@@ -463,6 +464,7 @@ void main() {
           auth: cubit,
           overview: OverviewFixture().api,
           deadlines: DeadlinesFixture().api,
+          charts: ChartsFixture().api,
           readLabel: () async => deviceLabel,
         ),
       );

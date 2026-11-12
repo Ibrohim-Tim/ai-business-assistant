@@ -1,0 +1,52 @@
+import '../../../core/network/api_client.dart';
+import 'charts_models.dart';
+
+const String chartsSeriesPath = '/v1/charts/series';
+
+/// Месяцев в рядах по умолчанию (переключатель «3 мес / 6 мес / 12 мес»).
+const int defaultChartMonths = 6;
+
+/// Допустимые значения переключателя периода.
+const List<int> chartMonthChoices = [3, 6, 12];
+
+/// Вызовы раздела «Графики»: один путь `GET /v1/charts/series`, метрика в параметре `metric`. Ошибки — [ApiException] из
+/// [ApiClient]; лимита запросов у графиков нет.
+class ChartsApi {
+  ChartsApi(this._client);
+
+  final ApiClient _client;
+
+  Future<BalanceChart> balance({int months = defaultChartMonths}) async =>
+      BalanceChart.fromJson(
+        await _client.getJson(
+          chartsSeriesPath,
+          query: {'metric': 'balance', 'months': '$months'},
+        ),
+      );
+
+  Future<CashflowChart> cashflow({int months = defaultChartMonths}) async =>
+      CashflowChart.fromJson(
+        await _client.getJson(
+          chartsSeriesPath,
+          query: {'metric': 'cashflow', 'months': '$months'},
+        ),
+      );
+
+  Future<ExpensesChart> expensesByCategory() async => ExpensesChart.fromJson(
+    await _client.getJson(
+      chartsSeriesPath,
+      query: {'metric': 'expenses_by_category'},
+    ),
+  );
+
+  Future<AgingChart> receivablesAging() async => AgingChart.fromJson(
+    await _client.getJson(
+      chartsSeriesPath,
+      query: {'metric': 'receivables_aging'},
+    ),
+  );
+
+  Future<PaymentsChart> payments30d() async => PaymentsChart.fromJson(
+    await _client.getJson(chartsSeriesPath, query: {'metric': 'payments_30d'}),
+  );
+}

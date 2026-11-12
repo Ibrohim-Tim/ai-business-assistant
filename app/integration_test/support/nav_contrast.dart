@@ -8,6 +8,8 @@
 // вкладки нашлась своя подпись и цвет, а коэффициент был не меньше порога: лишний узел с этим идентификатором или
 // вкладка без проверки роняют расчёт, а не проходят молча.
 import 'package:app/app/shell.dart' show AppNavBar, navTabSemanticsId;
+import 'package:app/features/charts/ui/chart_widgets.dart'
+    show chartSemanticsId;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,16 +19,20 @@ import '../../test/support/wcag.dart';
 /// Порог для подписи вкладки: 12 pt обычного или полужирного начертания, то есть мелкий текст (WCAG: 4,5:1).
 const double navLabelMinContrast = 4.5;
 
-/// Пиксельная проверка контраста текста, которая пропускает только подписи вкладок панели (узлы с `navTabSemanticsId`).
+/// Пиксельная проверка контраста текста, которая пропускает только узлы, контраст которых считается отдельно по цветам:
+/// подписи вкладок панели (`navTabSemanticsId`, расчёт здесь) и карточки графиков (`chartSemanticsId`: в прямоугольнике узла
+/// картинка графика, а не подпись; расчёт в `chart_checks.dart`, там же проверка, что таких узлов столько, сколько карточек).
 class PixelContrastExceptNavTabs extends MinimumTextContrastGuideline {
   const PixelContrastExceptNavTabs();
 
   @override
   bool shouldSkipNode(SemanticsData data) =>
-      super.shouldSkipNode(data) || data.identifier == navTabSemanticsId;
+      super.shouldSkipNode(data) ||
+      data.identifier == navTabSemanticsId ||
+      data.identifier == chartSemanticsId;
 }
 
-/// Проверка контраста текста для слоя 5: всё пикселями, кроме подписей вкладок.
+/// Проверка контраста текста для слоя 5: всё пикселями, кроме подписей вкладок и карточек графиков.
 const AccessibilityGuideline textContrastExceptNavTabs =
     PixelContrastExceptNavTabs();
 
