@@ -5,8 +5,9 @@ import (
 )
 
 // cashGapWindowDays — окно проверки: от as_of до as_of+30 дней включительно
-// (как due_within_30d в отчёте о кредиторке).
-const cashGapWindowDays = 30
+// (как due_within_30d в отчёте о кредиторке); то же окно у графика «Платежи на
+// 30 дней» (reports.KnownPaymentsWindowDays).
+const cashGapWindowDays = reports.KnownPaymentsWindowDays
 
 // IncompleteCashGapFacts — то, чего правило не смогло учесть из-за пробелов в
 // данных. Это не «меньше нуля»: каждый пункт либо без суммы, либо без срока, и
@@ -112,48 +113,28 @@ func CashGap(bal reports.BalanceReport, pay reports.PayablesReport, dl reports.D
 		}
 	}
 
-	var outflows, inflows [cashGapWindowDays + 1]int64
-	var gaps IncompleteCashGapFacts
-
-	// offset — день окна для срока due: просроченное — день 0, дальше окна — false.
-	offset := func(due reports.Date) (int, bool) {
-		days := reports.DaysBetween(asOf, due.Time())
-		if days > cashGapWindowDays {
-			return 0, false
-		}
-		return max(days, 0), true
+	// Платежи и пробелы в них собирает общий для графиков кусок (reports.CollectKnownPayments).
+	known := reports.CollectKnownPayments(asOf, pay, dl)
+	outflows := known.Outflows
+	gaps := IncompleteCashGapFacts{
+		UnknownAmountDeadlines: known.UnknownAmountDeadlines,
+		UndatedPayablesCount:   known.UndatedPayablesCount,
+		UndatedPayablesKopecks: known.UndatedPayablesKopecks,
 	}
 
-	for _, p := range pay.Items {
-		if p.DueDate == nil {
-			gaps.UndatedPayablesCount++
-			gaps.UndatedPayablesKopecks += p.AmountKopecks
-			continue
-		}
-		if d, ok := offset(*p.DueDate); ok {
-			outflows[d] += p.AmountKopecks
-		}
-	}
-	for _, it := range dl.Items {
-		d, ok := offset(it.DueDate)
-		if !ok {
-			continue
-		}
-		if it.AmountKopecks == nil {
-			gaps.UnknownAmountDeadlines++
-			continue
-		}
-		outflows[d] += *it.AmountKopecks
-	}
+	// Поступления: дебиторка. Просрочена — в день 0 (самое щедрое допущение), без срока и позже окна не учитывается.
+	var inflows [cashGapWindowDays + 1]int64
 	for _, r := range rec.Items {
 		if r.DueDate == nil {
 			gaps.UndatedReceivablesCount++
 			gaps.UndatedReceivablesKopecks += r.AmountKopecks
 			continue
 		}
-		if d, ok := offset(*r.DueDate); ok {
-			inflows[d] += r.AmountKopecks
+		days := reports.DaysBetween(asOf, r.DueDate.Time())
+		if days > cashGapWindowDays {
+			continue
 		}
+		inflows[max(days, 0)] += r.AmountKopecks
 	}
 
 	var noInflows [cashGapWindowDays + 1]int64
