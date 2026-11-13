@@ -104,7 +104,7 @@ ExpensesChart sampleExpenses({bool empty = false}) {
     other: other,
     count: count,
     amountKopecks: amount,
-    shareBps: 0,
+    shareBps: amount * 10000 ~/ 224158600,
     previousAmountKopecks: prev,
     changeKopecks: amount - prev,
     changeBps: prev == 0 ? null : ((amount - prev) * 10000 ~/ prev),
@@ -124,10 +124,71 @@ ExpensesChart sampleExpenses({bool empty = false}) {
             item('Налоги и взносы', 12000000, 12000000),
             item('Остальные статьи', 4158600, 4000000, other: true, count: 3),
           ],
+    previous: empty
+        ? null
+        : ExpensesPrevious(
+            period: ChartPeriod(
+              key: '2026-08',
+              from: CalendarDate(2026, 8, 1),
+              to: CalendarDate(2026, 8, 29),
+              partial: true,
+            ),
+            totalKopecks: 200000000,
+            changeKopecks: 24158600,
+            changeBps: 1208,
+          ),
     summaryText: empty ? 'С 1 по 29 сентября расходов не было.' : 'С 1 по 29 сентября расходы: 2 241 586 ₽. Больше всего — «Зарплата»: 1 080 000 ₽, 48%.',
     speechText: 'Расходы по статьям. С 1 по 29 сентября всего 2 241 586 ₽.',
   );
 }
+
+/// Расходы за август целиком (ответ на `period=last_month`).
+ExpensesChart sampleExpensesLastMonth() => ExpensesChart(
+  asOf: chartsAsOf,
+  period: ChartPeriod(
+    key: '2026-08',
+    from: CalendarDate(2026, 8, 1),
+    to: CalendarDate(2026, 8, 31),
+    partial: false,
+  ),
+  dataFrom: CalendarDate(2024, 12, 1),
+  totalKopecks: 230000000,
+  items: const [
+    ExpenseItem(
+      category: 'Зарплата',
+      other: false,
+      count: 1,
+      amountKopecks: 108000000,
+      shareBps: 4696,
+      previousAmountKopecks: 100000000,
+      changeKopecks: 8000000,
+      changeBps: 800,
+    ),
+    ExpenseItem(
+      category: 'Материалы',
+      other: false,
+      count: 1,
+      amountKopecks: 122000000,
+      shareBps: 5304,
+      previousAmountKopecks: 0,
+      changeKopecks: 122000000,
+      changeBps: null,
+    ),
+  ],
+  previous: ExpensesPrevious(
+    period: ChartPeriod(
+      key: '2026-07',
+      from: CalendarDate(2026, 7, 1),
+      to: CalendarDate(2026, 7, 31),
+      partial: false,
+    ),
+    totalKopecks: 200000000,
+    changeKopecks: 30000000,
+    changeBps: 1500,
+  ),
+  summaryText: 'В августе расходы: 2 300 000 ₽.',
+  speechText: 'Расходы по статьям. В августе всего 2 300 000 ₽.',
+);
 
 AgingChart sampleAging({bool empty = false}) => AgingChart(
   asOf: chartsAsOf,
@@ -211,6 +272,7 @@ class ChartsFixture {
     returnsBalance(sampleBalance());
     returnsCashflow(sampleCashflow());
     returnsExpenses(sampleExpenses());
+    returnsExpensesLastMonth(sampleExpensesLastMonth());
     returnsAging(sampleAging());
     returnsPayments(samplePayments());
   }
@@ -225,6 +287,10 @@ class ChartsFixture {
           .thenAnswer((_) async => v);
   void returnsExpenses(ExpensesChart v) =>
       when(api.expensesByCategory).thenAnswer((_) async => v);
+  void returnsExpensesLastMonth(ExpensesChart v) =>
+      when(api.expensesLastMonth).thenAnswer((_) async => v);
+  void expensesLastMonthThrows(Object e) =>
+      when(api.expensesLastMonth).thenAnswer((_) async => throw e);
   void returnsAging(AgingChart v) =>
       when(api.receivablesAging).thenAnswer((_) async => v);
   void returnsPayments(PaymentsChart v) =>

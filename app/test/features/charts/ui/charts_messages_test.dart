@@ -214,4 +214,116 @@ void main() {
       expect(rows.last.color.toARGB32(), 0xFFD9D6CA);
     });
   });
+
+  group('детали (макеты 2–5): фразы вне макета и чистые функции', () {
+    test('фразы: именно эти', () {
+      expect(backToChartsLabel, 'Назад к графикам');
+      expect(openDetailHint, 'Открыть подробности');
+      expect(balanceChartTitle, 'Остаток на конец месяца');
+      expect(valuesByMonthTitle, 'Значения по месяцам');
+      expect(expensesTotalLabel, 'Всего');
+      expect(expensesCategoriesTitle, 'Статьи расходов');
+      expect(expensesPreviousLabel, 'Прошлый период');
+      expect(expensesWasLabel, 'Было');
+      expect(expensesChangeLabel, 'Изменение');
+      expect(expensesShareLabel, 'Доля');
+      expect(expensesComparisonTitle, 'Сравнение');
+      expect(expensesOtherCount(3), 'Статей: 3');
+      expect(receivablesTotalLabel, 'Всего должны');
+      expect(receivablesByAgeTitle, 'По возрасту долга');
+      expect(receivablesOverdueLabel, 'Просрочено всего');
+      expect(paymentsKnownLabel, 'Известные платежи');
+      expect(paymentsByWeekTitle, 'По неделям');
+      expect(paymentsSeparateTitle, 'Не входит в столбцы');
+      expect(paymentsOverdueLabel, 'Просрочено');
+      expect(paymentsUndatedLabel, 'Без срока');
+      expect(paymentsUnknownCountLabel, 'Срок без суммы');
+      expect(countText(2), '2 шт.');
+    });
+
+    test('в словах деталей нет прогнозов и оценок', () {
+      final all = [
+        backToChartsLabel,
+        openDetailHint,
+        balanceChartTitle,
+        valuesByMonthTitle,
+        expensesTotalLabel,
+        expensesCategoriesTitle,
+        expensesPreviousLabel,
+        expensesWasLabel,
+        expensesChangeLabel,
+        expensesShareLabel,
+        expensesComparisonTitle,
+        receivablesTotalLabel,
+        receivablesByAgeTitle,
+        receivablesOverdueLabel,
+        paymentsKnownLabel,
+        paymentsByWeekTitle,
+        paymentsSeparateTitle,
+        paymentsOverdueLabel,
+        paymentsUndatedLabel,
+        paymentsUnknownCountLabel,
+      ].join(' ').toLowerCase();
+      for (final word in [
+        'прогноз',
+        'скачок',
+        'вырос',
+        'снизил',
+        'рекоменд',
+        'риск',
+        'хорош',
+        'плох',
+      ]) {
+        expect(all.contains(word), isFalse, reason: word);
+      }
+    });
+
+    test('previousMonthKey: обычный месяц, январь, граница года', () {
+      expect(previousMonthKey('2026-09'), '2026-08');
+      expect(previousMonthKey('2026-02'), '2026-01');
+      expect(previousMonthKey('2026-01'), '2025-12');
+      expect(previousMonthKey('2026-12'), '2026-11');
+      expect(previousMonthKey('2026-10'), '2026-09');
+    });
+
+    test(
+      'подпись выбора месяца: заглавная буква, у неполного месяца границы дней',
+      () {
+        expect(expensesMonthChoiceLabel('2026-08'), 'Август 2026');
+        expect(
+          expensesMonthChoiceLabel(
+            '2026-09',
+            from: CalendarDate(2026, 9, 1),
+            to: CalendarDate(2026, 9, 29),
+            partial: true,
+          ),
+          'Сентябрь 2026, 1–29',
+        );
+        // полный месяц границ не показывает, даже если они переданы
+        expect(
+          expensesMonthChoiceLabel(
+            '2026-08',
+            from: CalendarDate(2026, 8, 1),
+            to: CalendarDate(2026, 8, 31),
+          ),
+          'Август 2026',
+        );
+        // неполный без границ: только месяц
+        expect(
+          expensesMonthChoiceLabel('2026-09', partial: true),
+          'Сентябрь 2026',
+        );
+      },
+    );
+
+    test('окно платежей: даты как в подзаголовке макета, но из ответа', () {
+      expect(
+        paymentsWindowText(
+          CalendarDate(2026, 9, 29),
+          CalendarDate(2026, 10, 29),
+        ),
+        'С 29$nbсентября${nb}2026 по 29$nbоктября${nb}2026',
+      );
+    });
+  });
 }

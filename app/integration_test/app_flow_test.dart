@@ -16,12 +16,14 @@ import 'dart:io';
 import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/app/theme.dart' show AppColors;
 import 'package:app/core/format/calendar_date.dart';
+import 'package:app/core/format/compact_money.dart' show axisIsTruncated;
 import 'package:app/core/format/money.dart';
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
 import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
 import 'package:app/features/charts/ui/chart_widgets.dart'
     show BarChartView, LineChartView, SegmentedBar, ValueRows;
+import 'package:app/features/charts/ui/chart_layout.dart' show lineTicks;
 import 'package:app/features/charts/ui/charts_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart';
 import 'package:app/features/more/ui/more_screen.dart'
@@ -34,7 +36,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/support/layout_checks.dart';
-import 'support/chart_checks.dart' show ChartReader, waitChartsLoaded;
+import 'support/chart_checks.dart'
+    show
+        ChartReader,
+        DetailReader,
+        chartCountsMismatch,
+        chartDetailIds,
+        chartRequestCounts,
+        waitChartsLoaded;
 import 'support/e2e_support.dart';
 
 const _codeFile = String.fromEnvironment('CODE_FILE');
@@ -50,1048 +59,1300 @@ const _runwayTail = 'Расчёт по средним расходам';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets(
-    'вход, «Обзор» против эталона с сервера, «Также отмечено», шрифты, обновление, выход',
-    (tester) async {
-      await e2eLayer(
-        tester,
-        binding,
-        layer: 'l1$_scaleMode',
-        body: (e) async {
-          // ---- входные данные: файлы на хосте (симулятор их читает по абсолютному пути)
-          late final String code;
-          late final Map<String, dynamic> ref;
-          try {
-            code = File(_codeFile).readAsStringSync().trim();
-            ref = jsonDecode(
-              File(_referenceFile).readAsStringSync(),
-            ) as Map<String, dynamic>;
-          } on Object {
-            fail(
-              'приложение на симуляторе не прочитало файлы запускателя по пути хоста '
-              '(CODE_FILE, REFERENCE_FILE): проверьте пути и права',
-            );
-          }
-          expect(code.isNotEmpty, isTrue, reason: 'файл с кодом пуст');
-          e.addSecret(code);
-          final insight = ref['insight'] as Map<String, dynamic>;
-          final balance = ref['balance'] as Map<String, dynamic>;
-          final me = ref['me'] as Map<String, dynamic>;
-          final deadlines = ref['deadlines'] as Map<String, dynamic>;
-          final charts = ref['charts'] as Map<String, dynamic>;
-          final others = (insight['others'] as List).cast<String>();
-          final notes = (insight['notes'] as List).cast<String>();
-          final main = insight['main'] as String;
+  testWidgets('вход, «Обзор» против эталона с сервера, «Также отмечено», шрифты, обновление, выход', (
+    tester,
+  ) async {
+    await e2eLayer(
+      tester,
+      binding,
+      layer: 'l1$_scaleMode',
+      body: (e) async {
+        // ---- входные данные: файлы на хосте (симулятор их читает по абсолютному пути)
+        late final String code;
+        late final Map<String, dynamic> ref;
+        try {
+          code = File(_codeFile).readAsStringSync().trim();
+          ref = jsonDecode(
+            File(_referenceFile).readAsStringSync(),
+          ) as Map<String, dynamic>;
+        } on Object {
+          fail(
+            'приложение на симуляторе не прочитало файлы запускателя по пути хоста '
+            '(CODE_FILE, REFERENCE_FILE): проверьте пути и права',
+          );
+        }
+        expect(code.isNotEmpty, isTrue, reason: 'файл с кодом пуст');
+        e.addSecret(code);
+        final insight = ref['insight'] as Map<String, dynamic>;
+        final balance = ref['balance'] as Map<String, dynamic>;
+        final me = ref['me'] as Map<String, dynamic>;
+        final deadlines = ref['deadlines'] as Map<String, dynamic>;
+        final charts = ref['charts'] as Map<String, dynamic>;
+        final others = (insight['others'] as List).cast<String>();
+        final notes = (insight['notes'] as List).cast<String>();
+        final main = insight['main'] as String;
 
-          // ---- защита от тихого прохода: эталон должен быть тем, что проверяет тест
-          expect(
-            insight['status'],
-            'flag',
-            reason: 'эталон: ожидалась карточка с флагом',
-          );
-          expect(
-            insight['source'],
-            'template',
-            reason: 'эталон: ожидался шаблонный текст (LLM выключен)',
-          );
-          expect(
-            others.isNotEmpty,
-            isTrue,
-            reason: 'эталон: остальных флагов нет, проверять нечего',
-          );
-          expect(
-            others.any(
-              (o) => o.contains('хватит примерно') && o.contains(_runwayTail),
-            ),
-            isTrue,
-            reason: 'эталон: у строки про запас хода нет оговорки правила (сервер без FlagNotes?)',
-          );
+        // ---- защита от тихого прохода: эталон должен быть тем, что проверяет тест
+        expect(
+          insight['status'],
+          'flag',
+          reason: 'эталон: ожидалась карточка с флагом',
+        );
+        expect(
+          insight['source'],
+          'template',
+          reason: 'эталон: ожидался шаблонный текст (LLM выключен)',
+        );
+        expect(
+          others.isNotEmpty,
+          isTrue,
+          reason: 'эталон: остальных флагов нет, проверять нечего',
+        );
+        expect(
+          others.any(
+            (o) => o.contains('хватит примерно') && o.contains(_runwayTail),
+          ),
+          isTrue,
+          reason: 'эталон: у строки про запас хода нет оговорки правила (сервер без FlagNotes?)',
+        );
 
-          final width =
-              tester.view.physicalSize.width / tester.view.devicePixelRatio;
-          final List<(double?, String)> labels = _scaleMode == 'max'
-              ? [(null, 'cmax')]
-              : [(1.0, 'a1.0'), (2.0, 'b2.0')];
+        final width =
+            tester.view.physicalSize.width / tester.view.devicePixelRatio;
+        final List<(double?, String)> labels = _scaleMode == 'max'
+            ? [(null, 'cmax')]
+            : [(1.0, 'a1.0'), (2.0, 'b2.0')];
 
-          // ---- вспомогательные функции
-          /// Ждёт, пока на экране появится хотя бы одно из условий.
-          Future<void> pumpUntilAny(
-            List<Finder> finders, {
-            int seconds = 25,
-          }) async {
-            final end = DateTime.now().add(Duration(seconds: seconds));
-            while (finders.every((f) => f.evaluate().isEmpty)) {
-              if (DateTime.now().isAfter(end)) {
-                fail(
-                  'не дождались на экране: ${finders.map((f) => f.describeMatch(Plurality.one)).join(' или ')}',
-                );
-              }
-              await e.pump(const Duration(milliseconds: 200));
+        // ---- вспомогательные функции
+        /// Ждёт, пока на экране появится хотя бы одно из условий.
+        Future<void> pumpUntilAny(
+          List<Finder> finders, {
+          int seconds = 25,
+        }) async {
+          final end = DateTime.now().add(Duration(seconds: seconds));
+          while (finders.every((f) => f.evaluate().isEmpty)) {
+            if (DateTime.now().isAfter(end)) {
+              fail(
+                'не дождались на экране: ${finders.map((f) => f.describeMatch(Plurality.one)).join(' или ')}',
+              );
             }
             await e.pump(const Duration(milliseconds: 200));
           }
+          await e.pump(const Duration(milliseconds: 200));
+        }
 
-          Future<void> pumpUntil(Finder finder, {int seconds = 25}) =>
-              pumpUntilAny([finder], seconds: seconds);
+        Future<void> pumpUntil(Finder finder, {int seconds = 25}) =>
+            pumpUntilAny([finder], seconds: seconds);
 
-          bool codeVisibleOnScreen() {
-            final plain = code.replaceAll('-', '');
-            final texts = <String>[
-              for (final e in find.byType(EditableText).evaluate())
-                (e.widget as EditableText).controller.text,
-              for (final e in find.byType(Text).evaluate())
-                (e.widget as Text).data ?? '',
-            ];
-            return texts.any(
-              (t) =>
-                  t.isNotEmpty &&
-                  (t.contains(code) || t.replaceAll('-', '').contains(plain)),
-            );
+        bool codeVisibleOnScreen() {
+          final plain = code.replaceAll('-', '');
+          final texts = <String>[
+            for (final e in find.byType(EditableText).evaluate())
+              (e.widget as EditableText).controller.text,
+            for (final e in find.byType(Text).evaluate())
+              (e.widget as Text).data ?? '',
+          ];
+          return texts.any(
+            (t) =>
+                t.isNotEmpty &&
+                (t.contains(code) || t.replaceAll('-', '').contains(plain)),
+          );
+        }
+
+        Future<void> shot(String name) async {
+          // Булева проверка: при падении значение кода в сообщении не печатается.
+          expect(
+            codeVisibleOnScreen(),
+            isFalse,
+            reason: 'на снимке «$name» виден код активации',
+          );
+          await e.pump(const Duration(milliseconds: 300));
+          final png = await binding.takeScreenshot(name);
+          await assertNotBlank(name, png);
+        }
+
+        // Снимок-эталон не должен показывать мигающий курсор: после ввода и стирания кода (шаг с `01a_*` предыдущего
+        // масштаба) поле остаётся в фокусе, а курсор мигает по реальному времени и делает снимок нестабильным.
+        // На симуляторе после unfocus() голый tester.enterText текст не вводил (поле оставалось пустым), поэтому весь ввод
+        // идёт через e.typeCode: он сперва нажимает на поле, затем вводит, проверяет длину и повторяет с WARN.
+        Future<void> unfocusCodeField(String label) async {
+          FocusManager.instance.primaryFocus?.unfocus();
+          await e.pump(const Duration(milliseconds: 100));
+          await e.settle();
+          expect(
+            tester
+                .widget<EditableText>(find.byType(EditableText))
+                .focusNode
+                .hasFocus,
+            isFalse,
+            reason:
+                'перед снимком «01_code_empty_$label» поле кода осталось в фокусе: на эталоне был бы мигающий курсор',
+          );
+        }
+
+        Future<void> setScale(double? wanted) async {
+          if (wanted != null) {
+            tester.platformDispatcher.textScaleFactorTestValue = wanted;
           }
-
-          Future<void> shot(String name) async {
-            // Булева проверка: при падении значение кода в сообщении не печатается.
+          await e.settle();
+          final context = tester.element(find.byType(Scaffold).first);
+          final actual = MediaQuery.textScalerOf(context).scale(10) / 10;
+          if (wanted != null) {
             expect(
-              codeVisibleOnScreen(),
-              isFalse,
-              reason: 'на снимке «$name» виден код активации',
+              (actual - wanted).abs() < 0.05,
+              isTrue,
+              reason: 'масштаб текста $actual вместо $wanted',
             );
-            await e.pump(const Duration(milliseconds: 300));
-            final png = await binding.takeScreenshot(name);
-            await assertNotBlank(name, png);
-          }
-
-          // Снимок-эталон не должен показывать мигающий курсор: после ввода и стирания кода (шаг с `01a_*` предыдущего
-          // масштаба) поле остаётся в фокусе, а курсор мигает по реальному времени и делает снимок нестабильным.
-          // На симуляторе после unfocus() голый tester.enterText текст не вводил (поле оставалось пустым), поэтому весь ввод
-          // идёт через e.typeCode: он сперва нажимает на поле, затем вводит, проверяет длину и повторяет с WARN.
-          Future<void> unfocusCodeField(String label) async {
-            FocusManager.instance.primaryFocus?.unfocus();
-            await e.pump(const Duration(milliseconds: 100));
-            await e.settle();
+          } else {
+            // Настоящий максимум iOS (AX5) около 3,1: иначе прогон «максимального шрифта» шёл бы на обычном.
             expect(
-              tester
-                  .widget<EditableText>(find.byType(EditableText))
-                  .focusNode
-                  .hasFocus,
-              isFalse,
+              actual > 2.5,
+              isTrue,
               reason:
-                  'перед снимком «01_code_empty_$label» поле кода осталось в фокусе: на эталоне был бы мигающий курсор',
+                  'системный масштаб текста $actual, ожидался максимальный (больше 2,5)',
             );
           }
+        }
 
-          Future<void> setScale(double? wanted) async {
-            if (wanted != null) {
-              tester.platformDispatcher.textScaleFactorTestValue = wanted;
-            }
-            await e.settle();
-            final context = tester.element(find.byType(Scaffold).first);
-            final actual = MediaQuery.textScalerOf(context).scale(10) / 10;
-            if (wanted != null) {
-              expect(
-                (actual - wanted).abs() < 0.05,
-                isTrue,
-                reason: 'масштаб текста $actual вместо $wanted',
-              );
-            } else {
-              // Настоящий максимум iOS (AX5) около 3,1: иначе прогон «максимального шрифта» шёл бы на обычном.
-              expect(
-                actual > 2.5,
-                isTrue,
-                reason:
-                    'системный масштаб текста $actual, ожидался максимальный (больше 2,5)',
-              );
-            }
+        ScrollPosition position() => tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+
+        Future<void> jumpTo(double offset) async {
+          position().jumpTo(offset.clamp(0.0, position().maxScrollExtent));
+          await e.settle();
+        }
+
+        Finder tile(int i) => find.byKey(Key('other-$i'));
+
+        void layoutChecks() {
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          for (var i = 0; i < others.length; i++) {
+            if (tile(i).evaluate().isNotEmpty) expectParagraphFits(others[i]);
           }
-
-          ScrollPosition position() => tester
-              .state<ScrollableState>(find.byType(Scrollable).first)
-              .position;
-
-          Future<void> jumpTo(double offset) async {
-            position().jumpTo(offset.clamp(0.0, position().maxScrollExtent));
-            await e.settle();
+          for (final t in [main, ...notes]) {
+            if (find.text(t).evaluate().isNotEmpty) expectParagraphFits(t);
           }
+          expectNoOverlapBetween(tester, [
+            for (var i = 0; i < others.length; i++) tile(i),
+          ]);
+        }
 
-          Finder tile(int i) => find.byKey(Key('other-$i'));
-
-          void layoutChecks() {
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            for (var i = 0; i < others.length; i++) {
-              if (tile(i).evaluate().isNotEmpty) expectParagraphFits(others[i]);
-            }
-            for (final t in [main, ...notes]) {
-              if (find.text(t).evaluate().isNotEmpty) expectParagraphFits(t);
-            }
-            expectNoOverlapBetween(tester, [
-              for (var i = 0; i < others.length; i++) tile(i),
-            ]);
-          }
-
-          /// Проход по «Обзору» сверху вниз: тексты и вид против эталона, раскладка на каждой остановке, снимки.
-          Future<void> walkOverview(String label) async {
-            await jumpTo(0);
-            // верх: заголовок «Обзор», карточка, баланс, подпись свежести; имя клиента и сфера из /me теперь на «Ещё»
+        /// Проход по «Обзору» сверху вниз: тексты и вид против эталона, раскладка на каждой остановке, снимки.
+        Future<void> walkOverview(String label) async {
+          await jumpTo(0);
+          // верх: заголовок «Обзор», карточка, баланс, подпись свежести; имя клиента и сфера из /me теперь на «Ещё»
+          expect(
+            find.byKey(const Key('overview-title')),
+            findsOneWidget,
+            reason: 'заголовок «Обзор»',
+          );
+          expect(
+            find.text(me['name'] as String),
+            findsNothing,
+            reason: 'имени клиента на «Обзоре» нет (оно на «Ещё»)',
+          );
+          expect(
+            find.text(main),
+            findsOneWidget,
+            reason: 'главный текст карточки против эталона',
+          );
+          for (final n in notes) {
             expect(
-              find.byKey(const Key('overview-title')),
+              find.text(n),
               findsOneWidget,
-              reason: 'заголовок «Обзор»',
+              reason: 'оговорка карточки против эталона',
             );
-            expect(
-              find.text(me['name'] as String),
-              findsNothing,
-              reason: 'имени клиента на «Обзоре» нет (оно на «Ещё»)',
-            );
-            expect(
-              find.text(main),
-              findsOneWidget,
-              reason: 'главный текст карточки против эталона',
-            );
-            for (final n in notes) {
-              expect(
-                find.text(n),
-                findsOneWidget,
-                reason: 'оговорка карточки против эталона',
-              );
-            }
-            // Остаток в списке стоит ПОСЛЕ блока «Также отмечено», а список ленивый: на верхнем экране его нет. Он и подпись
-            // свежести проверяются на остановках прокрутки (ниже), остаток ещё и с ожиданием загрузки внизу.
-            final balanceText = formatKopecks(
-              balance['balance_kopecks'] as int,
-            );
-            final asOf = CalendarDate.tryParse(insight['as_of'] as String)!;
-            final freshText = freshnessText(formatLongDate(asOf));
-            var balanceSeen = false;
-            var freshSeen = false;
+          }
+          // Остаток в списке стоит ПОСЛЕ блока «Также отмечено», а список ленивый: на верхнем экране его нет. Он и подпись
+          // свежести проверяются на остановках прокрутки (ниже), остаток ещё и с ожиданием загрузки внизу.
+          final balanceText = formatKopecks(balance['balance_kopecks'] as int);
+          final asOf = CalendarDate.tryParse(insight['as_of'] as String)!;
+          final freshText = freshnessText(formatLongDate(asOf));
+          var balanceSeen = false;
+          var freshSeen = false;
+          layoutChecks();
+          await shot('02_overview_top_$label');
+
+          // остановки по экрану
+          final seen =
+              <int, double>{}; // номер строки → абсолютная позиция по вертикали
+          var shotMid = false;
+          var offset = 0.0;
+          while (true) {
+            await jumpTo(offset);
             layoutChecks();
-            await shot('02_overview_top_$label');
-
-            // остановки по экрану
-            final seen =
-                <
-                  int,
-                  double
-                >{}; // номер строки → абсолютная позиция по вертикали
-            var shotMid = false;
-            var offset = 0.0;
-            while (true) {
-              await jumpTo(offset);
-              layoutChecks();
-              for (var i = 0; i < others.length; i++) {
-                if (tile(i).evaluate().isNotEmpty) {
-                  seen[i] = position().pixels + tester.getTopLeft(tile(i)).dy;
-                  expect(
-                    find.text(others[i]),
-                    findsOneWidget,
-                    reason: 'строка ${i + 1} против эталона',
-                  );
-                }
+            for (var i = 0; i < others.length; i++) {
+              if (tile(i).evaluate().isNotEmpty) {
+                seen[i] = position().pixels + tester.getTopLeft(tile(i)).dy;
+                expect(
+                  find.text(others[i]),
+                  findsOneWidget,
+                  reason: 'строка ${i + 1} против эталона',
+                );
               }
-              if (find.text(balanceText).evaluate().isNotEmpty) {
-                balanceSeen = true;
-              }
-              if (find.text(freshText).evaluate().isNotEmpty) {
-                freshSeen = true;
-              }
-              final max = position().maxScrollExtent;
-              if (!shotMid && offset >= max / 2) {
-                await shot('03_overview_mid_$label');
-                shotMid = true;
-              }
-              if (offset >= max) break;
-              offset += position().viewportDimension * 0.7;
             }
-            // низ экрана: прокрутка дошла до конца и последняя рамка целиком в видимой области
-            await jumpTo(position().maxScrollExtent);
-            expect(
-              position().pixels,
-              position().maxScrollExtent,
-              reason: 'прокрутка не дошла до конца',
-            );
-            // Остаток грузится независимо от карточки: ждём его внизу до 20 с (вместо заглушки появится карточка остатка).
-            final balanceEnd = DateTime.now().add(const Duration(seconds: 20));
-            while (find.text(balanceText).evaluate().isEmpty &&
-                DateTime.now().isBefore(balanceEnd)) {
-              // после загрузки список вырастает: каждый раз докручиваем к низу, иначе карточка остатка окажется за краем
-              position().jumpTo(position().maxScrollExtent);
-              await e.pump(const Duration(milliseconds: 200));
-            }
-            await jumpTo(position().maxScrollExtent);
             if (find.text(balanceText).evaluate().isNotEmpty) {
               balanceSeen = true;
             }
             if (find.text(freshText).evaluate().isNotEmpty) {
               freshSeen = true;
             }
-            if (!balanceSeen) {
-              // сравнение формата: суммы не секрет; неразрывные пробелы и минус показаны словами
-              progress('DIAG остаток: ожидается «${visibleText(balanceText)}»');
-              for (final element in find.byType(Text).evaluate()) {
-                final shown = (element.widget as Text).data ?? '';
-                if (shown.contains('₽')) {
-                  progress('DIAG на экране с ₽: «${visibleText(shown)}»');
-                }
+            final max = position().maxScrollExtent;
+            if (!shotMid && offset >= max / 2) {
+              await shot('03_overview_mid_$label');
+              shotMid = true;
+            }
+            if (offset >= max) break;
+            offset += position().viewportDimension * 0.7;
+          }
+          // низ экрана: прокрутка дошла до конца и последняя рамка целиком в видимой области
+          await jumpTo(position().maxScrollExtent);
+          expect(
+            position().pixels,
+            position().maxScrollExtent,
+            reason: 'прокрутка не дошла до конца',
+          );
+          // Остаток грузится независимо от карточки: ждём его внизу до 20 с (вместо заглушки появится карточка остатка).
+          final balanceEnd = DateTime.now().add(const Duration(seconds: 20));
+          while (find.text(balanceText).evaluate().isEmpty &&
+              DateTime.now().isBefore(balanceEnd)) {
+            // после загрузки список вырастает: каждый раз докручиваем к низу, иначе карточка остатка окажется за краем
+            position().jumpTo(position().maxScrollExtent);
+            await e.pump(const Duration(milliseconds: 200));
+          }
+          await jumpTo(position().maxScrollExtent);
+          if (find.text(balanceText).evaluate().isNotEmpty) {
+            balanceSeen = true;
+          }
+          if (find.text(freshText).evaluate().isNotEmpty) {
+            freshSeen = true;
+          }
+          if (!balanceSeen) {
+            // сравнение формата: суммы не секрет; неразрывные пробелы и минус показаны словами
+            progress('DIAG остаток: ожидается «${visibleText(balanceText)}»');
+            for (final element in find.byType(Text).evaluate()) {
+              final shown = (element.widget as Text).data ?? '';
+              if (shown.contains('₽')) {
+                progress('DIAG на экране с ₽: «${visibleText(shown)}»');
               }
             }
-            expect(
-              balanceSeen,
-              isTrue,
-              reason: 'остаток против эталона (после прокрутки до него)',
-            );
-            expect(
-              freshSeen,
-              isTrue,
-              reason: 'подпись «Данные на …» на экране',
-            );
-            layoutChecks();
-            // последняя карточка списка — остаток (после неё только кнопка «Выйти»): она целиком в видимой области
-            final balanceCard = find.byKey(const Key('balance-card'));
-            expect(
-              balanceCard,
-              findsOneWidget,
-              reason: 'карточка остатка внизу экрана',
-            );
-            final viewHeight =
-                tester.view.physicalSize.height / tester.view.devicePixelRatio;
-            expect(
-              tester.getBottomLeft(balanceCard).dy <= viewHeight + 0.5,
-              isTrue,
-              reason: 'низ карточки остатка ниже видимой области',
-            );
-            await shot('04_overview_bottom_$label');
-
-            expect(
-              seen.length,
-              others.length,
-              reason: 'показаны не все остальные флаги',
-            );
-            final ys = [for (var i = 0; i < others.length; i++) seen[i]!];
-            for (var i = 1; i < ys.length; i++) {
-              expect(
-                ys[i] > ys[i - 1],
-                isTrue,
-                reason: 'порядок строк «Также отмечено» не как у сервера',
-              );
-            }
-            // блок: заголовок без числа, помечен как заголовок; у строк значок и нейтральная рамка, цвет только у значка
-            expect(
-              find.text(othersHeading),
-              findsOneWidget,
-              reason: 'заголовок блока',
-            );
-            expect(
-              tester
-                  .widget<Semantics>(find.byKey(const Key('others-heading')))
-                  .properties
-                  .header,
-              isTrue,
-              reason: 'заголовок помечен как header',
-            );
-            for (var i = 0; i < others.length; i++) {
-              await jumpTo(0);
-              await tester.scrollUntilVisible(
-                tile(i),
-                200,
-                scrollable: find.byType(Scrollable).first,
-              );
-              final scheme = Theme.of(tester.element(tile(i))).colorScheme;
-              // одна карточка на весь блок (белая, обычная рамка); у строки только линия сверху
-              final card =
-                  tester
-                          .widget<Container>(
-                            find.byKey(const Key('others-card')),
-                          )
-                          .decoration!
-                      as BoxDecoration;
-              expect(
-                card.color,
-                scheme.surface,
-                reason: 'фон блока нейтральный',
-              );
-              expect(
-                (card.border! as Border).top.color,
-                scheme.outlineVariant,
-                reason: 'рамка блока нейтральная',
-              );
-              final icon = tester.widget<Icon>(
-                find.descendant(of: tile(i), matching: find.byType(Icon)),
-              );
-              expect(
-                icon.color,
-                InsightLook.alertForeground,
-                reason: 'значок строки ${i + 1} цветной',
-              );
-            }
-            expect(
-              find.byKey(const Key('others-unreadable')),
-              findsNothing,
-              reason: 'приложение прочитало все строки',
-            );
-            expect(tile(others.length), findsNothing, reason: 'лишние строки');
-            await jumpTo(0);
           }
-
-          // ---- 1. чистая установка: экран кода, «Войти» недоступна
-          e.stage('1 экран кода');
-          await e.startKnown(app.main);
           expect(
-            tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-            isNull,
-            reason: '«Войти» недоступна без кода',
-          );
-          if (Platform.isAndroid) {
-            await binding.convertFlutterSurfaceToImage();
-          }
-          for (final (scale, label) in labels) {
-            await setScale(scale);
-            await tester.ensureVisible(find.text(_codeTitle));
-            // подсказка поля целиком, в одну строку, без многоточия (на любом масштабе)
-            expectOneLineNotTruncated(codeFieldHint);
-            await unfocusCodeField(label);
-            await shot('01_code_empty_$label');
-            // Кнопка «Войти»: экран ввода кода прокручивается; снимок после прокрутки к кнопке (для просмотра).
-            await tester.ensureVisible(find.text('Войти'));
-            await e.pump(const Duration(milliseconds: 300));
-            await shot('01b_code_button_scrolled_$label');
-            // Вымышленный код из самого широкого знака алфавита (не секрет, до сервера не уходит): он должен лежать в поле целиком,
-            // без прокрутки внутри поля, на любом масштабе; снимок для просмотра.
-            const fakeCode = 'WWWW-WWWW-WWWW';
-            await e.typeCode(fakeCode);
-            final scrollExtent = tester
-                .state<EditableTextState>(find.byType(EditableText))
-                .renderEditable
-                .maxScrollExtent;
-            final fieldScale =
-                MediaQuery.textScalerOf(
-                  tester.element(find.byType(EditableText)),
-                ).scale(100) /
-                100;
-            progress(
-              'INFO поле кода, $label: масштаб текста поля ${fieldScale.toStringAsFixed(2)}, прокрутка внутри поля '
-              '${scrollExtent.toStringAsFixed(1)}: ${scrollExtent == 0 ? 'помещается целиком' : 'НЕ помещается'}',
-            );
-            expect(
-              scrollExtent,
-              0,
-              reason:
-                  'набранный код не помещается в поле целиком при масштабе $label (прокрутка внутри поля)',
-            );
-            await tester.ensureVisible(find.byType(TextField));
-            await e.pump(const Duration(milliseconds: 300));
-            await shot('01a_code_fake_typed_$label');
-            await e.typeCode('');
-            await tester.ensureVisible(find.text(_codeTitle));
-            await e.settle();
-          }
-
-          // ---- 2. вводим код (на этом экране снимков нет), «Войти»
-          e.stage('2 ввод кода и вход');
-          await setScale(_scaleMode == 'max' ? null : 1.0);
-          await e.typeCode(code);
-          final typed = tester
-              .widget<TextField>(find.byType(TextField))
-              .controller!
-              .text;
-          expect(
-            RegExp(r'^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$').hasMatch(typed),
+            balanceSeen,
             isTrue,
-            reason: 'поле показывает код в виде XXXX-XXXX-XXXX',
+            reason: 'остаток против эталона (после прокрутки до него)',
           );
+          expect(freshSeen, isTrue, reason: 'подпись «Данные на …» на экране');
+          layoutChecks();
+          // последняя карточка списка — остаток (после неё только кнопка «Выйти»): она целиком в видимой области
+          final balanceCard = find.byKey(const Key('balance-card'));
           expect(
-            tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-            isNotNull,
-            reason: '«Войти» доступна с кодом',
+            balanceCard,
+            findsOneWidget,
+            reason: 'карточка остатка внизу экрана',
           );
-          await e.tapLogin();
-          await pumpUntilAny([
-            find.byKey(const Key('insight-card')),
-            find.text(noPasscodeText),
-          ]);
-          if (find.text(noPasscodeText).evaluate().isNotEmpty) {
-            fail(
-              'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
-              'включите и запустите заново',
+          final viewHeight =
+              tester.view.physicalSize.height / tester.view.devicePixelRatio;
+          expect(
+            tester.getBottomLeft(balanceCard).dy <= viewHeight + 0.5,
+            isTrue,
+            reason: 'низ карточки остатка ниже видимой области',
+          );
+          await shot('04_overview_bottom_$label');
+
+          expect(
+            seen.length,
+            others.length,
+            reason: 'показаны не все остальные флаги',
+          );
+          final ys = [for (var i = 0; i < others.length; i++) seen[i]!];
+          for (var i = 1; i < ys.length; i++) {
+            expect(
+              ys[i] > ys[i - 1],
+              isTrue,
+              reason: 'порядок строк «Также отмечено» не как у сервера',
             );
           }
-          await pumpUntil(find.text(main));
-          await e.settle();
-
-          // ---- 3. «Обзор» на каждом масштабе
-          e.stage('3 Обзор');
-          for (final (scale, label) in labels) {
-            await setScale(scale);
-            await walkOverview(label);
-          }
-
-          // ---- 4. pull-to-refresh (один раз; данные те же, ошибок нет)
-          e.stage('4 pull-to-refresh');
-          await setScale(_scaleMode == 'max' ? null : 1.0);
-          await jumpTo(0);
-          await tester.fling(
-            find.byType(ListView).first,
-            const Offset(0, 400),
-            1000,
+          // блок: заголовок без числа, помечен как заголовок; у строк значок и нейтральная рамка, цвет только у значка
+          expect(
+            find.text(othersHeading),
+            findsOneWidget,
+            reason: 'заголовок блока',
           );
+          expect(
+            tester
+                .widget<Semantics>(find.byKey(const Key('others-heading')))
+                .properties
+                .header,
+            isTrue,
+            reason: 'заголовок помечен как header',
+          );
+          for (var i = 0; i < others.length; i++) {
+            await jumpTo(0);
+            await tester.scrollUntilVisible(
+              tile(i),
+              200,
+              scrollable: find.byType(Scrollable).first,
+            );
+            final scheme = Theme.of(tester.element(tile(i))).colorScheme;
+            // одна карточка на весь блок (белая, обычная рамка); у строки только линия сверху
+            final card =
+                tester
+                        .widget<Container>(find.byKey(const Key('others-card')))
+                        .decoration!
+                    as BoxDecoration;
+            expect(card.color, scheme.surface, reason: 'фон блока нейтральный');
+            expect(
+              (card.border! as Border).top.color,
+              scheme.outlineVariant,
+              reason: 'рамка блока нейтральная',
+            );
+            final icon = tester.widget<Icon>(
+              find.descendant(of: tile(i), matching: find.byType(Icon)),
+            );
+            expect(
+              icon.color,
+              InsightLook.alertForeground,
+              reason: 'значок строки ${i + 1} цветной',
+            );
+          }
+          expect(
+            find.byKey(const Key('others-unreadable')),
+            findsNothing,
+            reason: 'приложение прочитало все строки',
+          );
+          expect(tile(others.length), findsNothing, reason: 'лишние строки');
+          await jumpTo(0);
+        }
+
+        // ---- 1. чистая установка: экран кода, «Войти» недоступна
+        e.stage('1 экран кода');
+        await e.startKnown(app.main);
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+          reason: '«Войти» недоступна без кода',
+        );
+        if (Platform.isAndroid) {
+          await binding.convertFlutterSurfaceToImage();
+        }
+        for (final (scale, label) in labels) {
+          await setScale(scale);
+          await tester.ensureVisible(find.text(_codeTitle));
+          // подсказка поля целиком, в одну строку, без многоточия (на любом масштабе)
+          expectOneLineNotTruncated(codeFieldHint);
+          await unfocusCodeField(label);
+          await shot('01_code_empty_$label');
+          // Кнопка «Войти»: экран ввода кода прокручивается; снимок после прокрутки к кнопке (для просмотра).
+          await tester.ensureVisible(find.text('Войти'));
+          await e.pump(const Duration(milliseconds: 300));
+          await shot('01b_code_button_scrolled_$label');
+          // Вымышленный код из самого широкого знака алфавита (не секрет, до сервера не уходит): он должен лежать в поле целиком,
+          // без прокрутки внутри поля, на любом масштабе; снимок для просмотра.
+          const fakeCode = 'WWWW-WWWW-WWWW';
+          await e.typeCode(fakeCode);
+          final scrollExtent = tester
+              .state<EditableTextState>(find.byType(EditableText))
+              .renderEditable
+              .maxScrollExtent;
+          final fieldScale =
+              MediaQuery.textScalerOf(tester.element(find.byType(EditableText)))
+                  .scale(100) /
+              100;
+          progress(
+            'INFO поле кода, $label: масштаб текста поля ${fieldScale.toStringAsFixed(2)}, прокрутка внутри поля '
+            '${scrollExtent.toStringAsFixed(1)}: ${scrollExtent == 0 ? 'помещается целиком' : 'НЕ помещается'}',
+          );
+          expect(
+            scrollExtent,
+            0,
+            reason:
+                'набранный код не помещается в поле целиком при масштабе $label (прокрутка внутри поля)',
+          );
+          await tester.ensureVisible(find.byType(TextField));
+          await e.pump(const Duration(milliseconds: 300));
+          await shot('01a_code_fake_typed_$label');
+          await e.typeCode('');
+          await tester.ensureVisible(find.text(_codeTitle));
+          await e.settle();
+        }
+
+        // ---- 2. вводим код (на этом экране снимков нет), «Войти»
+        e.stage('2 ввод кода и вход');
+        await setScale(_scaleMode == 'max' ? null : 1.0);
+        await e.typeCode(code);
+        final typed = tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!
+            .text;
+        expect(
+          RegExp(r'^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$').hasMatch(typed),
+          isTrue,
+          reason: 'поле показывает код в виде XXXX-XXXX-XXXX',
+        );
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNotNull,
+          reason: '«Войти» доступна с кодом',
+        );
+        await e.tapLogin();
+        await pumpUntilAny([
+          find.byKey(const Key('insight-card')),
+          find.text(noPasscodeText),
+        ]);
+        if (find.text(noPasscodeText).evaluate().isNotEmpty) {
+          fail(
+            'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
+            'включите и запустите заново',
+          );
+        }
+        await pumpUntil(find.text(main));
+        await e.settle();
+
+        // ---- 3. «Обзор» на каждом масштабе
+        e.stage('3 Обзор');
+        for (final (scale, label) in labels) {
+          await setScale(scale);
+          await walkOverview(label);
+        }
+
+        // ---- 4. pull-to-refresh (один раз; данные те же, ошибок нет)
+        e.stage('4 pull-to-refresh');
+        await setScale(_scaleMode == 'max' ? null : 1.0);
+        await jumpTo(0);
+        await tester.fling(
+          find.byType(ListView).first,
+          const Offset(0, 400),
+          1000,
+        );
+        await e.settle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(main),
+          findsOneWidget,
+          reason: 'после обновления главный текст на месте',
+        );
+        expect(
+          find.text(retryLabel),
+          findsNothing,
+          reason: 'после обновления нет ошибки секции',
+        );
+
+        // ---- 4a. оболочка: вкладки «Обзор» · «Сроки» · «Ещё», «Сроки» против эталона с сервера, «Ещё», возврат без новых запросов
+        e.stage('4a оболочка и Сроки');
+        const monthNames = [
+          'января',
+          'февраля',
+          'марта',
+          'апреля',
+          'мая',
+          'июня',
+          'июля',
+          'августа',
+          'сентября',
+          'октября',
+          'ноября',
+          'декабря',
+        ];
+        String refDate(String iso, String asOfIso) {
+          final d = iso.split('-').map(int.parse).toList();
+          final sameYear = iso.substring(0, 4) == asOfIso.substring(0, 4);
+          final day = '${d[2]}\u00A0${monthNames[d[1] - 1]}';
+          return sameYear ? day : '$day\u00A0${d[0]}';
+        }
+
+        String refDays(int days) {
+          if (days == 0) return 'сегодня';
+          final lastTwo = days % 100, last = days % 10;
+          final word = (last == 1 && lastTwo != 11)
+              ? 'день'
+              : (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14))
+              ? 'дня'
+              : 'дней';
+          return 'через $days $word';
+        }
+
+        Finder nav(String label) => find.byKey(Key('nav-$label'));
+
+        Future<void> openTab(String label) async {
+          await tester.tap(nav(label));
           await e.settle();
           expect(tester.takeException(), isNull);
+        }
+
+        TextStyle navStyle(String label) => tester
+            .widget<Text>(
+              find.descendant(of: nav(label), matching: find.byType(Text)),
+            )
+            .style!;
+
+        // ---- «Графики»: эталон (числа остатка и доходов/расходов из независимого расчёта chartref, тексты под графиками из
+        // ответов API, которые приложение показывает как есть), признаки «есть что рисовать» по остальным метрикам
+        final chartBalanceRef = (charts['balance'] as List)
+            .cast<Map<String, dynamic>>();
+        final chartFlowRef = (charts['cashflow'] as List)
+            .cast<Map<String, dynamic>>();
+        final chartTexts = (charts['texts'] as Map).cast<String, String>();
+        final chartHas = (charts['has_values'] as Map).cast<String, bool>();
+        final chartAsOf = CalendarDate.tryParse(charts['as_of'] as String)!;
+        const chartIds = [
+          'balance',
+          'income-expenses',
+          'profit',
+          'expenses',
+          'receivables',
+          'payments',
+        ];
+        const chartTitleOf = {
+          'balance': balanceCardTitle,
+          'income-expenses': incomeExpensesCardTitle,
+          'profit': profitCardTitle,
+          'expenses': expensesCardTitle,
+          'receivables': receivablesCardTitle,
+          'payments': paymentsCardTitle,
+        };
+        const chartTextKey = {
+          'balance': 'balance',
+          'income-expenses': 'cashflow',
+          'profit': 'cashflow',
+          'expenses': 'expenses',
+          'receivables': 'receivables',
+          'payments': 'payments',
+        };
+        // за вход: открытие вкладки — по запросу на каждую из пяти метрик, переключение периода — по два (остаток и поток)
+        const chartSwitchesPerLogin = 2;
+        var chartsVisited = false;
+        // единственный новый запрос деталей на вход: расходы за прошлый месяц (period=last_month)
+        const chartDetailRequestsFirstTour = 1;
+
+        // Чтение карточек «Графиков» только через ChartReader: он сначала показывает ту карточку, из которой читает (список ленивый).
+        final chartView = ChartReader(tester, e.settle);
+
+        double currentScale() =>
+            MediaQuery.textScalerOf(tester.element(find.byType(Scaffold).first))
+                .scale(10) /
+            10;
+
+        /// Проход по «Графикам» сверху вниз: загрузка, «Данные на …», рисование (при крупном шрифте список значений), числа
+        /// против независимого расчёта, раскладка на каждой остановке, снимки, возврат наверх.
+        Future<void> walkCharts(String label) async {
+          // ждём по состоянию Cubit (после обхода деталей список прокручен, и верх списка не построен), затем наверх через помощник
+          await waitChartsLoaded(e, tester);
+          await chartView.top();
+          final listMode = currentScale() > 2.5;
           expect(
-            find.text(main),
-            findsOneWidget,
-            reason: 'после обновления главный текст на месте',
+            chartHas.values.every((v) => v),
+            isTrue,
+            reason: 'эталон: у метрики графиков нет данных, проверять нечего',
           );
+          expect(
+            chartBalanceRef.length,
+            6,
+            reason: 'эталон остатка: 6 месяцев',
+          );
+          expect(chartFlowRef.length, 6, reason: 'эталон потока: 6 месяцев');
+          final balanceNow = chartBalanceRef.last['value_kopecks'] as int;
+          final profitNow = chartFlowRef.last['profit_kopecks'] as int;
+
+          // верх: заголовок, подпись «Данные на …», переключатель периода; шесть карточек в порядке макета (чтение только через помощник)
+          await chartView.expectTitle();
+          expect(
+            await chartView.asOfText(),
+            chartsAsOfText(chartAsOf),
+            reason: 'подпись «Данные на …» против эталона',
+          );
+          await chartView.expectPeriodButtons(selected: 6);
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          await shot('04d_charts_top_$label');
+
+          // карточки сверху вниз
+          final ys = <double>[];
+          for (final id in chartIds) {
+            ys.add(await chartView.topOffset(id));
+            await chartView.expectIn(
+              id,
+              find.text(chartTitleOf[id]!),
+              findsOneWidget,
+              reason: 'заголовок карточки «$id»',
+            );
+            await chartView.expectIn(
+              id,
+              find.text(retryLabel),
+              findsNothing,
+              reason: 'у карточки «$id» нет ошибки',
+            );
+            await chartView.expectIn(
+              id,
+              find.text(loadingLabel),
+              findsNothing,
+              reason: 'карточка «$id» дозагрузилась',
+            );
+            await chartView.expectIn(
+              id,
+              find.text(chartTexts[chartTextKey[id]]!),
+              findsOneWidget,
+              reason: 'строка сервера под графиком «$id» как есть',
+            );
+            final shown = switch (id) {
+              'balance' || 'profit' => (
+                line: !listMode,
+                bars: false,
+                strip: false,
+                rows: listMode,
+              ),
+              'income-expenses' || 'payments' => (
+                line: false,
+                bars: !listMode,
+                strip: false,
+                rows: listMode,
+              ),
+              _ => (line: false, bars: false, strip: true, rows: false),
+            };
+            Matcher one(bool present) =>
+                present ? findsOneWidget : findsNothing;
+            await chartView.expectIn(
+              id,
+              find.byType(LineChartView),
+              one(shown.line),
+              reason: 'линия «$id»',
+            );
+            await chartView.expectIn(
+              id,
+              find.byType(BarChartView),
+              one(shown.bars),
+              reason: 'столбцы «$id»',
+            );
+            await chartView.expectIn(
+              id,
+              find.byType(SegmentedBar),
+              one(shown.strip),
+              reason: 'полоса «$id»',
+            );
+            await chartView.expectIn(
+              id,
+              find.byType(ValueRows),
+              one(shown.rows),
+              reason: 'список значений «$id»',
+            );
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+          }
+          for (var i = 1; i < ys.length; i++) {
+            expect(
+              ys[i] > ys[i - 1],
+              isTrue,
+              reason: 'порядок карточек не как в макете',
+            );
+          }
+
+          // числа против независимого расчёта: крупные числа остатка и прибыли последнего месяца
+          await chartView.expectIn(
+            'balance',
+            find.text(formatKopecks(balanceNow)),
+            listMode ? findsWidgets : findsOneWidget,
+            reason: 'остаток на as_of против эталона',
+          );
+          await chartView.expectIn(
+            'profit',
+            find.text(formatKopecks(profitNow)),
+            findsOneWidget,
+            reason: 'прибыль последнего месяца против эталона',
+          );
+          if (!listMode) {
+            // ряд, переданный рисованию, равен эталону по каждому месяцу
+            expect((await chartView.widget<LineChartView>('balance')).values, [
+              for (final r in chartBalanceRef) r['value_kopecks'],
+            ], reason: 'ряд остатка по месяцам против эталона');
+            expect((await chartView.widget<LineChartView>('profit')).values, [
+              for (final r in chartFlowRef) r['profit_kopecks'],
+            ], reason: 'ряд прибыли по месяцам против эталона');
+            final groups = (await chartView.widget<BarChartView>(
+              'income-expenses',
+            )).groups;
+            expect(groups.length, 6);
+            for (var i = 0; i < 6; i++) {
+              expect(groups[i].values, [
+                chartFlowRef[i]['income_kopecks'],
+                chartFlowRef[i]['expense_kopecks'],
+              ], reason: 'доходы и расходы месяца ${i + 1} против эталона');
+              expect(
+                groups[i].partial,
+                chartFlowRef[i]['partial'],
+                reason: 'признак неполного месяца ${i + 1}',
+              );
+            }
+          } else {
+            // список значений: каждая строка месяца с числами из независимого расчёта
+            String monthLabel(Map<String, dynamic> r) =>
+                monthYearText(r['key'] as String) +
+                ((r['partial'] as bool) ? partialSuffix : '');
+            for (final r in chartBalanceRef) {
+              await chartView.expectRow('balance', monthLabel(r), [
+                formatKopecks(r['value_kopecks'] as int),
+              ], reason: 'остаток месяца ${r['key']} против эталона');
+            }
+            for (final id in ['income-expenses', 'profit']) {
+              for (final r in chartFlowRef) {
+                await chartView.expectRow(id, monthLabel(r), [
+                  '$incomeLegend: ${formatKopecks(r['income_kopecks'] as int)}',
+                  '$expenseLegend: ${formatKopecks(r['expense_kopecks'] as int)}',
+                  '$profitCardTitle: ${formatKopecks(r['profit_kopecks'] as int)}',
+                ], reason: 'строка месяца ${r['key']} в «$id» против эталона');
+              }
+            }
+          }
+
+          // пометка «Шкала не с нуля»: по ряду из эталона (независимо от ответа приложения) решается, усечена ли ось остатка;
+          // у прибыли ось всегда с нуля (пометки нет), при крупном шрифте оси нет вовсе
+          final balanceTruncated = axisIsTruncated(
+            lineTicks([
+              for (final r in chartBalanceRef) r['value_kopecks'] as int?,
+            ]),
+          );
+          await chartView.expectIn(
+            'balance',
+            find.text(axisNotZeroNote),
+            !listMode && balanceTruncated ? findsOneWidget : findsNothing,
+            reason: 'пометка «Шкала не с нуля» у остатка',
+          );
+          await chartView.expectIn(
+            'profit',
+            find.text(axisNotZeroNote),
+            findsNothing,
+            reason: 'у прибыли ось с нуля, пометки нет',
+          );
+
+          // низ: последняя карточка целиком над панелью вкладок
+          final paymentsBottom = await chartView.lastBottomAtEnd();
+          final barTop = tester.getRect(find.byType(AppNavBar)).top;
+          expect(
+            paymentsBottom <= barTop + 0.5,
+            isTrue,
+            reason: 'низ карточки платежей под панелью вкладок',
+          );
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          await shot('04d_charts_bottom_$label');
+          // возврат прокрутки наверх: «Данные на …» снова на экране
+          await chartView.top();
+          expect(position().pixels, 0);
+          expect(await chartView.asOfText(), isNotNull);
+        }
+
+        /// Переключатель периода: список «3 / 6 / 12 мес». Данные меняются без ошибок, подпись «Данные на …» и последний месяц те же.
+        Future<void> switchChartsPeriod(int months) async {
+          await chartView.tapPeriod(months);
+          await waitChartsLoaded(e, tester);
+          await chartView.expectPeriodButtons(selected: months);
+          expect(find.text(retryLabel), findsNothing);
+          expect(await chartView.asOfText(), chartsAsOfText(chartAsOf));
+          for (final id in ['balance', 'income-expenses', 'profit']) {
+            expect(
+              await chartView.points(id),
+              months,
+              reason: 'точек в карточке «$id» при периоде $months мес',
+            );
+          }
+          await chartView.expectIn(
+            'balance',
+            find.text(
+              formatKopecks(chartBalanceRef.last['value_kopecks'] as int),
+            ),
+            findsWidgets,
+            reason: 'остаток на as_of не зависит от периода',
+          );
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          await jumpTo(0);
+        }
+
+        // ---- Детали «Графиков» (макеты 2–5): заход в каждую, таблица значений, график, возврат. Читать только через DetailReader
+        // (он сначала показывает нужный элемент: деталь тоже ленивый список). Данные те же Cubit: открытие детали запросов не даёт,
+        // единственный новый запрос на вход — «прошлый месяц» расходов.
+        final detailView = DetailReader(tester, e.settle, e.pump, chartView);
+        var detailsToured = false;
+        const detailTitleOf = {
+          'balance': balanceCardTitle,
+          'expenses': expensesCardTitle,
+          'receivables': receivablesCardTitle,
+          'payments': paymentsCardTitle,
+        };
+        final expensesRef = (charts['expenses'] as Map).cast<String, dynamic>();
+        final receivablesRef = (charts['receivables'] as Map)
+            .cast<String, dynamic>();
+        final paymentsRef = (charts['payments'] as Map).cast<String, dynamic>();
+
+        String refMonthLabel(Map<String, dynamic> r) =>
+            monthYearText(r['key'] as String) +
+            ((r['partial'] as bool) ? partialSuffix : '');
+        String refDayRange(String from, String to) =>
+            '${formatDayMonth(CalendarDate.tryParse(from)!)} — ${formatDayMonth(CalendarDate.tryParse(to)!)}';
+        String refChange(int change, int? bps) =>
+            '$expensesChangeLabel: ${formatSignedKopecks(change)}${bps == null ? '' : ' (${formatSignedPercentBps(bps)})'}';
+
+        Future<void> checkBalanceDetail(bool listMode) async {
+          expect(
+            chartBalanceRef.length,
+            6,
+            reason: 'эталон остатка: 6 месяцев',
+          );
+          for (var i = 0; i < chartBalanceRef.length; i++) {
+            final r = chartBalanceRef[i];
+            await detailView.expectRow(
+              i,
+              [refMonthLabel(r), formatKopecks(r['value_kopecks'] as int)],
+              reason:
+                  'строка месяца ${r['key']} в детали остатка против эталона',
+            );
+          }
+          expect(
+            await detailView.hasLine(),
+            !listMode,
+            reason: listMode
+                ? 'при крупном шрифте линии нет'
+                : 'линия остатка в детали',
+          );
+          // та же пометка в детали: есть, если ось остатка по эталону усечена и график на экране
+          await detailView.expectAxisNote(
+            present:
+                !listMode &&
+                axisIsTruncated(
+                  lineTicks([
+                    for (final r in chartBalanceRef) r['value_kopecks'] as int?,
+                  ]),
+                ),
+          );
+          if (!listMode) {
+            expect(
+              await detailView.lineValues(),
+              [for (final r in chartBalanceRef) r['value_kopecks']],
+              reason: 'ряд остатка в детали: число точек равно периоду, значения против эталона',
+            );
+          }
+        }
+
+        Future<void> checkExpensesDetail() async {
+          final items = (expensesRef['items'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(items, isNotEmpty, reason: 'эталон: статей расходов нет');
+          Future<void> rows() async {
+            for (var i = 0; i < items.length; i++) {
+              final it = items[i];
+              await detailView.expectRow(i, [
+                (it['other'] as bool)
+                    ? otherCategoriesName
+                    : it['category'] as String,
+                formatKopecks(it['amount'] as int),
+                '$expensesShareLabel: ${formatPercentBps(it['share_bps'] as int)}',
+                '$expensesWasLabel: ${formatKopecks(it['previous'] as int)}',
+                refChange(it['change'] as int, it['change_bps'] as int?),
+              ], reason: 'строка статьи $i в детали расходов против ответа API');
+            }
+          }
+
+          expect(
+            await detailView.monthChosen(last: false),
+            isTrue,
+            reason: 'по умолчанию выбран этот месяц',
+          );
+          await rows();
+          final previous = expensesRef['previous'] as Map<String, dynamic>?;
+          if (previous != null) {
+            await detailView.expectKeyed('previous', [
+              formatKopecks(previous['total'] as int),
+              refChange(
+                previous['change'] as int,
+                previous['change_bps'] as int?,
+              ),
+            ], reason: 'сравнение с прошлым периодом против ответа API');
+          }
+          // «прошлый месяц»: одна загрузка на вход (её считает обход), повторный выбор запросов не даёт
+          await detailView.chooseMonth(last: true);
+          expect(
+            await detailView.monthChosen(last: true),
+            isTrue,
+            reason: 'выбран прошлый месяц',
+          );
+          await detailView.expectKeyed(
+            'row-0',
+            const [],
+            reason: 'у прошлого месяца есть статьи',
+          );
+          await detailView.chooseMonth(last: false);
+          expect(
+            await detailView.monthChosen(last: false),
+            isTrue,
+            reason: 'снова этот месяц',
+          );
+          await rows();
+        }
+
+        Future<void> checkReceivablesDetail() async {
+          final buckets = [
+            for (final b
+                in (receivablesRef['buckets'] as List)
+                    .cast<Map<String, dynamic>>())
+              if ((b['amount'] as int) > 0) b,
+          ];
+          expect(buckets, isNotEmpty, reason: 'эталон: долгов нет');
+          for (var i = 0; i < buckets.length; i++) {
+            await detailView.expectRow(i, [
+              agingBucketLabel(buckets[i]['key'] as String),
+              formatKopecks(buckets[i]['amount'] as int),
+              countText(buckets[i]['count'] as int),
+            ], reason: 'корзина $i в детали «Кто должен» против ответа API');
+          }
+          final overdue = receivablesRef['overdue'] as int?;
+          if (overdue != null) {
+            await detailView.expectKeyed('overdue', [
+              formatKopecks(overdue),
+            ], reason: 'просрочено всего');
+          }
+        }
+
+        Future<void> checkPaymentsDetail(bool listMode) async {
+          final weeks = (paymentsRef['weeks'] as List)
+              .cast<Map<String, dynamic>>();
+          expect(weeks.length, 5, reason: 'пять недель окна');
+          expect(
+            await detailView.subtitleText(),
+            paymentsWindowText(
+              CalendarDate.tryParse(paymentsRef['from'] as String)!,
+              CalendarDate.tryParse(paymentsRef['to'] as String)!,
+            ),
+            reason: 'окно платежей в подзаголовке из ответа',
+          );
+          for (var i = 0; i < weeks.length; i++) {
+            await detailView.expectRow(i, [
+              refDayRange(weeks[i]['from'] as String, weeks[i]['to'] as String),
+              formatKopecks(weeks[i]['amount'] as int),
+              if ((weeks[i]['unknown'] as int) > 0) weekUnknownAmount,
+            ], reason: 'неделя $i в детали платежей против ответа API');
+          }
+          final overdue = paymentsRef['overdue'] as int?;
+          if (overdue != null) {
+            await detailView.expectKeyed('overdue', [
+              formatKopecks(overdue),
+              countText(paymentsRef['overdue_count'] as int),
+            ], reason: 'просроченные платежи отдельно');
+          }
+          final undated = paymentsRef['undated'] as int?;
+          if (undated != null) {
+            await detailView.expectKeyed('undated', [
+              formatKopecks(undated),
+              countText(paymentsRef['undated_count'] as int),
+            ], reason: 'платежи без срока отдельно');
+          }
+          if ((paymentsRef['unknown_count'] as int) > 0) {
+            await detailView.expectKeyed('unknown', [
+              countText(paymentsRef['unknown_count'] as int),
+            ], reason: 'сроки без суммы отдельно');
+          }
+          expect(
+            await detailView.hasBars(),
+            !listMode,
+            reason: listMode
+                ? 'при крупном шрифте столбцов нет'
+                : 'столбцы платежей в детали',
+          );
+          if (!listMode) {
+            expect(
+              [for (final g in await detailView.barGroups()) g.values.single],
+              [for (final w in weeks) w['amount']],
+              reason: 'столбцы платежей против ответа API',
+            );
+          }
+        }
+
+        /// Обход деталей: на каждой заголовок, отсутствие панели вкладок, таблица и график против эталона, раскладка, снимки сверху и
+        /// снизу, возврат кнопкой «назад» (панель на месте, деталь ушла).
+        Future<void> walkChartDetails(String label) async {
+          final listMode = currentScale() > 2.5;
+          for (final id in chartDetailIds) {
+            await detailView.open(id);
+            expect(
+              find.byType(AppNavBar),
+              findsNothing,
+              reason: 'на детали «$id» панели вкладок нет',
+            );
+            expect(
+              await detailView.titleText(),
+              detailTitleOf[id],
+              reason: 'заголовок детали «$id»',
+            );
+            if (id != 'payments') {
+              expect(
+                await detailView.subtitleText(),
+                chartsAsOfText(chartAsOf),
+                reason: '«Данные на …» в детали «$id» против эталона',
+              );
+            }
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04e_chart_detail_${id}_top_$label');
+            switch (id) {
+              case 'balance':
+                await checkBalanceDetail(listMode);
+              case 'expenses':
+                await checkExpensesDetail();
+              case 'receivables':
+                await checkReceivablesDetail();
+              case 'payments':
+                await checkPaymentsDetail(listMode);
+            }
+            await detailView.bottom();
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04e_chart_detail_${id}_bottom_$label');
+            await detailView.back();
+          }
+        }
+
+        Future<void> walkTabs(String label) async {
+          await jumpTo(0);
+          // панель: четыре вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
+          for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
+            expect(nav(l), findsOneWidget, reason: 'вкладка «$l»');
+            expect(
+              tester.getSize(nav(l)).height >= 44,
+              isTrue,
+              reason: 'цель касания вкладки «$l» меньше 44',
+            );
+          }
+          expect(
+            navStyle('Обзор').color,
+            AppColors.accent,
+            reason: 'выбрана «Обзор»',
+          );
+          expect(navStyle('Сроки').color, isNot(AppColors.accent));
+          expect(navStyle('Графики').color, isNot(AppColors.accent));
+
+          // ---- «Сроки»
+          await openTab('Сроки');
+          await pumpUntil(find.text(deadlinesSubtitle));
+          expect(
+            navStyle('Сроки').color,
+            AppColors.accent,
+            reason: 'выбрана «Сроки»',
+          );
+          final items = (deadlines['items'] as List)
+              .cast<Map<String, dynamic>>();
+          final asOf = deadlines['as_of'] as String;
+          expect(
+            items.isNotEmpty,
+            isTrue,
+            reason: 'эталон: сроков нет, проверять нечего',
+          );
+          if (items.isNotEmpty) {
+            await pumpUntil(find.text(items.first['title'] as String));
+          }
+          for (final item in items) {
+            final title = item['title'] as String;
+            await tester.scrollUntilVisible(
+              find.text(title),
+              200,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await e.settle();
+            final card = find
+                .ancestor(
+                  of: find.text(title),
+                  matching: find.byType(MergeSemantics),
+                )
+                .first;
+            final amount = item['amount_kopecks'];
+            Finder inCard(String text) =>
+                find.descendant(of: card, matching: find.text(text));
+            expect(
+              inCard(refDate(item['due_date'] as String, asOf)),
+              findsOneWidget,
+              reason: 'дата срока',
+            );
+            expect(
+              inCard(refDays(item['days_until_due'] as int)),
+              findsOneWidget,
+              reason: 'дни до срока',
+            );
+            expect(
+              inCard(
+                amount == null
+                    ? unknownAmountText
+                    : formatKopecks(amount as int),
+              ),
+              findsOneWidget,
+              reason: 'сумма срока против эталона',
+            );
+            expect(
+              inCard(nearestLabel),
+              (item['is_nearest'] as bool) ? findsOneWidget : findsNothing,
+              reason: 'слово «Ближайший» только у ближайшего срока',
+            );
+          }
           expect(
             find.text(retryLabel),
             findsNothing,
-            reason: 'после обновления нет ошибки секции',
+            reason: 'у «Сроков» нет ошибки',
           );
-
-          // ---- 4a. оболочка: вкладки «Обзор» · «Сроки» · «Ещё», «Сроки» против эталона с сервера, «Ещё», возврат без новых запросов
-          e.stage('4a оболочка и Сроки');
-          const monthNames = [
-            'января',
-            'февраля',
-            'марта',
-            'апреля',
-            'мая',
-            'июня',
-            'июля',
-            'августа',
-            'сентября',
-            'октября',
-            'ноября',
-            'декабря',
-          ];
-          String refDate(String iso, String asOfIso) {
-            final d = iso.split('-').map(int.parse).toList();
-            final sameYear = iso.substring(0, 4) == asOfIso.substring(0, 4);
-            final day = '${d[2]}\u00A0${monthNames[d[1] - 1]}';
-            return sameYear ? day : '$day\u00A0${d[0]}';
-          }
-
-          String refDays(int days) {
-            if (days == 0) return 'сегодня';
-            final lastTwo = days % 100, last = days % 10;
-            final word = (last == 1 && lastTwo != 11)
-                ? 'день'
-                : (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14))
-                ? 'дня'
-                : 'дней';
-            return 'через $days $word';
-          }
-
-          Finder nav(String label) => find.byKey(Key('nav-$label'));
-
-          Future<void> openTab(String label) async {
-            await tester.tap(nav(label));
-            await e.settle();
-            expect(tester.takeException(), isNull);
-          }
-
-          TextStyle navStyle(String label) => tester
-              .widget<Text>(
-                find.descendant(of: nav(label), matching: find.byType(Text)),
-              )
-              .style!;
-
-          // ---- «Графики»: эталон (числа остатка и доходов/расходов из независимого расчёта chartref, тексты под графиками из
-          // ответов API, которые приложение показывает как есть), признаки «есть что рисовать» по остальным метрикам
-          final chartBalanceRef = (charts['balance'] as List)
-              .cast<Map<String, dynamic>>();
-          final chartFlowRef = (charts['cashflow'] as List)
-              .cast<Map<String, dynamic>>();
-          final chartTexts = (charts['texts'] as Map).cast<String, String>();
-          final chartHas = (charts['has_values'] as Map).cast<String, bool>();
-          final chartAsOf = CalendarDate.tryParse(charts['as_of'] as String)!;
-          const chartIds = [
-            'balance',
-            'income-expenses',
-            'profit',
-            'expenses',
-            'receivables',
-            'payments',
-          ];
-          const chartTitleOf = {
-            'balance': balanceCardTitle,
-            'income-expenses': incomeExpensesCardTitle,
-            'profit': profitCardTitle,
-            'expenses': expensesCardTitle,
-            'receivables': receivablesCardTitle,
-            'payments': paymentsCardTitle,
-          };
-          const chartTextKey = {
-            'balance': 'balance',
-            'income-expenses': 'cashflow',
-            'profit': 'cashflow',
-            'expenses': 'expenses',
-            'receivables': 'receivables',
-            'payments': 'payments',
-          };
-          // за вход: открытие вкладки — по запросу на каждую из пяти метрик, переключение периода — по два (остаток и поток)
-          const chartSwitchesPerLogin = 2;
-          const chartRequestsFirstVisit = 5 + 2 * chartSwitchesPerLogin;
-          var chartsVisited = false;
-
-          // Чтение карточек «Графиков» только через ChartReader: он сначала показывает ту карточку, из которой читает (список ленивый).
-          final chartView = ChartReader(tester, e.settle);
-
-          double currentScale() =>
-              MediaQuery.textScalerOf(
-                tester.element(find.byType(Scaffold).first),
-              ).scale(10) /
-              10;
-
-          /// Проход по «Графикам» сверху вниз: загрузка, «Данные на …», рисование (при крупном шрифте список значений), числа
-          /// против независимого расчёта, раскладка на каждой остановке, снимки, возврат наверх.
-          Future<void> walkCharts(String label) async {
-            await pumpUntil(find.byKey(const Key('charts-title')));
-            await waitChartsLoaded(e, tester);
-            await jumpTo(0);
-            final listMode = currentScale() > 2.5;
-            expect(
-              chartHas.values.every((v) => v),
-              isTrue,
-              reason: 'эталон: у метрики графиков нет данных, проверять нечего',
-            );
-            expect(
-              chartBalanceRef.length,
-              6,
-              reason: 'эталон остатка: 6 месяцев',
-            );
-            expect(chartFlowRef.length, 6, reason: 'эталон потока: 6 месяцев');
-            final balanceNow = chartBalanceRef.last['value_kopecks'] as int;
-            final profitNow = chartFlowRef.last['profit_kopecks'] as int;
-
-            // верх: заголовок, подпись «Данные на …», переключатель периода; шесть карточек в порядке макета
-            expect(find.byKey(const Key('charts-title')), findsOneWidget);
-            expect(
-              tester.widget<Text>(find.byKey(const Key('charts-as-of'))).data,
-              chartsAsOfText(chartAsOf),
-              reason: 'подпись «Данные на …» против эталона',
-            );
-            for (final months in [3, 6, 12]) {
-              expect(
-                find.byKey(Key('period-$months')),
-                findsOneWidget,
-                reason: 'кнопка периода $months мес',
-              );
-              expect(
-                tester.getSize(find.byKey(Key('period-$months'))).height >= 44,
-                isTrue,
-                reason: 'цель касания «$months мес» меньше 44',
-              );
-            }
-            expect(
-              find.byKey(const Key('period-6')).evaluate().single.widget,
-              isA<FilledButton>(),
-              reason: 'по умолчанию выбран период 6 мес',
-            );
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await shot('04d_charts_top_$label');
-
-            // карточки сверху вниз
-            final ys = <double>[];
-            for (final id in chartIds) {
-              ys.add(await chartView.topOffset(id));
-              await chartView.expectIn(
-                id,
-                find.text(chartTitleOf[id]!),
-                findsOneWidget,
-                reason: 'заголовок карточки «$id»',
-              );
-              await chartView.expectIn(
-                id,
-                find.text(retryLabel),
-                findsNothing,
-                reason: 'у карточки «$id» нет ошибки',
-              );
-              await chartView.expectIn(
-                id,
-                find.text(loadingLabel),
-                findsNothing,
-                reason: 'карточка «$id» дозагрузилась',
-              );
-              await chartView.expectIn(
-                id,
-                find.text(chartTexts[chartTextKey[id]]!),
-                findsOneWidget,
-                reason: 'строка сервера под графиком «$id» как есть',
-              );
-              final shown = switch (id) {
-                'balance' || 'profit' => (
-                  line: !listMode,
-                  bars: false,
-                  strip: false,
-                  rows: listMode,
-                ),
-                'income-expenses' || 'payments' => (
-                  line: false,
-                  bars: !listMode,
-                  strip: false,
-                  rows: listMode,
-                ),
-                _ => (line: false, bars: false, strip: true, rows: false),
-              };
-              Matcher one(bool present) =>
-                  present ? findsOneWidget : findsNothing;
-              await chartView.expectIn(
-                id,
-                find.byType(LineChartView),
-                one(shown.line),
-                reason: 'линия «$id»',
-              );
-              await chartView.expectIn(
-                id,
-                find.byType(BarChartView),
-                one(shown.bars),
-                reason: 'столбцы «$id»',
-              );
-              await chartView.expectIn(
-                id,
-                find.byType(SegmentedBar),
-                one(shown.strip),
-                reason: 'полоса «$id»',
-              );
-              await chartView.expectIn(
-                id,
-                find.byType(ValueRows),
-                one(shown.rows),
-                reason: 'список значений «$id»',
-              );
-              expect(tester.takeException(), isNull);
-              expectNothingClipped(tester, width);
-            }
-            for (var i = 1; i < ys.length; i++) {
-              expect(
-                ys[i] > ys[i - 1],
-                isTrue,
-                reason: 'порядок карточек не как в макете',
-              );
-            }
-
-            // числа против независимого расчёта: крупные числа остатка и прибыли последнего месяца
-            await chartView.expectIn(
-              'balance',
-              find.text(formatKopecks(balanceNow)),
-              listMode ? findsWidgets : findsOneWidget,
-              reason: 'остаток на as_of против эталона',
-            );
-            await chartView.expectIn(
-              'profit',
-              find.text(formatKopecks(profitNow)),
-              findsOneWidget,
-              reason: 'прибыль последнего месяца против эталона',
-            );
-            if (!listMode) {
-              // ряд, переданный рисованию, равен эталону по каждому месяцу
-              expect(
-                (await chartView.widget<LineChartView>('balance')).values,
-                [for (final r in chartBalanceRef) r['value_kopecks']],
-                reason: 'ряд остатка по месяцам против эталона',
-              );
-              expect((await chartView.widget<LineChartView>('profit')).values, [
-                for (final r in chartFlowRef) r['profit_kopecks'],
-              ], reason: 'ряд прибыли по месяцам против эталона');
-              final groups = (await chartView.widget<BarChartView>(
-                'income-expenses',
-              )).groups;
-              expect(groups.length, 6);
-              for (var i = 0; i < 6; i++) {
-                expect(groups[i].values, [
-                  chartFlowRef[i]['income_kopecks'],
-                  chartFlowRef[i]['expense_kopecks'],
-                ], reason: 'доходы и расходы месяца ${i + 1} против эталона');
-                expect(
-                  groups[i].partial,
-                  chartFlowRef[i]['partial'],
-                  reason: 'признак неполного месяца ${i + 1}',
-                );
-              }
-            } else {
-              // список значений: каждая строка месяца с числами из независимого расчёта
-              String monthLabel(Map<String, dynamic> r) =>
-                  monthYearText(r['key'] as String) +
-                  ((r['partial'] as bool) ? partialSuffix : '');
-              for (final r in chartBalanceRef) {
-                await chartView.expectRow('balance', monthLabel(r), [
-                  formatKopecks(r['value_kopecks'] as int),
-                ], reason: 'остаток месяца ${r['key']} против эталона');
-              }
-              for (final id in ['income-expenses', 'profit']) {
-                for (final r in chartFlowRef) {
-                  await chartView.expectRow(id, monthLabel(r), [
-                    '$incomeLegend: ${formatKopecks(r['income_kopecks'] as int)}',
-                    '$expenseLegend: ${formatKopecks(r['expense_kopecks'] as int)}',
-                    '$profitCardTitle: ${formatKopecks(r['profit_kopecks'] as int)}',
-                  ], reason: 'строка месяца ${r['key']} в «$id» против эталона');
-                }
-              }
-            }
-
-            // низ: последняя карточка целиком над панелью вкладок
-            final paymentsBottom = await chartView.lastBottomAtEnd();
-            final barTop = tester.getRect(find.byType(AppNavBar)).top;
-            expect(
-              paymentsBottom <= barTop + 0.5,
-              isTrue,
-              reason: 'низ карточки платежей под панелью вкладок',
-            );
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await shot('04d_charts_bottom_$label');
-            // возврат прокрутки наверх: «Данные на …» снова на экране
-            await jumpTo(0);
-            expect(position().pixels, 0);
-            expect(find.byKey(const Key('charts-as-of')), findsOneWidget);
-          }
-
-          /// Переключатель периода: список «3 / 6 / 12 мес». Данные меняются без ошибок, подпись «Данные на …» и последний месяц те же.
-          Future<void> switchChartsPeriod(int months) async {
-            await jumpTo(0);
-            await tester.tap(find.byKey(Key('period-$months')));
-            await e.settle();
-            await waitChartsLoaded(e, tester);
-            expect(
-              find.byKey(Key('period-$months')).evaluate().single.widget,
-              isA<FilledButton>(),
-              reason: 'выбран период $months мес',
-            );
-            expect(find.text(retryLabel), findsNothing);
-            expect(
-              tester.widget<Text>(find.byKey(const Key('charts-as-of'))).data,
-              chartsAsOfText(chartAsOf),
-            );
-            for (final id in ['balance', 'income-expenses', 'profit']) {
-              expect(
-                await chartView.points(id),
-                months,
-                reason: 'точек в карточке «$id» при периоде $months мес',
-              );
-            }
-            await chartView.expectIn(
-              'balance',
-              find.text(
-                formatKopecks(chartBalanceRef.last['value_kopecks'] as int),
-              ),
-              findsWidgets,
-              reason: 'остаток на as_of не зависит от периода',
-            );
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await jumpTo(0);
-          }
-
-          Future<void> walkTabs(String label) async {
-            await jumpTo(0);
-            // панель: четыре вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
-            for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
-              expect(nav(l), findsOneWidget, reason: 'вкладка «$l»');
-              expect(
-                tester.getSize(nav(l)).height >= 44,
-                isTrue,
-                reason: 'цель касания вкладки «$l» меньше 44',
-              );
-            }
-            expect(
-              navStyle('Обзор').color,
-              AppColors.accent,
-              reason: 'выбрана «Обзор»',
-            );
-            expect(navStyle('Сроки').color, isNot(AppColors.accent));
-            expect(navStyle('Графики').color, isNot(AppColors.accent));
-
-            // ---- «Сроки»
-            await openTab('Сроки');
-            await pumpUntil(find.text(deadlinesSubtitle));
-            expect(
-              navStyle('Сроки').color,
-              AppColors.accent,
-              reason: 'выбрана «Сроки»',
-            );
-            final items = (deadlines['items'] as List)
-                .cast<Map<String, dynamic>>();
-            final asOf = deadlines['as_of'] as String;
-            expect(
-              items.isNotEmpty,
-              isTrue,
-              reason: 'эталон: сроков нет, проверять нечего',
-            );
-            if (items.isNotEmpty) {
-              await pumpUntil(find.text(items.first['title'] as String));
-            }
-            for (final item in items) {
-              final title = item['title'] as String;
-              await tester.scrollUntilVisible(
-                find.text(title),
-                200,
-                scrollable: find.byType(Scrollable).first,
-              );
-              await e.settle();
-              final card = find
-                  .ancestor(
-                    of: find.text(title),
-                    matching: find.byType(MergeSemantics),
-                  )
-                  .first;
-              final amount = item['amount_kopecks'];
-              Finder inCard(String text) =>
-                  find.descendant(of: card, matching: find.text(text));
-              expect(
-                inCard(refDate(item['due_date'] as String, asOf)),
-                findsOneWidget,
-                reason: 'дата срока',
-              );
-              expect(
-                inCard(refDays(item['days_until_due'] as int)),
-                findsOneWidget,
-                reason: 'дни до срока',
-              );
-              expect(
-                inCard(
-                  amount == null
-                      ? unknownAmountText
-                      : formatKopecks(amount as int),
-                ),
-                findsOneWidget,
-                reason: 'сумма срока против эталона',
-              );
-              expect(
-                inCard(nearestLabel),
-                (item['is_nearest'] as bool) ? findsOneWidget : findsNothing,
-                reason: 'слово «Ближайший» только у ближайшего срока',
-              );
-            }
-            expect(
-              find.text(retryLabel),
-              findsNothing,
-              reason: 'у «Сроков» нет ошибки',
-            );
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await jumpTo(0);
-            await shot('04a_deadlines_$label');
-
-            // ---- «Графики»: первое открытие на вход грузит пять запросов (и по два на каждое переключение периода), возврат на
-            // вкладку и переходы между вкладками запросов не добавляют (число считает хост по журналу сервера)
-            final chartRequestsBefore = await e.requestCount('charts');
-            await openTab('Графики');
-            expect(
-              navStyle('Графики').color,
-              AppColors.accent,
-              reason: 'выбрана «Графики»',
-            );
-            await walkCharts(label);
-            if (!chartsVisited) {
-              await switchChartsPeriod(12);
-              await switchChartsPeriod(6);
-            }
-            final chartRequestsAfter = await e.requestCount('charts');
-            expect(
-              chartRequestsAfter - chartRequestsBefore,
-              chartsVisited ? 0 : chartRequestsFirstVisit,
-              reason: chartsVisited
-                  ? 'возврат на «Графики» не должен грузить заново'
-                  : 'первое открытие «Графиков»: по запросу на метрику и по два на переключение периода',
-            );
-            chartsVisited = true;
-
-            // ---- «Ещё»
-            await openTab('Ещё');
-            expect(
-              navStyle('Ещё').color,
-              AppColors.accent,
-              reason: 'выбрана «Ещё»',
-            );
-            expect(find.text(moreTitle), findsWidgets);
-            expect(
-              find.text(me['name'] as String),
-              findsOneWidget,
-              reason: 'организация из /me',
-            );
-            final industry = (me['industry'] ?? '') as String;
-            if (industry.isNotEmpty) {
-              expect(
-                find.text(industry),
-                findsOneWidget,
-                reason: 'сфера из /me',
-              );
-            }
-            expectNothingClipped(tester, width);
-            await shot('04b_more_$label');
-            // «Ещё» длинная (подписка, СБП, поддержка), список ленивый: на крупном шрифте «Выйти» не построена, пока до неё не
-            // докрутили. Докрутка до строки; она целиком над панелью, область нажатия не меньше 44 pt, ничего не обрезано.
-            await e.revealLogout();
-            expect(find.text(logoutLabel), findsOneWidget);
-            expect(find.byKey(const Key('logout')), findsOneWidget);
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await shot('04c_more_bottom_$label');
-            await e.scrollMoreTop();
-
-            // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
-            await openTab('Обзор');
-            expect(
-              find.byKey(const Key('insight-card')),
-              findsOneWidget,
-              reason: 'данные «Обзора» после возврата',
-            );
-            expect(find.text(main), findsOneWidget);
-            expect(
-              await e.requestCount('charts'),
-              chartRequestsAfter,
-              reason: 'после ухода с «Графиков» новых запросов графиков нет',
-            );
-          }
-
-          for (final (scale, label) in labels) {
-            await setScale(scale);
-            await walkTabs(label);
-          }
-          await setScale(_scaleMode == 'max' ? null : 1.0);
-
-          // ---- 5. выход: экран кода
-          e.stage('5 выход');
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
           await jumpTo(0);
-          await e.logoutIfLoggedIn();
+          await shot('04a_deadlines_$label');
+
+          // ---- «Графики»: первое открытие на вход грузит пять запросов (и по два на каждое переключение периода), возврат на
+          // вкладку и переходы между вкладками запросов не добавляют (число считает хост по журналу сервера)
+          final chartCountsBefore = await chartRequestCounts(e.requestCount);
+          await openTab('Графики');
+          expect(
+            navStyle('Графики').color,
+            AppColors.accent,
+            reason: 'выбрана «Графики»',
+          );
+          await walkCharts(label);
+          if (!chartsVisited) {
+            await switchChartsPeriod(12);
+            await switchChartsPeriod(6);
+          }
+          // ---- запросы графиков считаются по метрикам и по этапам (при расхождении названия метрик и числа, без значений)
+          Future<Map<String, int>> chartCounts() =>
+              chartRequestCounts(e.requestCount);
+          void expectChartCounts(
+            Map<String, int> before,
+            Map<String, int> after,
+            Map<String, int> expected,
+            String stage,
+          ) {
+            final problem = chartCountsMismatch(before, after, expected);
+            expect(problem, isNull, reason: stage);
+          }
+
+          // 1) вкладка: первое открытие на вход — по запросу на метрику и по два (остаток и поток) на каждое переключение периода;
+          //    возврат на вкладку — 0
+          final tabCounts = await chartCounts();
+          expectChartCounts(
+            chartCountsBefore,
+            tabCounts,
+            chartsVisited
+                ? const {}
+                : {
+                    'balance': 1 + chartSwitchesPerLogin,
+                    'cashflow': 1 + chartSwitchesPerLogin,
+                    'expenses': 1,
+                    'receivables': 1,
+                    'payments': 1,
+                  },
+            chartsVisited ? 'возврат на «Графики» не должен грузить заново' : 'первое открытие «Графиков»: по запросу на метрику и по два на переключение периода',
+          );
+          chartsVisited = true;
+
+          // ---- детали «Графиков»: запросов нет, кроме одного «прошлого месяца» расходов на вход (при первом обходе)
+          await walkChartDetails(label);
+          // 2) обход деталей: «прошлый месяц» расходов (period=last_month) грузится один раз на вход, остальное из загруженных Cubit.
+          //    Этот запрос приходит ПОСЛЕ снимка вкладки, поэтому дальнейшие проверки сравнивают со снимком после обхода.
+          final detailCounts = await chartCounts();
+          expectChartCounts(
+            tabCounts,
+            detailCounts,
+            detailsToured
+                ? const {}
+                : {'expenses': chartDetailRequestsFirstTour},
+            detailsToured ? 'повторный обход деталей не должен грузить заново' : 'первый обход деталей: только «прошлый месяц» расходов, остальное из уже загруженных Cubit',
+          );
+          detailsToured = true;
+
+          // ---- «Ещё»
+          await openTab('Ещё');
+          expect(
+            navStyle('Ещё').color,
+            AppColors.accent,
+            reason: 'выбрана «Ещё»',
+          );
+          expect(find.text(moreTitle), findsWidgets);
+          expect(
+            find.text(me['name'] as String),
+            findsOneWidget,
+            reason: 'организация из /me',
+          );
+          final industry = (me['industry'] ?? '') as String;
+          if (industry.isNotEmpty) {
+            expect(find.text(industry), findsOneWidget, reason: 'сфера из /me');
+          }
+          expectNothingClipped(tester, width);
+          await shot('04b_more_$label');
+          // «Ещё» длинная (подписка, СБП, поддержка), список ленивый: на крупном шрифте «Выйти» не построена, пока до неё не
+          // докрутили. Докрутка до строки; она целиком над панелью, область нажатия не меньше 44 pt, ничего не обрезано.
+          await e.revealLogout();
+          expect(find.text(logoutLabel), findsOneWidget);
+          expect(find.byKey(const Key('logout')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          await shot('04c_more_bottom_$label');
+          await e.scrollMoreTop();
+
+          // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
+          await openTab('Обзор');
           expect(
             find.byKey(const Key('insight-card')),
-            findsNothing,
-            reason: 'после выхода данных «Обзора» нет',
+            findsOneWidget,
+            reason: 'данные «Обзора» после возврата',
           );
-          // «Выйти» без пояснения: ни «сервер не ответил», ни «данные входа не стёрты»
-          for (final notice in [
-            AuthNotice.signedOutServerUnconfirmed,
-            AuthNotice.signedOutTokenNotWiped,
-          ]) {
-            expect(
-              find.text(noticeText(notice)),
-              findsNothing,
-              reason: 'после выхода есть пояснение',
-            );
-          }
-          await shot('05_code_after_logout_${labels.first.$2}');
+          expect(find.text(main), findsOneWidget);
+          // 3) после ухода с «Графиков» новых запросов нет: сравнение со снимком ПОСЛЕ обхода деталей (в нём уже есть «прошлый месяц»)
+          expectChartCounts(
+            detailCounts,
+            await chartCounts(),
+            const {},
+            'после ухода с «Графиков» новых запросов графиков нет',
+          );
+        }
 
-          // ---- 6. тот же код повторно: «Код не подошёл…», поле очищено (код уже потрачен)
-          e.stage('6 повторный код');
-          if (_scaleMode != 'max') {
-            await e.typeCode(code);
-            await e.tapLogin();
-            await pumpUntil(find.text(invalidCodeText));
-            expect(
-              tester
-                  .widget<TextField>(find.byType(TextField))
-                  .controller!
-                  .text
-                  .isEmpty,
-              isTrue,
-              reason: 'после отказа поле очищено',
-            );
-            await shot('06_code_invalid_a1.0');
-          }
-        },
-      );
-    },
-    timeout: const Timeout(Duration(minutes: 10)),
-  );
+        for (final (scale, label) in labels) {
+          await setScale(scale);
+          await walkTabs(label);
+        }
+        await setScale(_scaleMode == 'max' ? null : 1.0);
+
+        // ---- 5. выход: экран кода
+        e.stage('5 выход');
+        await jumpTo(0);
+        await e.logoutIfLoggedIn();
+        expect(
+          find.byKey(const Key('insight-card')),
+          findsNothing,
+          reason: 'после выхода данных «Обзора» нет',
+        );
+        // «Выйти» без пояснения: ни «сервер не ответил», ни «данные входа не стёрты»
+        for (final notice in [
+          AuthNotice.signedOutServerUnconfirmed,
+          AuthNotice.signedOutTokenNotWiped,
+        ]) {
+          expect(
+            find.text(noticeText(notice)),
+            findsNothing,
+            reason: 'после выхода есть пояснение',
+          );
+        }
+        await shot('05_code_after_logout_${labels.first.$2}');
+
+        // ---- 6. тот же код повторно: «Код не подошёл…», поле очищено (код уже потрачен)
+        e.stage('6 повторный код');
+        if (_scaleMode != 'max') {
+          await e.typeCode(code);
+          await e.tapLogin();
+          await pumpUntil(find.text(invalidCodeText));
+          expect(
+            tester
+                .widget<TextField>(find.byType(TextField))
+                .controller!
+                .text
+                .isEmpty,
+            isTrue,
+            reason: 'после отказа поле очищено',
+          );
+          await shot('06_code_invalid_a1.0');
+        }
+      },
+    );
+  }, timeout: const Timeout(Duration(minutes: 10)));
 }

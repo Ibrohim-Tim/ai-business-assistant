@@ -1,3 +1,4 @@
+import 'dart:ui' show SemanticsAction;
 import 'dart:async';
 
 import 'package:app/app/theme.dart';
@@ -310,22 +311,84 @@ void main() {
     );
 
     testWidgets(
-      'карточки пока без перехода в детали: ни стрелок, ни нажимаемых карточек',
+      'переход в деталь есть у остатка, расходов, долгов и платежей (макет 1: шеврон у заголовка) и нет у доходов с расходами и прибыли',
       (tester) async {
         await pumpCharts(tester, ChartsFixture());
-        expect(find.byIcon(Icons.chevron_right), findsNothing);
-        expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
-        expect(
-          find.descendant(of: card('balance'), matching: find.byType(InkWell)),
-          findsNothing,
+        for (final id in ['balance', 'expenses', 'receivables', 'payments']) {
+          await tester.scrollUntilVisible(
+            find.byKey(Key('detail-open-$id')),
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          final open = find.byKey(Key('detail-open-$id'));
+          expect(
+            find.descendant(
+              of: card(id),
+              matching: find.byIcon(Icons.chevron_right_rounded),
+            ),
+            findsOneWidget,
+            reason: 'шеврон в карточке «$id»',
+          );
+          expect(
+            tester.getSize(open).height >= 48,
+            isTrue,
+            reason: 'область нажатия «$id»',
+          );
+        }
+        for (final id in ['income-expenses', 'profit']) {
+          expect(find.byKey(Key('detail-open-$id')), findsNothing);
+          expect(
+            find.descendant(
+              of: card(id),
+              matching: find.byIcon(Icons.chevron_right_rounded),
+            ),
+            findsNothing,
+            reason: 'у «$id» перехода нет',
+          );
+          expect(
+            find.descendant(of: card(id), matching: find.byType(InkWell)),
+            findsNothing,
+          );
+        }
+      },
+    );
+
+    testWidgets('у остатка над графиком подписана единица оси, как у прибыли', (
+      tester,
+    ) async {
+      await pumpCharts(tester, ChartsFixture());
+      for (final (id, unit) in [
+        ('balance', 'млн\u00A0₽'),
+        ('profit', 'тыс.\u00A0₽'),
+      ]) {
+        await tester.scrollUntilVisible(
+          card(id),
+          200,
+          scrollable: find.byType(Scrollable).first,
         );
         expect(
-          find.descendant(
-            of: card('balance'),
-            matching: find.byType(GestureDetector),
-          ),
-          findsNothing,
+          find.descendant(of: card(id), matching: find.text(unit)),
+          findsOneWidget,
+          reason: id,
         );
+      }
+    });
+
+    testWidgets(
+      'строка перехода: заголовок, кнопка, подсказка «Открыть подробности», нажатие',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpCharts(tester, ChartsFixture());
+        final node = tester.getSemantics(
+          find.byKey(const Key('detail-open-balance')),
+        );
+        final data = node.getSemanticsData();
+        expect(data.label, 'Деньги на счёте');
+        expect(data.hint, 'Открыть подробности');
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.flagsCollection.isHeader, isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        handle.dispose();
       },
     );
 

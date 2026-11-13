@@ -70,22 +70,28 @@ class AppShell extends StatelessWidget {
     super.key,
     required this.navigationShell,
     this.destinations = appDestinations,
+    this.showNavBar = true,
   });
 
   final StatefulNavigationShell navigationShell;
   final List<NavDestination> destinations;
 
+  /// Скрыта на деталях графиков (макеты 2–5: у деталей панели вкладок нет, возврат кнопкой «назад»).
+  final bool showNavBar;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: navigationShell,
-    bottomNavigationBar: AppNavBar(
-      destinations: destinations,
-      currentIndex: navigationShell.currentIndex,
-      onSelect: (index) => navigationShell.goBranch(
-        index,
-        initialLocation: index == navigationShell.currentIndex,
-      ),
-    ),
+    bottomNavigationBar: showNavBar
+        ? AppNavBar(
+            destinations: destinations,
+            currentIndex: navigationShell.currentIndex,
+            onSelect: (index) => navigationShell.goBranch(
+              index,
+              initialLocation: index == navigationShell.currentIndex,
+            ),
+          )
+        : null,
   );
 }
 

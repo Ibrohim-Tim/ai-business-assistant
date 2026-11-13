@@ -20,6 +20,12 @@ String _code(String text) => text
     .join('\n');
 
 final _rules = <String, RegExp>{
+  'верх вкладки по ключу charts-…/period-… в обход ChartReader': RegExp(
+    r"""Key\(\s*['"](charts-|period-)""",
+  ),
+  'деталь по ключу detail-…/month-… в обход DetailReader': RegExp(
+    r"""Key\(\s*['"](detail|month)-""",
+  ),
   'карточка по ключу chart-… в обход ChartReader': RegExp(
     r"""Key\(\s*['"]chart-""",
   ),
@@ -62,15 +68,11 @@ void main() {
     }
   });
 
-  test('слои 1 и 5 действительно пользуются ChartReader', () {
+  test('слои 1 и 5 действительно пользуются ChartReader и DetailReader', () {
     for (final name in ['app_flow_test.dart', 'a11y_test.dart']) {
-      expect(
-        File('integration_test/$name')
-            .readAsStringSync()
-            .contains('ChartReader('),
-        isTrue,
-        reason: name,
-      );
+      final text = File('integration_test/$name').readAsStringSync();
+      expect(text.contains('ChartReader('), isTrue, reason: name);
+      expect(text.contains('DetailReader('), isTrue, reason: name);
     }
   });
 
@@ -83,6 +85,12 @@ void main() {
       'tester.widget<LineChartView>(find.byType(LineChartView))': 'виджет',
       'tester\n  .widget<SegmentedBar>(x)': 'виджет',
       'tester.getRect(find.byType(BarChartView))': 'виджет',
+      "find.byKey(const Key('detail-row-1'))": 'строка детали',
+      "tester.tap(find.byKey(Key('month-last')))": 'месяц',
+      "find.byKey(Key('detail-open-\$id'))": 'открытие детали',
+      "find.byKey(const Key('charts-title'))": 'заголовок',
+      "tester.widget<Text>(find.byKey(const Key('charts-as-of')))": 'данные на',
+      "tester.tap(find.byKey(Key('period-\$months')))": 'период',
       'checkChartCard(tester, card)': 'проверка',
       'revealChartCard(tester, card, name: "x", settle: s)': 'показ',
     };
@@ -95,7 +103,7 @@ void main() {
     test('комментарии не считаются, чистый код проходит', () {
       expect(violations("// find.byKey(Key('chart-balance'))"), isEmpty);
       expect(violations("await chartView.show('balance');"), isEmpty);
-      expect(violations("find.byKey(const Key('charts-title'))"), isEmpty);
+      expect(violations("find.byKey(const Key('nav-Графики'))"), isEmpty);
     });
 
     test(

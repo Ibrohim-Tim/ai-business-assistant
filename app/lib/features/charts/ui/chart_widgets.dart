@@ -5,6 +5,7 @@ import '../../../core/format/compact_money.dart';
 import 'chart_colors.dart';
 import 'chart_layout.dart';
 import 'chart_painters.dart';
+import 'charts_messages.dart';
 
 /// Идентификатор узла семантики карточки графика. По нему слой 5 на симуляторе пропускает пиксельную проверку контраста
 /// этого узла (в его прямоугольнике лежит картинка графика, а не подпись) и считает контраст по цветам (`support/chart_checks.dart`).
@@ -12,17 +13,29 @@ const String chartSemanticsId = 'app-chart-card';
 
 /// Подпись карточки для чтения вслух: одна строка `speech_text` с сервера; всё, что внутри (холст, подписи, легенда, список),
 /// из дерева семантики исключено и не читается второй раз. Заголовок карточки и кнопка «Повторить» лежат снаружи.
+///
+/// [note] — пометка, которая видна на графике, но не входит в `speech_text` сервера («Шкала не с нуля»): она дописывается в конец
+/// подписи, чтобы читалась и с экрана (сама пометка внутри исключена, как и всё остальное).
 class ChartSemantics extends StatelessWidget {
-  const ChartSemantics({super.key, required this.speech, required this.child});
+  const ChartSemantics({
+    super.key,
+    required this.speech,
+    required this.child,
+    this.note,
+  });
 
   final String speech;
   final Widget child;
+  final String? note;
+
+  /// Подпись узла: строка сервера и, если есть, пометка с точкой.
+  String get spoken => note == null ? speech : '$speech $note.';
 
   @override
   Widget build(BuildContext context) => Semantics(
     identifier: chartSemanticsId,
     container: true,
-    label: speech,
+    label: spoken,
     excludeSemantics: true,
     child: child,
   );
@@ -73,6 +86,8 @@ class LineChartView extends StatelessWidget {
     required this.partialLast,
     required this.unit,
     this.showEndValues = false,
+    this.showAxis = true,
+    this.zeroBased = false,
   });
 
   final List<int?> values;
@@ -80,6 +95,10 @@ class LineChartView extends StatelessWidget {
   final bool partialLast;
   final AxisUnit unit;
   final bool showEndValues;
+  final bool showAxis;
+
+  /// Ось всегда содержит ноль (прибыль).
+  final bool zeroBased;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +118,8 @@ class LineChartView extends StatelessWidget {
                 labelStyle: _axisStyle(context),
                 unit: unit,
                 showEndValues: showEndValues,
+                showAxis: showAxis,
+                zeroBased: zeroBased,
               ),
             ),
           ),
@@ -300,16 +321,89 @@ class LegendRow extends StatelessWidget {
   }
 }
 
+/// Подпись над графиком: единица оси («млн ₽») и рядом пометка «Шкала не с нуля», только когда ось усечена (на крупном шрифте
+/// переносится на следующую строку, слова не рвутся).
+class AxisCaption extends StatelessWidget {
+  const AxisCaption({
+    super.key,
+    required this.unitLabel,
+    required this.truncated,
+  });
+
+  final String unitLabel;
+  final bool truncated;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).subtitle;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 2,
+      children: [
+        Text(unitLabel, style: style),
+        if (truncated)
+          Text(axisNotZeroNote, key: const Key('axis-note'), style: style),
+      ],
+    );
+  }
+}
+
 /// Рамка карточки раздела: заголовок (как заголовок для чтения с экрана), содержимое.
+///
+/// [onOpen]: карточка ведёт в деталь (макет: шеврон справа от заголовка). Вся строка заголовка — кнопка с областью нажатия не
+/// меньше 48; для чтения с экрана это заголовок и кнопка с подсказкой «Открыть подробности». Подпись карточки для чтения
+/// вслух ([ChartSemantics]) лежит отдельно: переход её не склеивает.
 class ChartCardFrame extends StatelessWidget {
   const ChartCardFrame({
     super.key,
     required this.title,
     required this.children,
+    this.onOpen,
+    this.openKey,
   });
 
   final String title;
   final List<Widget> children;
+  final VoidCallback? onOpen;
+  final Key? openKey;
+
+  Widget _titleRow(BuildContext context, ThemeData theme) {
+    final text = Text(
+      title,
+      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+    );
+    if (onOpen == null) {
+      return Semantics(container: true, header: true, child: text);
+    }
+    return Semantics(
+      container: true,
+      header: true,
+      button: true,
+      hint: openDetailHint,
+      onTap: onOpen,
+      excludeSemantics: true,
+      label: title,
+      child: InkWell(
+        key: openKey,
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Expanded(child: text),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 24,
+                color: AppColors.accent,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -321,16 +415,7 @@ class ChartCardFrame extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Semantics(
-            container: true,
-            header: true,
-            child: Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+          _titleRow(context, theme),
           const SizedBox(height: 8),
           ...children,
         ],

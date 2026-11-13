@@ -70,3 +70,63 @@ const String weekUnknownAmount = 'Есть срок без известной с
 
 const String noDataValue = 'Нет данных';
 const String otherCategoriesName = 'Остальные статьи';
+
+/// Пометка у единицы оси, когда шкала линии начинается не с нуля (усечённая ось: спад или рост выглядят круче, чем они есть).
+const String axisNotZeroNote = 'Шкала не с нуля';
+
+// ---- детали (макеты 2–5)
+
+const String backToChartsLabel = 'Назад к графикам';
+const String openDetailHint = 'Открыть подробности';
+
+const String balanceChartTitle = 'Остаток на конец месяца';
+const String valuesByMonthTitle = 'Значения по месяцам';
+
+const String expensesTotalLabel = 'Всего';
+const String expensesCategoriesTitle = 'Статьи расходов';
+const String expensesPreviousLabel = 'Прошлый период';
+const String expensesWasLabel = 'Было';
+const String expensesChangeLabel = 'Изменение';
+const String expensesShareLabel = 'Доля';
+const String expensesComparisonTitle = 'Сравнение';
+
+String expensesOtherCount(int count) => 'Статей: $count';
+
+const String receivablesTotalLabel = 'Всего должны';
+const String receivablesByAgeTitle = 'По возрасту долга';
+const String receivablesOverdueLabel = 'Просрочено всего';
+
+const String paymentsKnownLabel = 'Известные платежи';
+const String paymentsByWeekTitle = 'По неделям';
+const String paymentsSeparateTitle = 'Не входит в столбцы';
+const String paymentsOverdueLabel = 'Просрочено';
+const String paymentsUndatedLabel = 'Без срока';
+const String paymentsUnknownCountLabel = 'Срок без суммы';
+
+String paymentsWindowText(CalendarDate from, CalendarDate to) =>
+    'С ${formatLongDate(from)} по ${formatLongDate(to)}';
+
+/// Подпись количества записей в скобках после суммы: «3 шт.».
+String countText(int count) => '$count шт.';
+
+/// Ключ предыдущего месяца: «2026-09» → «2026-08», «2026-01» → «2025-12».
+String previousMonthKey(String key) {
+  final year = int.parse(key.substring(0, 4));
+  final month = int.parse(key.substring(5, 7));
+  final y = month == 1 ? year - 1 : year;
+  final m = month == 1 ? 12 : month - 1;
+  return '$y-${m.toString().padLeft(2, '0')}';
+}
+
+/// Подпись переключателя месяца: «Август 2026» и для незаконченного месяца «Сентябрь 2026, 1–29».
+String expensesMonthChoiceLabel(
+  String key, {
+  CalendarDate? from,
+  CalendarDate? to,
+  bool partial = false,
+}) {
+  final name = monthYearText(key);
+  final capital = name.substring(0, 1).toUpperCase() + name.substring(1);
+  if (!partial || from == null || to == null) return capital;
+  return '$capital, ${from.day}–${to.day}';
+}

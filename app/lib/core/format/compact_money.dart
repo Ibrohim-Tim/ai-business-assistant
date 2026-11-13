@@ -49,6 +49,15 @@ String formatAxisValue(int kopecks, AxisUnit unit, {int decimals = 0}) {
   return out.toString();
 }
 
+/// Ось усечена: нуля на ней нет (все деления выше нуля или все ниже). Ноль на границе (самое нижнее деление 0 или самое верхнее 0)
+/// не усечение: ось начинается с нуля. Пустой список делений — оси нет, усечения тоже.
+bool axisIsTruncated(List<int> ticks) =>
+    ticks.isNotEmpty && (ticks.first > 0 || ticks.last < 0);
+
+/// Подпись деления оси Y в единице оси: у миллионов один знак после запятой («1,5», «2,4»), у тысяч и рублей целые.
+String axisTickText(int kopecks, AxisUnit unit) =>
+    formatAxisValue(kopecks, unit, decimals: unit == AxisUnit.millions ? 1 : 0);
+
 /// Подпись «значение единица» для подписей у точек: «449 тыс. ₽», «1,5 млн ₽», «950 ₽».
 String formatCompactKopecks(int kopecks) {
   final unit = axisUnitFor([kopecks]);

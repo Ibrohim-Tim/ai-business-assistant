@@ -300,6 +300,77 @@ void main() {
     });
   });
 
+  group('expenses_by_category: previous (сравнение с прошлым периодом)', () {
+    test('образец: период, итог, разница и процент', () {
+      final c = ExpensesChart.fromJson(expensesJson());
+      final p = c.previous!;
+      expect(p.period.key, '2026-08');
+      expect(p.period.from, CalendarDate(2026, 8, 1));
+      expect(p.period.to, CalendarDate(2026, 8, 29));
+      expect(p.period.partial, isTrue);
+      expect(p.totalKopecks, 200000000);
+      expect(p.changeKopecks, 24158600);
+      expect(p.changeBps, 1208);
+    });
+
+    test(
+      'previous: null допустим (as_of неизвестен), change_bps: null допустим',
+      () {
+        expect(
+          ExpensesChart.fromJson(with_(expensesJson(), 'previous', null))
+              .previous,
+          isNull,
+        );
+        final prev = {...(expensesJson()['previous']! as Map<String, Object?>)}
+          ..['change_bps'] = null;
+        expect(
+          ExpensesChart.fromJson(with_(expensesJson(), 'previous', prev))
+              .previous!
+              .changeBps,
+          isNull,
+        );
+      },
+    );
+
+    test('нарушения контракта — ApiBadResponse', () {
+      final good = expensesJson()['previous']! as Map<String, Object?>;
+      expect(
+        () => ExpensesChart.fromJson(without(expensesJson(), 'previous')),
+        throwsA(isA<ApiBadResponse>()),
+      );
+      expect(
+        () => ExpensesChart.fromJson(with_(expensesJson(), 'previous', 'x')),
+        throwsA(isA<ApiBadResponse>()),
+      );
+      for (final key in [
+        'period',
+        'total_kopecks',
+        'change_kopecks',
+        'change_bps',
+      ]) {
+        expect(
+          () => ExpensesChart.fromJson(
+            with_(expensesJson(), 'previous', without(good, key)),
+          ),
+          throwsA(isA<ApiBadResponse>()),
+          reason: key,
+        );
+      }
+      expect(
+        () => ExpensesChart.fromJson(
+          with_(expensesJson(), 'previous', with_(good, 'total_kopecks', '5')),
+        ),
+        throwsA(isA<ApiBadResponse>()),
+      );
+      expect(
+        () => ExpensesChart.fromJson(
+          with_(expensesJson(), 'previous', with_(good, 'period', null)),
+        ),
+        throwsA(isA<ApiBadResponse>()),
+      );
+    });
+  });
+
   group('expenses_by_category', () {
     test(
       'образец сервера: статьи, свёртка, изменение в процентах может быть null',

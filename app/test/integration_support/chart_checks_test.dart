@@ -386,6 +386,91 @@ void main() {
     });
   });
 
+  group('счёт запросов графиков по метрикам', () {
+    Map<String, int> counts({
+      int balance = 0,
+      int cashflow = 0,
+      int expenses = 0,
+      int receivables = 0,
+      int payments = 0,
+    }) => {
+      'balance': balance,
+      'cashflow': cashflow,
+      'expenses': expenses,
+      'receivables': receivables,
+      'payments': payments,
+    };
+
+    test('сошлось: null', () {
+      expect(
+        chartCountsMismatch(
+          counts(balance: 5, expenses: 2),
+          counts(
+            balance: 8,
+            cashflow: 3,
+            expenses: 3,
+            receivables: 1,
+            payments: 1,
+          ),
+          {
+            'balance': 3,
+            'cashflow': 3,
+            'expenses': 1,
+            'receivables': 1,
+            'payments': 1,
+          },
+        ),
+        isNull,
+      );
+    });
+
+    test('лишний запрос расходов: сообщение называет метрику и числа, без значений', () {
+      final message = chartCountsMismatch(counts(), counts(expenses: 2), const {
+        'expenses': 1,
+      })!;
+      expect(message, contains('expenses 2/1'));
+      expect(message, contains('не сошлись: expenses'));
+      expect(message, contains('balance 0/0'));
+      expect(message, isNot(contains('kopecks')));
+    });
+
+    test('метрика без записи в ожидании ждёт 0; не хватает запроса — тоже расхождение', () {
+      expect(
+        chartCountsMismatch(counts(), counts(payments: 1), const {})!,
+        contains('не сошлись: payments'),
+      );
+      expect(
+        chartCountsMismatch(counts(), counts(), const {'balance': 1})!,
+        contains('balance 0/1'),
+      );
+    });
+
+    test('несколько метрик сразу перечислены в порядке графиков', () {
+      final message = chartCountsMismatch(
+        counts(),
+        counts(balance: 1, payments: 2),
+        const {},
+      )!;
+      expect(message, contains('не сошлись: balance, payments'));
+    });
+
+    test('счёт запрашивается у хоста по имени charts_<метрика>', () async {
+      final asked = <String>[];
+      final got = await chartRequestCounts((name) async {
+        asked.add(name);
+        return asked.length;
+      });
+      expect(asked, [
+        'charts_balance',
+        'charts_cashflow',
+        'charts_expenses',
+        'charts_receivables',
+        'charts_payments',
+      ]);
+      expect(got['payments'], 5);
+    });
+  });
+
   group('состояние вкладки: что ещё грузится и что с ошибкой', () {
     testWidgets('идёт загрузка — все пять в списке «грузятся»', (tester) async {
       final f = ChartsFixture();

@@ -33,6 +33,62 @@ void main() {
     });
   });
 
+  group('axisIsTruncated: ось усечена, если нуля на ней нет', () {
+    test(
+      'все деления выше нуля — усечена (граница: нижнее деление 1 копейка)',
+      () {
+        expect(axisIsTruncated([1, 100]), isTrue);
+        expect(
+          axisIsTruncated([rub(1500000), rub(2000000), rub(2500000)]),
+          isTrue,
+        );
+      },
+    );
+    test('нижнее деление ровно ноль — ось с нуля', () {
+      expect(axisIsTruncated([0, rub(50000)]), isFalse);
+    });
+    test(
+      'все деления ниже нуля — усечена (граница: верхнее деление −1 копейка)',
+      () {
+        expect(axisIsTruncated([-100, -1]), isTrue);
+        expect(axisIsTruncated([-rub(200000), -rub(100000)]), isTrue);
+      },
+    );
+    test('верхнее деление ровно ноль — ось содержит ноль', () {
+      expect(axisIsTruncated([-rub(200000), 0]), isFalse);
+    });
+    test('ось через ноль — не усечена', () {
+      expect(axisIsTruncated([-rub(100000), 0, rub(100000)]), isFalse);
+      expect(axisIsTruncated([-1, 1]), isFalse);
+    });
+    test('одно деление и пустой список', () {
+      expect(axisIsTruncated([0]), isFalse);
+      expect(axisIsTruncated([5]), isTrue);
+      expect(axisIsTruncated([-5]), isTrue);
+      expect(axisIsTruncated(const []), isFalse);
+    });
+  });
+
+  group('axisTickText: подпись деления оси Y', () {
+    test('миллионы — один знак, даже у круглого числа: 1,5 / 2,0', () {
+      expect(axisTickText(rub(1500000), AxisUnit.millions), '1,5');
+      expect(axisTickText(rub(2000000), AxisUnit.millions), '2,0');
+    });
+    test('тысячи и рубли — целые, отрицательные с настоящим минусом', () {
+      expect(axisTickText(rub(380000), AxisUnit.thousands), '380');
+      expect(axisTickText(rub(950), AxisUnit.rubles), '950');
+      expect(axisTickText(-rub(1500000), AxisUnit.millions), '\u22121,5');
+      expect(axisTickText(-rub(380000), AxisUnit.thousands), '\u2212380');
+    });
+    test('ноль без знака', () {
+      expect(axisTickText(0, AxisUnit.millions), '0,0');
+      expect(axisTickText(0, AxisUnit.thousands), '0');
+    });
+    test('единица и подпись согласованы: деление 1 000 000 ₽ при единице «тыс. ₽» — «1 000»', () {
+      expect(axisTickText(rub(1000000), AxisUnit.thousands), '1${nb}000');
+    });
+  });
+
   group('formatAxisValue', () {
     test('миллионы с одним знаком: 1,5 / 2,0 / 0,5', () {
       expect(

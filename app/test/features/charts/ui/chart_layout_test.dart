@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:app/core/format/compact_money.dart' show axisIsTruncated;
 import 'package:app/features/charts/ui/chart_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -514,6 +515,71 @@ void main() {
       final zeroY = neg.bars[1][0]!.bottom;
       expect(neg.bars[0][0]!.top, closeTo(zeroY, 0.001));
       expect(neg.bars[0][0]!.bottom > zeroY, isTrue);
+    });
+  });
+
+  group('lineTicks: деления оси линии и ось с нуля (прибыль)', () {
+    int rub(int v) => v * 100;
+
+    test('нет значений — делений нет', () {
+      expect(lineTicks(const []), isEmpty);
+      expect(lineTicks(const [null, null], includeZero: true), isEmpty);
+    });
+
+    test('остаток 1,5–2,4 млн ₽ без нуля: деления 1,5 / 2,0 / 2,5 млн, ось усечена', () {
+      final ticks = lineTicks([rub(2400000), rub(1500000), null, rub(1530000)]);
+      expect([ticks.first, ticks.last], [rub(1500000), rub(2500000)]);
+      expect(axisIsTruncated(ticks), isTrue);
+    });
+
+    test('с нулём: положительный ряд начинается с нуля и усечения нет', () {
+      final ticks = lineTicks([rub(400000), rub(258000)], includeZero: true);
+      expect(ticks.first, 0);
+      expect(axisIsTruncated(ticks), isFalse);
+    });
+
+    test('с нулём: отрицательный ряд (убыток) заканчивается нулём', () {
+      final ticks = lineTicks([-rub(200000), -rub(100000)], includeZero: true);
+      expect(ticks.last, 0);
+      expect(axisIsTruncated(ticks), isFalse);
+      // без нуля тот же ряд усечён
+      expect(axisIsTruncated(lineTicks([-rub(200000), -rub(100000)])), isTrue);
+    });
+
+    test('с нулём: ряд через ноль и нулевая прибыль не усечены', () {
+      expect(
+        axisIsTruncated(
+          lineTicks([-rub(50000), rub(120000)], includeZero: true),
+        ),
+        isFalse,
+      );
+      expect(axisIsTruncated(lineTicks([0, 0], includeZero: true)), isFalse);
+      expect(
+        axisIsTruncated(lineTicks([0, 0])),
+        isFalse,
+        reason: 'ряд из нулей раздвигается вокруг нуля',
+      );
+    });
+
+    test('раскладка использует те же деления, что и lineTicks', () {
+      final values = <int?>[rub(400000), rub(258000), null];
+      final plot = computeLinePlot(
+        size: const Size(300, 200),
+        values: values,
+        topPad: 20,
+        bottomBand: 20,
+        includeZero: true,
+      );
+      expect(plot.ticks, lineTicks(values, includeZero: true));
+      final noZero = computeLinePlot(
+        size: const Size(300, 200),
+        values: values,
+        topPad: 20,
+        bottomBand: 20,
+      );
+      expect(noZero.ticks, lineTicks(values));
+      expect(plot.ticks.first, 0);
+      expect(noZero.ticks.first, greaterThan(0));
     });
   });
 }

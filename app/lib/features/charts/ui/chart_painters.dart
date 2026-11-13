@@ -55,6 +55,8 @@ class LineChartPainter extends CustomPainter {
     required this.labelStyle,
     required this.unit,
     this.showEndValues = false,
+    this.showAxis = true,
+    this.zeroBased = false,
     this.color = ChartColors.line,
   });
 
@@ -67,17 +69,40 @@ class LineChartPainter extends CustomPainter {
 
   /// Подписать значения первой и последней точки (прибыль).
   final bool showEndValues;
+
+  /// Подписи оси Y: наименьшее и наибольшее деления слева (единица оси подписывается над графиком самой карточкой).
+  final bool showAxis;
+
+  /// Ось всегда содержит ноль (прибыль).
+  final bool zeroBased;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final scale = textScaler.scale(1);
     final band = labelBandHeight(scale);
+    final axisStyle = labelStyle.copyWith(color: ChartColors.axisText);
+    // крайние деления оси считает та же функция, что и раскладку линии; ширина левого поля по самой длинной подписи
+    final axisTicks = showAxis
+        ? lineTicks(values, includeZero: zeroBased)
+        : const <int>[];
+    final axisTexts = [
+      if (axisTicks.isNotEmpty) axisTickText(axisTicks.first, unit),
+      if (axisTicks.length > 1) axisTickText(axisTicks.last, unit),
+    ];
+    final leftBand = axisTexts.isEmpty
+        ? 0.0
+        : axisTexts
+                  .map((t) => measureLabel(t, axisStyle, textScaler).width)
+                  .reduce(math.max) +
+              4;
     final geometry = computeLinePlot(
       size: size,
       values: values,
       topPad: plotTopPadFor(scale),
       bottomBand: band,
+      leftBand: leftBand,
+      includeZero: zeroBased,
     );
     final plot = geometry.plot;
 
@@ -91,6 +116,26 @@ class LineChartPainter extends CustomPainter {
           ? plot.center.dy
           : plot.bottom - plot.height * (tick - lo) / (hi - lo);
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
+    }
+
+    if (axisTexts.isNotEmpty) {
+      // подпись стоит над своей линией сетки, справа в левом поле: с подписями месяцев внизу не пересекается
+      final lo = geometry.ticks.first;
+      final hi = geometry.ticks.last;
+      for (final (i, tick) in [lo, if (hi != lo) hi].indexed) {
+        final y = hi == lo
+            ? plot.center.dy
+            : plot.bottom - plot.height * (tick - lo) / (hi - lo);
+        _paintLabel(
+          canvas,
+          axisTexts[i],
+          axisStyle,
+          textScaler,
+          Offset(leftBand, y - 2),
+          width: size.width,
+          align: Alignment.bottomRight,
+        );
+      }
     }
 
     final line = Paint()
@@ -188,6 +233,8 @@ class LineChartPainter extends CustomPainter {
       old.textScaler != textScaler ||
       old.unit != unit ||
       old.showEndValues != showEndValues ||
+      old.showAxis != showAxis ||
+      old.zeroBased != zeroBased ||
       old.color != color ||
       old.labelStyle != labelStyle;
 }

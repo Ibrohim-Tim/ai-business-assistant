@@ -118,6 +118,17 @@ class Server {
   void setMetric(String metric, int status, [Object? body]) =>
       routes['$chartsPath?metric=$metric'] = (status: status, body: body);
 
+  /// Ответ на метрику графиков с параметром `period` (расходы за прошлый месяц).
+  void setMetricPeriod(
+    String metric,
+    String period,
+    int status, [
+    Object? body,
+  ]) => routes['$chartsPath?metric=$metric&period=$period'] = (
+    status: status,
+    body: body,
+  );
+
   void inactive(String path) =>
       set(path, 403, {'error': 'subscription_inactive'});
 
@@ -133,8 +144,11 @@ class Server {
   Future<http.Response> handle(http.Request request) async {
     hits.add(request.url.path);
     final metric = request.url.queryParameters['metric'];
+    final period = request.url.queryParameters['period'];
+    // ответ на метрику с периодом (расходы за прошлый месяц) задаётся отдельно; без него — как на метрику без периода
     final reply = metric != null
-        ? routes['${request.url.path}?metric=$metric']
+        ? routes['${request.url.path}?metric=$metric&period=$period'] ??
+              routes['${request.url.path}?metric=$metric']
         : routes[request.url.path];
     if (reply == null) return http.Response('{}', 404);
     return http.Response.bytes(
@@ -494,6 +508,124 @@ void main() {
         expect(seen.toSet(), {'/v1/charts/series'});
       },
     );
+
+    group('деталь «Графиков» открыта, а доступ или сессия закрылись', () {
+      Future<void> openDetail(WidgetTester tester, String id) async {
+        await tester.scrollUntilVisible(
+          find.byKey(Key('detail-open-$id')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(find.byKey(Key('detail-open-$id'))),
+          alignment: 0.2,
+          duration: Duration.zero,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('detail-open-$id')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('detail-title')), findsOneWidget);
+      }
+
+      final detailTitle = find.byKey(const Key('detail-title'));
+
+      testWidgets(
+        '403 на детали (как E8): «Оплата истекла» без панели, деталь пропала; оплата вернулась — «Обзор», «Графики» заново',
+        (tester) async {
+          final s = Server();
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          await openDetail(tester, 'payments');
+          s.set('/v1/me', 200, Server.meJson('expired'));
+          s.inactiveMetric('payments_30d');
+          await pullToRefresh(tester);
+          expect(expiredTitle, findsOneWidget);
+          expect(detailTitle, findsNothing);
+          expect(navBar, findsNothing);
+          await tester.tap(checkButton);
+          await tester.pumpAndSettle();
+          expect(find.text('Оплата пока не подтверждена.'), findsOneWidget);
+
+          s.set('/v1/me', 200, Server.meJson('active'));
+          s.setMetric('payments_30d', 200, cj.paymentsJson());
+          await tester.tap(checkButton);
+          await tester.pumpAndSettle();
+          expect(overviewTitle, findsOneWidget);
+          expect(navBar, findsOneWidget);
+          await openTab(tester, 'Графики');
+          expect(
+            detailTitle,
+            findsNothing,
+            reason: 'деталь заново не открывается',
+          );
+          expect(find.text(oldSummary), findsOneWidget);
+        },
+      );
+
+      testWidgets('503 на детали: «Нет связи», деталь пропала', (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Графики');
+        await openDetail(tester, 'receivables');
+        s.unavailableMetric('receivables_aging');
+        await pullToRefresh(tester);
+        expect(
+          find.text('Сервер временно недоступен. Повторите чуть позже.'),
+          findsOneWidget,
+        );
+        expect(retry, findsOneWidget);
+        expect(detailTitle, findsNothing);
+        expect(navBar, findsNothing);
+      });
+
+      testWidgets('401 на детали: выход на экран кода', (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openTab(tester, 'Графики');
+        await openDetail(tester, 'balance');
+        s.setMetric('balance', 401, {'error': 'unauthorized'});
+        await pullToRefresh(tester);
+        expect(detailTitle, findsNothing);
+        expect(navBar, findsNothing);
+        expect(find.byKey(const Key('detail-back')), findsNothing);
+      });
+
+      testWidgets(
+        '403 на запросе прошлого месяца расходов: тот же экран оплаты',
+        (tester) async {
+          final s = Server();
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          await openDetail(tester, 'expenses');
+          s.setMetricPeriod('expenses_by_category', 'last_month', 403, {
+            'error': 'subscription_inactive',
+          });
+          s.set('/v1/me', 200, Server.meJson('expired'));
+          await tester.tap(find.byKey(const Key('month-last')));
+          await tester.pumpAndSettle();
+          expect(expiredTitle, findsOneWidget);
+          expect(detailTitle, findsNothing);
+        },
+      );
+
+      testWidgets(
+        'запрос прошлого месяца идёт с параметром period=last_month и ровно один раз',
+        (tester) async {
+          final s = Server();
+          await pumpFlow(tester, s);
+          await openTab(tester, 'Графики');
+          await openDetail(tester, 'expenses');
+          s.hits.clear();
+          await tester.tap(find.byKey(const Key('month-last')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('month-this')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('month-last')));
+          await tester.pumpAndSettle();
+          expect(s.hits, ['/v1/charts/series']);
+        },
+      );
+    });
   });
 
   group('статус из /me', () {

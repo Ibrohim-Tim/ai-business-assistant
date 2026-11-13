@@ -123,4 +123,49 @@ void main() {
     );
     expect(formatKopecks(9007199254740993), m('90_071_992_547_409,93_R'));
   });
+
+  group('formatSignedKopecks: изменение суммы со знаком', () {
+    test('плюс у роста, настоящий минус у снижения, нулю знак не ставится', () {
+      expect(formatSignedKopecks(6000000), m('+60_000_R'));
+      expect(formatSignedKopecks(-400000), m('-4_000_R'));
+      expect(formatSignedKopecks(0), m('0_R'));
+      expect(formatSignedKopecks(1), m('+0,01_R'));
+      expect(formatSignedKopecks(-5), m('-0,05_R'));
+    });
+  });
+
+  group('formatSignedPercentBps и formatPercentBps: целые проценты без пробела, как у сервера', () {
+    test('знак, округление половины от нуля, без пробела перед %', () {
+      expect(formatSignedPercentBps(3333), m('+33%'));
+      expect(formatSignedPercentBps(-400), m('-4%'));
+      expect(formatSignedPercentBps(1208), m('+12%'));
+      expect(formatSignedPercentBps(700), m('+7%'));
+      expect(formatSignedPercentBps(-300), m('-3%'));
+      expect(formatSignedPercentBps(50), m('+1%'));
+      expect(formatSignedPercentBps(49), m('0%'));
+      expect(formatSignedPercentBps(-49), m('0%'));
+      expect(formatSignedPercentBps(-50), m('-1%'));
+      expect(formatSignedPercentBps(149), m('+1%'));
+      expect(formatSignedPercentBps(150), m('+2%'));
+      expect(formatSignedPercentBps(0), m('0%'));
+      expect(formatSignedPercentBps(-10000), m('-100%'));
+    });
+    test('минус настоящий, пробела (в том числе неразрывного) нет', () {
+      final text = formatSignedPercentBps(-300);
+      expect(text.codeUnitAt(0), 0x2212);
+      expect(text.contains(' '), isFalse);
+      expect(text.contains(nbsp), isFalse);
+      expect(formatSignedPercentBps(700).codeUnitAt(0), 0x2B);
+    });
+    test('доля без знака у положительных', () {
+      expect(formatPercentBps(4818), m('48%'));
+      expect(formatPercentBps(3860), m('39%'));
+      expect(formatPercentBps(10000), m('100%'));
+      expect(formatPercentBps(49), m('0%'));
+      expect(formatPercentBps(50), m('1%'));
+      expect(formatPercentBps(0), m('0%'));
+      expect(formatPercentBps(-4818), m('-48%'));
+      expect(formatPercentBps(-49), m('0%'));
+    });
+  });
 }

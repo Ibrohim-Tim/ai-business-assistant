@@ -172,6 +172,15 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn('for m in $CH_METRICS', text)
         self.assertIn("CH_METRICS=\"balance cashflow expenses_by_category receivables_aging payments_30d\"", text)
 
+    def test_host_command_counts_charts_per_metric_with_only_numbers(self):
+        text = code_lines(script_text())
+        body = block(text, "server_log_count)", "server_log_last)")
+        for name, metric in (("charts_balance", "balance"), ("charts_cashflow", "cashflow"), ("charts_expenses", "expenses_by_category"),
+                             ("charts_receivables", "receivables_aging"), ("charts_payments", "payments_30d")):
+            self.assertIn('%s) ' % name, body)
+            self.assertIn('echo "ok $(count_chart_metric %s)"' % metric, body)
+        self.assertNotIn("cat ", body)
+
     def test_host_command_for_charts_returns_only_a_number(self):
         text = code_lines(script_text())
         body = block(text, "server_log_count)", "server_log_last)")
@@ -190,10 +199,43 @@ class ChartsTabInLayer1(unittest.TestCase):
         # app_flow_test.dart считает то же самое на одном входе: пять запросов на открытие и по два на переключение
         flow = self.flow_text()
         self.assertIn("const chartSwitchesPerLogin = %d;" % switches, flow)
-        self.assertIn("const chartRequestsFirstVisit = 5 + 2 * chartSwitchesPerLogin;", flow)
+        # на одном входе: balance и cashflow — открытие и по одному на переключение периода, остальные три — открытие
+        self.assertIn("'balance': 1 + chartSwitchesPerLogin,", flow)
+        self.assertIn("'cashflow': 1 + chartSwitchesPerLogin,", flow)
+        for metric in ("expenses", "receivables", "payments"):
+            self.assertIn("'%s': 1," % metric, flow)
         # balance и cashflow ждут «периодические» числа, остальные — «постоянные»
         self.assertIn("balance|cashflow) want=$LAYER1_CHARTS_PERIODIC", text)
         self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
+
+    def test_chart_details_add_exactly_one_request_per_login_and_the_numbers_agree_with_the_flow_test(self):
+        text = code_lines(script_text())
+        logins = int(re.search(r"^LAYER1_LOGINS=(\d+)", text, re.M).group(1))
+        detail = int(re.search(r"^LAYER1_CHART_DETAIL_REQUESTS=(\d+)", text, re.M).group(1))
+        self.assertEqual(detail, 1)    # «прошлый месяц» в детали «Расходы по статьям», остальные детали запросов не дают
+        self.assertIn("LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))", text)
+        self.assertEqual(logins * (1 + detail), 4)    # expenses_by_category: открытие вкладки + прошлый месяц на каждый из двух входов
+        self.assertIn("expenses_by_category) want=$LAYER1_CHARTS_EXPENSES", text)
+        # метрики receivables_aging и payments_30d остаются «постоянными» (только открытие вкладки)
+        self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
+        flow = self.flow_text()
+        self.assertIn("const chartDetailRequestsFirstTour = %d;" % detail, flow)
+        # обход деталей: первый на вход даёт один запрос, повторные (другие масштабы) ни одного
+        self.assertRegex(flow, r"\{'expenses': chartDetailRequestsFirstTour\}")
+        self.assertRegex(flow, r"detailsToured\s*\?\s*const \{\}")
+        self.assertEqual(flow.count("await walkChartDetails(label);"), 1)
+
+    def test_reference_file_carries_detail_numbers_with_sum_checks(self):
+        text = script_text()
+        for key in ('"expenses": {', '"receivables": {', '"payments": {'):
+            self.assertIn(key, text)
+        # суммы сходятся с итогом (обещание контракта), иначе запускатель останавливается на эталоне
+        self.assertIn('sum(i["amount"] for i in charts["expenses"]["items"]) == charts["expenses"]["total"]', text)
+        self.assertIn('sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]', text)
+        self.assertIn('sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]', text)
+        flow = self.flow_text()
+        for key in ("charts['expenses']", "charts['receivables']", "charts['payments']"):
+            self.assertIn(key, flow)
 
     def test_the_flow_switches_period_once_per_login_and_goes_back_to_the_default(self):
         flow = self.flow_text()

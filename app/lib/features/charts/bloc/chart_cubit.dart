@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/state/section.dart';
 import '../data/charts_api.dart';
+import '../data/charts_models.dart';
 
 /// Одна карточка раздела «Графики»: свои данные, своя ошибка, своя загрузка ([Section]). Карточки независимы: сбой одной не
 /// гасит остальные. [load] и [refresh] запускают один цикл; пока он идёт, повторный вызов новых запросов не создаёт.
@@ -69,4 +70,11 @@ class ChartCubit<T> extends Cubit<Section<T>> {
     if (isClosed || next == state) return;
     emit(next);
   }
+}
+
+/// Расходы по статьям за прошлый месяц: отдельный Cubit детали «Расходы по статьям» (переключатель «прошлый месяц / этот»).
+/// Создаётся лениво, на первом выборе прошлого месяца: пока его не выбрали, запроса нет. Главная карточка расходов от него не
+/// зависит (она показывает этот месяц и берёт [ChartCubit] с `ExpensesChart`).
+class ExpensesLastMonthCubit extends ChartCubit<ExpensesChart> {
+  ExpensesLastMonthCubit({required super.loader});
 }

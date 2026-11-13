@@ -63,7 +63,12 @@ LAYER1_DEADLINES=2       # слой 1: запросов «Сроков» за о
 LAYER1_LOGINS=2                                   # входов за слой: прогон A и прогон B
 LAYER1_CHART_SWITCHES=2                           # переключений периода на один вход
 LAYER1_CHARTS_PERIODIC=$((LAYER1_LOGINS * (1 + LAYER1_CHART_SWITCHES)))   # balance и cashflow: открытие + переключения, на каждую метрику
-LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # expenses_by_category, receivables_aging, payments_30d: только открытие вкладки
+LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # receivables_aging, payments_30d: только открытие вкладки
+# Детали «Графиков» берут данные из тех же Cubit: открытие детали запросов не даёт. Единственный новый запрос на вход: «прошлый месяц» в
+# детали «Расходы по статьям» (period=last_month, одна загрузка на вход, повторные выборы месяца её не повторяют); в журнале он идёт той же
+# метрикой expenses_by_category (путь с параметрами), поэтому у неё открытие вкладки плюс этот запрос.
+LAYER1_CHART_DETAIL_REQUESTS=1                    # запросов за обход деталей на вход (первый обход; повторные обходы на других масштабах — 0)
+LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))   # expenses_by_category: открытие вкладки + прошлый месяц детали
 ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
 
 LAYERS="1,2,3,4,5"
@@ -351,12 +356,27 @@ try:
         "balance": cref["balance"],
         "cashflow": cref["cashflow"],
         "texts": {"balance": cbal["summary_text"], "cashflow": cflow["summary_text"], "expenses": cexp["summary_text"], "receivables": cage["summary_text"], "payments": cpay["summary_text"]},
+        # числа для деталей: по ответам API (независимого расчёта по этим трём метрикам нет), с проверкой, что суммы сходятся с итогом
+        "expenses": {
+            "total": cexp["total_kopecks"],
+            "previous": None if cexp["previous"] is None else {"from": cexp["previous"]["period"]["from"], "to": cexp["previous"]["period"]["to"], "total": cexp["previous"]["total_kopecks"], "change": cexp["previous"]["change_kopecks"], "change_bps": cexp["previous"]["change_bps"]},
+            "items": [{"category": i["category"], "other": i["other"], "count": i["count"], "amount": i["amount_kopecks"], "share_bps": i["share_bps"], "previous": i["previous_amount_kopecks"], "change": i["change_kopecks"], "change_bps": i["change_bps"]} for i in cexp["items"]],
+        },
+        "receivables": {"total": cage["total_kopecks"], "overdue": cage["overdue_kopecks"], "buckets": [{"key": b["key"], "amount": b["amount_kopecks"], "count": b["count"]} for b in cage["buckets"]]},
+        "payments": {
+            "from": cpay["window_from"], "to": cpay["window_to"], "total": cpay["total_kopecks"],
+            "overdue": cpay["overdue_kopecks"], "overdue_count": cpay["overdue_count"], "undated": cpay["undated_kopecks"], "undated_count": cpay["undated_count"], "unknown_count": cpay["unknown_amount_count"],
+            "weeks": [{"from": w["from"], "to": w["to"], "amount": w["amount_kopecks"], "unknown": w["unknown_amount_count"]} for w in cpay["weeks"]],
+        },
         "has_values": {
             "expenses": any(i["amount_kopecks"] > 0 for i in cexp["items"]),
             "receivables": any(b["amount_kopecks"] > 0 for b in cage["buckets"]),
             "payments": any(w["amount_kopecks"] > 0 or w["unknown_amount_count"] > 0 for w in cpay["weeks"]),
         },
     }
+    assert sum(i["amount"] for i in charts["expenses"]["items"]) == charts["expenses"]["total"]
+    assert sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]
+    assert sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]
     json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
     print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items, пять графиков с текстами)")
@@ -471,6 +491,12 @@ agent_exec() {
         balance)  pat='/v1/reports/balance' ;;
         me)       pat='/v1/me' ;;
         charts)   echo "ok $(count_charts_all)"; return 0 ;;     # все запросы /v1/charts/series (путь в журнале идёт с параметрами)
+        # по метрикам (диагностика расхождения числа запросов: в сообщении названия метрик и числа, без значений)
+        charts_balance)     echo "ok $(count_chart_metric balance)"; return 0 ;;
+        charts_cashflow)    echo "ok $(count_chart_metric cashflow)"; return 0 ;;
+        charts_expenses)    echo "ok $(count_chart_metric expenses_by_category)"; return 0 ;;
+        charts_receivables) echo "ok $(count_chart_metric receivables_aging)"; return 0 ;;
+        charts_payments)    echo "ok $(count_chart_metric payments_30d)"; return 0 ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
@@ -864,7 +890,7 @@ if [ "$RUN1" = "1" ]; then
   for m in $CH_METRICS; do
     eval "c0=\$CH0_$m"
     got=$(( $(count_chart_metric "$m") - c0 ))
-    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
+    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
     CH_GOT="$CH_GOT $m=$got/$want"
     [ "$got" = "$want" ] || CH_BAD="$CH_BAD $m"
   done
@@ -895,7 +921,7 @@ if [ "$RUN1" = "1" ]; then
   else
     L1_PASS=1
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
-    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику, balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику, balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов); остальные детали запросов не дают"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then

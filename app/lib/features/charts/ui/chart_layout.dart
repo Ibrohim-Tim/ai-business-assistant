@@ -100,6 +100,19 @@ class LinePlot {
   final List<Offset?> points;
 }
 
+/// Деления оси линии по значениям ряда (пропуски не считаются); [includeZero] — ось всегда содержит ноль (прибыль). Пусто, если
+/// значений нет. Одна функция и для раскладки, и для подписей оси, и для решения «ось усечена?» (`axisIsTruncated`).
+List<int> lineTicks(List<int?> values, {bool includeZero = false}) {
+  final present = [for (final v in values) ?v];
+  if (present.isEmpty) return const [];
+  return niceTicks(
+    minKopecks: present.reduce(math.min),
+    maxKopecks: present.reduce(math.max),
+    target: 3,
+    includeZero: includeZero,
+  );
+}
+
 /// Раскладка линии: точки по горизонтали поровну (одна точка — по центру), по вертикали по круглым делениям оси.
 LinePlot computeLinePlot({
   required Size size,
@@ -108,6 +121,7 @@ LinePlot computeLinePlot({
   required double bottomBand,
   double leftBand = 0,
   double sidePad = 6,
+  bool includeZero = false,
 }) {
   final plot = Rect.fromLTRB(
     leftBand + sidePad,
@@ -123,11 +137,7 @@ LinePlot computeLinePlot({
       points: [for (final _ in values) null],
     );
   }
-  final ticks = niceTicks(
-    minKopecks: present.reduce(math.min),
-    maxKopecks: present.reduce(math.max),
-    target: 3,
-  );
+  final ticks = lineTicks(values, includeZero: includeZero);
   final lo = ticks.first;
   final hi = ticks.last;
   final points = <Offset?>[];

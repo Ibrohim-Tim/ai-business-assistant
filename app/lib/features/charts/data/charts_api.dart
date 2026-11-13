@@ -39,6 +39,14 @@ class ChartsApi {
     ),
   );
 
+  /// Расходы по статьям за прошлый месяц целиком (`period=last_month`): переключатель месяца в детали «Расходы по статьям».
+  Future<ExpensesChart> expensesLastMonth() async => ExpensesChart.fromJson(
+    await _client.getJson(
+      chartsSeriesPath,
+      query: {'metric': 'expenses_by_category', 'period': 'last_month'},
+    ),
+  );
+
   Future<AgingChart> receivablesAging() async => AgingChart.fromJson(
     await _client.getJson(
       chartsSeriesPath,

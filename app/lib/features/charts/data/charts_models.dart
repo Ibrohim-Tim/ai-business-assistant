@@ -238,6 +238,27 @@ class ExpenseItem extends Equatable {
   ];
 }
 
+/// Предыдущий период, с которым сравнены статьи (`previous`): для незаконченного месяца это срез прошлого месяца с 1-го по то
+/// же число, а не весь прошлый месяц. Итог, разница и граница периода — как отдал сервер.
+class ExpensesPrevious extends Equatable {
+  const ExpensesPrevious({
+    required this.period,
+    required this.totalKopecks,
+    required this.changeKopecks,
+    required this.changeBps,
+  });
+
+  final ChartPeriod period;
+  final int totalKopecks;
+  final int changeKopecks;
+
+  /// Относительная разница итога в сотых долях процента; `null`, если раньше было 0.
+  final int? changeBps;
+
+  @override
+  List<Object?> get props => [period, totalKopecks, changeKopecks, changeBps];
+}
+
 class ExpensesChart extends Equatable {
   const ExpensesChart({
     required this.asOf,
@@ -247,6 +268,7 @@ class ExpensesChart extends Equatable {
     required this.items,
     required this.summaryText,
     required this.speechText,
+    this.previous,
   });
 
   final CalendarDate? asOf;
@@ -256,6 +278,9 @@ class ExpensesChart extends Equatable {
   final List<ExpenseItem> items;
   final String summaryText;
   final String speechText;
+
+  /// Предыдущий период сравнения; `null`, пока `as_of` неизвестен.
+  final ExpensesPrevious? previous;
 
   /// Нечего рисовать: статей нет или сумма не положительна (возвраты).
   bool get hasValues =>
@@ -270,6 +295,7 @@ class ExpensesChart extends Equatable {
     items,
     summaryText,
     speechText,
+    previous,
   ];
 
   factory ExpensesChart.fromJson(Map<String, dynamic> json) {
@@ -282,6 +308,22 @@ class ExpensesChart extends Equatable {
       items: _list(json, 'items', _item),
       summaryText: _text(json, 'summary_text'),
       speechText: _text(json, 'speech_text'),
+      previous: _previous(json),
+    );
+  }
+
+  static ExpensesPrevious? _previous(Map<String, dynamic> json) {
+    if (!json.containsKey('previous')) throw const ApiBadResponse();
+    final raw = json['previous'];
+    if (raw == null) return null;
+    if (raw is! Map<String, dynamic>) throw const ApiBadResponse();
+    final period = _periodOrNull(raw);
+    if (period == null) throw const ApiBadResponse();
+    return ExpensesPrevious(
+      period: period,
+      totalKopecks: _int(raw, 'total_kopecks'),
+      changeKopecks: _int(raw, 'change_kopecks'),
+      changeBps: _intOrNull(raw, 'change_bps'),
     );
   }
 

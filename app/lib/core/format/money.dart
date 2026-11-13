@@ -34,3 +34,22 @@ String _group(int value) {
   }
   return out.toString();
 }
+
+/// Изменение суммы со знаком: «+60 000 ₽», «−4 000 ₽», «0 ₽» (нулю знак не ставится).
+String formatSignedKopecks(int kopecks) =>
+    kopecks > 0 ? '+${formatKopecks(kopecks)}' : formatKopecks(kopecks);
+
+/// Изменение в процентах из сотых долей процента (`bps`) целым числом без пробела, как в строках сервера: «+7%», «−3%», «0%».
+/// Только целочисленная арифметика, половина округляется от нуля; знак не ставится, если округлённое значение нулевое.
+String formatSignedPercentBps(int bps) {
+  final whole = (bps.abs() + 50) ~/ 100;
+  final sign = whole == 0 ? '' : (bps < 0 ? _minus : '+');
+  return '$sign$whole%';
+}
+
+/// Доля в процентах из сотых долей процента без знака у положительных: «39%». Отрицательная (на всякий случай) с настоящим
+/// минусом; нулевое после округления — без знака.
+String formatPercentBps(int bps) {
+  final whole = (bps.abs() + 50) ~/ 100;
+  return '${bps < 0 && whole != 0 ? _minus : ''}$whole%';
+}

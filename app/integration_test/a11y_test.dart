@@ -125,6 +125,37 @@ void main() {
         ];
 
         final chartView = ChartReader(tester, e.settle);
+        final detailView = DetailReader(tester, e.settle, e.pump, chartView);
+        const detailTitles = <String, String>{
+          'balance': balanceCardTitle,
+          'expenses': expensesCardTitle,
+          'receivables': receivablesCardTitle,
+          'payments': paymentsCardTitle,
+        };
+
+        // деталь «Графиков»: те же правила, что у остальных экранов (подписи, область нажатия 44/48, контраст), без панели вкладок,
+        // плюс структура: одна подпись speech_text, график вне семантики, заголовок, «назад», подписи строк таблицы, цвета текстов
+        Future<void> auditChartDetail(String id, double scale) async {
+          final screen =
+              '«Графики: деталь «${detailTitles[id]}»», масштаб $scale';
+          await detailView.open(id);
+          await detailView.top();
+          await auditScreen('$screen, верх', navBar: false);
+          final problems = await detailView.check(title: detailTitles[id]!);
+          if (problems.isEmpty) {
+            progress(
+              'OK $screen: одна подпись speech_text, график вне дерева семантики, заголовок, «назад», строки таблицы, цвет текстов расчётом',
+            );
+          } else {
+            failures.add('$screen: структура детали');
+            for (final problem in problems) {
+              progress('FAIL $screen: $problem');
+            }
+          }
+          await detailView.bottom();
+          await auditScreen('$screen, низ', navBar: false);
+          await detailView.back();
+        }
 
         Future<void> auditChartCards(String screen) async {
           await e.scrollTop();
@@ -237,7 +268,6 @@ void main() {
           // «Графики»: вкладка грузится при первом открытии; ждём все пять карточек, затем верх, карточки и низ теми же правилами
           await tester.tap(find.byKey(const Key('nav-Графики')));
           await e.settle();
-          await e.pumpUntil(find.byKey(const Key('charts-title')));
           await waitChartsLoaded(e, tester);
           await e.scrollTop();
           expectSelected('«Графики», масштаб $scale', 'Графики', [
@@ -251,6 +281,10 @@ void main() {
           e.position().jumpTo(e.position().maxScrollExtent);
           await e.settle();
           await auditScreen('«Графики», масштаб $scale, низ');
+          await e.scrollTop();
+          for (final id in chartDetailIds) {
+            await auditChartDetail(id, scale);
+          }
           await e.scrollTop();
 
           await tester.tap(find.byKey(const Key('nav-Сроки')));

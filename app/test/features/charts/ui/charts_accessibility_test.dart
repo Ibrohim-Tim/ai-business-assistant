@@ -1,5 +1,7 @@
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/charts/data/charts_models.dart';
+import 'package:app/features/charts/ui/charts_messages.dart'
+    show axisNotZeroNote;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,7 +27,8 @@ void main() {
 
   group('подписи для чтения вслух', () {
     final speeches = <String, String>{
-      'balance': sampleBalance().speechText,
+      // пометка «Шкала не с нуля» дописана в подпись: у образца остаток 1,5–2,4 млн ₽, ось усечена
+      'balance': '${sampleBalance().speechText} $axisNotZeroNote.',
       'income-expenses': sampleCashflow().speechText,
       'profit': sampleCashflow().speechText,
       'expenses': sampleExpenses().speechText,
@@ -120,7 +123,8 @@ void main() {
           scale: maxIosScale,
           height: 20000,
         );
-        expect(spoken('balance', speeches['balance']!), findsOneWidget);
+        // списком оси нет, поэтому пометка «Шкала не с нуля» в подпись не входит: только строка сервера
+        expect(spoken('balance', sampleBalance().speechText), findsOneWidget);
         expect(find.bySemanticsLabel('апрель 2026'), findsNothing);
         handle.dispose();
       },

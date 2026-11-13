@@ -5,11 +5,16 @@
 // осей и тексты внутри карточек не светлее 4,5:1. Узлы карточек пиксельная проверка пропускает только по идентификатору
 // `chartSemanticsId`, а здесь для каждой карточки проверяется, что узел есть, один, с подписью и без детей.
 
+import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/app/theme.dart' show AppColors;
 import 'package:app/core/state/section.dart';
 import 'package:app/features/charts/bloc/chart_cubit.dart';
 import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/features/charts/ui/chart_colors.dart';
+import 'package:app/features/charts/ui/chart_details.dart' show ChartDetailPage;
+import 'package:app/features/charts/ui/chart_painters.dart' show BarGroup;
+import 'package:app/features/charts/ui/charts_messages.dart'
+    show axisNotZeroNote, backToChartsLabel;
 import 'package:app/features/charts/ui/chart_widgets.dart';
 import 'package:app/features/charts/ui/charts_screen.dart';
 import 'package:flutter/material.dart';
@@ -97,8 +102,9 @@ List<String> checkChartCard(
       '«$title»: подписей карточки (ChartSemantics) ${semanticsWidgets.evaluate().length}, нужна одна (нет данных или ошибка?)',
     ];
   }
-  final speech = tester.widget<ChartSemantics>(semanticsWidgets).speech;
-  if (speech.trim().isEmpty) {
+  final spokenWidget = tester.widget<ChartSemantics>(semanticsWidgets);
+  final speech = spokenWidget.spoken;
+  if (spokenWidget.speech.trim().isEmpty) {
     problems.add('«$title»: подпись для чтения вслух пуста');
   }
   final SemanticsNode node;
@@ -198,12 +204,24 @@ List<String> checkChartCard(
 
 /// Ждёт (по часам реального времени), пока все пять карточек вкладки «Графики» загрузятся. Карточка с ошибкой роняет ожидание
 /// сразу, с названием карточки (без значений). Список ленивый, поэтому ждём состояние Cubit, а не появление карточки на экране.
-Future<void> waitChartsLoaded(
-  E2e e,
-  WidgetTester tester, {
+Future<void> waitChartsLoaded(E2e e, WidgetTester tester, {int seconds = 30}) =>
+    waitChartsLoadedWith(tester, e.pump, e.settle, seconds: seconds);
+
+/// То же без `E2e`: кадры ждёт вызывающий ([pump] и [settle]); так её проверяет и обычный виджет-тест.
+Future<void> waitChartsLoadedWith(
+  WidgetTester tester,
+  Future<void> Function(Duration) pump,
+  Future<void> Function() settle, {
   int seconds = 30,
 }) async {
   final end = DateTime.now().add(Duration(seconds: seconds));
+  // экран вкладки (не его верх): он строится сразу и в дереве, как бы ни был прокручен ленивый список
+  while (find.byType(ChartsScreen).evaluate().isEmpty) {
+    if (DateTime.now().isAfter(end)) {
+      fail('за $seconds с не появился экран «Графики»');
+    }
+    await pump(const Duration(milliseconds: 200));
+  }
   while (true) {
     final state = chartsLoadState(tester);
     if (state.failed.isNotEmpty) {
@@ -215,9 +233,33 @@ Future<void> waitChartsLoaded(
         'за $seconds с не загрузились карточки графиков: ${state.loading.join(', ')}',
       );
     }
-    await e.pump(const Duration(milliseconds: 200));
+    await pump(const Duration(milliseconds: 200));
   }
-  await e.settle();
+  await settle();
+}
+
+/// Сколько раз пробуем вернуть список наверх, если положение «уезжает» обратно.
+const int scrollTopAttempts = 5;
+
+/// Возвращает первый список экрана наверх и проверяет, что он там остался. Фокус сначала снимается: после возврата с детали
+/// система возвращает фокус на кнопку, с которой уходили, и при следующей перерисовке (например, при смене масштаба шрифта)
+/// сама докручивает список до неё; без этого прыжок наверх на следующем кадре откатывался (верх списка не строился).
+/// Падение называет положение прокрутки.
+Future<void> scrollListToTop(
+  WidgetTester tester,
+  Future<void> Function() settle,
+) async {
+  ScrollPosition position() =>
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+  for (var attempt = 1; attempt <= scrollTopAttempts; attempt++) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    position().jumpTo(position().minScrollExtent);
+    await settle();
+    if (position().pixels <= position().minScrollExtent + 0.5) return;
+  }
+  fail(
+    'список не вернулся наверх за $scrollTopAttempts попыток (прокрутка ${position().pixels.toStringAsFixed(0)} из ${position().maxScrollExtent.toStringAsFixed(0)})',
+  );
 }
 
 /// Сколько шагов вниз от верха списка «Графики» допускается, пока карточка не построена (список ленивый). Шаг — 80% высоты
@@ -384,9 +426,427 @@ class ChartReader {
     return (await widget<ValueRows>(id)).rows.length;
   }
 
+  /// Возвращает список наверх (верхняя часть вкладки — заголовок, «Данные на …», переключатель периода, первая карточка — в ленивом
+  /// списке строится только наверху: после обхода деталей и возврата список остаётся прокрученным, и этих виджетов в дереве нет).
+  Future<void> top() => scrollListToTop(tester, settle);
+
+  /// Заголовок вкладки на экране (сначала список наверх).
+  Future<void> expectTitle() async {
+    await top();
+    expect(
+      find.byKey(const Key('charts-title')),
+      findsOneWidget,
+      reason: 'заголовок «Графики» наверху списка',
+    );
+  }
+
+  /// Текст «Данные на …» (сначала список наверх); `null`, если его нет.
+  Future<String?> asOfText() async {
+    await top();
+    final f = find.byKey(const Key('charts-as-of'));
+    return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
+  }
+
+  /// Кнопки периода «3 / 6 / 12 мес» (сначала список наверх): все три на месте, область нажатия не ниже [minHeight], выбран
+  /// [selected].
+  Future<void> expectPeriodButtons({
+    required int selected,
+    double minHeight = 44,
+  }) async {
+    await top();
+    for (final months in const [3, 6, 12]) {
+      final button = find.byKey(Key('period-$months'));
+      expect(button, findsOneWidget, reason: 'кнопка периода $months мес');
+      expect(
+        tester.getSize(button).height >= minHeight,
+        isTrue,
+        reason: 'область нажатия «$months мес» ниже $minHeight',
+      );
+      final filled = tester.widget(button) is FilledButton;
+      expect(
+        filled,
+        months == selected,
+        reason: 'выбранный период: $months мес',
+      );
+    }
+  }
+
+  /// Нажимает кнопку периода (сначала список наверх) и ждёт кадров.
+  Future<void> tapPeriod(int months) async {
+    await top();
+    await tester.tap(find.byKey(Key('period-$months')));
+    await settle();
+  }
+
   /// Показывает карточку и проверяет её для слоя 5 (`checkChartCard`): одна подпись, график вне семантики, цвета текстов.
   Future<List<String>> check(String id, {required String title}) async {
     await show(id);
     return checkChartCard(tester, _card(id), title: title);
   }
+}
+
+/// Ключи деталей: открывающие кнопки на карточках и элементы самой детали. Только здесь; в слоях их нет (охрана:
+/// test/integration_support/chart_reveal_guard_test.dart).
+const List<String> chartDetailIds = [
+  'balance',
+  'expenses',
+  'receivables',
+  'payments',
+];
+
+/// Экран-деталь вкладки «Графики»: открыть из карточки, прочитать строки таблицы и график, вернуться. Деталь — тоже ленивый
+/// список: каждое чтение сначала показывает нужный элемент (`revealChartCard`), Finder наружу не отдаётся.
+class DetailReader {
+  DetailReader(this.tester, this.settle, this.pump, this.cards);
+
+  final WidgetTester tester;
+
+  /// Ожидание кадров: в сквозном тесте `E2settle` и `E2e.pump` (со сторожем времени), в виджет-тесте `pumpAndSettle` и `pump`.
+  final Future<void> Function() settle;
+  final Future<void> Function(Duration) pump;
+  final ChartReader cards;
+
+  ScrollPosition get _position =>
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+  /// Открывает деталь [id] тапом по заголовку карточки: карточка сначала показывается, потом тап.
+  Future<void> open(String id) async {
+    await cards.show(id);
+    final button = find.byKey(Key('detail-open-$id'));
+    if (button.evaluate().length != 1) {
+      fail('у карточки «$id» нет кнопки перехода в деталь');
+    }
+    await tester.tap(button);
+    await settle();
+    if (find.byKey(const Key('detail-title')).evaluate().length != 1) {
+      fail('деталь «$id» не открылась');
+    }
+  }
+
+  Future<void> top() => scrollListToTop(tester, settle);
+
+  Future<void> bottom() async {
+    _position.jumpTo(_position.maxScrollExtent);
+    await settle();
+  }
+
+  /// Заголовок детали (экран прокручивается наверх).
+  Future<String> titleText() async {
+    await top();
+    return tester.widget<Text>(find.byKey(const Key('detail-title'))).data ??
+        '';
+  }
+
+  /// Подзаголовок детали («Данные на …», окно платежей); `null`, если его нет.
+  Future<String?> subtitleText() async {
+    await top();
+    final f = find.byKey(const Key('detail-subtitle'));
+    return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
+  }
+
+  /// Назад кнопкой: деталь ушла, панель вкладок вернулась.
+  Future<void> back() async {
+    await top();
+    await tester.tap(find.byKey(const Key('detail-back')));
+    await settle();
+    if (find.byKey(const Key('detail-title')).evaluate().isNotEmpty) {
+      fail('после «назад» деталь осталась на экране');
+    }
+    if (find.byType(AppNavBar).evaluate().length != 1) {
+      fail('после «назад» панели вкладок нет');
+    }
+  }
+
+  /// Строка таблицы [index] (или элемент с ключом `detail-<имя>`): показ, затем каждый текст из [texts] внутри неё.
+  Future<void> expectRow(
+    int index,
+    List<String> texts, {
+    required String reason,
+  }) => expectKeyed('row-$index', texts, reason: reason);
+
+  Future<void> expectKeyed(
+    String name,
+    List<String> texts, {
+    required String reason,
+  }) async {
+    final row = find.byKey(Key('detail-$name'));
+    await revealChartCard(tester, row, name: 'деталь $name', settle: settle);
+    for (final text in texts) {
+      expect(
+        find.descendant(of: row, matching: find.text(text)),
+        findsOneWidget,
+        reason: reason,
+      );
+    }
+  }
+
+  /// Есть ли в детали (по всему списку, сверху вниз) хоть один виджет, найденный [what]: нужна для проверки, что график при
+  /// крупном шрифте заменён, а не просто не построен ленивым списком.
+  Future<bool> anywhere(Finder Function() what) async {
+    await top();
+    var found = false;
+    var guard = 0;
+    while (guard++ < revealChartMaxSteps) {
+      if (what().evaluate().isNotEmpty) found = true;
+      final p = _position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      p.jumpTo(
+        (p.pixels + p.viewportDimension * 0.8).clamp(0, p.maxScrollExtent),
+      );
+      await settle();
+    }
+    await top();
+    return found;
+  }
+
+  Future<bool> hasLine() => anywhere(() => find.byType(LineChartView));
+  Future<bool> hasBars() => anywhere(() => find.byType(BarChartView));
+
+  /// Пометка «Шкала не с нуля» в детали остатка: есть ли она (карточка графика сначала показывается; при крупном шрифте карточки
+  /// с графиком нет, и пометки тоже).
+  Future<void> expectAxisNote({required bool present}) async {
+    final card = find.byKey(const Key('detail-chart'));
+    if (!present && !await hasLine()) {
+      return;
+    }
+    await revealChartCard(tester, card, name: 'график детали', settle: settle);
+    expect(
+      find.descendant(of: card, matching: find.text(axisNotZeroNote)),
+      present ? findsOneWidget : findsNothing,
+      reason: 'пометка «Шкала не с нуля» в детали остатка',
+    );
+  }
+
+  /// Ряд линии остатка (карточка графика сначала показывается).
+  Future<List<int?>> lineValues() async {
+    final card = find.byKey(const Key('detail-chart'));
+    await revealChartCard(tester, card, name: 'график детали', settle: settle);
+    return tester
+        .widget<LineChartView>(
+          find.descendant(of: card, matching: find.byType(LineChartView)),
+        )
+        .values;
+  }
+
+  /// Группы столбцов (карточка графика сначала показывается).
+  Future<List<BarGroup>> barGroups() async {
+    final card = find.byKey(const Key('detail-chart'));
+    await revealChartCard(tester, card, name: 'график детали', settle: settle);
+    return tester
+        .widget<BarChartView>(
+          find.descendant(of: card, matching: find.byType(BarChartView)),
+        )
+        .groups;
+  }
+
+  /// Переключатель месяца расходов: выбрать «прошлый» ([last]) или «этот»; для прошлого ждёт загрузки его Cubit.
+  Future<void> chooseMonth({required bool last}) async {
+    await top();
+    final key = Key(last ? 'month-last' : 'month-this');
+    if (find.byKey(key).evaluate().length != 1) {
+      fail('нет кнопки выбора месяца');
+    }
+    await tester.tap(find.byKey(key));
+    await settle();
+    if (!last) return;
+    final end = DateTime.now().add(const Duration(seconds: 30));
+    while (true) {
+      final Section<ExpensesChart> state = tester
+          .element(find.byKey(const Key('detail-title')))
+          .read<ExpensesLastMonthCubit>()
+          .state;
+      if (state.data == null && state.failure != null) {
+        fail('расходы за прошлый месяц: ошибка');
+      }
+      if (state.data != null && !state.loading) break;
+      if (DateTime.now().isAfter(end)) {
+        fail('расходы за прошлый месяц не загрузились за 30 с');
+      }
+      await pump(const Duration(milliseconds: 200));
+    }
+    await settle();
+  }
+
+  /// Кнопка выбора месяца отмечена как выбранная (залита акцентом).
+  Future<bool> monthChosen({required bool last}) async {
+    await top();
+    return find
+        .descendant(
+          of: find.byKey(Key(last ? 'month-last' : 'month-this')),
+          matching: find.byType(FilledButton),
+        )
+        .evaluate()
+        .isNotEmpty;
+  }
+
+  /// Проверка детали для слоя 5 (нужна включённая семантика, экран прокручен наверх): одна подпись `speech_text` без дочерних
+  /// узлов, графики и полосы без своих узлов, заголовок и кнопка «назад», у каждой построенной строки таблицы подпись, цвет
+  /// текстов к фону карточки и страницы расчётом.
+  Future<List<String>> check({required String title}) async {
+    await top();
+    final problems = <String>[];
+    final spoken = find.byType(ChartSemantics);
+    if (spoken.evaluate().length != 1) {
+      return [
+        '«$title»: подписей для чтения вслух (ChartSemantics) ${spoken.evaluate().length}, нужна одна',
+      ];
+    }
+    final spokenWidget = tester.widget<ChartSemantics>(spoken);
+    final speech = spokenWidget.spoken;
+    if (spokenWidget.speech.trim().isEmpty) {
+      problems.add('«$title»: подпись для чтения вслух пуста');
+    }
+    SemanticsNode node;
+    try {
+      node = tester.getSemantics(spoken);
+    } on Object {
+      return [...problems, '«$title»: у подписи нет узла семантики'];
+    }
+    final data = node.getSemanticsData();
+    if (data.identifier != chartSemanticsId) {
+      problems.add(
+        '«$title»: у узла подписи нет идентификатора $chartSemanticsId',
+      );
+    }
+    if (data.label != speech) {
+      problems.add('«$title»: подпись узла не равна speech_text');
+    }
+    if (node.childrenCount != 0) {
+      problems.add(
+        '«$title»: у подписи ${node.childrenCount} дочерних узлов семантики',
+      );
+    }
+    // холст графика закрыт ExcludeSemantics (своего узла нет); полоса статей и долгов лежит внутри подписи, её узел — узел подписи
+    for (final type in <Type>[LineChartView, BarChartView]) {
+      final found = find.byType(type);
+      for (var i = 0; i < found.evaluate().length; i++) {
+        final excluded = find.descendant(
+          of: found.at(i),
+          matching: find.byType(ExcludeSemantics),
+        );
+        if (excluded.evaluate().isEmpty) {
+          problems.add(
+            '«$title»: $type не закрыт от дерева семантики (ExcludeSemantics)',
+          );
+        }
+      }
+    }
+    final strips = find.byType(SegmentedBar);
+    for (var i = 0; i < strips.evaluate().length; i++) {
+      if (tester.getSemantics(strips.at(i)).id != node.id) {
+        problems.add('«$title»: полоса имеет собственный узел семантики');
+      }
+    }
+    final heading = find.byKey(const Key('detail-title'));
+    if (!isSemantics(isHeader: true)
+        .matches(tester.getSemantics(heading), <dynamic, dynamic>{})) {
+      problems.add('«$title»: заголовок детали не помечен как заголовок');
+    }
+    final back = find.byKey(const Key('detail-back'));
+    if (tester.getSemantics(back).getSemanticsData().label !=
+        backToChartsLabel) {
+      problems.add(
+        '«$title»: у кнопки «назад» нет подписи «$backToChartsLabel»',
+      );
+    }
+    final size = tester.getSize(back);
+    if (size.width < 48 || size.height < 48) {
+      problems.add(
+        '«$title»: область нажатия «назад» ${size.width.round()}×${size.height.round()}, нужно не меньше 48',
+      );
+    }
+    final rows = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('detail-row-'),
+    );
+    for (var i = 0; i < rows.evaluate().length; i++) {
+      try {
+        if (tester
+            .getSemantics(rows.at(i))
+            .getSemanticsData()
+            .label
+            .trim()
+            .isEmpty) {
+          problems.add('«$title»: у строки таблицы ${i + 1} нет подписи');
+        }
+      } on Object {
+        // строка вне видимой части: узла нет
+      }
+    }
+    final page = Theme.of(tester.element(find.byType(ChartDetailPage)))
+        .scaffoldBackgroundColor;
+    final texts = find.descendant(
+      of: find.byType(ChartDetailPage),
+      matching: find.byType(Text),
+    );
+    for (var i = 0; i < texts.evaluate().length; i++) {
+      final element = texts.evaluate().elementAt(i);
+      final widget = element.widget as Text;
+      final shown = widget.data ?? widget.textSpan?.toPlainText() ?? '';
+      if (shown.trim().isEmpty) continue;
+      final color = DefaultTextStyle.of(element).style
+          .merge(widget.style)
+          .color;
+      if (color == null || color.a != 1) {
+        problems.add('«$title»: у текста ${i + 1} цвет не задан непрозрачным');
+        continue;
+      }
+      // текст на залитой кнопке (выбранный месяц) считается к цвету кнопки, остальной — к белой карточке и к фону страницы
+      final onFilledButton = find
+          .ancestor(
+            of: find.byWidget(widget),
+            matching: find.byType(FilledButton),
+          )
+          .evaluate()
+          .isNotEmpty;
+      final worst = onFilledButton
+          ? wcagContrast(color, AppColors.accent)
+          : [
+              wcagContrast(color, AppColors.card),
+              wcagContrast(color, page),
+            ].reduce((a, b) => a < b ? a : b);
+      if (worst < chartTextMinContrast) {
+        problems.add(
+          '«$title»: текст ${i + 1}: ${worst.toStringAsFixed(2)}:1, нужно не меньше 4.5:1',
+        );
+      }
+    }
+    return problems;
+  }
+}
+
+/// Метрики графиков в счёте запросов слоя 1 (имена для хоста `server_log_count charts_<имя>` и для сообщений).
+const List<String> chartMetricNames = [
+  'balance',
+  'cashflow',
+  'expenses',
+  'receivables',
+  'payments',
+];
+
+/// Число запросов `/v1/charts/series` по каждой метрике на сейчас: [count] — запрос числа у хоста по имени `charts_<метрика>`.
+Future<Map<String, int>> chartRequestCounts(
+  Future<int> Function(String name) count,
+) async => {
+  for (final metric in chartMetricNames) metric: await count('charts_$metric'),
+};
+
+/// Сравнивает приращение запросов по метрикам (`after` минус `before`) с ожидаемым [expected] (метрики без записи ждут 0).
+/// Возвращает `null`, если всё совпало, иначе строку из названий метрик и чисел «получено/ожидалось» без значений и токенов.
+String? chartCountsMismatch(
+  Map<String, int> before,
+  Map<String, int> after,
+  Map<String, int> expected,
+) {
+  final parts = <String>[];
+  final bad = <String>[];
+  for (final metric in chartMetricNames) {
+    final got = (after[metric] ?? 0) - (before[metric] ?? 0);
+    final want = expected[metric] ?? 0;
+    parts.add('$metric $got/$want');
+    if (got != want) bad.add(metric);
+  }
+  if (bad.isEmpty) return null;
+  return 'запросы графиков по метрикам (получено/ожидалось): ${parts.join(', ')}; не сошлись: ${bad.join(', ')}';
 }

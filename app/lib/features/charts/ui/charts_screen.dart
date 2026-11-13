@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
@@ -7,14 +8,20 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../bloc/chart_cubit.dart';
 import '../data/charts_api.dart';
+import '../../../app/router.dart'
+    show
+        chartsBalancePath,
+        chartsExpensesPath,
+        chartsPaymentsPath,
+        chartsReceivablesPath;
 import '../data/charts_models.dart';
 import 'chart_cards.dart';
 import 'charts_messages.dart';
 
 /// Вкладка «Графики» (макет 1): заголовок, «Данные на …», переключатель периода 3/6/12 месяцев, шесть карточек. Каждая карточка
 /// грузится и падает сама (свой [ChartCubit]); «Доходы и расходы» и «Прибыль» читают один ряд `cashflow`. Период влияет на
-/// остаток и поток; статьи, дебиторка и платежи от него не зависят. Тянуть вниз — обновить все карточки. Карточки пока без
-/// перехода в детали.
+/// остаток и поток; статьи, дебиторка и платежи от него не зависят. Тянуть вниз — обновить все карточки. Карточки «Деньги на счёте», «Расходы по статьям», «Кто должен» и
+/// «Платежи на 30 дней» ведут в детали (макеты 2–5), у «Доходов и расходов» и «Прибыли» перехода нет.
 class ChartsScreen extends StatefulWidget {
   const ChartsScreen({super.key});
 
@@ -65,10 +72,12 @@ class _ChartsScreenState extends State<ChartsScreen> {
               const SizedBox(height: cardGap),
               PeriodChips(selected: _months, onSelected: _selectMonths),
               const SizedBox(height: cardGap),
-              const ChartSectionCard<BalanceChart>(
-                key: Key('chart-balance'),
+              ChartSectionCard<BalanceChart>(
+                key: const Key('chart-balance'),
                 title: balanceCardTitle,
                 builder: _balance,
+                onOpen: () => context.go(chartsBalancePath),
+                openKey: const Key('detail-open-balance'),
               ),
               const SizedBox(height: cardGap),
               const ChartSectionCard<CashflowChart>(
@@ -84,24 +93,30 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 builder: _profit,
               ),
               const SizedBox(height: cardGap),
-              const ChartSectionCard<ExpensesChart>(
-                key: Key('chart-expenses'),
+              ChartSectionCard<ExpensesChart>(
+                key: const Key('chart-expenses'),
                 title: expensesCardTitle,
                 builder: _expenses,
                 skeletonHeight: 120,
+                onOpen: () => context.go(chartsExpensesPath),
+                openKey: const Key('detail-open-expenses'),
               ),
               const SizedBox(height: cardGap),
-              const ChartSectionCard<AgingChart>(
-                key: Key('chart-receivables'),
+              ChartSectionCard<AgingChart>(
+                key: const Key('chart-receivables'),
                 title: receivablesCardTitle,
                 builder: _aging,
                 skeletonHeight: 120,
+                onOpen: () => context.go(chartsReceivablesPath),
+                openKey: const Key('detail-open-receivables'),
               ),
               const SizedBox(height: cardGap),
-              const ChartSectionCard<PaymentsChart>(
-                key: Key('chart-payments'),
+              ChartSectionCard<PaymentsChart>(
+                key: const Key('chart-payments'),
                 title: paymentsCardTitle,
                 builder: _payments,
+                onOpen: () => context.go(chartsPaymentsPath),
+                openKey: const Key('detail-open-payments'),
               ),
             ],
           ),

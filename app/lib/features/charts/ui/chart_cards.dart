@@ -11,6 +11,7 @@ import '../../../core/state/section.dart';
 import '../bloc/chart_cubit.dart';
 import '../data/charts_models.dart';
 import 'chart_colors.dart';
+import 'chart_layout.dart' show lineTicks;
 import 'chart_painters.dart';
 import 'chart_widgets.dart';
 import 'charts_messages.dart';
@@ -24,11 +25,17 @@ class ChartSectionCard<T> extends StatelessWidget {
     required this.title,
     required this.builder,
     this.skeletonHeight = 160,
+    this.onOpen,
+    this.openKey,
   });
 
   final String title;
   final Widget Function(BuildContext context, T data) builder;
   final double skeletonHeight;
+
+  /// Переход в деталь (у карточек без детали `null`).
+  final VoidCallback? onOpen;
+  final Key? openKey;
 
   @override
   Widget build(BuildContext context) => BlocBuilder<ChartCubit<T>, Section<T>>(
@@ -38,6 +45,8 @@ class ChartSectionCard<T> extends StatelessWidget {
       if (data != null) {
         return ChartCardFrame(
           title: title,
+          onOpen: onOpen,
+          openKey: openKey,
           children: [
             builder(context, data),
             if (state.failure != null)
@@ -88,8 +97,8 @@ TextStyle _big(BuildContext context) =>
         .copyWith(fontSize: 28, height: 36 / 28);
 
 /// Крупное число карточки: не переносится, а уменьшается по ширине; масштаб заголовка ограничен.
-class _BigNumber extends StatelessWidget {
-  const _BigNumber(this.text);
+class ChartBigNumber extends StatelessWidget {
+  const ChartBigNumber(this.text, {super.key});
 
   final String text;
 
@@ -106,8 +115,8 @@ class _BigNumber extends StatelessWidget {
   );
 }
 
-class _Caption extends StatelessWidget {
-  const _Caption(this.text, {this.secondary = false});
+class ChartCaption extends StatelessWidget {
+  const ChartCaption(this.text, {super.key, this.secondary = false});
 
   final String text;
   final bool secondary;
@@ -131,10 +140,10 @@ class _TextOnly extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      ChartSemantics(speech: speech, child: _Caption(summary));
+      ChartSemantics(speech: speech, child: ChartCaption(summary));
 }
 
-int _labelChars(Iterable<String> labels) =>
+int chartLabelChars(Iterable<String> labels) =>
     labels.fold<int>(1, (m, l) => l.length > m ? l.length : m);
 
 // ---- Деньги на счёте
@@ -154,48 +163,61 @@ class BalanceCardBody extends StatelessWidget {
     final labels = [for (final p in chart.points) p.label];
     final partialLast = chart.points.last.partial;
     final unit = axisUnitFor([for (final v in values) ?v]);
-    return ChartSemantics(
-      speech: chart.speechText,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _BigNumber(formatKopecks(balance)),
-          const SizedBox(height: 12),
-          ChartOrList(
-            points: values.length,
-            labelChars: _labelChars(labels),
-            chart: (_) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                LineChartView(
-                  values: values,
-                  labels: labels,
-                  partialLast: partialLast,
-                  unit: unit,
-                ),
-                if (partialLast) ...[
-                  const SizedBox(height: 4),
-                  const _Caption(partialMonthNote, secondary: true),
-                ],
+    final truncated = axisIsTruncated(lineTicks(values));
+    // вся карточка читается одной подписью: с пометкой «Шкала не с нуля», только когда график с осью на экране (не список)
+    Widget content(Widget middle) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ChartBigNumber(formatKopecks(balance)),
+        const SizedBox(height: 12),
+        middle,
+        const SizedBox(height: 12),
+        ChartCaption(chart.summaryText),
+      ],
+    );
+    return ChartOrList(
+      points: values.length,
+      labelChars: chartLabelChars(labels),
+      chart: (_) => ChartSemantics(
+        speech: chart.speechText,
+        note: truncated ? axisNotZeroNote : null,
+        child: content(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AxisCaption(unitLabel: unit.label, truncated: truncated),
+              const SizedBox(height: 4),
+              LineChartView(
+                values: values,
+                labels: labels,
+                partialLast: partialLast,
+                unit: unit,
+              ),
+              if (partialLast) ...[
+                const SizedBox(height: 4),
+                const ChartCaption(partialMonthNote, secondary: true),
               ],
-            ),
-            list: (_) => ValueRows(
-              rows: [
-                for (final p in chart.points)
-                  ValueRow(
-                    monthYearText(p.key) + (p.partial ? partialSuffix : ''),
-                    [
-                      p.valueKopecks == null
-                          ? noDataValue
-                          : formatKopecks(p.valueKopecks!),
-                    ],
-                  ),
-              ],
-            ),
+            ],
           ),
-          const SizedBox(height: 12),
-          _Caption(chart.summaryText),
-        ],
+        ),
+      ),
+      list: (_) => ChartSemantics(
+        speech: chart.speechText,
+        child: content(
+          ValueRows(
+            rows: [
+              for (final p in chart.points)
+                ValueRow(
+                  monthYearText(p.key) + (p.partial ? partialSuffix : ''),
+                  [
+                    p.valueKopecks == null
+                        ? noDataValue
+                        : formatKopecks(p.valueKopecks!),
+                  ],
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -226,11 +248,11 @@ class IncomeExpensesCardBody extends StatelessWidget {
         children: [
           ChartOrList(
             points: chart.points.length,
-            labelChars: _labelChars(labels),
+            labelChars: chartLabelChars(labels),
             chart: (_) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Caption(
+                ChartCaption(
                   unitRangeText(unit.label, labels.first, labels.last),
                   secondary: true,
                 ),
@@ -251,14 +273,14 @@ class IncomeExpensesCardBody extends StatelessWidget {
                 ),
                 if (partialLast) ...[
                   const SizedBox(height: 4),
-                  const _Caption(partialMonthNote, secondary: true),
+                  const ChartCaption(partialMonthNote, secondary: true),
                 ],
               ],
             ),
             list: (_) => ValueRows(rows: _cashflowRows(chart)),
           ),
           const SizedBox(height: 12),
-          _Caption(chart.summaryText),
+          ChartCaption(chart.summaryText),
         ],
       ),
     );
@@ -332,15 +354,20 @@ class ProfitCardBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _BigNumber(formatKopecks(last.profitKopecks!)),
+          ChartBigNumber(formatKopecks(last.profitKopecks!)),
           const SizedBox(height: 8),
           ChartOrList(
             points: values.length,
-            labelChars: _labelChars(labels),
+            labelChars: chartLabelChars(labels),
             chart: (_) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Caption(unit.label, secondary: true),
+                AxisCaption(
+                  unitLabel: unit.label,
+                  truncated: axisIsTruncated(
+                    lineTicks(values, includeZero: true),
+                  ),
+                ),
                 const SizedBox(height: 4),
                 LineChartView(
                   values: values,
@@ -348,17 +375,18 @@ class ProfitCardBody extends StatelessWidget {
                   partialLast: partialLast,
                   unit: unit,
                   showEndValues: true,
+                  zeroBased: true,
                 ),
                 if (partialLast) ...[
                   const SizedBox(height: 4),
-                  const _Caption(partialMonthNote, secondary: true),
+                  const ChartCaption(partialMonthNote, secondary: true),
                 ],
               ],
             ),
             list: (_) => ValueRows(rows: _cashflowRows(chart)),
           ),
           const SizedBox(height: 12),
-          _Caption(chart.summaryText),
+          ChartCaption(chart.summaryText),
         ],
       ),
     );
@@ -422,9 +450,9 @@ class ExpensesCardBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Caption(chart.summaryText),
+          ChartCaption(chart.summaryText),
           const SizedBox(height: 12),
-          SegmentedBar(segments: _scaled(shown)),
+          SegmentedBar(segments: scaleSegments(shown)),
           const SizedBox(height: 6),
           for (final row in expenseLegendRows(chart))
             LegendRow(
@@ -439,7 +467,7 @@ class ExpensesCardBody extends StatelessWidget {
 }
 
 /// Доли сегментов целыми числами: сумма копеек не влезает в `flex` как есть, берётся пропорция на 1000.
-List<BarSegment> _scaled(List<BarSegment> segments) {
+List<BarSegment> scaleSegments(List<BarSegment> segments) {
   final total = segments.fold<int>(0, (s, e) => s + e.flex);
   if (total <= 0) return segments;
   return [
@@ -471,10 +499,10 @@ class AgingCardBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Caption(chart.summaryText),
+          ChartCaption(chart.summaryText),
           const SizedBox(height: 12),
           SegmentedBar(
-            segments: _scaled([
+            segments: scaleSegments([
               for (final b in buckets)
                 BarSegment(b.amountKopecks, colorOf(b.key)),
             ]),
@@ -512,15 +540,15 @@ class PaymentsCardBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _Caption(chart.summaryText),
+          ChartCaption(chart.summaryText),
           const SizedBox(height: 12),
           ChartOrList(
             points: chart.weeks.length,
-            labelChars: _labelChars(labels),
+            labelChars: chartLabelChars(labels),
             chart: (_) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Caption(paymentsUnitText(unit.label), secondary: true),
+                ChartCaption(paymentsUnitText(unit.label), secondary: true),
                 const SizedBox(height: 8),
                 BarChartView(
                   groups: [
@@ -537,7 +565,7 @@ class PaymentsCardBody extends StatelessWidget {
                 ),
                 if (anyUnknown) ...[
                   const SizedBox(height: 4),
-                  const _Caption(unknownAmountNote, secondary: true),
+                  const ChartCaption(unknownAmountNote, secondary: true),
                 ],
               ],
             ),

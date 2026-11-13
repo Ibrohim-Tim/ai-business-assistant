@@ -88,6 +88,34 @@ void main() {
     expect(p.weeks.length, 5);
   });
 
+  test(
+    'расходы за прошлый месяц: тот же путь, period=last_month, без months',
+    () async {
+      final r = Rig();
+      final e = await r.api.expensesLastMonth();
+      final q = r.requests.single;
+      expect(q.url.path, '/v1/charts/series');
+      expect(q.url.queryParameters, {
+        'metric': 'expenses_by_category',
+        'period': 'last_month',
+      });
+      expect(q.headers['Authorization'], 'Bearer token-1');
+      expect(e.items, isNotEmpty);
+    },
+  );
+
+  test('остальные запросы параметра period не шлют', () async {
+    final r = Rig();
+    await r.api.balance();
+    await r.api.cashflow();
+    await r.api.expensesByCategory();
+    await r.api.receivablesAging();
+    await r.api.payments30d();
+    for (final q in r.requests) {
+      expect(q.url.queryParameters.containsKey('period'), isFalse);
+    }
+  });
+
   test('ответ не той метрики — ApiBadResponse', () async {
     final r = Rig(answer: (_) => chartJsonFor('balance'));
     expect(r.api.cashflow(), throwsA(isA<ApiBadResponse>()));
