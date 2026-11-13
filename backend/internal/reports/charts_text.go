@@ -46,12 +46,12 @@ func dataFromSentence(dataFrom *Date) string {
 	if dataFrom == nil {
 		return ""
 	}
-	return " Данные начинаются с " + format.LongDate(dataFrom.Time()) + "."
+	return " Данные начинаются с " + format.LongDateBreakable(dataFrom.Time()) + "."
 }
 
 func balanceChartTexts(c BalanceChart, months []Period) (summary, speech string) {
 	asOf := c.AsOf.Time()
-	summary = "Остаток на " + format.LongDate(asOf) + ": " + format.Rubles(*c.BalanceKopecks) + "."
+	summary = "Остаток на " + format.LongDateBreakable(asOf) + ": " + format.Rubles(*c.BalanceKopecks) + "."
 
 	var parts []string
 	firstMissing := false
@@ -182,7 +182,7 @@ func agingChartTexts(c AgingChart) (summary, speech string) {
 }
 
 func paymentsChartTexts(c PaymentsChart) (summary, speech string) {
-	window := "по " + format.LongDate(c.WindowTo.Time())
+	window := "по " + format.LongDateBreakable(c.WindowTo.Time())
 	extras := ""
 	if c.OverdueCount > 0 {
 		extras += " Просрочено: " + format.Rubles(*c.OverdueKopecks) + " (" + format.Count(int64(c.OverdueCount), "платёж", "платежа", "платежей") + ")."

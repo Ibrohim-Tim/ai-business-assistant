@@ -31,10 +31,11 @@ func rub(v int64) string {
 
 func rk(rubles int64) int64 { return rubles * 100 }
 
-// dm — «29 сентября» с неразрывным пробелом; ld — «29 сентября 2026 года».
+// dm — «29 сентября» с неразрывным пробелом; ld — «29 сентября 2026 года» для текстов графиков: неразрывные пробелы внутри
+// «29 сентября» и внутри «2026 года», между ними обычный пробел (цепочка не длиннее 14 знаков, иначе на крупном шрифте слово рвётся).
 func dm(day int, month string) string { return fmt.Sprintf("%d%s%s", day, nb, month) }
 func ld(day int, month string, year int) string {
-	return fmt.Sprintf("%d%s%s%s%d%sгода", day, nb, month, nb, year, nb)
+	return fmt.Sprintf("%d%s%s %d%sгода", day, nb, month, year, nb)
 }
 
 func TestChartBalanceTexts(t *testing.T) {

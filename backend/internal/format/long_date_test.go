@@ -79,3 +79,77 @@ func TestLongDateDoesNotShiftAcrossTimeZones(t *testing.T) {
 		}
 	}
 }
+
+// LongDateBreakable — дата для текстов графиков: неразрывные пробелы внутри «20 августа» и внутри «2026 года», между ними обычный
+// пробел, чтобы цепочка не превышала MaxNoBreakRun. Ожидания: «~» — неразрывный пробел, остальные пробелы обычные.
+
+func TestLongDateBreakableEveryMonth(t *testing.T) {
+	for i, name := range longDateMonths {
+		month := time.Month(i + 1)
+		first := time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC)
+		last := first.AddDate(0, 1, -1)
+		wantFirst := longDateWant("1~" + name + " 2026~года")
+		wantLast := longDateWant(strconv.Itoa(last.Day()) + "~" + name + " 2026~года")
+		if got := LongDateBreakable(first); got != wantFirst {
+			t.Errorf("%s, 1-е число: %q, ожидалось %q", name, got, wantFirst)
+		}
+		if got := LongDateBreakable(last); got != wantLast {
+			t.Errorf("%s, последний день: %q, ожидалось %q", name, got, wantLast)
+		}
+	}
+}
+
+func TestLongDateBreakableBytes(t *testing.T) {
+	got := LongDateBreakable(time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC))
+	want := "29 сентября 2026 года"
+	if got != want {
+		t.Fatalf("%q, ожидалось %q", got, want)
+	}
+	// ровно два неразрывных пробела внутри частей и один обычный между ними
+	if n := strings.Count(got, nbsp); n != 2 {
+		t.Errorf("неразрывных пробелов %d, ожидалось 2", n)
+	}
+	if n := strings.Count(got, " "); n != 1 {
+		t.Errorf("обычных пробелов %d, ожидалось 1", n)
+	}
+}
+
+// Самая длинная цепочка без обычного пробела не больше порога при любом дне и месяце (с двоеточием или точкой после даты).
+func TestLongDateBreakableRunsWithinThreshold(t *testing.T) {
+	run := func(s string) int {
+		best := 0
+		for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' }) { // только обычный пробел (Fields делил бы и по неразрывному)
+			if n := len([]rune(w)); n > best {
+				best = n
+			}
+		}
+		return best
+	}
+	for _, year := range []int{2026, 2028, 2031} {
+		for month := time.January; month <= time.December; month++ {
+			for _, day := range []int{1, 9, 10, 28, 29} {
+				if month == time.February && day > 28 && year != 2028 {
+					continue
+				}
+				d := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+				for _, tail := range []string{"", ":", ".", ","} {
+					if n := run(LongDateBreakable(d) + tail); n > MaxNoBreakRun {
+						t.Errorf("%s%s: цепочка %d знаков, больше %d", d.Format("2006-01-02"), tail, n, MaxNoBreakRun)
+					}
+				}
+				// положительный контроль: у прежней даты цепочка длиннее порога
+				if n := run(LongDate(d)); n <= MaxNoBreakRun {
+					t.Errorf("%s: прежняя дата %d знаков, ожидалось больше %d", d.Format("2006-01-02"), n, MaxNoBreakRun)
+				}
+			}
+		}
+	}
+}
+
+func TestLongDateBreakableDoesNotShiftAcrossTimeZones(t *testing.T) {
+	moscow := time.FixedZone("MSK", 3*3600)
+	d := time.Date(2026, time.September, 10, 1, 0, 0, 0, moscow)
+	if got, want := LongDateBreakable(d), longDateWant("10~сентября 2026~года"); got != want {
+		t.Errorf("%q, ожидалось %q", got, want)
+	}
+}

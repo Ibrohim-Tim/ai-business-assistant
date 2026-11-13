@@ -7,6 +7,7 @@ CT = B + '/internal/reports/charts_text.go'
 KP = B + '/internal/reports/known_payments.go'
 RC = B + '/internal/reports/receivables.go'
 HC = B + '/internal/handlers/charts.go'
+FD = B + '/internal/format/date.go'
 
 # Графики (GET /v1/charts/series, бэкенд «Графики», ТЗ раздел 9): построитель рядов reports/charts.go (остаток на конец
 # месяца, доходы/расходы/прибыль по месяцам, расходы по статьям со свёрткой, возраст дебиторки, платежи на 30 дней по
@@ -20,7 +21,7 @@ HC = B + '/internal/handlers/charts.go'
 # графиков, а не случайным падением соседнего отчёта; под -race прогон дольше в разы, а на то, поймана ли правка, режим не
 # влияет. Номера присваиваются по порядку, порядок менять нельзя (журнал эквивалентов ссылается на них).
 P = ['./internal/reports', './internal/router']
-RUN = 'TestChart|TestPaymentsChart|TestKnownPayments|TestValidChartMetric|TestSubscription_EveryProtectedRouteByStatus|TestSubscription_DatabaseErrorFailsClosed'
+RUN = 'TestChart|TestPaymentsChart|TestKnownPayments|TestValidChartMetric|TestSubscription_EveryProtectedRouteByStatus|TestSubscription_DatabaseErrorFailsClosed|TestLongDateBreakable|TestLongestRun|TestLongDateVariants'
 SKIP = ''
 
 M = []
@@ -178,9 +179,9 @@ x(CT, 'CT7 целый месяц в именительном падеже', [('r
 x(CT, 'CT8 нулевая прибыль — убыток', [('if kopecks < 0 {\n\t\treturn "убыток "', 'if kopecks <= 0 {\n\t\treturn "убыток "')])
 x(CT, 'CT9 убыток с минусом', [('return "убыток " + format.Rubles(-kopecks)', 'return "убыток " + format.Rubles(kopecks)')])
 x(CT, 'CT10 прибыль словом «убыток»', [('return "прибыль " + format.Rubles(kopecks)', 'return "убыток " + format.Rubles(kopecks)')])
-x(CT, 'CT11 первая дата данных без года', [('format.LongDate(dataFrom.Time())', 'format.DayMonth(dataFrom.Time())')])
+x(CT, 'CT11 первая дата данных без года', [('format.LongDateBreakable(dataFrom.Time())', 'format.DayMonth(dataFrom.Time())')])
 x(CT, 'CT12 нет первой даты: фраза всё равно', [('if dataFrom == nil {\n\t\treturn ""', 'if dataFrom != nil {\n\t\treturn ""')])
-x(CT, 'CT13 остаток без года', [('"Остаток на " + format.LongDate(asOf)', '"Остаток на " + format.DayMonth(asOf)')])
+x(CT, 'CT13 остаток без года', [('"Остаток на " + format.LongDateBreakable(asOf)', '"Остаток на " + format.DayMonth(asOf)')])
 x(CT, 'CT14 остаток: неполный месяц без пометки', [('\t\tif p.Partial {\n\t\t\t// У неполного месяца', '\t\tif !p.Partial {\n\t\t\t// У неполного месяца')])
 x(CT, 'CT15 остаток: неполный месяц подписан началом месяца', [('label += ", на " + format.DayMonth(months[i].To)', 'label += ", на " + format.DayMonth(months[i].From)')])
 x(CT, 'CT16 остаток: пропуск не в первой точке', [('if i == 0 {\n\t\t\t\tfirstMissing = true', 'if i == 1 {\n\t\t\t\tfirstMissing = true')])
@@ -218,7 +219,7 @@ x(CT, 'CT52 платежи: склонение «платёж» без срок�
 x(CT, 'CT53 платежи: склонение «срок» у недели (несколько)', [('int64(w.UnknownAmountCount), "срок", "срока", "сроков"', 'int64(w.UnknownAmountCount), "срок", "сроков", "сроков"')])
 x(CT, 'CT54 платежи: склонение «срок» у недели (много)', [('int64(w.UnknownAmountCount), "срок", "срока", "сроков"', 'int64(w.UnknownAmountCount), "срок", "срока", "срока"')])
 x(CT, 'CT46 платежи: «нет платежей» при ненулевой сумме', [('if *c.TotalKopecks == 0 {\n\t\tsummary', 'if *c.TotalKopecks != 0 {\n\t\tsummary')])
-x(CT, 'CT47 платежи: окно по началу, а не по концу', [('window := "по " + format.LongDate(c.WindowTo.Time())', 'window := "по " + format.LongDate(c.WindowFrom.Time())')])
+x(CT, 'CT47 платежи: окно по началу, а не по концу', [('window := "по " + format.LongDateBreakable(c.WindowTo.Time())', 'window := "по " + format.LongDateBreakable(c.WindowFrom.Time())')])
 x(CT, 'CT48 платежи: срок без суммы у недели всегда', [('if w.UnknownAmountCount > 0 {', 'if w.UnknownAmountCount >= 0 {')])
 x(CT, 'CT49 платежи: речь без «включительно»', [('" включительно: "', '": "')])
 x(CT, 'CT50 платежи: неделя с конца', [('part := "с " + format.DayMonth(w.From.Time())', 'part := "с " + format.DayMonth(w.To.Time())')])
@@ -250,6 +251,19 @@ x(HC, 'HD24 расходы без периода', [('h.Service.ChartExpensesByC
 x(HC, 'HD25 остаток отвечает данными потока', [('h.Service.ChartBalanceSeries(ctx, id, period, months)\n\t\t\treturn out, chartError(err)', 'h.Service.ChartBalanceSeries(ctx, id, period, months)\n\t\t\treturn out, nil')])
 x(HC, 'HD26 дебиторка с чужим клиентом', [('return h.Service.ChartReceivablesAgingSeries(ctx, id)', 'return h.Service.ChartReceivablesAgingSeries(ctx, uuid.Nil)')])
 x(HC, 'HD27 платежи с чужим клиентом', [('return h.Service.ChartPayments30dSeries(ctx, id)', 'return h.Service.ChartPayments30dSeries(ctx, uuid.Nil)')])
+# --- J. дата в текстах графиков без длинной цепочки (2026-11-14): LongDateBreakable (format/date.go) и её три места в charts_text.go
+PF = ['./internal/format', './internal/reports']
+x(CT, 'CT55 остаток: прежняя длинная дата', [('"Остаток на " + format.LongDateBreakable(asOf)', '"Остаток на " + format.LongDate(asOf)')])
+x(CT, 'CT56 начало данных: прежняя длинная дата', [('format.LongDateBreakable(dataFrom.Time())', 'format.LongDate(dataFrom.Time())')])
+x(CT, 'CT57 платежи: окно с прежней длинной датой', [('window := "по " + format.LongDateBreakable(c.WindowTo.Time())', 'window := "по " + format.LongDate(c.WindowTo.Time())')])
+x(FD, 'FD1 год отделён неразрывным пробелом', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return DayMonth(t) + nbsp + strconv.Itoa(t.Year()) + nbsp + "года"')], PF)
+x(FD, 'FD2 «года» отделено обычным пробелом', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return DayMonth(t) + " " + strconv.Itoa(t.Year()) + " года"')], PF)
+x(FD, 'FD3 без слова «года»', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return DayMonth(t) + " " + strconv.Itoa(t.Year())')], PF)
+x(FD, 'FD4 вместо года день', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return DayMonth(t) + " " + strconv.Itoa(t.Day()) + nbsp + "года"')], PF)
+x(FD, 'FD5 прежняя длинная дата', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return LongDate(t)')], PF)
+x(FD, 'FD6 порог 22', [('const MaxNoBreakRun = 14', 'const MaxNoBreakRun = 22')], PF)
+x(FD, 'FD7 порог 10', [('const MaxNoBreakRun = 14', 'const MaxNoBreakRun = 10')], PF)
+x(FD, 'FD8 день и месяц с обычным пробелом', [('return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"', 'return strconv.Itoa(t.Day()) + " " + monthsGenitive[monthIndex(t.Month())] + " " + strconv.Itoa(t.Year()) + nbsp + "года"')], PF)
 M = [m for m in M if m]
 
 

@@ -417,7 +417,7 @@ void main() {
         expect(chartsTitle, findsNothing);
 
         const newSummary =
-            'Остаток на 29\u00A0сентября\u00A02026\u00A0года: 2\u00A0000\u00A0000\u00A0₽.';
+            'Остаток на 29\u00A0сентября 2026\u00A0года: 2\u00A0000\u00A0000\u00A0₽.';
         s.set('/v1/me', 200, Server.meJson('active'));
         s.setMetric('payments_30d', 200, cj.paymentsJson());
         s.setMetric('balance', 200, {
