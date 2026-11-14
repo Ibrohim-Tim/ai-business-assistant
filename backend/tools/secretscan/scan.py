@@ -5,6 +5,9 @@
 Использование (из любого каталога внутри репозитория):
     python3 backend/tools/secretscan/scan.py                     staged diff (git diff --cached)
     python3 backend/tools/secretscan/scan.py origin/main..HEAD   диапазон коммитов
+    python3 backend/tools/secretscan/scan.py --file PATH         файл (например, журнал запуска): значения из backend/.env,
+                                                                 коды активации (XXXX-XXXX-XXXX), токеноподобные строки в 43
+                                                                 знака и «Authorization: Bearer»; только счётчики
 
 Что ищется в добавленных строках диффа: значения ключей из backend/.env, в имени которых есть
 KEY, PEPPER, PASSWORD, TOKEN, SECRET, PROJECT или SALT (без учёта регистра; значение не короче 6 знаков), и пароль
@@ -87,13 +90,44 @@ def scan(root, diff_range=None):
     return bad, report, list(env.values()) + list(ex.values())
 
 
+CODE_RE = re.compile(r'(?<![A-Z0-9-])[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}(?![A-Z0-9-])')
+TOKEN_RE = re.compile(r'(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])')
+BEARER_RE = re.compile(r'authorization\s*:\s*bearer|bearer\s+[A-Za-z0-9_-]{20,}', re.I)
+
+
+def scan_file(root, path):
+    """Скан файла (журнала): -> (находки, строки отчёта, значения для самопроверки). Печатаются только счётчики."""
+    text = io.open(path, encoding='utf-8', errors='replace').read()
+    env = pairs(os.path.join(root, 'backend', '.env'))
+    report, bad = [], []
+    for name, value in sorted(env.items()):
+        n = text.count(value)
+        report.append('%-48s попаданий в файле: %d' % ('.env:' + name, n))
+        if n:
+            bad.append('.env:' + name)
+    for label, rx in (('коды активации (XXXX-XXXX-XXXX)', CODE_RE), ('токеноподобные строки (43 знака)', TOKEN_RE), ('Authorization: Bearer', BEARER_RE)):
+        n = len(rx.findall(text))
+        report.append('%-48s попаданий в файле: %d' % (label, n))
+        if n:
+            bad.append(label)
+    report.append('ключей .env проверено: %d%s' % (len(env), '' if env else ' (backend/.env не найден: значения не сверялись, шаблоны проверены)'))
+    report.append('ИТОГ СКАНА ФАЙЛА: ' + (('ЕСТЬ НАХОДКИ: ' + '; '.join(bad)) if bad else 'находок нет'))
+    return bad, report, list(env.values())
+
+
 def main(argv):
     try:
         root = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True, errors='replace')
         if root.returncode != 0:
             print('secretscan: не git-репозиторий', file=sys.stderr)
             return 2
-        bad, report, values = scan(root.stdout.strip(), argv[1] if len(argv) > 1 else None)
+        if len(argv) > 1 and argv[1] == '--file':
+            if len(argv) != 3:
+                print('secretscan: --file ожидает один путь', file=sys.stderr)
+                return 2
+            bad, report, values = scan_file(root.stdout.strip(), argv[2])
+        else:
+            bad, report, values = scan(root.stdout.strip(), argv[1] if len(argv) > 1 else None)
     except Exception as e:  # любая ошибка запуска: не молчать и не печатать лишнего
         print('secretscan: ошибка запуска: %s' % type(e).__name__, file=sys.stderr)
         return 2

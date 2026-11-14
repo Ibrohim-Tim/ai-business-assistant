@@ -119,6 +119,49 @@ class ScanTest(unittest.TestCase):
         rc, out = self.scan()
         self.assertEqual(rc, 0, out)
 
+    def scan_file(self, text):
+        put(self.root, 'run.log', text)
+        return self.scan('--file', os.path.join(self.root, 'run.log'))
+
+    def test_file_mode_clean_log(self):
+        rc, out = self.scan_file('сервер слушает 0.0.0.0:8080\nGET /health 200\n')
+        self.assertEqual(rc, 0, out)
+        self.assertIn('ИТОГ СКАНА ФАЙЛА: находок нет', out)
+
+    def test_file_mode_finds_env_value(self):
+        rc, out = self.scan_file('строка %s в журнале\n' % KEY)
+        self.assertEqual(rc, 1, out)
+        self.assertIn('.env:LLM_API_KEY', out)
+
+    def test_file_mode_finds_activation_code_shape(self):
+        rc, out = self.scan_file('код ABCD-2345-WXYZ ввели\n')
+        self.assertEqual(rc, 1, out)
+        self.assertIn('коды активации', out)
+        self.assertNotIn('ABCD-2345-WXYZ', out)
+
+    def test_file_mode_ignores_lookalikes(self):
+        # буквы, которых нет в алфавите кода (O, I, 0, 1), и слишком длинные цепочки кодом не считаются
+        rc, out = self.scan_file('0O1I-0O1I-0O1I и ABCD-2345-WXYZ-9999\n')
+        self.assertEqual(rc, 0, out)
+
+    def test_file_mode_finds_token_shape_and_bearer(self):
+        rc, out = self.scan_file('t=%s\n' % ('a' * 43))
+        self.assertEqual(rc, 1, out)
+        self.assertIn('токеноподобные', out)
+        rc, out = self.scan_file('Authorization: Bearer xyz\n')
+        self.assertEqual(rc, 1, out)
+        self.assertIn('Authorization: Bearer', out)
+
+    def test_file_mode_without_env_still_checks_shapes(self):
+        os.remove(os.path.join(self.root, 'backend', '.env'))
+        rc, out = self.scan_file('код ABCD-2345-WXYZ\n')
+        self.assertEqual(rc, 1, out)
+        self.assertIn('backend/.env не найден', out)
+
+    def test_file_mode_needs_exactly_one_path(self):
+        rc, _ = self.scan('--file')
+        self.assertEqual(rc, 2)
+
     def test_range_mode(self):
         put(self.root, 'backend/leak.txt', '%s\n' % KEY)
         sh(self.root, 'git', 'add', 'backend/leak.txt'); sh(self.root, 'git', 'commit', '-q', '-m', 'leak')

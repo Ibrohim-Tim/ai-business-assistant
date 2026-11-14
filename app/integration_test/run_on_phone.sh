@@ -1,0 +1,366 @@
+#!/bin/bash
+# Просмотр приложения на настоящем iPhone: debug-сборка на телефон против локального сервера на этом Маке (демо-клиент).
+# Запуск: bash app/integration_test/run_on_phone.sh   (только проверки без запуска: --check; другой телефон: PHONE_ID=<id>)
+#
+# Что делает:
+#  1. Проверки до старта (по-русски, что сделать, и остановка): Docker Desktop запущен, контейнер базы поднят, iPhone по кабелю виден во
+#     `flutter devices`, порт свободен, у демо-клиента не слишком много активных токенов. Том базы не трогается: из docker только
+#     чтение (`info`, `compose ps`, `volume ls`); ни down, ни prune, ни volume rm здесь нет (проверяет test_run_on_phone.py).
+#  2. Сервер слушает 0.0.0.0:8080 ТОЛЬКО на время работы скрипта (по выходу, Ctrl+C и сигналам останавливается). Показывается
+#     LAN-IP Мака и адрес для приложения. LLM выключен, оплата с выдуманными реквизитами (как в тестах).
+#  3. Данные: только демо-клиент. seeddemo без --reset: если данных нет, запишет; если есть, ничего не изменит. Подписка демо-клиента
+#     выставляется на 30 дней вперёд (одна колонка одной строки, как в run_all.sh).
+#  4. Код активации: issuecode --no-print-code --code-fd 3; код идёт только в память скрипта и сразу в буфер обмена (pbcopy). На экран,
+#     в журналы, файлы и историю команд он не попадает. После выхода из буфера он стирается, если там всё ещё код (по виду).
+#  5. Приложение: `flutter run --debug` на телефон, адрес сервера через --dart-define=API_BASE_URL. Исключение App Transport Security
+#     (HTTP по локальной сети) есть только в debug-конфигурации (ios/Runner/Info-Debug.plist), в release его нет.
+#  6. Журналы в $TMPDIR (каталог 700, файлы 600), в конце прогон через secretscan --file.
+#  7. После выхода: сервер остановлен, порт закрыт, процессы запуска не висят, контейнер базы и том на месте.
+# Подпись приложения (Apple ID, Team) скрипт не настраивает: Team и Bundle ID берутся из проекта и показываются на экране.
+# Совместимо с bash 3.2 (системный bash macOS).
+
+set -u
+set +x
+umask 077
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+PORT=8080                                # как в run_all.sh
+CLIENT_NAME="ООО «Тёплый Дом» (демо)"
+ROLE_LABEL="директор"
+MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
+CHECK_ONLY=0
+[ "${1:-}" = "--check" ] && CHECK_ONLY=1
+
+T=""
+SERVER_PID=""
+LAN_IP="${LAN_IP:-}"
+PHONE_ID="${PHONE_ID:-}"
+CLEANED=0
+ISSUED_CODE=""; CLIENT_ID=""
+CODE_ISSUED=0                            # 1 после того, как этот запуск положил код в буфер (только тогда буфер стирается)
+
+log() { printf '%s\n' "$*"; [ -n "$T" ] && printf '%s\n' "$*" >> "$T/run.log"; return 0; }
+die() { log "    $*"; exit 1; }
+
+# ---------------------------------------------------------------- вспомогательное (проверяется тестами)
+
+# 0 — адрес из частной сети (10/8, 172.16/12, 192.168/16): только такие допустимы для HTTP в debug-сборке приложения.
+private_ip() {
+  case "$1" in
+    10.*.*.*|192.168.*.*) return 0 ;;
+    172.*.*.*) local second="${1#172.}"; second="${second%%.*}"
+      case "$second" in ''|*[!0-9]*) return 1 ;; esac
+      [ "$second" -ge 16 ] && [ "$second" -le 31 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# LAN-IP этого Мака: интерфейс маршрута по умолчанию, затем en0 и en1.
+detect_lan_ip() {
+  local ifc ip
+  for ifc in $(route -n get default 2>/dev/null | awk '/interface:/ {print $2}') en0 en1; do
+    ip="$(ipconfig getifaddr "$ifc" 2>/dev/null)"
+    if [ -n "$ip" ]; then printf '%s' "$ip"; return 0; fi
+  done
+  return 1
+}
+
+# Настоящие iPhone из `flutter devices --machine` (stdin): строки «id<TAB>имя», симуляторы и другие платформы отброшены.
+phones_from_json() {
+  python3 -I -c '
+import json, sys
+try:
+    devices = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+for d in devices:
+    if d.get("targetPlatform") == "ios" and not d.get("emulator", False):
+        print("%s\t%s" % (d.get("id", ""), d.get("name", "")))
+'
+}
+
+# Строка `flutter devices` про этот телефон помечена как wireless.
+is_wireless_line() { printf '%s\n' "$1" | grep -qi 'wireless'; }
+
+# Код возврата 0, если в буфере обмена стоит код активации (по виду XXXX-XXXX-XXXX): тогда его стирают.
+looks_like_code() { printf '%s' "$1" | grep -Eq '^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$'; }
+
+# Количество строк «активен» у демо-клиента во входе `tokens list` (stdin).
+active_demo_tokens() { awk -v n="Тёплый Дом" 'index($0, n) && $NF == "активен" {c++} END {print c+0}'; }
+
+# Команды backend (issuecode, tokens, subscription, seeddemo) читают backend/.env из ТЕКУЩЕГО каталога (godotenv.Load): без него нет
+# DATABASE_URL, и они завершаются ошибкой. Поэтому все они запускаются отсюда, а не из корня репозитория.
+backend_cmd() { ( cd "$REPO/backend" && "$@" ); }
+
+# Фильтр для вывода команд на экран и в журнал: маскирует всё, похожее на код активации (с дефисами и без), токен (32 и больше знаков
+# base64url), «Bearer …», пароль в строке подключения и учётные данные в адресе. Читает stdin.
+mask_secrets() {
+  sed -E \
+    -e 's/[2-9A-HJ-NP-Za-hj-np-z]{4}-[2-9A-HJ-NP-Za-hj-np-z]{4}-[2-9A-HJ-NP-Za-hj-np-z]{4}/[код скрыт]/g' \
+    -e 's/[Bb]earer[[:space:]]+[^[:space:]]+/Bearer [токен скрыт]/g' \
+    -e 's/[Pp]assword=[^[:space:]]+/password=[скрыт]/g' \
+    -e 's#://[^/@[:space:]]+@#://[скрыт]@#g' \
+    -e 's/[A-Za-z0-9_-]{32,}/[токен скрыт]/g' \
+    -e 's/(^|[^A-Za-z0-9])[2-9A-HJ-NP-Z]{12}($|[^A-Za-z0-9])/\1[код скрыт]\2/g'
+}
+
+# Печатает файл на экран и в журнал через mask_secrets (отступ 6 пробелов); пустой файл ничего не печатает.
+show_masked() {
+  [ -s "$1" ] || return 0
+  mask_secrets < "$1" | while IFS= read -r line; do log "      $line"; done
+}
+
+# Выдаёт код демо-клиенту: код приходит ТОЛЬКО через дескриптор 3 в переменную ISSUED_CODE (stdout команды уходит в файл без кода),
+# client_id (не секрет) в CLIENT_ID. При сбое причина (stderr команды через mask_secrets) идёт на экран и в журнал.
+issue_demo_code() {
+  ISSUED_CODE=""; CLIENT_ID=""
+  ISSUED_CODE="$(backend_cmd "$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {
+    ISSUED_CODE=""
+    log "    issuecode завершился с ошибкой; его сообщение (коды и токены скрыты):"
+    show_masked "$T/issue.err"
+    rm -f "$T/issue.out" "$T/issue.err"
+    return 1
+  }
+  CLIENT_ID="$(awk '/^client_id:/ {print $2}' "$T/issue.out" | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1)"
+  rm -f "$T/issue.out" "$T/issue.err"
+  if [ -z "$CLIENT_ID" ] || [ -z "$ISSUED_CODE" ]; then
+    ISSUED_CODE=""
+    log "    issuecode отработал, но не вернул client_id или код"
+    return 1
+  fi
+  return 0
+}
+
+pid_alive() {
+  local st; st="$(ps -o stat= -p "$1" 2>/dev/null)"
+  [ -n "$st" ] && [ "${st#Z}" = "$st" ]
+}
+
+port_listening() { lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; }
+server_up() { [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health")" = "200" ]; }
+
+# ---------------------------------------------------------------- остановка (EXIT, INT, TERM, HUP)
+stop_server() {
+  local i
+  if [ -n "$SERVER_PID" ] && pid_alive "$SERVER_PID"; then
+    kill "$SERVER_PID" 2>/dev/null
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$SERVER_PID" || break; sleep 0.25; done
+    if pid_alive "$SERVER_PID"; then
+      kill -9 "$SERVER_PID" 2>/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$SERVER_PID" || break; sleep 0.25; done
+    fi
+  fi
+  SERVER_PID=""
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do port_listening || return 0; sleep 0.25; done
+  return 1
+}
+
+cleanup() {
+  local rc=$?
+  [ "$CLEANED" = "1" ] && return 0
+  CLEANED=1
+  trap '' INT TERM HUP
+  set +e
+  local problems=0
+  log ""
+  log "Завершение: остановка и проверка"
+  # хвосты запуска приложения: свой flutter run (в командной строке адрес этого запуска) и вспомогательные процессы
+  if [ -n "$LAN_IP" ]; then
+    pkill -TERM -f "API_BASE_URL=http://$LAN_IP:$PORT" 2>/dev/null
+    sleep 1
+    if pgrep -f "API_BASE_URL=http://$LAN_IP:$PORT" >/dev/null 2>&1; then
+      pkill -KILL -f "API_BASE_URL=http://$LAN_IP:$PORT" 2>/dev/null
+      sleep 1
+    fi
+    if pgrep -f "API_BASE_URL=http://$LAN_IP:$PORT" >/dev/null 2>&1; then log "    ВНИМАНИЕ: процесс запуска приложения всё ещё жив (pgrep -fl API_BASE_URL)"; problems=1
+    else log "    процессов запуска приложения не осталось"; fi
+  fi
+  if stop_server; then log "    сервер остановлен, порт $PORT закрыт"
+  else log "    ВНИМАНИЕ: порт $PORT всё ещё слушают (lsof -nP -iTCP:$PORT -sTCP:LISTEN)"; problems=1; fi
+  # код активации в буфере: стираем, только если там всё ещё код (по виду); чужое содержимое не трогаем
+  if [ "$CODE_ISSUED" = "1" ] && command -v pbpaste >/dev/null 2>&1 && looks_like_code "$(pbpaste 2>/dev/null)"; then
+    printf '' | pbcopy
+    log "    код активации стёрт из буфера обмена"
+  fi
+  # база: только чтение, ничего не запускается и не удаляется
+  if docker info >/dev/null 2>&1; then
+    if (cd "$REPO" && docker compose --env-file backend/.env ps --services --status running 2>/dev/null | grep -qx db); then log "    контейнер базы работает (не тронут)"
+    else log "    ВНИМАНИЕ: контейнер базы не работает (скрипт его не останавливал; проверьте docker compose --env-file backend/.env ps)"; problems=1; fi
+    if docker volume ls --format '{{.Name}}' 2>/dev/null | grep -Eq '(^|_)pgdata$'; then log "    том базы pgdata на месте"
+    else log "    ВНИМАНИЕ: том pgdata не найден в docker volume ls"; problems=1; fi
+  else
+    log "    Docker не отвечает: состояние контейнера и тома не проверено"; problems=1
+  fi
+  # журналы: коды, токены, значения из backend/.env не должны попасть ни в один
+  if [ -n "$T" ]; then
+    local f
+    for f in "$T/run.log" "$T/server.log" "$T/flutter.log"; do
+      [ -s "$f" ] || continue
+      if python3 "$REPO/backend/tools/secretscan/scan.py" --file "$f" > "$T/scan.out" 2>&1; then
+        log "    журнал $(basename "$f"): secretscan, находок нет"
+      else
+        log "    ВНИМАНИЕ: журнал $(basename "$f"): secretscan нашёл совпадения или не отработал (отчёт со счётчиками без значений: $T/scan.out); журнал не публикуйте"; problems=1
+      fi
+    done
+    log "    журналы: $T (run.log, server.log, flutter.log)"
+  fi
+  [ "$problems" = "0" ] && log "Готово: всё остановлено, база на месте." || log "Остановка с замечаниями, см. выше."
+  [ "$rc" = "0" ] && [ "$problems" != "0" ] && rc=1
+  exit "$rc"
+}
+# Файл подключён командой `source` (тесты): определения выше, обработчиков и выполнения ниже не будет.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# ================================================================ 0. Проверки до старта
+T="$(mktemp -d "${TMPDIR:-/tmp}/run_on_phone.XXXXXX")" || { echo "не удалось создать каталог в TMPDIR"; exit 1; }
+chmod 700 "$T"
+: > "$T/run.log"; : > "$T/server.log"; : > "$T/flutter.log"
+chmod 600 "$T/run.log" "$T/server.log" "$T/flutter.log"
+cd "$REPO" || exit 1
+
+log "Просмотр приложения на iPhone (демо-клиент, debug-сборка)"
+log ""
+log "0. Проверки до старта"
+
+command -v flutter >/dev/null 2>&1 || die "не найден flutter в PATH: установите Flutter или добавьте его в PATH"
+command -v go >/dev/null 2>&1 || die "не найден go в PATH: он нужен, чтобы собрать сервер"
+command -v pbcopy >/dev/null 2>&1 || die "не найден pbcopy (скрипт только для macOS): код активации некуда положить"
+[ -f "$REPO/backend/.env" ] || die "нет backend/.env: скопируйте backend/.env.example и заполните (подробности в CLAUDE.md)"
+
+if ! docker info >/dev/null 2>&1; then
+  die "Docker Desktop не запущен: откройте приложение Docker Desktop, подождите, пока оно запустится, и запустите скрипт снова"
+fi
+if ! docker compose --env-file backend/.env ps --services --status running 2>/dev/null | grep -qx db; then
+  die "контейнер базы не запущен: выполните docker compose --env-file backend/.env up -d db (данные в томе сохранятся) и запустите скрипт снова"
+fi
+log "    Docker Desktop запущен, контейнер базы работает"
+
+if port_listening; then
+  die "порт $PORT занят (lsof -nP -iTCP:$PORT -sTCP:LISTEN): остановите то, что его слушает, например сервер из другого терминала"
+fi
+
+devices_json="$(flutter devices --machine 2>/dev/null)"
+phones="$(printf '%s' "$devices_json" | phones_from_json)"
+[ -n "$phones" ] || die "iPhone не виден во flutter devices: подключите телефон кабелем, разблокируйте его, нажмите «Доверять этому компьютеру», проверьте flutter devices и запустите скрипт снова"
+phone_count="$(printf '%s\n' "$phones" | grep -c .)"
+if [ -z "$PHONE_ID" ]; then
+  if [ "$phone_count" -gt 1 ]; then
+    log "    найдено несколько телефонов:"
+    printf '%s\n' "$phones" | while IFS="$(printf '\t')" read -r pid pname; do log "      $pname ($pid)"; done
+    die "укажите нужный: PHONE_ID=<id> bash app/integration_test/run_on_phone.sh"
+  fi
+  PHONE_ID="$(printf '%s\n' "$phones" | head -n 1 | cut -f1)"
+fi
+printf '%s\n' "$phones" | cut -f1 | grep -qxF "$PHONE_ID" || die "телефон $PHONE_ID не найден среди подключённых iPhone"
+PHONE_NAME="$(printf '%s\n' "$phones" | awk -F'\t' -v id="$PHONE_ID" '$1 == id {print $2; exit}')"
+if is_wireless_line "$(flutter devices 2>/dev/null | grep -F "$PHONE_ID" | head -n 1)"; then
+  die "телефон найден по Wi-Fi (wireless): подключите его кабелем, чтобы установка и отладка шли по USB, и запустите скрипт снова"
+fi
+log "    iPhone: $PHONE_NAME (по кабелю)"
+
+PBX="$REPO/app/ios/Runner.xcodeproj/project.pbxproj"
+BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$PBX" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
+TEAM_ID="$(grep -E 'DEVELOPMENT_TEAM = ' "$PBX" | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
+log "    проект iOS: Bundle ID $BUNDLE_ID, Team $TEAM_ID (из app/ios/Runner.xcodeproj; подпись и Apple ID настраиваются в Xcode)"
+if ! security find-identity -v -p codesigning 2>/dev/null | grep -q 'Apple Development'; then
+  log "    ВНИМАНИЕ: в связке ключей нет сертификата Apple Development: откройте app/ios/Runner.xcworkspace в Xcode → Runner → Signing & Capabilities, выберите свой Team (войдите в Apple ID в Xcode → Settings → Accounts); без этого сборка на телефон не пройдёт"
+fi
+
+if [ -z "$LAN_IP" ]; then LAN_IP="$(detect_lan_ip)"; fi
+[ -n "$LAN_IP" ] || die "не удалось определить адрес Мака в локальной сети: подключите Мак к Wi-Fi или кабелю, либо задайте LAN_IP=<адрес> вручную"
+private_ip "$LAN_IP" || die "адрес Мака $LAN_IP не из частной сети (10.x, 172.16–31.x, 192.168.x): приложение в debug-сборке не пошлёт HTTP на такой адрес; подключитесь к домашней или рабочей сети"
+APP_URL="http://$LAN_IP:$PORT"
+log "    адрес Мака в локальной сети: $LAN_IP, адрес сервера для приложения: $APP_URL"
+log "    телефон должен быть в той же сети Wi-Fi, что и Мак"
+
+if [ "$CHECK_ONLY" = "1" ]; then
+  log ""
+  log "Режим --check: проверки пройдены, ничего не запускалось."
+  exit 0
+fi
+
+# ================================================================ 1. Сборка сервера и команд
+log ""
+log "1. Сборка сервера и команд (в $T)"
+( cd "$REPO/backend" && go build -o "$T/server" . && go build -o "$T/issuecode" ./cmd/issuecode && go build -o "$T/seeddemo" ./cmd/seeddemo && go build -o "$T/subscription" ./cmd/subscription && go build -o "$T/tokens" ./cmd/tokens ) >> "$T/run.log" 2>&1 \
+  || die "сборка не удалась (go build, подробности в $T/run.log)"
+log "    собрано"
+
+tokens_out="$(backend_cmd "$T/tokens" list 2>"$T/tokens.err")" || {
+  log "    tokens list завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/tokens.err"; die "не удалось получить список токенов демо-клиента"
+}
+active_now="$(printf '%s\n' "$tokens_out" | active_demo_tokens)"
+if [ "$active_now" -gt "$MAX_ACTIVE_TOKENS" ]; then
+  die "у демо-клиента $active_now активных токенов (лимит сервера 10): отзовите лишние (cd backend && go run ./cmd/tokens list, затем tokens revoke) и запустите скрипт снова"
+fi
+
+# ================================================================ 2. Демо-данные
+log ""
+log "2. Демо-клиент (seeddemo без --reset)"
+if ( cd "$REPO/backend" && "$T/seeddemo" ) > "$T/seed.out" 2>&1; then
+  log "    демо-данные записаны (их не было)"
+elif grep -q 'уже есть данные' "$T/seed.out"; then
+  log "    демо-данные уже есть, ничего не изменено"
+else
+  log "    seeddemo завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/seed.out"
+  die "seeddemo не отработал: причина выше (вручную: cd backend && go run ./cmd/seeddemo)"
+fi
+
+# ================================================================ 3. Сервер в локальной сети
+log ""
+log "3. Сервер на 0.0.0.0:$PORT (только на время работы скрипта)"
+(
+  cd "$REPO/backend" && exec env LISTEN_HOST=0.0.0.0 PORT="$PORT" LLM_API_KEY= LLM_PROJECT= \
+    PAYMENT_SBP_PHONE="+7 900 000-00-00" PAYMENT_AMOUNT_RUB=15000 PAYMENT_SUPPORT_CONTACT="@support_example" \
+    "$T/server" >> "$T/server.log" 2>&1
+) &
+SERVER_PID=$!
+ok=0
+for _ in $(seq 1 30); do
+  if server_up; then ok=1; break; fi
+  sleep 1
+done
+[ "$ok" = "1" ] || die "сервер не поднялся за 30 с (журнал: $T/server.log)"
+grep -qF 'LLM: режим «только шаблоны»' "$T/server.log" || die "LLM не выключен, остановка"
+[ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$APP_URL/health")" = "200" ] \
+  || die "сервер не отвечает по адресу $APP_URL: проверьте, что Мак в этой сети; если macOS спросила про входящие соединения для server, разрешите их"
+log "    сервер отвечает по $APP_URL (доступен из локальной сети; macOS может спросить про входящие соединения: разрешите)"
+
+# ================================================================ 4. Подписка демо-клиента и код активации
+log ""
+log "4. Подписка демо-клиента и код активации"
+# Код приходит только через дескриптор 3 в переменную shell (issue_demo_code), оттуда в pbcopy; на экран, в журналы, файлы и аргументы
+# процессов он не попадает.
+issue_demo_code || die "не удалось выдать код активации (issuecode): причина выше"
+PAID_UNTIL="$(TZ=Europe/Moscow date -v+30d +%Y-%m-%d)"
+if backend_cmd "$T/subscription" set --client "$CLIENT_ID" --until "$PAID_UNTIL" > "$T/subscription.out" 2>&1; then
+  log "    подписка демо-клиента: оплачено до $PAID_UNTIL"
+else
+  ISSUED_CODE=""
+  log "    subscription set завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/subscription.out"
+  die "не удалось выставить подписку демо-клиента (subscription set)"
+fi
+printf '%s' "$ISSUED_CODE" | pbcopy
+CODE_ISSUED=1
+ISSUED_CODE=""
+log "    код в буфере, вставь на телефоне (Universal Clipboard: оба устройства в одном Apple ID, Wi-Fi и Bluetooth включены) или введи сам"
+log "    код нигде не показан; если буфер перезаписан, остановите скрипт и запустите снова: выдастся новый код (старый действует 24 часа)"
+
+# ================================================================ 5. Приложение на телефон
+log ""
+log "5. Сборка и запуск на $PHONE_NAME (debug; первая сборка занимает несколько минут)"
+log "    на телефоне: Настройки → Основные → VPN и управление устройством → «Доверять разработчику» (при первой установке);"
+log "    при первом запросе «Найти устройства в локальной сети» нажмите «Разрешить»; затем вставьте код."
+log "    остановить: q в этом окне или Ctrl+C (сервер остановится сам)."
+log ""
+( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug "--dart-define=API_BASE_URL=$APP_URL" ) 2>&1 | tee -a "$T/flutter.log"
+frc=${PIPESTATUS[0]}
+log ""
+log "flutter run завершён (код $frc)"
+exit "$frc"

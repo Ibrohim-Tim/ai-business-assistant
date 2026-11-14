@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -95,5 +100,132 @@ func TestFindOrCreateClient(t *testing.T) {
 	}
 	if a.ID != b.ID || b.Industry != "торговля" {
 		t.Errorf("повторный вызов создал другого клиента или изменил сферу: %+v, %+v", a, b)
+	}
+}
+
+// ---- вывод кода: печать, дескриптор, отказ от печати
+
+var testIssued = issued{
+	ClientID:  "11111111-2222-3333-4444-555555555555",
+	Label:     "директор",
+	ExpiresAt: time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC),
+	Code:      "ABCD-2345-WXYZ",
+}
+
+func TestWriteIssuedPrintsCodeByDefault(t *testing.T) {
+	var out bytes.Buffer
+	if err := writeIssued(&out, nil, testIssued, true); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"client_id:  " + testIssued.ClientID, "label:      директор", "code:       ABCD-2345-WXYZ"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("в выводе нет %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestWriteIssuedWithoutPrintHidesCodeEverywhereOnStdout(t *testing.T) {
+	var out, sink bytes.Buffer
+	if err := writeIssued(&out, &sink, testIssued, false); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if strings.Contains(text, testIssued.Code) || strings.Contains(text, strings.ReplaceAll(testIssued.Code, "-", "")) || strings.Contains(text, "code:") {
+		t.Errorf("код попал в stdout:\n%s", text)
+	}
+	// остальное (не секрет) по-прежнему печатается: по client_id выставляется подписка
+	for _, want := range []string{"client_id:  " + testIssued.ClientID, "label:      директор", "действует до: 2026-11-04 10:00 UTC"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("в выводе нет %q:\n%s", want, text)
+		}
+	}
+	if got := sink.String(); got != testIssued.Code {
+		t.Errorf("в дескриптор записано %q, ожидалось ровно код без перевода строки %q", got, testIssued.Code)
+	}
+}
+
+func TestWriteIssuedSinkAlsoWorksWithPrint(t *testing.T) {
+	var out, sink bytes.Buffer
+	if err := writeIssued(&out, &sink, testIssued, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "code:       "+testIssued.Code) || sink.String() != testIssued.Code {
+		t.Errorf("печать и дескриптор вместе: stdout %q, дескриптор %q", out.String(), sink.String())
+	}
+}
+
+func TestValidateCodeOutput(t *testing.T) {
+	cases := []struct {
+		name    string
+		noPrint bool
+		fd      int
+		wantErr string
+	}{
+		{"по умолчанию", false, 0, ""},
+		{"дескриптор 3 с печатью", false, 3, ""},
+		{"без печати, дескриптор 3", true, 3, ""},
+		{"без печати, дескриптор 9", true, 9, ""},
+		{"без печати и без дескриптора: код потерялся бы", true, 0, "нигде бы не появился"},
+		{"дескриптор 1 (stdout)", false, 1, "3 или больше"},
+		{"дескриптор 2 (stderr)", true, 2, "3 или больше"},
+		{"отрицательный", false, -1, "3 или больше"},
+	}
+	for _, c := range cases {
+		err := validateCodeOutput(c.noPrint, c.fd)
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: неожиданная ошибка %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: ошибка %v, ожидалось с %q", c.name, err, c.wantErr)
+		}
+	}
+}
+
+func TestOpenCodeSinkWritesToTheDescriptor(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	sink, err := openCodeSink(int(w.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(sink, "ABCD-2345-WXYZ"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	got, _ := io.ReadAll(r)
+	if string(got) != "ABCD-2345-WXYZ" {
+		t.Errorf("из дескриптора прочитано %q", got)
+	}
+}
+
+func TestOpenCodeSinkRejectsClosedDescriptor(t *testing.T) {
+	if _, err := openCodeSink(987); err == nil || !strings.Contains(err.Error(), "не открыт") {
+		t.Errorf("закрытый дескриптор: %v", err)
+	}
+}
+
+// Собранная команда: --no-print-code без --code-fd отказывает ещё до обращения к базе и ничего не печатает, а в сообщении об
+// ошибке нет ни кода, ни значений.
+func TestBinaryRejectsNoPrintWithoutFD(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "issuecode")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("сборка: %v\n%s", err, out)
+	}
+	cmd := exec.Command(bin, "--name", "Тест", "--label", "директор", "--no-print-code")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // без DATABASE_URL: до базы дело не дойдёт
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err == nil {
+		t.Fatal("ожидался отказ")
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("в stdout что-то напечатано: %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "нигде бы не появился") {
+		t.Errorf("не то сообщение: %q", stderr.String())
 	}
 }
