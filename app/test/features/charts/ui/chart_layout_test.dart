@@ -222,8 +222,14 @@ void main() {
     test('область рисования', () {
       expect(plot.plot, const Rect.fromLTRB(6, 20, 294, 170));
     });
-    test('деления оси: 1,5; 2,0; 2,5 млн ₽', () {
-      expect(plot.ticks, [rub(1500000), rub(2000000), rub(2500000)]);
+    test('деления оси: пять с шагом 0,25 млн ₽ от 1,5 до 2,5', () {
+      expect(plot.ticks, [
+        rub(1500000),
+        rub(1750000),
+        rub(2000000),
+        rub(2250000),
+        rub(2500000),
+      ]);
     });
     test('точки: по x поровну на четыре, по y по шкале 1,5…2,5', () {
       expect(plot.points.length, 4);
@@ -580,6 +586,122 @@ void main() {
       expect(noZero.ticks, lineTicks(values));
       expect(plot.ticks.first, 0);
       expect(noZero.ticks.first, greaterThan(0));
+    });
+  });
+
+  group('axisLabelIndices: какие деления подписывать', () {
+    test('места хватает: все деления', () {
+      expect(axisLabelIndices(count: 5, plotHeight: 140, labelHeight: 15), [
+        0,
+        1,
+        2,
+        3,
+        4,
+      ]);
+      expect(axisLabelIndices(count: 3, plotHeight: 140, labelHeight: 15), [
+        0,
+        1,
+        2,
+      ]);
+    });
+
+    test('граница: расстояние ровно 1,15 высоты подписи — все, чуть меньше — каждое второе от верхнего', () {
+      // 4 промежутка по 20 pt = 80; высота подписи 20 / 1,15 = 17,39
+      expect(
+        axisLabelIndices(count: 5, plotHeight: 80, labelHeight: 80 / 4 / 1.15),
+        [0, 1, 2, 3, 4],
+      );
+      expect(
+        axisLabelIndices(
+          count: 5,
+          plotHeight: 80,
+          labelHeight: 80 / 4 / 1.15 + 0.1,
+        ),
+        [0, 2, 4],
+      );
+    });
+
+    test('каждое второе считается от верхнего: у четырёх делений подписаны верхнее и третье сверху', () {
+      expect(axisLabelIndices(count: 4, plotHeight: 40, labelHeight: 30), [
+        1,
+        3,
+      ]);
+    });
+
+    test('пустой список, одно деление', () {
+      expect(
+        axisLabelIndices(count: 0, plotHeight: 100, labelHeight: 10),
+        isEmpty,
+      );
+      expect(axisLabelIndices(count: 1, plotHeight: 100, labelHeight: 10), [0]);
+    });
+  });
+
+  group('nearestLineIndex: ближайшая точка по горизонтали', () {
+    const plot = Rect.fromLTRB(
+      10,
+      0,
+      110,
+      100,
+    ); // шесть точек через 20 pt: x = 10, 30, 50, 70, 90, 110
+    int at(double x) => nearestLineIndex(x: x, plot: plot, count: 6);
+
+    test('точно над точкой', () {
+      for (var i = 0; i < 6; i++) {
+        expect(at(10 + 20.0 * i), i);
+      }
+    });
+
+    test('середина между точками уходит к следующей (округление половины вверх), чуть левее — к предыдущей', () {
+      expect(at(19.999), 0);
+      expect(at(20), 1);
+      expect(at(39.999), 1);
+      expect(at(40), 2);
+    });
+
+    test('за краями области — крайняя точка', () {
+      expect(at(-50), 0);
+      expect(at(0), 0);
+      expect(at(500), 5);
+    });
+
+    test('одна точка и пустой ряд', () {
+      expect(nearestLineIndex(x: 77, plot: plot, count: 1), 0);
+      expect(nearestLineIndex(x: 77, plot: plot, count: 0), 0);
+    });
+  });
+
+  group('barGroupIndexAt: зона группы — всё её место до границы соседней', () {
+    const plot = Rect.fromLTRB(
+      10,
+      0,
+      110,
+      100,
+    ); // пять групп по 20 pt: границы 10, 30, 50, 70, 90, 110
+    int at(double x) => barGroupIndexAt(x: x, plot: plot, count: 5);
+
+    test('граница между группами: левая точка границы уже в правой группе', () {
+      expect(at(29.999), 0);
+      expect(at(30), 1);
+      expect(at(49.999), 1);
+      expect(at(50), 2);
+      expect(at(89.999), 3);
+      expect(at(90), 4);
+    });
+
+    test('вся зона группы, а не только видимый столбец', () {
+      for (final x in [30.5, 35.0, 40.0, 45.0, 49.5]) {
+        expect(at(x), 1, reason: '$x');
+      }
+    });
+
+    test('за краями области — крайняя группа; одна группа и пустой список', () {
+      expect(at(-10), 0);
+      expect(at(10), 0);
+      expect(at(110), 4);
+      expect(at(1000), 4);
+      expect(barGroupIndexAt(x: 50, plot: plot, count: 1), 0);
+      expect(barGroupIndexAt(x: 50, plot: plot, count: 0), 0);
     });
   });
 }

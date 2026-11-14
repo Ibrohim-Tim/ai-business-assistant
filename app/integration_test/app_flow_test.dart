@@ -634,6 +634,104 @@ void main() {
                 .scale(10) /
             10;
 
+        // ---- выбор точки пальцем: тексты строки над графиком ждём по независимому эталону (остаток, доходы, расходы, прибыль:
+        // chartref; недели платежей: ответ API), а не по данным приложения
+        String refPointMonth(Map<String, dynamic> r, String body) =>
+            monthPointText(
+              r['key'] as String,
+              body,
+              partial: r['partial'] as bool,
+            );
+        final paymentsWeeks = ((charts['payments'] as Map)['weeks'] as List)
+            .cast<Map<String, dynamic>>();
+        List<String> expectedPointTexts(String id) => switch (id) {
+          'balance' => [
+            for (final r in chartBalanceRef)
+              refPointMonth(r, balancePointBody(r['value_kopecks'] as int?)),
+          ],
+          'income-expenses' => [
+            for (final r in chartFlowRef)
+              refPointMonth(
+                r,
+                incomeExpensePointBody(
+                  r['income_kopecks'] as int?,
+                  r['expense_kopecks'] as int?,
+                ),
+              ),
+          ],
+          'profit' => [
+            for (final r in chartFlowRef)
+              refPointMonth(r, profitPointBody(r['profit_kopecks'] as int?)),
+          ],
+          _ => [
+            for (final w in paymentsWeeks)
+              weekPointText(
+                CalendarDate.tryParse(w['from'] as String)!,
+                CalendarDate.tryParse(w['to'] as String)!,
+                w['amount'] as int,
+                hasUnknown: (w['unknown'] as int) > 0,
+              ),
+          ],
+        };
+
+        /// Жесты на графиках главного экрана: нажатие на первую и последнюю точку, повтор снимает выбор, движение выбирает
+        /// точку под пальцем. При масштабе больше 2,5 вместо графика список, выбирать нечего.
+        Future<void> checkChartGestures(bool listMode) async {
+          for (final id in [
+            'balance',
+            'income-expenses',
+            'profit',
+            'payments',
+          ]) {
+            expect(
+              await chartView.hasChartArea(id),
+              !listMode,
+              reason: listMode
+                  ? 'при крупном шрифте области выбора нет: «$id»'
+                  : 'область выбора точки в «$id»',
+            );
+            if (listMode) continue;
+            final texts = expectedPointTexts(id);
+            final last = texts.length - 1;
+            expect(
+              await chartView.infoText(id),
+              chartSelectHint,
+              reason: 'до выбора подсказка: «$id»',
+            );
+            await chartView.tapPoint(id, 0);
+            expect(
+              await chartView.infoText(id),
+              texts[0],
+              reason: 'первая точка «$id»',
+            );
+            await chartView.tapPoint(id, last);
+            expect(
+              await chartView.infoText(id),
+              texts[last],
+              reason: 'последняя точка «$id»',
+            );
+            await chartView.tapPoint(id, last);
+            expect(
+              await chartView.infoText(id),
+              chartSelectHint,
+              reason: 'повторное нажатие снимает выбор «$id»',
+            );
+            await chartView.dragAcross(id, last, 0);
+            expect(
+              await chartView.infoText(id),
+              texts[0],
+              reason: 'движение выбирает точку под пальцем «$id»',
+            );
+            await chartView.tapPoint(id, 0);
+            expect(
+              await chartView.infoText(id),
+              chartSelectHint,
+              reason: 'выбор снят «$id»',
+            );
+            expect(tester.takeException(), isNull);
+          }
+        }
+
         /// Проход по «Графикам» сверху вниз: загрузка, «Данные на …», рисование (при крупном шрифте список значений), числа
         /// против независимого расчёта, раскладка на каждой остановке, снимки, возврат наверх.
         Future<void> walkCharts(String label) async {
@@ -824,6 +922,8 @@ void main() {
             reason: 'у прибыли ось с нуля, пометки нет',
           );
 
+          await checkChartGestures(listMode);
+
           // низ: последняя карточка целиком над панелью вкладок
           final paymentsBottom = await chartView.lastBottomAtEnd();
           final barTop = tester.getRect(find.byType(AppNavBar)).top;
@@ -843,8 +943,18 @@ void main() {
 
         /// Переключатель периода: список «3 / 6 / 12 мес». Данные меняются без ошибок, подпись «Данные на …» и последний месяц те же.
         Future<void> switchChartsPeriod(int months) async {
+          // выбранная точка при смене периода сбрасывается: выбираем до смены, проверяем после загрузки
+          final canSelect = currentScale() <= 2.5;
+          if (canSelect) await chartView.tapPoint('balance', 1);
           await chartView.tapPeriod(months);
           await waitChartsLoaded(e, tester);
+          if (canSelect) {
+            expect(
+              await chartView.infoText('balance'),
+              chartSelectHint,
+              reason: 'после смены периода выбор точки сброшен',
+            );
+          }
           await chartView.expectPeriodButtons(selected: months);
           expect(find.text(retryLabel), findsNothing);
           expect(await chartView.asOfText(), chartsAsOfText(chartAsOf));
@@ -878,6 +988,7 @@ void main() {
           'expenses': expensesCardTitle,
           'receivables': receivablesCardTitle,
           'payments': paymentsCardTitle,
+          'profit': profitCardTitle,
         };
         final expensesRef = (charts['expenses'] as Map).cast<String, dynamic>();
         final receivablesRef = (charts['receivables'] as Map)
@@ -925,6 +1036,36 @@ void main() {
                 ),
           );
           if (!listMode) {
+            final texts = expectedPointTexts('balance');
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь остатка: до выбора подсказка',
+            );
+            await detailView.tapPoint(0);
+            expect(
+              await detailView.infoText(),
+              texts.first,
+              reason: 'деталь остатка: первая точка',
+            );
+            await detailView.tapPoint(texts.length - 1);
+            expect(
+              await detailView.infoText(),
+              texts.last,
+              reason: 'деталь остатка: последняя точка',
+            );
+            await detailView.dragAcross(texts.length - 1, 0);
+            expect(
+              await detailView.infoText(),
+              texts.first,
+              reason: 'деталь остатка: движение',
+            );
+            await detailView.tapPoint(0);
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь остатка: повтор снимает выбор',
+            );
             expect(
               await detailView.lineValues(),
               [for (final r in chartBalanceRef) r['value_kopecks']],
@@ -932,6 +1073,67 @@ void main() {
             );
           }
         }
+
+        Future<void> checkProfitDetail(bool listMode) async {
+          expect(chartFlowRef.length, 6, reason: 'эталон потока: 6 месяцев');
+          for (var i = 0; i < chartFlowRef.length; i++) {
+            final r = chartFlowRef[i];
+            await detailView.expectRow(
+              i,
+              [refMonthLabel(r), formatKopecks(r['profit_kopecks'] as int)],
+              reason:
+                  'строка месяца ${r['key']} в детали прибыли против эталона',
+            );
+          }
+          expect(
+            await detailView.hasLine(),
+            !listMode,
+            reason: listMode
+                ? 'при крупном шрифте линии нет'
+                : 'линия прибыли в детали',
+          );
+          // ось прибыли всегда с нуля: пометки «Шкала не с нуля» нет
+          await detailView.expectAxisNote(present: false);
+          if (!listMode) {
+            final texts = expectedPointTexts('profit');
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь прибыли: до выбора подсказка',
+            );
+            await detailView.tapPoint(0);
+            expect(
+              await detailView.infoText(),
+              texts.first,
+              reason: 'деталь прибыли: первая точка',
+            );
+            await detailView.tapPoint(texts.length - 1);
+            expect(
+              await detailView.infoText(),
+              texts.last,
+              reason: 'деталь прибыли: последняя точка',
+            );
+            await detailView.dragAcross(texts.length - 1, 0);
+            expect(
+              await detailView.infoText(),
+              texts.first,
+              reason: 'деталь прибыли: движение',
+            );
+            await detailView.tapPoint(0);
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь прибыли: повтор снимает выбор',
+            );
+            expect(await detailView.lineValues(), [
+              for (final r in chartFlowRef) r['profit_kopecks'],
+            ], reason: 'ряд прибыли в детали против эталона');
+          }
+        }
+
+        // «прошлый месяц» расходов грузится один раз на вход, в первый раз, когда его выбрали (в обходе деталей «Графиков» или раньше,
+        // если на «Обзоре» нашлась находка по статье расходов)
+        var expensesLastMonthLoaded = false;
 
         Future<void> checkExpensesDetail() async {
           final items = (expensesRef['items'] as List)
@@ -970,6 +1172,7 @@ void main() {
           }
           // «прошлый месяц»: одна загрузка на вход (её считает обход), повторный выбор запросов не даёт
           await detailView.chooseMonth(last: true);
+          expensesLastMonthLoaded = true;
           expect(
             await detailView.monthChosen(last: true),
             isTrue,
@@ -988,6 +1191,123 @@ void main() {
           );
           await rows();
         }
+
+        /// Корзины «Кто должен» со списками должников (с 2026-11-14): каждая непустая корзина нажимается (шеврон, подсказка), внутри
+        /// итог и должники против независимого расчёта по генератору (`chartref`): имя, сумма, срок, просрочка, «ещё»; «назад»
+        /// возвращает на «Кто должен» (подпись «Кто должен», панели вкладок нет). Каждое открытие — ровно один запрос списка.
+        /// Вызывается только из обхода деталей «Графиков» (не из подробностей «Обзора»), на каждом масштабе.
+        Future<void> walkReceivableBuckets(bool listMode, String label) async {
+          final debtors = (receivablesRef['debtors'] as Map)
+              .cast<String, dynamic>();
+          final shown = [
+            for (final b
+                in (receivablesRef['buckets'] as List)
+                    .cast<Map<String, dynamic>>())
+              if ((b['amount'] as int) > 0) b,
+          ];
+          for (var i = 0; i < shown.length; i++) {
+            final key = shown[i]['key'] as String;
+            final ref = (debtors[key] as Map).cast<String, dynamic>();
+            expect(
+              await detailView.rowHasChevron(i),
+              true,
+              reason: 'непустая корзина «$key» нажимается (шеврон)',
+            );
+            final sem = await detailView.rowSemantics(i);
+            expect(
+              sem.isButton,
+              true,
+              reason: 'корзина «$key»: кнопка в семантике',
+            );
+            expect(sem.hint, openListHint, reason: 'корзина «$key»: подсказка');
+            final before = await chartRequestCounts(e.requestCount);
+            await detailView.openRow(i);
+            expect(
+              await detailView.titleText(),
+              agingBucketLabel(key),
+              reason: 'заголовок списка корзины «$key»',
+            );
+            expect(
+              await detailView.backLabelText(),
+              receivablesCardTitle,
+              reason: 'список «$key»: кнопка «назад» называет «Кто должен»',
+            );
+            expect(
+              await detailView.subtitleText(),
+              chartsAsOfText(chartAsOf),
+              reason: 'список «$key»: «Данные на …»',
+            );
+            final items = (ref['items'] as List).cast<Map<String, dynamic>>();
+            for (var j = 0; j < items.length; j++) {
+              final d = items[j];
+              final due = d['due'] == null
+                  ? null
+                  : CalendarDate.tryParse(d['due'] as String);
+              final days = d['days'] as int?;
+              final overdueText = debtorOverdueText(days);
+              await detailView.expectRow(
+                j,
+                [
+                  d['name'] as String,
+                  formatKopecks(d['amount'] as int),
+                  debtorDueText(due),
+                  ?overdueText,
+                ],
+                reason:
+                    'должник $j в корзине «$key» против независимого расчёта',
+              );
+              final phrase = await detailView.rowSemantics(j);
+              expect(
+                phrase.label,
+                debtorSpeechText(
+                  d['name'] as String,
+                  d['amount'] as int,
+                  due,
+                  days,
+                ),
+                reason:
+                    'должник $j в корзине «$key»: одна фраза для чтения с экрана',
+              );
+            }
+            expect(
+              ref['total'],
+              shown[i]['amount'],
+              reason: 'эталон: итог списка равен корзине на графике «$key»',
+            );
+            if ((ref['more_count'] as int) > 0) {
+              await detailView.expectKeyed('more', [
+                debtorsMoreText(ref['more_count'] as int, ref['more'] as int),
+              ], reason: 'строка «ещё» в корзине «$key»');
+            }
+            expect(tester.takeException(), isNull);
+            expectNothingClipped(tester, width);
+            await shot('04g_debtors_${key}_top_$label');
+            await detailView.bottom();
+            expectNothingClipped(tester, width);
+            await shot('04g_debtors_${key}_bottom_$label');
+            final after = await chartRequestCounts(e.requestCount);
+            expect(
+              chartCountsMismatch(before, after, const {'debtors': 1}),
+              isNull,
+              reason:
+                  'открытие списка «$key»: один запрос списка, остальные метрики не тронуты',
+            );
+            await detailView.backToParent(parentTitle: receivablesCardTitle);
+            expect(
+              await detailView.titleText(),
+              receivablesCardTitle,
+              reason: 'после «назад» со списка «$key» снова «Кто должен»',
+            );
+          }
+        }
+
+        /// Сколько непустых корзин открывает обход (столько же запросов списков за обход).
+        final debtorsRequestsPerWalk = [
+          for (final b
+              in (receivablesRef['buckets'] as List)
+                  .cast<Map<String, dynamic>>())
+            if ((b['amount'] as int) > 0) b,
+        ].length;
 
         Future<void> checkReceivablesDetail() async {
           final buckets = [
@@ -1058,11 +1378,59 @@ void main() {
                 : 'столбцы платежей в детали',
           );
           if (!listMode) {
+            final texts = expectedPointTexts('payments');
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь платежей: до выбора подсказка',
+            );
+            await detailView.tapPoint(0);
+            expect(
+              await detailView.infoText(),
+              texts.first,
+              reason: 'деталь платежей: первая неделя',
+            );
+            await detailView.tapPoint(texts.length - 1);
+            expect(
+              await detailView.infoText(),
+              texts.last,
+              reason: 'деталь платежей: последняя неделя',
+            );
+            await detailView.tapPoint(texts.length - 1);
+            expect(
+              await detailView.infoText(),
+              chartSelectHint,
+              reason: 'деталь платежей: повтор снимает выбор',
+            );
             expect(
               [for (final g in await detailView.barGroups()) g.values.single],
               [for (final w in weeks) w['amount']],
               reason: 'столбцы платежей против ответа API',
             );
+          }
+        }
+
+        /// Тело детали [id] против эталона (для обхода деталей «Графиков» и для подробностей, открытых с «Обзора»: экраны те же).
+        Future<void> checkDetailBody(
+          String id,
+          bool listMode, {
+          String label = '',
+          bool tourBuckets = false,
+        }) async {
+          switch (id) {
+            case 'balance':
+              await checkBalanceDetail(listMode);
+            case 'expenses':
+              await checkExpensesDetail();
+            case 'receivables':
+              await checkReceivablesDetail();
+              if (tourBuckets) await walkReceivableBuckets(listMode, label);
+            case 'payments':
+              await checkPaymentsDetail(listMode);
+            case 'profit':
+              await checkProfitDetail(listMode);
+            default:
+              fail('нет проверки тела детали «$id»');
           }
         }
 
@@ -1092,22 +1460,169 @@ void main() {
             expect(tester.takeException(), isNull);
             expectNothingClipped(tester, width);
             await shot('04e_chart_detail_${id}_top_$label');
-            switch (id) {
-              case 'balance':
-                await checkBalanceDetail(listMode);
-              case 'expenses':
-                await checkExpensesDetail();
-              case 'receivables':
-                await checkReceivablesDetail();
-              case 'payments':
-                await checkPaymentsDetail(listMode);
-            }
+            expect(
+              await detailView.backLabelText(),
+              chartsTitle,
+              reason:
+                  'деталь «$id» из «Графиков»: кнопка «назад» называет «Графики»',
+            );
+            await checkDetailBody(
+              id,
+              listMode,
+              label: label,
+              tourBuckets: true,
+            );
             await detailView.bottom();
             expect(tester.takeException(), isNull);
             expectNothingClipped(tester, width);
             await shot('04e_chart_detail_${id}_bottom_$label');
             await detailView.back();
           }
+        }
+
+        // ---- «Обзор» нажимаемый (решение владельца 2026-11-14): карточка «Главное сегодня» ведёт по правилу флага, «Остаток денег» на
+        // «Деньги на счёте». Ожидаемая деталь берётся из `rule` эталона по таблице, записанной здесь (не из кода приложения).
+        const ruleDetail = {
+          'receivable_overdue': 'receivables',
+          'cash_gap_30d': 'payments',
+          'runway': 'balance',
+          'profit_decline': 'profit',
+          'category_change': 'expenses',
+        };
+        // деталь → метрика, запрос которой она создаёт (ключи chartRequestCounts)
+        const detailMetric = {
+          'balance': 'balance',
+          'profit': 'cashflow',
+          'expenses': 'expenses',
+          'receivables': 'receivables',
+          'payments': 'payments',
+        };
+        final ruleOfInsight = (insight['rule'] ?? '') as String;
+        final insightDetail = ruleDetail[ruleOfInsight];
+        var overviewOpened = false;
+
+        Future<void> openFromOverview(
+          Finder card,
+          String id,
+          String label,
+          String shotName,
+        ) async {
+          final listMode = currentScale() > 2.5;
+          // карточка целиком нажимается, а на максимальном шрифте может быть выше окна: центр лежал бы вне экрана. Нажатие у
+          // верхнего левого угла (внутри карточки, на её полях) попадает в карточку при любом масштабе
+          await tester.tapAt(tester.getTopLeft(card) + const Offset(24, 24));
+          await e.settle();
+          await detailView.expectOpened();
+          expect(
+            await detailView.titleText(),
+            detailTitleOf[id] ?? profitCardTitle,
+            reason: 'деталь, открытая с «Обзора»: заголовок',
+          );
+          expect(
+            await detailView.backLabelText(),
+            overviewTitle,
+            reason: 'деталь с «Обзора»: кнопка «назад» называет «Обзор»',
+          );
+          expect(tester.takeException(), isNull);
+          expectNothingClipped(tester, width);
+          await shot('${shotName}_top_$label');
+          await checkDetailBody(id, listMode);
+          await detailView.bottom();
+          expectNothingClipped(tester, width);
+          await shot('${shotName}_bottom_$label');
+          await detailView.back();
+          expect(
+            find.byKey(const Key('overview-title')).evaluate().isNotEmpty ||
+                find.byKey(const Key('insight-card')).evaluate().isNotEmpty ||
+                find.byKey(const Key('balance-card')).evaluate().isNotEmpty,
+            isTrue,
+            reason: 'после «назад» снова «Обзор»',
+          );
+        }
+
+        Future<void> walkOverviewOpen(String label) async {
+          final before = await chartRequestCounts(e.requestCount);
+          await jumpTo(0);
+          final insightCard = find.byKey(const Key('insight-card'));
+          final chevron = find.descendant(
+            of: insightCard,
+            matching: find.byIcon(Icons.chevron_right_rounded),
+          );
+          if (insightDetail == null) {
+            // у правила нет подробностей (например, сезонное предупреждение): ни шеврона, ни перехода
+            expect(
+              chevron,
+              findsNothing,
+              reason: 'правило «$ruleOfInsight» без подробностей: шеврона нет',
+            );
+            await tester.tap(insightCard);
+            await e.settle();
+            detailView.expectClosed();
+          } else {
+            expect(
+              chevron,
+              findsOneWidget,
+              reason: 'карточка по правилу «$ruleOfInsight» нажимается',
+            );
+            await openFromOverview(
+              insightCard,
+              insightDetail,
+              label,
+              '02a_overview_to_$insightDetail',
+            );
+            expect(
+              position().pixels,
+              0,
+              reason: 'после «назад» «Обзор» наверху, как и был',
+            );
+          }
+          // «Остаток денег»: докрутка (в списке он после блока «Также отмечено»), нажатие, возврат на то же место
+          final balanceCard = find.byKey(const Key('balance-card'));
+          await tester.scrollUntilVisible(
+            balanceCard,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(balanceCard),
+            alignment: 0.3,
+            duration: Duration.zero,
+          );
+          await e.settle();
+          final scrolled = position().pixels;
+          await openFromOverview(
+            balanceCard,
+            'balance',
+            label,
+            '02b_overview_to_balance',
+          );
+          expect(
+            position().pixels,
+            scrolled,
+            reason: 'прокрутка «Обзора» после «назад» сохранилась',
+          );
+          await jumpTo(0);
+
+          // запросы: Cubit создаётся лениво, на вход один запрос каждой метрики. Первый раз: остаток (карточка остатка) и метрика
+          // детали по правилу; «прошлый месяц» расходов, если деталь расходов открыта. Повторно (другой масштаб): ничего.
+          final after = await chartRequestCounts(e.requestCount);
+          final expected = overviewOpened
+              ? const <String, int>{}
+              : {
+                  'balance': 1,
+                  if (insightDetail != null) detailMetric[insightDetail]!: 1,
+                };
+          if (!overviewOpened && insightDetail == 'expenses') {
+            expected['expenses'] = 2; // этот месяц и «прошлый месяц» (деталь расходов выбирает его при проверке)
+          }
+          expect(
+            chartCountsMismatch(before, after, expected),
+            isNull,
+            reason: overviewOpened
+                ? 'повторный заход с «Обзора» запросов не даёт'
+                : 'первый заход с «Обзора»: создаются только нужные Cubit, по одному запросу',
+          );
+          overviewOpened = true;
         }
 
         Future<void> walkTabs(String label) async {
@@ -1128,6 +1643,9 @@ void main() {
           );
           expect(navStyle('Сроки').color, isNot(AppColors.accent));
           expect(navStyle('Графики').color, isNot(AppColors.accent));
+
+          // ---- «Обзор» → подробности → назад (до «Графиков»: проверяет ленивое создание общих Cubit)
+          await walkOverviewOpen(label);
 
           // ---- «Сроки»
           await openTab('Сроки');
@@ -1203,6 +1721,10 @@ void main() {
           // ---- «Графики»: первое открытие на вход грузит пять запросов (и по два на каждое переключение периода), возврат на
           // вкладку и переходы между вкладками запросов не добавляют (число считает хост по журналу сервера)
           final chartCountsBefore = await chartRequestCounts(e.requestCount);
+          final preloadedByOverview = <String>{
+            'balance',
+            if (insightDetail != null) detailMetric[insightDetail]!,
+          };
           await openTab('Графики');
           expect(
             navStyle('Графики').color,
@@ -1236,17 +1758,26 @@ void main() {
             chartsVisited
                 ? const {}
                 : {
-                    'balance': 1 + chartSwitchesPerLogin,
-                    'cashflow': 1 + chartSwitchesPerLogin,
-                    'expenses': 1,
-                    'receivables': 1,
-                    'payments': 1,
+                    // остаток и (если открывали) метрика детали «Обзора» уже загружены: заново их вкладка не грузит
+                    for (final m in [
+                      'balance',
+                      'cashflow',
+                      'expenses',
+                      'receivables',
+                      'payments',
+                    ])
+                      m:
+                          (preloadedByOverview.contains(m) ? 0 : 1) +
+                          (m == 'balance' || m == 'cashflow'
+                              ? chartSwitchesPerLogin
+                              : 0),
                   },
             chartsVisited ? 'возврат на «Графики» не должен грузить заново' : 'первое открытие «Графиков»: по запросу на метрику и по два на переключение периода',
           );
           chartsVisited = true;
 
           // ---- детали «Графиков»: запросов нет, кроме одного «прошлого месяца» расходов на вход (при первом обходе)
+          final lastMonthLoadedBeforeTour = expensesLastMonthLoaded;
           await walkChartDetails(label);
           // 2) обход деталей: «прошлый месяц» расходов (period=last_month) грузится один раз на вход, остальное из загруженных Cubit.
           //    Этот запрос приходит ПОСЛЕ снимка вкладки, поэтому дальнейшие проверки сравнивают со снимком после обхода.
@@ -1254,10 +1785,15 @@ void main() {
           expectChartCounts(
             tabCounts,
             detailCounts,
+            {
+              if (!(detailsToured || lastMonthLoadedBeforeTour))
+                'expenses': chartDetailRequestsFirstTour,
+              // каждое открытие корзины «Кто должен» — свой Cubit и один запрос списка, на каждом обходе (на каждом масштабе)
+              'debtors': debtorsRequestsPerWalk,
+            },
             detailsToured
-                ? const {}
-                : {'expenses': chartDetailRequestsFirstTour},
-            detailsToured ? 'повторный обход деталей не должен грузить заново' : 'первый обход деталей: только «прошлый месяц» расходов, остальное из уже загруженных Cubit',
+                ? 'повторный обход: «прошлый месяц» не грузится заново, списки должников по одному запросу на корзину'
+                : 'первый обход деталей: «прошлый месяц» расходов и по одному запросу списка на непустую корзину, остальное из загруженных Cubit',
           );
           detailsToured = true;
 

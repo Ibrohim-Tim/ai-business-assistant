@@ -80,19 +80,38 @@ class AppShell extends StatelessWidget {
   final bool showNavBar;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: navigationShell,
-    bottomNavigationBar: showNavBar
-        ? AppNavBar(
-            destinations: destinations,
-            currentIndex: navigationShell.currentIndex,
-            onSelect: (index) => navigationShell.goBranch(
-              index,
-              initialLocation: index == navigationShell.currentIndex,
-            ),
-          )
-        : null,
+  Widget build(BuildContext context) => NavBarScope(
+    visible: showNavBar,
+    child: Scaffold(
+      body: navigationShell,
+      bottomNavigationBar: showNavBar
+          ? AppNavBar(
+              destinations: destinations,
+              currentIndex: navigationShell.currentIndex,
+              onSelect: (index) => navigationShell.goBranch(
+                index,
+                initialLocation: index == navigationShell.currentIndex,
+              ),
+            )
+          : null,
+    ),
   );
+}
+
+/// Показана ли панель вкладок. Экран под подробностями («Обзор») читает это, чтобы его окно прокрутки не росло на высоту панели,
+/// пока панель скрыта: иначе список, прокрученный до конца, при возврате оказывался бы сдвинутым на 64 pt.
+class NavBarScope extends InheritedWidget {
+  const NavBarScope({super.key, required this.visible, required super.child});
+
+  final bool visible;
+
+  /// Без оболочки (экран сам по себе в тестах) панель считается показанной.
+  static bool visibleOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NavBarScope>()?.visible ??
+      true;
+
+  @override
+  bool updateShouldNotify(NavBarScope old) => visible != old.visible;
 }
 
 /// Панель вкладок: высота 64, белая, линия сверху, у каждой вкладки значок и подпись под ним, выбранная акцентом и

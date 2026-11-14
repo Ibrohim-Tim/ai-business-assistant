@@ -67,7 +67,6 @@ LineChartView line({
   values: values ?? series6,
   labels: labels ?? labels6,
   partialLast: partialLast,
-  unit: AxisUnit.millions,
   showEndValues: end,
   showAxis: axis,
 );
@@ -212,59 +211,8 @@ void main() {
       },
     );
 
-    group('подписи оси Y', () {
-      // ряд 1,5–2,4 млн ₽: деления 1,5 / 2,0 / 2,5, подписаны наименьшее и наибольшее; единицу подписывает карточка
-      testWidgets(
-        'ось включена: две подписи сверх подписей месяцев, справа в левом поле',
-        (tester) async {
-          final rp = await pumpChart(tester, line(axis: true), width: 300);
-          final ticks = niceTicks(
-            minKopecks: series6.whereType<int>().reduce(
-              (a, b) => a < b ? a : b,
-            ),
-            maxKopecks: series6.whereType<int>().reduce(
-              (a, b) => a > b ? a : b,
-            ),
-            target: 3,
-          );
-          expect([ticks.first, ticks.last], [rub(1500000), rub(2500000)]);
-          expect(rp, paintsExactlyCountTimes(#drawParagraph, 6 + 2));
-          final style = Theme.of(tester.element(find.byType(Scaffold)))
-              .textTheme
-              .bodySmall!
-              .copyWith(fontSize: chartLabelFontSize);
-          final w = [
-            for (final t in ['1,5', '2,5'])
-              measureLabel(t, style, TextScaler.noScaling).width,
-          ];
-          final gutter = (w[0] > w[1] ? w[0] : w[1]) + 4;
-          // правый край каждой подписи оси — на правой границе левого поля
-          var rightEdges = 0;
-          try {
-            // предикат ничего не принимает, а только считает подписи с правым краем на границе поля
-            expect(
-              rp,
-              paints..something((name, args) {
-                if (name != #drawParagraph) return false;
-                final paragraph = args[0] as dynamic;
-                final offset = args[1] as Offset;
-                final width = paragraph.longestLine as double;
-                if ((offset.dx + width - gutter).abs() < 0.6) rightEdges++;
-                return false;
-              }),
-            );
-          } on TestFailure {
-            // принятого вызова нет: так и задумано
-          }
-          expect(
-            rightEdges,
-            2,
-            reason: 'обе подписи оси прижаты к правой границе поля',
-          );
-        },
-      );
-
-      /// Подписи, правый край которых стоит на правой границе левого поля: (верх, ширина, высота).
+    group('подписи оси Y (3–5 делений, шкала по делениям)', () {
+      /// Подписи оси: правый край на правой границе левого поля; (верх, ширина, высота) по возрастанию верха.
       List<({double top, double width, double height})> axisLabels(
         RenderCustomPaint rp,
         double gutter,
@@ -299,164 +247,75 @@ void main() {
           Theme.of(tester.element(find.byType(Scaffold))).textTheme.bodySmall!
               .copyWith(fontSize: chartLabelFontSize);
 
+      LineChartLayout layoutOf(
+        WidgetTester tester,
+        List<int?> values, {
+        bool zero = false,
+        double width = 300,
+        double scale = 1.0,
+      }) => lineChartLayout(
+        size: Size(width, chartHeight(scale)),
+        values: values,
+        textScaler: scale == 1.0
+            ? TextScaler.noScaling
+            : TextScaler.linear(scale),
+        labelStyle: axisStyleOf(tester),
+        zeroBased: zero,
+      );
+
       testWidgets(
-        'подпись стоит над своей линией сетки, поле сдвигает линию вправо',
+        'ряд 1,5–2,4 млн ₽: пять подписей 1,50 … 2,50 с одинаковым числом знаков, правый край на границе поля, над своей линией сетки',
         (tester) async {
           final rp = await pumpChart(tester, line(axis: true), width: 300);
-          final style = axisStyleOf(tester);
-          final gutter =
-              [
-                for (final t in ['1,5', '2,5'])
-                  measureLabel(t, style, TextScaler.noScaling).width,
-              ].reduce((a, b) => a > b ? a : b) +
-              4;
-          final geometry = computeLinePlot(
-            size: Size(300, chartHeight(1.0)),
-            values: series6,
-            topPad: plotTopPadFor(1.0),
-            bottomBand: labelBandHeight(1.0),
-            leftBand: gutter,
-          );
-          final labels = axisLabels(rp, gutter);
-          expect(labels.length, 2);
-          // верхняя подпись над верхней линией сетки, нижняя над нижней: нижний край подписи на 2 pt выше линии
+          final layout = layoutOf(tester, series6);
+          final ticks = layout.geometry.ticks;
+          expect(ticks, [
+            rub(1500000),
+            rub(1750000),
+            rub(2000000),
+            rub(2250000),
+            rub(2500000),
+          ]);
           expect(
-            labels[0].top + labels[0].height,
-            closeTo(geometry.plot.top - 2, 0.6),
+            [for (final t in ticks) layout.scale!.format(t)],
+            ['1,50', '1,75', '2,00', '2,25', '2,50'],
           );
-          expect(
-            labels[1].top + labels[1].height,
-            closeTo(geometry.plot.bottom - 2, 0.6),
-          );
-          // первая точка линии стоит у левого края области рисования: левое поле плюс 6
-          expect(rp, paints..circle(x: gutter + 6));
-          final noAxis = await pumpChart(tester, line(), width: 300);
-          expect(noAxis, paints..circle(x: 6));
+          expect(layout.labelTicks, [0, 1, 2, 3, 4]);
+          expect(rp, paintsExactlyCountTimes(#drawParagraph, 6 + 5));
+          final labels = axisLabels(rp, layout.leftBand);
+          expect(labels.length, 5);
+          final plot = layout.geometry.plot;
+          for (var i = 0; i < 5; i++) {
+            final y = plot.bottom - plot.height * i / 4;
+            expect(
+              labels[4 - i].top + labels[4 - i].height,
+              closeTo(y - 2, 0.6),
+              reason: 'подпись ${i + 1}',
+            );
+          }
         },
       );
 
       testWidgets(
-        'наименьшее деление внизу, наибольшее вверху (подписи разной ширины)',
+        'ось выключена: подписи только у месяцев, линия от левого края',
         (tester) async {
-          final values = <int?>[rub(5000), rub(120000)];
-          final ticks = niceTicks(
-            minKopecks: rub(5000),
-            maxKopecks: rub(120000),
-            target: 3,
-          );
-          expect(
-            [
-              axisTickText(ticks.first, AxisUnit.thousands),
-              axisTickText(ticks.last, AxisUnit.thousands),
-            ],
-            ['0', '150'],
-          );
-          final rp = await pumpChart(
-            tester,
-            LineChartView(
-              values: values,
-              labels: const ['Авг', 'Сен'],
-              partialLast: false,
-              unit: AxisUnit.thousands,
-            ),
-            width: 300,
-          );
-          final style = axisStyleOf(tester);
-          final wTop = measureLabel('150', style, TextScaler.noScaling).width;
-          final wBottom = measureLabel('0', style, TextScaler.noScaling).width;
-          expect((wTop - wBottom).abs() > 3, isTrue);
-          final labels = axisLabels(rp, wTop + 4);
-          expect(labels.length, 2);
-          expect(
-            labels[0].width,
-            closeTo(wTop, 0.6),
-            reason: 'сверху наибольшее деление «150»',
-          );
-          expect(
-            labels[1].width,
-            closeTo(wBottom, 0.6),
-            reason: 'внизу наименьшее «0»',
-          );
+          final rp = await pumpChart(tester, line(), width: 300);
+          expect(rp, paintsExactlyCountTimes(#drawParagraph, 6));
+          expect(rp, paints..circle(x: 6));
         },
       );
 
       testWidgets(
-        'ось с нуля (прибыль): нижняя подпись «0», без неё — первое деление над данными («50»)',
+        'левое поле сдвигает линию: первая точка на левом поле плюс 6',
         (tester) async {
-          final values = <int?>[rub(50000), rub(120000)];
-          Widget view({required bool zero}) => LineChartView(
-            values: values,
-            labels: const ['Авг', 'Сен'],
-            partialLast: false,
-            unit: AxisUnit.thousands,
-            zeroBased: zero,
-          );
-          final withZero = await pumpChart(
-            tester,
-            view(zero: true),
-            width: 300,
-          );
-          final style = axisStyleOf(tester);
-          double w(String t) =>
-              measureLabel(t, style, TextScaler.noScaling).width;
-          expect((w('0') - w('50')).abs() > 3, isTrue);
-          final gutterZero = w('150') + 4;
-          final lz = axisLabels(withZero, gutterZero);
-          expect(lz.length, 2);
-          expect(lz[1].width, closeTo(w('0'), 0.6), reason: 'внизу «0»');
-          expect(lz[0].width, closeTo(w('150'), 0.6));
-          // линия и сетка стоят на той же оси с нуля, что и подписи: первая точка (50) выше нижнего края на треть высоты
-          final geometry = computeLinePlot(
-            size: Size(300, chartHeight(1.0)),
-            values: values,
-            topPad: plotTopPadFor(1.0),
-            bottomBand: labelBandHeight(1.0),
-            leftBand: gutterZero,
-            includeZero: true,
-          );
-          final first = geometry.points.first!;
-          expect(first.dy, lessThan(geometry.plot.bottom - 10));
-          expect(withZero, paints..circle(x: first.dx, y: first.dy));
-
-          await tester.pumpWidget(const SizedBox());
-          final noZero = await pumpChart(tester, view(zero: false), width: 300);
-          final ln = axisLabels(noZero, w('150') + 4);
-          expect(ln[1].width, closeTo(w('50'), 0.6), reason: 'внизу «50»');
+          final rp = await pumpChart(tester, line(axis: true), width: 300);
+          final layout = layoutOf(tester, series6);
+          final first = layout.geometry.points.first!;
+          expect(layout.leftBand, greaterThan(10));
+          expect(first.dx, closeTo(layout.leftBand + 6, 0.001));
+          expect(rp, paints..circle(x: first.dx, y: first.dy));
         },
       );
-
-      test('shouldRepaint: смена zeroBased перерисовывает', () {
-        LineChartPainter make(bool zero) => LineChartPainter(
-          values: const [1, 2],
-          labels: const ['а', 'б'],
-          partialLast: false,
-          textScaler: TextScaler.noScaling,
-          labelStyle: const TextStyle(fontSize: 12),
-          unit: AxisUnit.rubles,
-          zeroBased: zero,
-        );
-        expect(make(true).shouldRepaint(make(true)), isFalse);
-        expect(make(true).shouldRepaint(make(false)), isTrue);
-      });
-
-      test('shouldRepaint: смена showAxis перерисовывает', () {
-        LineChartPainter make(bool axis) => LineChartPainter(
-          values: const [1, 2],
-          labels: const ['а', 'б'],
-          partialLast: false,
-          textScaler: TextScaler.noScaling,
-          labelStyle: const TextStyle(fontSize: 12),
-          unit: AxisUnit.rubles,
-          showAxis: axis,
-        );
-        expect(make(true).shouldRepaint(make(true)), isFalse);
-        expect(make(true).shouldRepaint(make(false)), isTrue);
-      });
-
-      testWidgets('ось выключена: подписи только у месяцев', (tester) async {
-        final rp = await pumpChart(tester, line(), width: 300);
-        expect(rp, paintsExactlyCountTimes(#drawParagraph, 6));
-      });
 
       testWidgets('все значения неизвестны: ось ничего не рисует и не падает', (
         tester,
@@ -474,7 +333,7 @@ void main() {
       });
 
       testWidgets(
-        'одно значение: одна подпись оси (деления разведены вокруг него)',
+        'одно значение: деления раздвинуты вокруг него, подписей от 3 до 5',
         (tester) async {
           final rp = await pumpChart(
             tester,
@@ -485,22 +344,120 @@ void main() {
             ),
           );
           expect(tester.takeException(), isNull);
-          expect(rp, paintsExactlyCountTimes(#drawParagraph, 3 + 2));
+          final ticks = lineTicks([null, rub(1500000), null]);
+          expect(ticks.length, inInclusiveRange(3, 5));
+          expect(rp, paintsExactlyCountTimes(#drawParagraph, 3 + ticks.length));
         },
       );
 
       testWidgets(
-        'область рисования сужена левым полем: подписи месяцев считаются по ней',
+        'ось с нуля (прибыль): внизу «0», без нуля первое деление над данными («40»); линия и сетка на той же оси',
         (tester) async {
-          // 288 pt без поля: шесть подписей; с полем (≈ 20 pt) область уже, но шесть подписей на 1,0 всё ещё помещаются
-          final withAxis = await pumpChart(
+          final values = <int?>[rub(50000), rub(120000)];
+          Widget view({required bool zero}) => LineChartView(
+            values: values,
+            labels: const ['Авг', 'Сен'],
+            partialLast: false,
+            zeroBased: zero,
+          );
+          final withZero = await pumpChart(
+            tester,
+            view(zero: true),
+            width: 300,
+          );
+          final z = layoutOf(tester, values, zero: true);
+          expect(
+            [for (final t in z.geometry.ticks) z.scale!.format(t)],
+            ['0', '50', '100', '150'],
+          );
+          expect(axisLabels(withZero, z.leftBand).length, 4);
+          final first = z.geometry.points.first!;
+          expect(first.dy, lessThan(z.geometry.plot.bottom - 10));
+          expect(withZero, paints..circle(x: first.dx, y: first.dy));
+
+          await tester.pumpWidget(const SizedBox());
+          final noZero = await pumpChart(tester, view(zero: false), width: 300);
+          final n = layoutOf(tester, values);
+          expect(
+            [for (final t in n.geometry.ticks) n.scale!.format(t)],
+            ['40', '60', '80', '100', '120'],
+          );
+          expect(axisLabels(noZero, n.leftBand).length, 5);
+        },
+      );
+
+      testWidgets(
+        'нулевая линия: после сетки одна линия заметнее, если ноль на оси',
+        (tester) async {
+          final values = <int?>[rub(40000), rub(25000)];
+          final rp = await pumpChart(
+            tester,
+            LineChartView(
+              values: values,
+              labels: const ['Авг', 'Сен'],
+              partialLast: false,
+              zeroBased: true,
+            ),
+          );
+          final n = lineTicks(values, includeZero: true).length;
+          var pattern = paints;
+          for (var i = 0; i < n; i++) {
+            pattern = pattern..line(color: ChartColors.grid);
+          }
+          expect(
+            rp,
+            pattern..line(color: ChartColors.outline, strokeWidth: 1.5),
+          );
+        },
+      );
+
+      testWidgets(
+        'шрифт 2,0: подписи не налезают, подписаны все пять делений',
+        (tester) async {
+          final big = await pumpChart(
             tester,
             line(axis: true),
             width: 300,
+            scale: 2.0,
           );
-          expect(withAxis, paintsExactlyCountTimes(#drawParagraph, 8));
+          final layout = layoutOf(tester, series6, scale: 2.0);
+          expect(layout.geometry.ticks.length, 5);
+          expect(layout.labelTicks, [0, 1, 2, 3, 4]);
+          expect(
+            big,
+            paintsExactlyCountTimes(
+              #drawParagraph,
+              visibleLabelIndices(
+                    count: 6,
+                    width: layout.geometry.plot.width,
+                    textScale: 2.0,
+                  ).length +
+                  5,
+            ),
+          );
         },
       );
+
+      test('shouldRepaint: смена showAxis, zeroBased и selectedIndex перерисовывает', () {
+        LineChartPainter make({
+          bool axis = true,
+          bool zero = false,
+          int? selected,
+        }) => LineChartPainter(
+          values: const [1, 2],
+          labels: const ['а', 'б'],
+          partialLast: false,
+          textScaler: TextScaler.noScaling,
+          labelStyle: const TextStyle(fontSize: 12),
+          showAxis: axis,
+          zeroBased: zero,
+          selectedIndex: selected,
+        );
+        expect(make().shouldRepaint(make()), isFalse);
+        expect(make().shouldRepaint(make(axis: false)), isTrue);
+        expect(make().shouldRepaint(make(zero: true)), isTrue);
+        expect(make().shouldRepaint(make(selected: 1)), isTrue);
+      });
     });
 
     test('у обоих рисовальщиков нет semanticsBuilder: холст сам узлов семантики не создаёт', () {
@@ -510,7 +467,6 @@ void main() {
         partialLast: false,
         textScaler: TextScaler.noScaling,
         labelStyle: const TextStyle(),
-        unit: AxisUnit.rubles,
       );
       final bars = BarChartPainter(
         groups: const [
@@ -519,7 +475,6 @@ void main() {
         colors: const [ChartColors.income],
         textScaler: TextScaler.noScaling,
         labelStyle: const TextStyle(),
-        unit: AxisUnit.rubles,
       );
       expect(line.semanticsBuilder, isNull);
       expect(bars.semanticsBuilder, isNull);
@@ -534,7 +489,6 @@ void main() {
         List<String>? l,
         bool partialLast = false,
         TextScaler scaler = TextScaler.noScaling,
-        AxisUnit unit = AxisUnit.thousands,
         bool end = false,
         Color color = ChartColors.line,
         TextStyle? labelStyle,
@@ -544,7 +498,6 @@ void main() {
         partialLast: partialLast,
         textScaler: scaler,
         labelStyle: labelStyle ?? style,
-        unit: unit,
         showEndValues: end,
         color: color,
       );
@@ -565,11 +518,6 @@ void main() {
         base.shouldRepaint(make(scaler: const TextScaler.linear(2))),
         isTrue,
         reason: 'textScaler',
-      );
-      expect(
-        base.shouldRepaint(make(unit: AxisUnit.millions)),
-        isTrue,
-        reason: 'unit',
       );
       expect(
         base.shouldRepaint(make(end: true)),
@@ -596,13 +544,15 @@ void main() {
     });
 
     testWidgets(
-      'сетка: по линии на деление оси (1,5; 2,0; 2,5 млн) цветом сетки',
+      'сетка: по линии на каждое из пяти делений оси (1,50 … 2,50 млн) цветом сетки',
       (tester) async {
         final rp = await pumpChart(tester, line());
-        expect(rp, paintsExactlyCountTimes(#drawLine, 3));
+        expect(rp, paintsExactlyCountTimes(#drawLine, 5));
         expect(
           rp,
           paints
+            ..line(color: ChartColors.grid)
+            ..line(color: ChartColors.grid)
             ..line(color: ChartColors.grid)
             ..line(color: ChartColors.grid)
             ..line(color: ChartColors.grid),
@@ -634,6 +584,7 @@ void main() {
       List<BarGroup>? groups,
       List<Color>? colors,
       bool showValues = false,
+      bool axis = false,
     }) => BarChartView(
       groups:
           groups ??
@@ -645,8 +596,8 @@ void main() {
               ),
           ],
       colors: colors ?? const [ChartColors.income, ChartColors.expense],
-      unit: AxisUnit.millions,
       showValues: showValues,
+      showAxis: axis,
     );
 
     testWidgets('два ряда: по столбцу цвета ряда на каждую группу', (
@@ -960,7 +911,6 @@ void main() {
           List<BarGroup>? g,
           List<Color>? c,
           TextScaler scaler = TextScaler.noScaling,
-          AxisUnit unit = AxisUnit.thousands,
           bool showValues = false,
           TextStyle labelStyle = style,
         }) => BarChartPainter(
@@ -968,7 +918,6 @@ void main() {
           colors: c ?? colors,
           textScaler: scaler,
           labelStyle: labelStyle,
-          unit: unit,
           showValues: showValues,
         );
         final base = make();
@@ -995,11 +944,6 @@ void main() {
           reason: 'textScaler',
         );
         expect(
-          base.shouldRepaint(make(unit: AxisUnit.millions)),
-          isTrue,
-          reason: 'unit',
-        );
-        expect(
           base.shouldRepaint(make(showValues: true)),
           isTrue,
           reason: 'showValues',
@@ -1016,10 +960,9 @@ void main() {
       'нулевая линия и сетка нарисованы: линии сетки по делениям, затем нулевая линия',
       (tester) async {
         final rp = await pumpChart(tester, bars());
-        final ticks = niceTicks(
+        final ticks = axisTicks(
           minKopecks: rub(2100000),
           maxKopecks: rub(2500000),
-          target: 3,
           includeZero: true,
         );
         final pattern = paints;

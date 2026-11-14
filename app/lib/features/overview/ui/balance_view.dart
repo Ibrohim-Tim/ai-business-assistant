@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/open_card.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
 import 'overview_messages.dart';
@@ -30,19 +31,22 @@ class BalanceView extends StatelessWidget {
     super.key,
     required this.balanceKopecks,
     required this.change30dKopecks,
+    this.onOpen,
   });
 
   final int balanceKopecks;
   final int? change30dKopecks;
 
+  /// Переход в подробности («Деньги на счёте»); `null` — карточка без нажатия.
+  final VoidCallback? onOpen;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final change = change30dKopecks;
-    return Container(
+    return OpenCard(
       key: const Key('balance-card'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      onOpen: onOpen,
       decoration: cardDecoration(
         color: theme.colorScheme.surface,
         borderColor: theme.colorScheme.outlineVariant,

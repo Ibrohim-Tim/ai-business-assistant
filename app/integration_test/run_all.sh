@@ -64,11 +64,23 @@ LAYER1_LOGINS=2                                   # входов за слой: 
 LAYER1_CHART_SWITCHES=2                           # переключений периода на один вход
 LAYER1_CHARTS_PERIODIC=$((LAYER1_LOGINS * (1 + LAYER1_CHART_SWITCHES)))   # balance и cashflow: открытие + переключения, на каждую метрику
 LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # receivables_aging, payments_30d: только открытие вкладки
+# С 2026-11-14 «Обзор» нажимаемый и открывает подробности (`/home/…`) из тех же Cubit, что и «Графики», а Cubit создаются лениво. На входе
+# тест сначала проходит «Обзор → деталь → назад»: так раньше вкладки «Графики» создаются и загружаются остаток (карточка «Остаток денег»)
+# и метрика детали по правилу карточки «Главное сегодня» (по одному запросу). Вкладка «Графики» потом грузит только то, что ещё не
+# загружено, поэтому итог на вход по каждой метрике НЕ меняется: балансов и потоков по 1 + переключения, остальных по 1, расходов
+# 1 + «прошлый месяц». Меняется только распределение по этапам, его сверяет сам тест (app_flow_test.dart: `walkOverviewOpen` и счёт на
+# открытии вкладки), а скрипт сверяет итоги за оба прогона, поэтому константы ниже прежние. `/charts/profit` и `/home/…` новых запросов
+# не дают (экран «Прибыль» читает ряд `cashflow`).
 # Детали «Графиков» берут данные из тех же Cubit: открытие детали запросов не даёт. Единственный новый запрос на вход: «прошлый месяц» в
 # детали «Расходы по статьям» (period=last_month, одна загрузка на вход, повторные выборы месяца её не повторяют); в журнале он идёт той же
 # метрикой expenses_by_category (путь с параметрами), поэтому у неё открытие вкладки плюс этот запрос.
 LAYER1_CHART_DETAIL_REQUESTS=1                    # запросов за обход деталей на вход (первый обход; повторные обходы на других масштабах — 0)
 LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))   # expenses_by_category: открытие вкладки + прошлый месяц детали
+# Списки должников по корзинам (`metric=receivables_debtors&bucket=…`, экран «Кто должен» → строка корзины): обход деталей «Графиков»
+# открывает КАЖДУЮ непустую корзину, и каждое открытие — один запрос (свой Cubit на открытие). Обход идёт на каждом масштабе
+# прогона: прогон A на 1.0 и 2.0, прогон B на максимуме. Ожидаемое число = непустых корзин в эталоне × обходов; число корзин берёт
+# debtors_buckets_count из файла эталона (корзины с суммой больше нуля: у остальных строки без нажатия).
+LAYER1_DEBTORS_WALKS=3                            # обходов деталей за слой: прогон A (1.0 и 2.0) + прогон B (максимум)
 ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
 
 LAYERS="1,2,3,4,5"
@@ -270,6 +282,11 @@ fetch_reference_to() {
   c8="$(curl -s -m 15 -o "$T/chart_expenses.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=expenses_by_category")"
   c9="$(curl -s -m 15 -o "$T/chart_aging.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=receivables_aging")"
   c10="$(curl -s -m 15 -o "$T/chart_payments.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=payments_30d")"
+  # списки должников по шести корзинам (сверяются с независимым эталоном ниже, до копейки)
+  local c11="" b
+  for b in current overdue_1_30 overdue_31_60 overdue_60_plus no_due_date unknown; do
+    c11="$c11 $(curl -s -m 15 -o "$T/chart_debtors_$b.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=receivables_debtors&bucket=$b")"
+  done
   # Закрытие по подписке на живом сервере: при «оплачено до» вчера отчёт отвечает 403 subscription_inactive, а /v1/me 200 со
   # статусом expired (клиент видит экран оплаты). Меняется только демо-клиент; подписка сразу возвращается и проверяется.
   local PAST; PAST="$(msk_date -1d)"
@@ -277,23 +294,26 @@ fetch_reference_to() {
   local k1 k2 k4 k5 m
   k1="$(curl -s -m 15 -o "$T/blocked.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   k2="$(curl -s -m 15 -o "$T/me_expired.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/me")"
-  # графики закрыты тем же замком: все пять метрик отвечают 403 subscription_inactive (так же, как отчёт)
+  # графики закрыты тем же замком: все шесть метрик отвечают 403 subscription_inactive (так же, как отчёт); у списка должников
+  # в запросе есть корзина, как у приложения
   k4=""
-  for m in balance cashflow expenses_by_category receivables_aging payments_30d; do
-    k4="$k4 $(curl -s -m 15 -o "$T/blocked_chart_$m.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=$m")"
+  for m in balance cashflow expenses_by_category receivables_aging payments_30d receivables_debtors; do
+    local q="metric=$m"
+    [ "$m" = "receivables_debtors" ] && q="$q&bucket=overdue_1_30"
+    k4="$k4 $(curl -s -m 15 -o "$T/blocked_chart_$m.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?$q")"
   done
   set_demo_subscription "$PAID_UNTIL" || return 1
   k3="$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/reports/balance")"
   k5="$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=balance")"
-  echo "    закрытие по подписке: при «оплачено до» вчера отчёт $k1 (ожидалось 403), профиль $k2 (200), графики (5 метрик)$k4 (403 ×5); после возврата подписки отчёт $k3 (200), график $k5 (200)"
-  if [ "$k1" != "403" ] || [ "$k2" != "200" ] || [ "$k3" != "200" ] || [ "$k4" != " 403 403 403 403 403" ] || [ "$k5" != "200" ]; then rm -f "$T/hdr"; echo "    закрытие по подписке работает не так, как ожидалось"; return 1; fi
+  echo "    закрытие по подписке: при «оплачено до» вчера отчёт $k1 (ожидалось 403), профиль $k2 (200), графики (6 метрик)$k4 (403 ×6); после возврата подписки отчёт $k3 (200), график $k5 (200)"
+  if [ "$k1" != "403" ] || [ "$k2" != "200" ] || [ "$k3" != "200" ] || [ "$k4" != " 403 403 403 403 403 403" ] || [ "$k5" != "200" ]; then rm -f "$T/hdr"; echo "    закрытие по подписке работает не так, как ожидалось"; return 1; fi
   python3 -I - "$T/blocked.json" "$T/me_expired.json" "$PAST" "$T" <<'PY' || { rm -f "$T/hdr"; return 1; }
 import json, sys
 try:
     blocked = json.load(open(sys.argv[1], encoding="utf-8"))
     me = json.load(open(sys.argv[2], encoding="utf-8"))
     assert blocked == {"error": "subscription_inactive"}
-    for m in ("balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d"):
+    for m in ("balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d", "receivables_debtors"):
         assert json.load(open("%s/blocked_chart_%s.json" % (sys.argv[4], m), encoding="utf-8")) == {"error": "subscription_inactive"}
     assert me["subscription"] == {"status": "expired", "paid_until": sys.argv[3]}
 except Exception:
@@ -302,8 +322,8 @@ except Exception:
 PY
   c4="$(curl -s -m 15 -X POST -o /dev/null -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/auth/logout")"
   rm -f "$T/hdr"
-  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, график остатка $c6, график доходов и расходов $c7, графики статей, долгов и платежей $c8 $c9 $c10, выход $c4"
-  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] && [ "$c6" = "200" ] && [ "$c7" = "200" ] && [ "$c8" = "200" ] && [ "$c9" = "200" ] && [ "$c10" = "200" ] || { echo "    эталон не получен (ожидалось 200 на карточку, баланс, профиль, сроки и все пять графиков)"; return 1; }
+  echo "    эталон: коды ответов API: карточка $c1, баланс $c2, профиль $c3, сроки $c5, график остатка $c6, график доходов и расходов $c7, графики статей, долгов и платежей $c8 $c9 $c10, списки должников по корзинам$c11, выход $c4"
+  [ "$c1" = "200" ] && [ "$c2" = "200" ] && [ "$c3" = "200" ] && [ "$c5" = "200" ] && [ "$c6" = "200" ] && [ "$c7" = "200" ] && [ "$c8" = "200" ] && [ "$c9" = "200" ] && [ "$c10" = "200" ] && [ "$c11" = " 200 200 200 200 200 200" ] || { echo "    эталон не получен (ожидалось 200 на карточку, баланс, профиль, сроки, все пять графиков и шесть списков должников)"; return 1; }
   # Графики против независимого расчёта по строкам генератора демо-датасета (cmd/chartref: без БД и сервера): остаток на конец
   # месяца и доходы, расходы, прибыль по месяцам должны совпасть до копейки. Значения в вывод не попадают, только что не совпало.
   "$T/chartref" --months 6 > "$T/chart_ref.json" || { echo "    chartref не отработал"; return 1; }
@@ -332,6 +352,47 @@ except Exception:
     print("    графики не совпали с независимым эталоном демо-датасета (%s); возможно, данные демо-клиента в базе не из нынешнего генератора (seeddemo --reset)" % bad)
     sys.exit(1)
 print("    графики (остаток и доходы/расходы за 6 месяцев) совпали с независимым эталоном демо-датасета до копейки")
+PY
+  # Списки должников по корзинам против независимого расчёта по строкам генератора (chartref): итог, число долгов и должников, имя,
+  # сумма, срок и просрочка каждой строки, остаток, порядок; сумма корзины равна корзине в ряду «Кто должен». В вывод попадает только
+  # название корзины и вид расхождения, имён и сумм там нет.
+  python3 -I - "$T" "$T/chart_ref.json" "$T/chart_aging.json" <<'PY' || return 1
+import json, sys
+T = sys.argv[1]
+bad = None
+try:
+    ref = json.load(open(sys.argv[2], encoding="utf-8"))
+    aging = json.load(open(sys.argv[3], encoding="utf-8"))
+    keys = ["current", "overdue_1_30", "overdue_31_60", "overdue_60_plus", "no_due_date", "unknown"]
+    bad = "корзины эталона"
+    assert [b["key"] for b in ref["receivables"]] == keys == [b["key"] for b in aging["buckets"]]
+    for want, ab in zip(ref["receivables"], aging["buckets"]):
+        key = want["key"]
+        bad = "%s: ответ" % key
+        got = json.load(open("%s/chart_debtors_%s.json" % (T, key), encoding="utf-8"))
+        assert got["metric"] == "receivables_debtors" and got["bucket"] == key and got["as_of"] == ref["as_of"]
+        bad = "%s: итог и числа" % key
+        assert got["total_kopecks"] == want["total_kopecks"] == ab["amount_kopecks"]
+        assert got["debts_count"] == want["debts_count"] == ab["count"] and got["debtors_count"] == want["debtors_count"]
+        bad = "%s: строки" % key
+        assert len(got["items"]) == len(want["items"])
+        for g, w in zip(got["items"], want["items"]):
+            assert g["name"] == w["name"] and g["amount_kopecks"] == w["amount_kopecks"]
+            assert g["due_date"] == w["due_date"] and g["days_overdue"] == w["days_overdue"]
+        bad = "%s: остаток" % key
+        more = got["more"]
+        if want["more_count"] == 0:
+            assert more is None
+        else:
+            assert more["count"] == want["more_count"] and more["amount_kopecks"] == want["more_kopecks"]
+        bad = "%s: сумма строк и остатка" % key
+        assert sum(i["amount_kopecks"] for i in got["items"]) + (0 if more is None else more["amount_kopecks"]) == ab["amount_kopecks"]
+        bad = "%s: тексты" % key
+        assert got["summary_text"] and got["speech_text"]
+except Exception:
+    print("    списки должников не совпали с независимым эталоном демо-датасета (%s)" % bad)
+    sys.exit(1)
+print("    списки должников по шести корзинам совпали с независимым эталоном демо-датасета до копейки")
 PY
   case "$c4" in 2??) ;; *) echo "    токен эталона не отозван (logout вернул $c4)"; return 1 ;; esac
   python3 -I - "$T/insight.json" "$T/balance.json" "$T/me.json" "$T/deadlines.json" "$1" "$PAID_UNTIL" "$T/chart_balance.json" "$T/chart_cashflow.json" "$T/chart_ref.json" "$T/chart_expenses.json" "$T/chart_aging.json" "$T/chart_payments.json" <<'PY' || return 1
@@ -362,7 +423,13 @@ try:
             "previous": None if cexp["previous"] is None else {"from": cexp["previous"]["period"]["from"], "to": cexp["previous"]["period"]["to"], "total": cexp["previous"]["total_kopecks"], "change": cexp["previous"]["change_kopecks"], "change_bps": cexp["previous"]["change_bps"]},
             "items": [{"category": i["category"], "other": i["other"], "count": i["count"], "amount": i["amount_kopecks"], "share_bps": i["share_bps"], "previous": i["previous_amount_kopecks"], "change": i["change_kopecks"], "change_bps": i["change_bps"]} for i in cexp["items"]],
         },
-        "receivables": {"total": cage["total_kopecks"], "overdue": cage["overdue_kopecks"], "buckets": [{"key": b["key"], "amount": b["amount_kopecks"], "count": b["count"]} for b in cage["buckets"]]},
+        "receivables": {
+            "total": cage["total_kopecks"], "overdue": cage["overdue_kopecks"],
+            "buckets": [{"key": b["key"], "amount": b["amount_kopecks"], "count": b["count"]} for b in cage["buckets"]],
+            # списки должников: из независимого расчёта (chartref, уже сверен с ответами API выше), по ключу корзины
+            "debtors": {b["key"]: {"total": b["total_kopecks"], "debts": b["debts_count"], "debtors": b["debtors_count"], "more_count": b["more_count"], "more": b["more_kopecks"],
+                                   "items": [{"name": i["name"], "amount": i["amount_kopecks"], "due": i["due_date"], "days": i["days_overdue"]} for i in b["items"]]} for b in cref["receivables"]},
+        },
         "payments": {
             "from": cpay["window_from"], "to": cpay["window_to"], "total": cpay["total_kopecks"],
             "overdue": cpay["overdue_kopecks"], "overdue_count": cpay["overdue_count"], "undated": cpay["undated_kopecks"], "undated_count": cpay["undated_count"], "unknown_count": cpay["unknown_amount_count"],
@@ -376,6 +443,10 @@ try:
     }
     assert sum(i["amount"] for i in charts["expenses"]["items"]) == charts["expenses"]["total"]
     assert sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]
+    for b in charts["receivables"]["buckets"]:
+        d = charts["receivables"]["debtors"][b["key"]]
+        assert d["total"] == b["amount"] and d["debts"] == b["count"]
+        assert sum(i["amount"] for i in d["items"]) + d["more"] == d["total"]
     assert sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]
     json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
@@ -388,6 +459,16 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 i = d["insight"]
 print("    эталон: status=%s source=%s as_of=%s, остальных флагов %d, оговорок %d; сроков %d; клиент «%s»" % (i["status"], i["source"], i["as_of"], len(i["others"]), len(i["notes"]), len(d["deadlines"]["items"]), d["me"]["name"]))
+PY
+}
+
+# Сколько корзин «Кто должен» непустые (сумма больше нуля): только у них в приложении есть шеврон и открывается список должников.
+# Читает файл эталона $1, печатает одно число.
+debtors_buckets_count() {
+  python3 -I - "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print(sum(1 for b in d["charts"]["receivables"]["buckets"] if b["amount"] > 0))
 PY
 }
 
@@ -497,6 +578,7 @@ agent_exec() {
         charts_expenses)    echo "ok $(count_chart_metric expenses_by_category)"; return 0 ;;
         charts_receivables) echo "ok $(count_chart_metric receivables_aging)"; return 0 ;;
         charts_payments)    echo "ok $(count_chart_metric payments_30d)"; return 0 ;;
+        charts_debtors)     echo "ok $(count_chart_metric receivables_debtors)"; return 0 ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
@@ -875,7 +957,7 @@ if [ "$RUN1" = "1" ]; then
   issue_code_to "$T/code_a"   || { echo "    не выдан код"; exit 1; }
   issue_code_to "$T/code_max" || { echo "    не выдан код"; exit 1; }
   INS0="$(count_requests /v1/assistant/daily-insight)"; BAL0="$(count_requests /v1/reports/balance)"; DL0="$(count_requests /v1/reports/deadlines)"
-  CH_METRICS="balance cashflow expenses_by_category receivables_aging payments_30d"
+  CH_METRICS="balance cashflow expenses_by_category receivables_aging payments_30d receivables_debtors"
   for m in $CH_METRICS; do eval "CH0_$m=\"\$(count_chart_metric $m)\""; done
   run_drive e2e_a app_flow_test.dart a "$T/code_a" large; RC_A=$?
   show_progress e2e_a
@@ -886,11 +968,12 @@ if [ "$RUN1" = "1" ]; then
   INS1="$(count_requests /v1/assistant/daily-insight)"; BAL1="$(count_requests /v1/reports/balance)"; DL1="$(count_requests /v1/reports/deadlines)"
   d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0)); d_dl=$((DL1 - DL0))
   # графики: запросов по каждой метрике за оба прогона (ожидается: balance и cashflow — открытие и переключения периода, остальные — открытие)
+  LAYER1_CHARTS_DEBTORS=$(( $(debtors_buckets_count "$T/ref.json") * LAYER1_DEBTORS_WALKS ))   # непустых корзин × обходов
   CH_GOT=""; CH_BAD=""
   for m in $CH_METRICS; do
     eval "c0=\$CH0_$m"
     got=$(( $(count_chart_metric "$m") - c0 ))
-    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
+    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; receivables_debtors) want=$LAYER1_CHARTS_DEBTORS ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
     CH_GOT="$CH_GOT $m=$got/$want"
     [ "$got" = "$want" ] || CH_BAD="$CH_BAD $m"
   done
@@ -921,7 +1004,7 @@ if [ "$RUN1" = "1" ]; then
   else
     L1_PASS=1
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
-    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику, balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов); остальные детали запросов не дают"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), receivables_debtors по одному на каждое открытие непустой корзины ($LAYER1_DEBTORS_WALKS обхода); остальные детали запросов не дают"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then

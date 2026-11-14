@@ -79,7 +79,29 @@ class Server {
     for (final m in cj.chartMetrics) {
       routes['$chartsPath?metric=$m'] = (status: 200, body: cj.chartJsonFor(m));
     }
+    // списки должников по корзинам: отдельный параметр bucket, метрика receivables_debtors не в cj.chartMetrics (вкладка «Графики» её
+    // не запрашивает, пометрические тесты вкладки её не открывают)
+    for (final b in [
+      'current',
+      'overdue_1_30',
+      'overdue_31_60',
+      'overdue_60_plus',
+      'no_due_date',
+      'unknown',
+    ]) {
+      routes['$chartsPath?metric=receivables_debtors&bucket=$b'] = (
+        status: 200,
+        body: cj.debtorsJson(b),
+      );
+    }
   }
+
+  /// Ответ на список должников одной корзины.
+  void setDebtors(String bucket, int status, [Object? body]) =>
+      routes['$chartsPath?metric=receivables_debtors&bucket=$bucket'] = (
+        status: status,
+        body: body,
+      );
 
   /// Путь графиков: один на все метрики, отличаются параметром `metric`.
   static const String chartsPath = '/v1/charts/series';
@@ -145,9 +167,11 @@ class Server {
     hits.add(request.url.path);
     final metric = request.url.queryParameters['metric'];
     final period = request.url.queryParameters['period'];
+    final bucket = request.url.queryParameters['bucket'];
     // ответ на метрику с периодом (расходы за прошлый месяц) задаётся отдельно; без него — как на метрику без периода
     final reply = metric != null
-        ? routes['${request.url.path}?metric=$metric&period=$period'] ??
+        ? routes['${request.url.path}?metric=$metric&bucket=$bucket'] ??
+              routes['${request.url.path}?metric=$metric&period=$period'] ??
               routes['${request.url.path}?metric=$metric']
         : routes[request.url.path];
     if (reply == null) return http.Response('{}', 404);
@@ -626,6 +650,272 @@ void main() {
         },
       );
     });
+  });
+
+  // Подробности «Обзора» (/home/…) читают те же Cubit графиков, но входят в данные другим путём: с карточки «Обзора», а не с вкладки.
+  // Каждый такой вход закрывается так же, как вкладка «Графики»: 403 → «Оплата истекла», 503 → «Нет связи», 401 → экран кода.
+  group('подробности «Обзора»: каждая метрика на входе и после открытия', () {
+    final detailTitle = find.byKey(const Key('detail-title'));
+    final balanceCard = find.byKey(const Key('balance-card'));
+    final insightCard = find.byKey(const Key('insight-card'));
+    final summary = cj.balanceJson()['summary_text']! as String;
+
+    Map<String, Object> flagJson(String rule) => {
+      ...insightJson,
+      'status': 'flag',
+      'variant': 'alert',
+      'rule': rule,
+      'main': 'Есть находка.',
+    };
+
+    // правило → метрика его экрана
+    const entries = {
+      'receivable_overdue': 'receivables_aging',
+      'cash_gap_30d': 'payments_30d',
+      'runway': 'balance',
+      'profit_decline': 'cashflow',
+      'category_change': 'expenses_by_category',
+    };
+
+    for (final entry in entries.entries) {
+      testWidgets(
+        '${entry.key}: 403 на ${entry.value} при открытии — «Оплата истекла», ни панели, ни подробностей',
+        (tester) async {
+          final s = Server()
+            ..set('/v1/assistant/daily-insight', 200, flagJson(entry.key))
+            ..inactiveMetric(entry.value);
+          await pumpFlow(tester, s);
+          expect(
+            s.hits.where((p) => p.startsWith('/v1/charts')),
+            isEmpty,
+            reason: '«Обзор» графики не грузит',
+          );
+          await tester.tap(insightCard);
+          await tester.pumpAndSettle();
+          expect(expiredTitle, findsOneWidget);
+          expect(navBar, findsNothing);
+          expect(detailTitle, findsNothing);
+          expect(retry, findsNothing);
+        },
+      );
+
+      testWidgets(
+        '${entry.key}: 503 на ${entry.value} при открытии — «Нет связи» с «Повторить»',
+        (tester) async {
+          final s = Server()
+            ..set('/v1/assistant/daily-insight', 200, flagJson(entry.key))
+            ..unavailableMetric(entry.value);
+          await pumpFlow(tester, s);
+          await tester.tap(insightCard);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Сервер временно недоступен. Повторите чуть позже.'),
+            findsOneWidget,
+          );
+          expect(retry, findsOneWidget);
+          expect(expiredTitle, findsNothing);
+          expect(detailTitle, findsNothing);
+          expect(navBar, findsNothing);
+        },
+      );
+
+      testWidgets(
+        '${entry.key}: 401 на ${entry.value} при открытии — выход на экран кода',
+        (tester) async {
+          final s = Server()
+            ..set('/v1/assistant/daily-insight', 200, flagJson(entry.key))
+            ..setMetric(entry.value, 401, {'error': 'unauthorized'});
+          await pumpFlow(tester, s);
+          await tester.tap(insightCard);
+          await tester.pumpAndSettle();
+          expect(detailTitle, findsNothing);
+          expect(navBar, findsNothing);
+          expect(find.byKey(const Key('detail-back')), findsNothing);
+          expect(overviewTitle, findsNothing);
+        },
+      );
+    }
+
+    testWidgets(
+      'карточка остатка: 403 на balance при открытии — «Оплата истекла»',
+      (tester) async {
+        final s = Server()..inactiveMetric('balance');
+        await pumpFlow(tester, s);
+        await tester.tap(balanceCard);
+        await tester.pumpAndSettle();
+        expect(expiredTitle, findsOneWidget);
+        expect(navBar, findsNothing);
+        expect(find.text(summary), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '403 приходит уже на открытых подробностях «Обзора» (как E8): «Оплата истекла»; оплата вернулась — «Обзор» без подробностей',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await tester.tap(balanceCard);
+        await tester.pumpAndSettle();
+        expect(detailTitle, findsOneWidget);
+        expect(find.text(summary), findsOneWidget);
+        s.set('/v1/me', 200, Server.meJson('expired'));
+        s.inactiveMetric('balance');
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(detailTitle, findsNothing);
+        expect(navBar, findsNothing);
+        expect(
+          find.text(summary),
+          findsNothing,
+          reason: 'данных из памяти нет',
+        );
+
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.setMetric('balance', 200, cj.balanceJson());
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(overviewTitle, findsOneWidget);
+        expect(navBar, findsOneWidget);
+        expect(
+          detailTitle,
+          findsNothing,
+          reason: 'подробности заново не открываются',
+        );
+      },
+    );
+
+    testWidgets(
+      'запрос данных с подробностей «Обзора» идёт ровно один раз и тем же путём /v1/charts/series',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        s.hits.clear();
+        await tester.tap(balanceCard);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('detail-back')));
+        await tester.pumpAndSettle();
+        await tester.tap(balanceCard);
+        await tester.pumpAndSettle();
+        expect(s.hits, ['/v1/charts/series']);
+      },
+    );
+  });
+
+  // Списки должников корзин «Кто должен» (/charts/receivables/<корзина>): свой запрос на каждое открытие, закрывается так же, как
+  // остальные данные: 403 → «Оплата истекла», 503 → «Нет связи», 401 → экран кода.
+  group('списки должников корзин: вход и после открытия', () {
+    final detailTitle = find.byKey(const Key('detail-title'));
+    final firstBucket = find.byKey(const Key('detail-row-0'));
+
+    Future<void> openReceivablesDetail(WidgetTester tester) async {
+      await openTab(tester, 'Графики');
+      final open = find.byKey(const Key('detail-open-receivables'));
+      await tester.scrollUntilVisible(
+        open,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(open),
+        alignment: 0.2,
+        duration: Duration.zero,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(detailTitle, findsOneWidget);
+      expect(firstBucket, findsOneWidget);
+    }
+
+    testWidgets(
+      '403 subscription_inactive при открытии списка: «Оплата истекла», ни панели, ни подробностей',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openReceivablesDetail(tester);
+        s.setDebtors('current', 403, {'error': 'subscription_inactive'});
+        s.set('/v1/me', 200, Server.meJson('expired'));
+        await tester.tap(firstBucket);
+        await tester.pumpAndSettle();
+        expect(expiredTitle, findsOneWidget);
+        expect(navBar, findsNothing);
+        expect(detailTitle, findsNothing);
+        expect(retry, findsNothing);
+      },
+    );
+
+    testWidgets(
+      '503 subscription_unavailable при открытии списка: «Нет связи» с «Повторить», не экран оплаты',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openReceivablesDetail(tester);
+        s.setDebtors('current', 503, {'error': 'subscription_unavailable'});
+        await tester.tap(firstBucket);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Сервер временно недоступен. Повторите чуть позже.'),
+          findsOneWidget,
+        );
+        expect(retry, findsOneWidget);
+        expect(expiredTitle, findsNothing);
+        expect(detailTitle, findsNothing);
+        expect(navBar, findsNothing);
+      },
+    );
+
+    testWidgets('401 при открытии списка: выход на экран кода', (tester) async {
+      final s = Server();
+      await pumpFlow(tester, s);
+      await openReceivablesDetail(tester);
+      s.setDebtors('current', 401, {'error': 'unauthorized'});
+      await tester.tap(firstBucket);
+      await tester.pumpAndSettle();
+      expect(detailTitle, findsNothing);
+      expect(navBar, findsNothing);
+      expect(find.byKey(const Key('detail-back')), findsNothing);
+    });
+
+    testWidgets(
+      '403 приходит на уже открытый список при обновлении (как E8): «Оплата истекла», списка нет',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openReceivablesDetail(tester);
+        await tester.tap(firstBucket);
+        await tester.pumpAndSettle();
+        expect(detailTitle, findsOneWidget);
+        expect(find.text('ООО «Меридиан»'), findsOneWidget);
+        s.setDebtors('current', 403, {'error': 'subscription_inactive'});
+        s.set('/v1/me', 200, Server.meJson('expired'));
+        await pullToRefresh(tester);
+        expect(expiredTitle, findsOneWidget);
+        expect(detailTitle, findsNothing);
+        expect(navBar, findsNothing);
+        expect(
+          find.text('ООО «Меридиан»'),
+          findsNothing,
+          reason: 'данных из памяти нет',
+        );
+      },
+    );
+
+    testWidgets(
+      'каждое открытие списка — один запрос /v1/charts/series (путь прежний, метрика receivables_debtors)',
+      (tester) async {
+        final s = Server();
+        await pumpFlow(tester, s);
+        await openReceivablesDetail(tester);
+        s.hits.clear();
+        await tester.tap(firstBucket);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('detail-back')));
+        await tester.pumpAndSettle();
+        await tester.tap(firstBucket);
+        await tester.pumpAndSettle();
+        expect(s.hits, ['/v1/charts/series', '/v1/charts/series']);
+      },
+    );
   });
 
   group('статус из /me', () {

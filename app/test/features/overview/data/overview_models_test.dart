@@ -669,4 +669,81 @@ void main() {
       },
     );
   });
+
+  group('правило карточки (rule): закрытый список и «неизвестное»', () {
+    // значения записаны отдельно от кода: список бэкенда (insights/flag.go) и ТЗ, раздел «Эндпойнты → /assistant/daily-insight»
+    const wire = {
+      'receivable_overdue': InsightRule.receivableOverdue,
+      'cash_gap_30d': InsightRule.cashGap30d,
+      'runway': InsightRule.runway,
+      'profit_decline': InsightRule.profitDecline,
+      'category_change': InsightRule.categoryChange,
+      'seasonal_outlook': InsightRule.seasonalOutlook,
+    };
+
+    for (final entry in wire.entries) {
+      test('«${entry.key}» разбирается', () {
+        final json = flag()..['rule'] = entry.key;
+        expect(InsightCard.fromJson(json).rule, entry.value);
+      });
+    }
+
+    test('значения enum и ответа взаимно однозначны', () {
+      expect(
+        {for (final r in InsightRule.values) r.wire}.length,
+        InsightRule.values.length,
+      );
+      expect(InsightRule.values.length, wire.length + 1);
+    });
+
+    for (final unknown in <Object?>[
+      '',
+      'Runway',
+      ' runway',
+      'runway ',
+      'cash_gap',
+      'new_rule_from_server',
+      null,
+      7,
+      true,
+      ['runway'],
+      {'rule': 'runway'},
+    ]) {
+      test(
+        'незнакомое значение ${jsonEncode(unknown)} — unknown, карточка не ломается',
+        () {
+          final json = flag()..['rule'] = unknown;
+          final card = InsightCard.fromJson(json);
+          expect(card.rule, InsightRule.unknown);
+          expect(card.status, InsightStatus.flag);
+          expect(card.variant, InsightVariant.alert);
+        },
+      );
+    }
+
+    test('ключа rule нет — unknown, карточка не ломается', () {
+      final json = flag()..remove('rule');
+      final card = InsightCard.fromJson(json);
+      expect(card.rule, InsightRule.unknown);
+      expect(card.main, isNotEmpty);
+    });
+
+    test('карточка, собранная без правила, имеет правило unknown', () {
+      const c = InsightCard(
+        status: InsightStatus.flag,
+        variant: InsightVariant.alert,
+        main: 'Текст.',
+        notes: [],
+        asOf: null,
+      );
+      expect(c.rule, InsightRule.unknown);
+    });
+
+    test('правило входит в сравнение карточек', () {
+      final a = InsightCard.fromJson(flag()..['rule'] = 'runway');
+      final b = InsightCard.fromJson(flag()..['rule'] = 'cash_gap_30d');
+      expect(a == b, isFalse);
+      expect(a, InsightCard.fromJson(flag()..['rule'] = 'runway'));
+    });
+  });
 }

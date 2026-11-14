@@ -12,9 +12,11 @@ import 'package:app/features/charts/bloc/chart_cubit.dart';
 import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/features/charts/ui/chart_colors.dart';
 import 'package:app/features/charts/ui/chart_details.dart' show ChartDetailPage;
+import 'package:app/features/charts/ui/chart_layout.dart'
+    show barChartLayout, lineChartLayout;
 import 'package:app/features/charts/ui/chart_painters.dart' show BarGroup;
 import 'package:app/features/charts/ui/charts_messages.dart'
-    show axisNotZeroNote, backToChartsLabel;
+    show axisNotZeroNote, backToChartsLabel, chartSelectHint;
 import 'package:app/features/charts/ui/chart_widgets.dart';
 import 'package:app/features/charts/ui/charts_screen.dart';
 import 'package:flutter/material.dart';
@@ -478,6 +480,96 @@ class ChartReader {
     await settle();
   }
 
+  Finder _area(String id) => find.descendant(
+    of: _card(id),
+    matching: find.byKey(const Key('chart-area')),
+  );
+
+  /// Есть ли у карточки график с выбором точки (при масштабе больше 2,5 вместо графика список).
+  Future<bool> hasChartArea(String id) async {
+    await show(id);
+    return _area(id).evaluate().isNotEmpty;
+  }
+
+  /// Сначала показывает карточку, затем сам график целиком (иначе нажатие попало бы под панель вкладок).
+  Future<void> _showArea(String id) async {
+    await show(id);
+    if (_area(id).evaluate().length != 1) {
+      fail('у карточки «$id» нет графика с выбором точки');
+    }
+    await Scrollable.ensureVisible(
+      tester.element(_area(id)),
+      alignment: 0.3,
+      duration: Duration.zero,
+    );
+    await settle();
+  }
+
+  /// Нажатие на точку (группу) [index] графика карточки.
+  Future<void> tapPoint(String id, int index) async {
+    await _showArea(id);
+    await tester.tapAt(chartPointPosition(tester, _card(id), index));
+    await settle();
+  }
+
+  /// Движение пальца вдоль графика от точки [from] до точки [to]; выбранной остаётся последняя пройденная.
+  Future<void> dragAcross(String id, int from, int to) async {
+    await _showArea(id);
+    final start = chartPointPosition(tester, _card(id), from);
+    final end = chartPointPosition(tester, _card(id), to);
+    await tester.timedDragFrom(
+      start,
+      end - start,
+      const Duration(milliseconds: 500),
+    );
+    await settle();
+  }
+
+  /// Текст строки со значением выбранной точки (или подсказка).
+  Future<String> infoText(String id) async {
+    await show(id);
+    final info = find.descendant(
+      of: _card(id),
+      matching: find.byKey(const Key('chart-info')),
+    );
+    return tester
+            .widget<Text>(
+              find.descendant(of: info, matching: find.byType(Text)),
+            )
+            .data ??
+        '';
+  }
+
+  /// Выбор точки не меняет семантику (слой 5): после нажатия по-прежнему одна подпись `speech_text`, строка со значением и
+  /// подсказка в дереве семантики не появляются, проверка карточки проходит. Возвращает замечания.
+  Future<List<String>> checkSelection(
+    String id, {
+    required String title,
+  }) async {
+    // список ленивый: число построенных карточек зависит от прокрутки, поэтому считаем после показа графика
+    await _showArea(id);
+    final before = chartSemanticsNodeCount(tester);
+    await tapPoint(id, 0);
+    final after = chartSemanticsNodeCount(tester);
+    final info = await infoText(id);
+    final problems = [...checkChartCard(tester, _card(id), title: title)];
+    if (find.bySemanticsLabel(info).evaluate().isNotEmpty) {
+      problems.add(
+        '«$title»: строка выбранной точки попала в дерево семантики',
+      );
+    }
+    if (find.bySemanticsLabel(RegExp(chartSelectHint)).evaluate().isNotEmpty) {
+      problems.add('«$title»: подсказка выбора попала в дерево семантики');
+    }
+    if (after != before) {
+      problems.add(
+        '«$title»: число подписей карточек изменилось после выбора точки',
+      );
+    }
+    await tapPoint(id, 0); // снять выбор
+    return problems;
+  }
+
   /// Показывает карточку и проверяет её для слоя 5 (`checkChartCard`): одна подпись, график вне семантики, цвета текстов.
   Future<List<String>> check(String id, {required String title}) async {
     await show(id);
@@ -492,6 +584,7 @@ const List<String> chartDetailIds = [
   'expenses',
   'receivables',
   'payments',
+  'profit',
 ];
 
 /// Экран-деталь вкладки «Графики»: открыть из карточки, прочитать строки таблицы и график, вернуться. Деталь — тоже ленивый
@@ -542,6 +635,137 @@ class DetailReader {
     await top();
     final f = find.byKey(const Key('detail-subtitle'));
     return f.evaluate().isEmpty ? null : tester.widget<Text>(f).data;
+  }
+
+  /// Деталь открыта не из карточки «Графиков» (например, с «Обзора»): на экране заголовок детали, панели вкладок нет.
+  Future<void> expectOpened() async {
+    if (find.byKey(const Key('detail-title')).evaluate().length != 1) {
+      fail('деталь не открылась');
+    }
+    if (find.byType(AppNavBar).evaluate().isNotEmpty) {
+      fail('на детали осталась панель вкладок');
+    }
+  }
+
+  /// Подробностей на экране нет (нажатие по карточке без перехода ничего не открыло).
+  void expectClosed() {
+    if (find.byKey(const Key('detail-title')).evaluate().isNotEmpty) {
+      fail('открылась деталь, хотя перехода быть не должно');
+    }
+  }
+
+  /// Подпись кнопки «назад» («Графики» или «Обзор»): экран прокручивается наверх.
+  Future<String> backLabelText() async {
+    await top();
+    return tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(const Key('detail-back')),
+                matching: find.byType(Text),
+              ),
+            )
+            .data ??
+        '';
+  }
+
+  /// Есть ли в строке [index] шеврон «›» (строка ведёт дальше: у «Кто должен» корзина со списком должников).
+  Future<bool> rowHasChevron(int index) async {
+    final row = find.byKey(Key('detail-row-$index'));
+    await revealChartCard(
+      tester,
+      row,
+      name: 'деталь row-$index',
+      settle: settle,
+    );
+    return find
+        .descendant(of: row, matching: find.byIcon(Icons.chevron_right_rounded))
+        .evaluate()
+        .isNotEmpty;
+  }
+
+  /// Нажимает строку [index], которая ведёт дальше (корзина «Кто должен» → список должников): показ, тап, на экране новая деталь
+  /// без панели вкладок. Заголовок новой детали читают через [titleText].
+  Future<void> openRow(int index) async {
+    await top();
+    final before = find
+        .byKey(const Key('detail-title'))
+        .evaluate()
+        .single
+        .widget;
+    final row = find.byKey(Key('detail-row-$index'));
+    await revealChartCard(
+      tester,
+      row,
+      name: 'деталь row-$index',
+      settle: settle,
+    );
+    await tester.tap(row);
+    await settle();
+    await top();
+    final titles = find.byKey(const Key('detail-title')).evaluate();
+    if (titles.length != 1) {
+      fail('строка $index не открыла деталь');
+    }
+    if (identical(titles.single.widget, before)) {
+      fail('строка $index не сменила экран');
+    }
+    if (find.byType(AppNavBar).evaluate().isNotEmpty) {
+      fail('на детали второго уровня осталась панель вкладок');
+    }
+  }
+
+  /// Назад с детали второго уровня (список должников → «Кто должен»). Родительская деталь после возврата стоит там, где её
+  /// оставили (прокрученной вниз), а список ленивый: заголовок не построен, пока список не вернули наверх. Поэтому сначала родителя
+  /// показывают (`top`: фокус снимается, список наверх, положение проверяется), потом проверяют, что показан именно он: заголовок
+  /// один, это не заголовок уходившей детали (другой виджет), а с [parentTitle] ещё и его текст; панели вкладок по-прежнему нет.
+  /// Отличается от [back], который ждёт возврата на вкладку или «Обзор».
+  Future<void> backToParent({String? parentTitle}) async {
+    await top();
+    final child = find
+        .byKey(const Key('detail-title'))
+        .evaluate()
+        .single
+        .widget;
+    await tester.tap(find.byKey(const Key('detail-back')));
+    await settle();
+    await top(); // родитель мог вернуться прокрученным вниз: показать, и только потом читать
+    final titles = find.byKey(const Key('detail-title')).evaluate();
+    if (titles.length != 1) {
+      fail(
+        'после «назад» нет родительской детали (заголовков на экране ${titles.length})',
+      );
+    }
+    if (identical(titles.single.widget, child)) {
+      fail(
+        'после «назад» остался тот же экран: родительская деталь не показана',
+      );
+    }
+    if (parentTitle != null &&
+        (titles.single.widget as Text).data != parentTitle) {
+      fail('после «назад» показана не та деталь: ожидался «$parentTitle»');
+    }
+    if (find.byType(AppNavBar).evaluate().isNotEmpty) {
+      fail('после «назад» в родительскую деталь появилась панель вкладок');
+    }
+  }
+
+  /// Подпись для чтения с экрана у строки [index] (одной фразой) и признак кнопки с подсказкой.
+  Future<({String label, String hint, bool isButton})> rowSemantics(
+    int index,
+  ) async {
+    final row = find.byKey(Key('detail-row-$index'));
+    await revealChartCard(
+      tester,
+      row,
+      name: 'деталь row-$index',
+      settle: settle,
+    );
+    final data = tester.getSemantics(row).getSemanticsData();
+    return (
+      label: data.label,
+      hint: data.hint,
+      isButton: data.flagsCollection.isButton,
+    );
   }
 
   /// Назад кнопкой: деталь ушла, панель вкладок вернулась.
@@ -601,6 +825,90 @@ class DetailReader {
 
   Future<bool> hasLine() => anywhere(() => find.byType(LineChartView));
   Future<bool> hasBars() => anywhere(() => find.byType(BarChartView));
+
+  Finder get _chart => find.byKey(const Key('detail-chart'));
+
+  Future<void> _showArea() async {
+    await revealChartCard(
+      tester,
+      _chart,
+      name: 'график детали',
+      settle: settle,
+    );
+    final area = find.descendant(
+      of: _chart,
+      matching: find.byKey(const Key('chart-area')),
+    );
+    if (area.evaluate().length != 1) {
+      fail('в детали нет графика с выбором точки');
+    }
+    await Scrollable.ensureVisible(
+      tester.element(area),
+      alignment: 0.3,
+      duration: Duration.zero,
+    );
+    await settle();
+  }
+
+  /// Нажатие на точку (группу) графика детали.
+  Future<void> tapPoint(int index) async {
+    await _showArea();
+    await tester.tapAt(chartPointPosition(tester, _chart, index));
+    await settle();
+  }
+
+  /// Движение пальца вдоль графика детали от точки [from] до точки [to].
+  Future<void> dragAcross(int from, int to) async {
+    await _showArea();
+    final start = chartPointPosition(tester, _chart, from);
+    final end = chartPointPosition(tester, _chart, to);
+    await tester.timedDragFrom(
+      start,
+      end - start,
+      const Duration(milliseconds: 500),
+    );
+    await settle();
+  }
+
+  /// Строка со значением выбранной точки графика детали (или подсказка).
+  Future<String> infoText() async {
+    await revealChartCard(
+      tester,
+      _chart,
+      name: 'график детали',
+      settle: settle,
+    );
+    final info = find.descendant(
+      of: _chart,
+      matching: find.byKey(const Key('chart-info')),
+    );
+    return tester
+            .widget<Text>(
+              find.descendant(of: info, matching: find.byType(Text)),
+            )
+            .data ??
+        '';
+  }
+
+  /// Выбор точки в детали не добавляет узлов семантики (слой 5).
+  Future<List<String>> checkSelection({required String title}) async {
+    await tapPoint(0);
+    final info = await infoText();
+    final problems = <String>[
+      if (find.bySemanticsLabel(info).evaluate().isNotEmpty)
+        '«$title»: строка выбранной точки попала в дерево семантики',
+      if (find.bySemanticsLabel(RegExp(chartSelectHint)).evaluate().isNotEmpty)
+        '«$title»: подсказка выбора попала в дерево семантики',
+    ];
+    final spoken = find.byType(ChartSemantics);
+    if (spoken.evaluate().length != 1) {
+      problems.add(
+        '«$title»: подписей для чтения вслух ${spoken.evaluate().length}, нужна одна',
+      );
+    }
+    await tapPoint(0);
+    return problems;
+  }
 
   /// Пометка «Шкала не с нуля» в детали остатка: есть ли она (карточка графика сначала показывается; при крупном шрифте карточки
   /// с графиком нет, и пометки тоже).
@@ -682,7 +990,10 @@ class DetailReader {
   /// Проверка детали для слоя 5 (нужна включённая семантика, экран прокручен наверх): одна подпись `speech_text` без дочерних
   /// узлов, графики и полосы без своих узлов, заголовок и кнопка «назад», у каждой построенной строки таблицы подпись, цвет
   /// текстов к фону карточки и страницы расчётом.
-  Future<List<String>> check({required String title}) async {
+  Future<List<String>> check({
+    required String title,
+    String backLabel = backToChartsLabel,
+  }) async {
     await top();
     final problems = <String>[];
     final spoken = find.byType(ChartSemantics);
@@ -743,11 +1054,10 @@ class DetailReader {
       problems.add('«$title»: заголовок детали не помечен как заголовок');
     }
     final back = find.byKey(const Key('detail-back'));
-    if (tester.getSemantics(back).getSemanticsData().label !=
-        backToChartsLabel) {
-      problems.add(
-        '«$title»: у кнопки «назад» нет подписи «$backToChartsLabel»',
-      );
+    // подпись кнопки «назад» зависит от того, откуда открыта деталь: «Назад к графикам» (с вкладки), «Назад к обзору» (с «Обзора»)
+    // или «Назад к «Кто должен»» (список должников); вызывающий называет ожидаемую
+    if (tester.getSemantics(back).getSemanticsData().label != backLabel) {
+      problems.add('«$title»: у кнопки «назад» нет подписи «$backLabel»');
     }
     final size = tester.getSize(back);
     if (size.width < 48 || size.height < 48) {
@@ -823,6 +1133,7 @@ const List<String> chartMetricNames = [
   'expenses',
   'receivables',
   'payments',
+  'debtors',
 ];
 
 /// Число запросов `/v1/charts/series` по каждой метрике на сейчас: [count] — запрос числа у хоста по имени `charts_<метрика>`.
@@ -849,4 +1160,54 @@ String? chartCountsMismatch(
   }
   if (bad.isEmpty) return null;
   return 'запросы графиков по метрикам (получено/ожидалось): ${parts.join(', ')}; не сошлись: ${bad.join(', ')}';
+}
+
+/// Положение точки (группы) [index] графика внутри [scope] (карточка или деталь) в координатах окна: у линии точка ряда, у
+/// столбцов середина места группы, по вертикали середина области рисования. Раскладка та же функция, что у рисования.
+Offset chartPointPosition(WidgetTester tester, Finder scope, int index) {
+  final area = find.descendant(
+    of: scope,
+    matching: find.byKey(const Key('chart-area')),
+  );
+  if (area.evaluate().length != 1) {
+    fail(
+      'в области нет ровно одного графика для выбора точки (${area.evaluate().length})',
+    );
+  }
+  final size = tester.getSize(area);
+  final context = tester.element(area);
+  final scaler = MediaQuery.textScalerOf(context);
+  final style = chartAxisStyle(context).copyWith(color: ChartColors.axisText);
+  final origin = tester.getTopLeft(area);
+  final line = find.descendant(of: scope, matching: find.byType(LineChartView));
+  if (line.evaluate().isNotEmpty) {
+    final view = tester.widget<LineChartView>(line);
+    final layout = lineChartLayout(
+      size: size,
+      values: view.values,
+      textScaler: scaler,
+      labelStyle: style,
+      showAxis: view.showAxis,
+      zeroBased: view.zeroBased,
+    );
+    final plot = layout.geometry.plot;
+    final x =
+        layout.geometry.points[index]?.dx ??
+        (view.values.length == 1
+            ? plot.center.dx
+            : plot.left + plot.width * index / (view.values.length - 1));
+    return origin + Offset(x, plot.center.dy);
+  }
+  final bars = tester.widget<BarChartView>(
+    find.descendant(of: scope, matching: find.byType(BarChartView)),
+  );
+  final layout = barChartLayout(
+    size: size,
+    groups: [for (final g in bars.groups) g.values],
+    textScaler: scaler,
+    labelStyle: style,
+    showAxis: bars.showAxis,
+  );
+  return origin +
+      Offset(layout.geometry.centers[index], layout.geometry.plot.center.dy);
 }

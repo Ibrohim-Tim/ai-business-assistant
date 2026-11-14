@@ -4,6 +4,8 @@ import 'package:app/core/format/compact_money.dart';
 import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/features/charts/ui/chart_cards.dart';
 import 'package:app/features/charts/ui/chart_colors.dart';
+import 'package:app/features/charts/ui/chart_layout.dart'
+    show barScaleOf, lineScaleOf;
 import 'package:app/features/charts/ui/chart_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +41,7 @@ void main() {
       expect(line.labels, ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен']);
       expect(line.partialLast, isTrue);
       expect(line.showEndValues, isFalse);
-      expect(line.unit, AxisUnit.millions);
+      expect(lineScaleOf(line.values).unit, AxisUnit.millions);
     },
   );
 
@@ -60,7 +62,10 @@ void main() {
         sampleBalance(values: [50000, 60000, 70000, 80000], balance: 80000),
       ),
     );
-    expect(widgetIn<LineChartView>(tester, 'balance').unit, AxisUnit.rubles);
+    expect(
+      lineScaleOf(widgetIn<LineChartView>(tester, 'balance').values).unit,
+      AxisUnit.rubles,
+    );
   });
 
   testWidgets('остаток: сотни тысяч рублей — единица тысячи', (tester) async {
@@ -73,7 +78,10 @@ void main() {
         ),
       ),
     );
-    expect(widgetIn<LineChartView>(tester, 'balance').unit, AxisUnit.thousands);
+    expect(
+      lineScaleOf(widgetIn<LineChartView>(tester, 'balance').values).unit,
+      AxisUnit.thousands,
+    );
   });
 
   testWidgets(
@@ -113,7 +121,10 @@ void main() {
         ['Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен'],
       );
       expect(bars.showValues, isFalse);
-      expect(bars.unit, AxisUnit.millions);
+      expect(
+        barScaleOf([for (final g in bars.groups) g.values]).unit,
+        AxisUnit.millions,
+      );
     },
   );
 
@@ -162,7 +173,10 @@ void main() {
       ]);
       expect(line.showEndValues, isTrue);
       expect(line.partialLast, isTrue);
-      expect(line.unit, AxisUnit.thousands);
+      expect(
+        lineScaleOf(line.values, zeroBased: true).unit,
+        AxisUnit.thousands,
+      );
       expect(
         find.descendant(of: card('profit'), matching: find.text('тыс.$nb₽')),
         findsOneWidget,
@@ -252,7 +266,10 @@ void main() {
       expect([for (final g in bars.groups) g.partial], everyElement(isFalse));
       expect(bars.colors, [ChartColors.payment]);
       expect(bars.showValues, isTrue);
-      expect(bars.unit, AxisUnit.thousands);
+      expect(
+        barScaleOf([for (final g in bars.groups) g.values]).unit,
+        AxisUnit.thousands,
+      );
     },
   );
 

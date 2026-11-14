@@ -187,6 +187,43 @@ Map<String, Object?> noDataBalanceJson() => {
 };
 
 /// Ответ нужной метрики (для сервера теста).
+/// Ответ `receivables_debtors` для корзины: согласован с [agingJson] (те же итог и число долгов), имена выдуманные.
+Map<String, Object?> debtorsJson(String bucket) {
+  const rows = <String, List<(String, int, String?, int?)>>{
+    'current': [
+      ('ООО «Меридиан»', 46000000, '2026-10-10', 0),
+      ('АО «Ремстрой-Юг»', 42000000, '2026-10-20', 0),
+    ],
+    'overdue_1_30': [('ООО «Домовой»', 18500000, '2026-09-22', 7)],
+    'overdue_31_60': [('ИП Крылов А.В.', 9500000, '2026-08-25', 35)],
+    'overdue_60_plus': [('ООО «СтройАльянс»', 64000000, '2026-07-29', 62)],
+  };
+  final list = rows[bucket] ?? const <(String, int, String?, int?)>[];
+  final total = list.fold<int>(0, (sum, r) => sum + r.$2);
+  return {
+    'metric': 'receivables_debtors',
+    'as_of': '2026-09-29',
+    'bucket': bucket,
+    'total_kopecks': total,
+    'debts_count': list.length,
+    'debtors_count': list.length,
+    'items': [
+      for (final r in list)
+        {
+          'name': r.$1,
+          'amount_kopecks': r.$2,
+          'due_date': r.$3,
+          'days_overdue': r.$4,
+        },
+    ],
+    'more': null,
+    'summary_text': list.isEmpty
+        ? 'Корзина: долгов нет.'
+        : 'Корзина: ${list.length} должн.',
+    'speech_text': 'Кто должен. Корзина.',
+  };
+}
+
 Map<String, Object?> chartJsonFor(String metric) => switch (metric) {
   'balance' => balanceJson(),
   'cashflow' => cashflowJson(),

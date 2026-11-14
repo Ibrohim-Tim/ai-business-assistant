@@ -126,4 +126,27 @@ void main() {
     final r = Rig(answer: (m) => {...chartJsonFor(m), 'summary_text': ''});
     expect(r.api.balance(), throwsA(isA<ApiBadResponse>()));
   });
+
+  test('receivablesDebtors: metric первым, затем bucket, токен в заголовке, ответ разбирается своим типом', () async {
+    final r = Rig(
+      answer: (m) => m == 'receivables_debtors'
+          ? debtorsJson('overdue_1_30')
+          : chartJsonFor(m),
+    );
+    final d = await r.api.receivablesDebtors('overdue_1_30');
+    expect(r.requests.single.url.path, chartsSeriesPath);
+    // порядок параметров: по префиксу «?metric=…» сервер считает запросы метрик в журнале
+    expect(
+      r.requests.single.url.query,
+      'metric=receivables_debtors&bucket=overdue_1_30',
+    );
+    expect(r.requests.single.headers['Authorization'], 'Bearer token-1');
+    expect(d.bucket, 'overdue_1_30');
+    expect(d.items.single.name, 'ООО «Домовой»');
+  });
+
+  test('receivablesDebtors: ответ не той метрики — ApiBadResponse', () async {
+    final r = Rig(answer: (_) => chartJsonFor('receivables_aging'));
+    expect(r.api.receivablesDebtors('current'), throwsA(isA<ApiBadResponse>()));
+  });
 }

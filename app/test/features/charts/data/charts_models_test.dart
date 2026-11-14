@@ -615,4 +615,133 @@ void main() {
       expect(() => CashflowChart.fromJson(chartJsonFor('balance')), bad);
     },
   );
+
+  group('receivables_debtors: список должников корзины', () {
+    // правит первую строку списка в копии образца
+    void patchItem(
+      Map<String, Object?> m,
+      void Function(Map<String, Object?>) f,
+    ) {
+      final items = m['items']! as List;
+      final item = Map<String, Object?>.of(items[0] as Map<String, Object?>);
+      f(item);
+      items[0] = item;
+    }
+
+    test('шесть известных корзин, закрытый список', () {
+      expect(agingBucketKeys, [
+        'current',
+        'overdue_1_30',
+        'overdue_31_60',
+        'overdue_60_plus',
+        'no_due_date',
+        'unknown',
+      ]);
+    });
+
+    test('образец сервера: шапка, строки, срок и просрочка', () {
+      final c = DebtorsChart.fromJson(debtorsJson('current'));
+      expect(c.bucket, 'current');
+      expect(c.asOf, CalendarDate(2026, 9, 29));
+      expect(c.totalKopecks, 88000000);
+      expect(c.debtsCount, 2);
+      expect(c.debtorsCount, 2);
+      expect(c.isEmpty, isFalse);
+      expect(c.more, isNull);
+      expect(c.items.first.name, 'ООО «Меридиан»');
+      expect(c.items.first.amountKopecks, 46000000);
+      expect(c.items.first.dueDate, CalendarDate(2026, 10, 10));
+      expect(c.items.first.daysOverdue, 0);
+      expect(c.summaryText, isNotEmpty);
+      expect(c.speechText, isNotEmpty);
+    });
+
+    test('пустая корзина: нет долгов, строк и остатка', () {
+      final c = DebtorsChart.fromJson(debtorsJson('no_due_date'));
+      expect(c.isEmpty, isTrue);
+      expect(c.items, isEmpty);
+      expect(c.more, isNull);
+      expect(c.totalKopecks, 0);
+    });
+
+    test('корзина без срока: срок и просрочка null вместе', () {
+      final json = debtorsJson('no_due_date')
+        ..['total_kopecks'] = 500
+        ..['debts_count'] = 1
+        ..['debtors_count'] = 1
+        ..['items'] = [
+          {
+            'name': 'Без срока',
+            'amount_kopecks': 500,
+            'due_date': null,
+            'days_overdue': null,
+          },
+        ];
+      final d = DebtorsChart.fromJson(json).items.single;
+      expect(d.dueDate, isNull);
+      expect(d.daysOverdue, isNull);
+    });
+
+    test('«ещё»: остаток разбирается, строки и остаток дают итог', () {
+      final json = debtorsJson('current')
+        ..['total_kopecks'] = 88000000 + 700
+        ..['debtors_count'] = 5
+        ..['more'] = {'count': 3, 'amount_kopecks': 700};
+      final c = DebtorsChart.fromJson(json);
+      expect(c.more, const DebtorsMore(count: 3, amountKopecks: 700));
+    });
+
+    test('нарушения контракта — ApiBadResponse', () {
+      Map<String, Object?> j() => debtorsJson('current');
+      for (final (name, mutate)
+          in <(String, void Function(Map<String, Object?>))>[
+            ('чужая метрика', (m) => m['metric'] = 'receivables_aging'),
+            ('нет корзины', (m) => m.remove('bucket')),
+            ('корзина не из списка', (m) => m['bucket'] = 'overdue'),
+            ('корзина другого регистра', (m) => m['bucket'] = 'CURRENT'),
+            ('нет итога', (m) => m.remove('total_kopecks')),
+            ('итог не число', (m) => m['total_kopecks'] = '88'),
+            ('нет числа долгов', (m) => m.remove('debts_count')),
+            ('нет числа должников', (m) => m.remove('debtors_count')),
+            ('нет ключа more', (m) => m.remove('more')),
+            ('more не объект', (m) => m['more'] = 5),
+            (
+              'more с нулём должников',
+              (m) => m['more'] = {'count': 0, 'amount_kopecks': 0},
+            ),
+            ('строки и итог не сходятся', (m) => m['total_kopecks'] = 1),
+            ('должники и строки не сходятся', (m) => m['debtors_count'] = 9),
+            ('нет items', (m) => m.remove('items')),
+            ('пустое имя', (m) => patchItem(m, (i) => i['name'] = '  ')),
+            ('имя не строка', (m) => patchItem(m, (i) => i['name'] = 7)),
+            ('нет due_date', (m) => patchItem(m, (i) => i.remove('due_date'))),
+            (
+              'нет days_overdue',
+              (m) => patchItem(m, (i) => i.remove('days_overdue')),
+            ),
+            (
+              'просрочка без срока',
+              (m) => patchItem(m, (i) => i['due_date'] = null),
+            ),
+            (
+              'отрицательная просрочка',
+              (m) => patchItem(m, (i) => i['days_overdue'] = -1),
+            ),
+            (
+              'сумма строки не число',
+              (m) => patchItem(m, (i) => i['amount_kopecks'] = '1'),
+            ),
+            (
+              'битая дата срока',
+              (m) => patchItem(m, (i) => i['due_date'] = '2026-13-01'),
+            ),
+            ('пустой summary_text', (m) => m['summary_text'] = ''),
+            ('пустой speech_text', (m) => m['speech_text'] = ' '),
+          ]) {
+        final m = j();
+        mutate(m);
+        expect(() => DebtorsChart.fromJson(m), bad, reason: name);
+      }
+    });
+  });
 }

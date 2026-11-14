@@ -16,6 +16,7 @@ import '../features/charts/bloc/chart_cubit.dart';
 import '../features/charts/data/charts_api.dart';
 import '../features/charts/data/charts_models.dart';
 import '../features/charts/ui/chart_details.dart';
+import '../features/charts/ui/debtors_screen.dart';
 import '../features/charts/ui/charts_screen.dart';
 import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/deadlines/data/deadlines_api.dart';
@@ -32,26 +33,67 @@ import 'shell.dart';
 /// [appDestinations] на том же месте (тест сверяет длины и порядок).
 const List<String> tabPaths = ['/home', '/charts', '/deadlines', '/more'];
 
-/// Детали вкладки «Графики» (макеты 2–5): внутри ветки «Графики», без панели вкладок, с кнопкой «назад». Перехода из карточек
-/// «Доходы и расходы» и «Прибыль» в макете нет, деталей у них нет. Допустимы только эти пути (не префикс `/charts/…`).
+/// Подробности (макеты 2–5 и «Прибыль»): экраны без панели вкладок, с кнопкой «назад». Один и тот же набор экранов лежит в двух
+/// ветках: под вкладкой «Графики» (`/charts/…`, «назад» на «Графики») и под вкладкой «Обзор» (`/home/…`, «назад» на «Обзор»,
+/// положение прокрутки «Обзора» сохраняется). Перехода из карточки «Доходы и расходы» нет. Допустимы только перечисленные пути
+/// (не префикс).
 const String chartsPathRoot = '/charts';
 const String chartsBalancePath = '/charts/balance';
 const String chartsExpensesPath = '/charts/expenses';
 const String chartsReceivablesPath = '/charts/receivables';
 const String chartsPaymentsPath = '/charts/payments';
+const String chartsProfitPath = '/charts/profit';
 const List<String> chartDetailPaths = [
   chartsBalancePath,
   chartsExpensesPath,
   chartsReceivablesPath,
   chartsPaymentsPath,
+  chartsProfitPath,
 ];
 
-/// Путь допустим вошедшему: вкладка или деталь графиков.
-bool isSignedInPath(String path) =>
-    tabPaths.contains(path) || chartDetailPaths.contains(path);
+const String homePathRoot = '/home';
+const String homeBalancePath = '/home/balance';
+const String homeExpensesPath = '/home/expenses';
+const String homeReceivablesPath = '/home/receivables';
+const String homePaymentsPath = '/home/payments';
+const String homeProfitPath = '/home/profit';
+const List<String> homeDetailPaths = [
+  homeBalancePath,
+  homeExpensesPath,
+  homeReceivablesPath,
+  homePaymentsPath,
+  homeProfitPath,
+];
 
-/// Деталь графиков: панель вкладок на ней скрыта.
-bool isChartDetailPath(String path) => chartDetailPaths.contains(path);
+/// Список должников одной корзины «Кто должен» лежит на уровень глубже подробностей дебиторки: `/charts/receivables/<корзина>` и
+/// `/home/receivables/<корзина>`. Допустимы только шесть известных корзин (`agingBucketKeys`), любой другой хвост уводит на «Обзор».
+String chartsDebtorsPath(String bucket) => '$chartsReceivablesPath/$bucket';
+String homeDebtorsPath(String bucket) => '$homeReceivablesPath/$bucket';
+final List<String> chartsDebtorsPaths = [
+  for (final k in agingBucketKeys) chartsDebtorsPath(k),
+];
+final List<String> homeDebtorsPaths = [
+  for (final k in agingBucketKeys) homeDebtorsPath(k),
+];
+
+/// Путь допустим вошедшему: вкладка или подробности (из «Графиков» или из «Обзора»), в том числе список должников корзины.
+bool isSignedInPath(String path) =>
+    tabPaths.contains(path) || isDetailPath(path);
+
+/// Подробности: панель вкладок на них скрыта.
+bool isDetailPath(String path) =>
+    chartDetailPaths.contains(path) ||
+    homeDetailPaths.contains(path) ||
+    chartsDebtorsPaths.contains(path) ||
+    homeDebtorsPaths.contains(path);
+
+/// Откуда открыты подробности: от этого зависят подпись кнопки «назад» и запасной переход, когда под экраном нет вкладки.
+enum DetailOrigin { charts, overview }
+
+/// Происхождение по префиксу пути: `/home/…` — «Обзор», всё остальное — «Графики».
+DetailOrigin detailOriginOf(String path) => path.startsWith('$homePathRoot/')
+    ? DetailOrigin.overview
+    : DetailOrigin.charts;
 
 /// Единственный допустимый маршрут для состояния сессии (при неактивной подписке — экран «Оплата истекла»). Для вошедшего это начальный маршрут; любая вкладка из [tabPaths]
 /// тоже допустима (см. `redirect`).
@@ -81,8 +123,98 @@ class AuthRefresh extends ChangeNotifier {
 
 /// Страница детали: обычный переход со сдвигом и жестом «назад» от левого края на iOS. Без своего `MaterialPage` go_router внутри
 /// вложенной ветки собирает страницы без перехода и без жеста (проверено тестом).
-Page<void> _detailPage(GoRouterState state, Widget child) =>
-    MaterialPage<void>(key: state.pageKey, child: child);
+Page<void> _detailPage(GoRouterState state, Widget child) => MaterialPage<void>(
+  key: state.pageKey,
+  child: DetailOriginScope(
+    origin: detailOriginOf(state.uri.path),
+    child: child,
+  ),
+);
+
+/// Страница списка должников корзины: свой Cubit на каждое открытие (один запрос), закрывается вместе со страницей.
+Page<void> _debtorsPage(GoRouterState state, ChartsApi chartsApi) {
+  final bucket = state.pathParameters['bucket'] ?? '';
+  return _detailPage(
+    state,
+    BlocProvider(
+      create: (_) => ChartCubit<DebtorsChart>(
+        loader: (_) => chartsApi.receivablesDebtors(bucket),
+      )..load(),
+      child: DebtorsScreen(bucket: bucket),
+    ),
+  );
+}
+
+/// Дочерние маршруты подробностей: одни и те же пять экранов под `/charts` и под `/home`; у дебиторки ещё список должников корзины.
+List<GoRoute> _detailRoutes(ChartsApi chartsApi) => [
+  GoRoute(
+    path: 'balance',
+    pageBuilder: (_, state) => _detailPage(state, const BalanceDetailScreen()),
+  ),
+  GoRoute(
+    path: 'expenses',
+    pageBuilder: (_, state) => _detailPage(state, const ExpensesDetailScreen()),
+  ),
+  GoRoute(
+    path: 'receivables',
+    pageBuilder: (_, state) =>
+        _detailPage(state, const ReceivablesDetailScreen()),
+    routes: [
+      GoRoute(
+        path: ':bucket',
+        pageBuilder: (_, state) => _debtorsPage(state, chartsApi),
+      ),
+    ],
+  ),
+  GoRoute(
+    path: 'payments',
+    pageBuilder: (_, state) => _detailPage(state, const PaymentsDetailScreen()),
+  ),
+  GoRoute(
+    path: 'profit',
+    pageBuilder: (_, state) => _detailPage(state, const ProfitDetailScreen()),
+  ),
+];
+
+/// Cubit данных «Графиков» и подробностей: пять рядов (по одному на запрос, «Доходы и расходы» с «Прибылью» делят `cashflow`) и
+/// «прошлый месяц» расходов. Стоят над оболочкой, поэтому «Обзор» и «Графики» читают одни и те же. Создаются лениво: Cubit
+/// появляется и грузится, когда его первый раз прочитал экран (вкладка «Графики» читает все пять, подробности из «Обзора» — только
+/// свой). Закрываются вместе с оболочкой: блокировка, выход и «Оплата истекла» уводят из неё, данные пропадают.
+Widget _withChartCubits(ChartsApi chartsApi, Widget child) => MultiBlocProvider(
+  providers: [
+    BlocProvider(
+      create: (_) =>
+          ChartCubit<BalanceChart>(loader: (m) => chartsApi.balance(months: m))
+            ..load(),
+    ),
+    BlocProvider(
+      create: (_) => ChartCubit<CashflowChart>(
+        loader: (m) => chartsApi.cashflow(months: m),
+      )..load(),
+    ),
+    BlocProvider(
+      create: (_) => ChartCubit<ExpensesChart>(
+        loader: (_) => chartsApi.expensesByCategory(),
+      )..load(),
+    ),
+    BlocProvider(
+      create: (_) =>
+          ChartCubit<AgingChart>(loader: (_) => chartsApi.receivablesAging())
+            ..load(),
+    ),
+    BlocProvider(
+      create: (_) =>
+          ChartCubit<PaymentsChart>(loader: (_) => chartsApi.payments30d())
+            ..load(),
+    ),
+    BlocProvider(
+      create: (_) =>
+          ExpensesLastMonthCubit(loader: (_) => chartsApi.expensesLastMonth())
+            ..load(),
+    ),
+  ],
+  child: child,
+);
 
 /// Маршруты зависят только от состояния сессии: любой другой путь перенаправляется на допустимый.
 GoRouter buildRouter(
@@ -114,97 +246,37 @@ GoRouter buildRouter(
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
       // «Оплата истекла» вне оболочки вкладок: без нижней панели, а Cubit вкладок закрываются вместе с оболочкой.
       GoRoute(path: '/expired', builder: (_, _) => const ExpiredScreen()),
-      // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit каждой
-      // вкладки живёт ровно столько, сколько ветка: при блокировке или выходе роутер уводит из оболочки, Cubit закрывается и
-      // данные пропадают, после разблокировки загружаются заново. Ветка строится при первом открытии вкладки: «Сроки»
-      // грузятся, когда их впервые открыли.
+      // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit «Обзора» и
+      // «Сроков» живут ровно столько, сколько их ветка; Cubit графиков стоят над оболочкой (см. [_withChartCubits]). При
+      // блокировке или выходе роутер уводит из оболочки, все Cubit закрываются и данные пропадают, после разблокировки
+      // загружаются заново. Ветка строится при первом открытии вкладки: «Сроки» грузятся, когда их впервые открыли.
       StatefulShellRoute.indexedStack(
-        builder: (_, state, shell) => AppShell(
-          navigationShell: shell,
-          showNavBar: !isChartDetailPath(state.uri.path),
+        builder: (_, state, shell) => _withChartCubits(
+          chartsApi,
+          AppShell(
+            navigationShell: shell,
+            showNavBar: !isDetailPath(state.uri.path),
+          ),
         ),
         branches: [
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/home',
+                path: homePathRoot,
                 builder: (_, _) => BlocProvider(
                   create: (_) => OverviewCubit(api: overviewApi)..load(),
                   child: const OverviewScreen(),
                 ),
+                routes: _detailRoutes(chartsApi),
               ),
             ],
           ),
           StatefulShellBranch(
             routes: [
-              // Графики: пять Cubit (по одному на запрос, «Доходы и расходы» с «Прибылью» делят ряд), создаются и грузятся,
-              // когда вкладку впервые открыли; ошибка одной карточки не трогает остальные. Провайдеры стоят над и вкладкой,
-              // и её деталями (`ShellRoute` внутри ветки): деталь читает те же Cubit, и открытие детали новых запросов не
-              // даёт. Cubit прошлого месяца расходов создаётся лениво, когда месяц выбрали в детали.
-              ShellRoute(
-                builder: (_, _, child) => MultiBlocProvider(
-                  providers: [
-                    BlocProvider(
-                      create: (_) => ChartCubit<BalanceChart>(
-                        loader: (m) => chartsApi.balance(months: m),
-                      )..load(),
-                    ),
-                    BlocProvider(
-                      create: (_) => ChartCubit<CashflowChart>(
-                        loader: (m) => chartsApi.cashflow(months: m),
-                      )..load(),
-                    ),
-                    BlocProvider(
-                      create: (_) => ChartCubit<ExpensesChart>(
-                        loader: (_) => chartsApi.expensesByCategory(),
-                      )..load(),
-                    ),
-                    BlocProvider(
-                      create: (_) => ChartCubit<AgingChart>(
-                        loader: (_) => chartsApi.receivablesAging(),
-                      )..load(),
-                    ),
-                    BlocProvider(
-                      create: (_) => ChartCubit<PaymentsChart>(
-                        loader: (_) => chartsApi.payments30d(),
-                      )..load(),
-                    ),
-                    BlocProvider(
-                      create: (_) => ExpensesLastMonthCubit(
-                        loader: (_) => chartsApi.expensesLastMonth(),
-                      )..load(),
-                    ),
-                  ],
-                  child: child,
-                ),
-                routes: [
-                  GoRoute(
-                    path: '/charts',
-                    builder: (_, _) => const ChartsScreen(),
-                    routes: [
-                      GoRoute(
-                        path: 'balance',
-                        pageBuilder: (_, state) =>
-                            _detailPage(state, const BalanceDetailScreen()),
-                      ),
-                      GoRoute(
-                        path: 'expenses',
-                        pageBuilder: (_, state) =>
-                            _detailPage(state, const ExpensesDetailScreen()),
-                      ),
-                      GoRoute(
-                        path: 'receivables',
-                        pageBuilder: (_, state) =>
-                            _detailPage(state, const ReceivablesDetailScreen()),
-                      ),
-                      GoRoute(
-                        path: 'payments',
-                        pageBuilder: (_, state) =>
-                            _detailPage(state, const PaymentsDetailScreen()),
-                      ),
-                    ],
-                  ),
-                ],
+              GoRoute(
+                path: chartsPathRoot,
+                builder: (_, _) => const ChartsScreen(),
+                routes: _detailRoutes(chartsApi),
               ),
             ],
           ),

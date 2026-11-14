@@ -1,7 +1,10 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../../app/theme.dart';
-import '../../../core/format/compact_money.dart';
 import 'chart_colors.dart';
 import 'chart_layout.dart';
 import 'chart_painters.dart';
@@ -41,7 +44,8 @@ class ChartSemantics extends StatelessWidget {
   );
 }
 
-TextStyle _axisStyle(BuildContext context) =>
+/// Стиль подписей осей графика (тот же у рисования и у вычисления положения точек).
+TextStyle chartAxisStyle(BuildContext context) =>
     Theme.of(context).textTheme.bodySmall!
         .copyWith(fontSize: chartLabelFontSize);
 
@@ -77,95 +81,292 @@ class ChartOrList extends StatelessWidget {
   );
 }
 
-/// Холст линии: без семантики, высота растёт с масштабом шрифта до предела.
+/// Холст линии: без семантики, высота растёт с масштабом шрифта до предела. Нажатие и горизонтальное движение выбирают ближайшую
+/// точку ([onTapIndex], [onDragIndex]); вертикальная прокрутка списка не перехватывается (слушаются только нажатие и
+/// горизонтальный жест). Шкала оси и единица считаются из самих значений (`axisScaleFor`), единицу подписывает карточка.
 class LineChartView extends StatelessWidget {
   const LineChartView({
     super.key,
     required this.values,
     required this.labels,
     required this.partialLast,
-    required this.unit,
     this.showEndValues = false,
     this.showAxis = true,
     this.zeroBased = false,
+    this.selectedIndex,
+    this.onTapIndex,
+    this.onDragIndex,
   });
 
   final List<int?> values;
   final List<String> labels;
   final bool partialLast;
-  final AxisUnit unit;
   final bool showEndValues;
   final bool showAxis;
 
   /// Ось всегда содержит ноль (прибыль).
   final bool zeroBased;
+  final int? selectedIndex;
+  final ValueChanged<int>? onTapIndex;
+  final ValueChanged<int>? onDragIndex;
 
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
+    final style = chartAxisStyle(context);
     return LayoutBuilder(
-      builder: (context, constraints) => ExcludeSemantics(
-        child: RepaintBoundary(
-          child: SizedBox(
-            width: constraints.maxWidth,
-            height: chartHeight(scaler.scale(1)),
-            child: CustomPaint(
-              painter: LineChartPainter(
-                values: values,
-                labels: labels,
-                partialLast: partialLast,
-                textScaler: scaler,
-                labelStyle: _axisStyle(context),
-                unit: unit,
-                showEndValues: showEndValues,
-                showAxis: showAxis,
-                zeroBased: zeroBased,
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, chartHeight(scaler.scale(1)));
+        int indexAt(double x) => nearestLineIndex(
+          x: x,
+          plot: lineChartLayout(
+            size: size,
+            values: values,
+            textScaler: scaler,
+            labelStyle: style.copyWith(color: ChartColors.axisText),
+            showAxis: showAxis,
+            zeroBased: zeroBased,
+          ).geometry.plot,
+          count: values.length,
+        );
+        return ExcludeSemantics(
+          child: RepaintBoundary(
+            child: GestureDetector(
+              key: const Key('chart-area'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: onTapIndex == null
+                  ? null
+                  : (d) => onTapIndex!(indexAt(d.localPosition.dx)),
+              onHorizontalDragStart: onDragIndex == null
+                  ? null
+                  : (d) => onDragIndex!(indexAt(d.localPosition.dx)),
+              onHorizontalDragUpdate: onDragIndex == null
+                  ? null
+                  : (d) => onDragIndex!(indexAt(d.localPosition.dx)),
+              child: SizedBox(
+                width: size.width,
+                height: size.height,
+                child: CustomPaint(
+                  painter: LineChartPainter(
+                    values: values,
+                    labels: labels,
+                    partialLast: partialLast,
+                    textScaler: scaler,
+                    labelStyle: style,
+                    showEndValues: showEndValues,
+                    showAxis: showAxis,
+                    zeroBased: zeroBased,
+                    selectedIndex: selectedIndex,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-/// Холст столбцов: без семантики.
+/// Холст столбцов: без семантики. Нажатие выбирает группу, зона группы — всё её место до границы соседней (шире видимого
+/// столбца); горизонтальное движение тоже выбирает группу под пальцем.
 class BarChartView extends StatelessWidget {
   const BarChartView({
     super.key,
     required this.groups,
     required this.colors,
-    required this.unit,
     this.showValues = false,
+    this.showAxis = true,
+    this.selectedIndex,
+    this.onTapIndex,
+    this.onDragIndex,
   });
 
   final List<BarGroup> groups;
   final List<Color> colors;
-  final AxisUnit unit;
   final bool showValues;
+  final bool showAxis;
+  final int? selectedIndex;
+  final ValueChanged<int>? onTapIndex;
+  final ValueChanged<int>? onDragIndex;
 
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
+    final style = chartAxisStyle(context);
     return LayoutBuilder(
-      builder: (context, constraints) => ExcludeSemantics(
-        child: RepaintBoundary(
-          child: SizedBox(
-            width: constraints.maxWidth,
-            height: chartHeight(scaler.scale(1)),
-            child: CustomPaint(
-              painter: BarChartPainter(
-                groups: groups,
-                colors: colors,
-                textScaler: scaler,
-                labelStyle: _axisStyle(context),
-                unit: unit,
-                showValues: showValues,
+      builder: (context, constraints) {
+        final size = Size(constraints.maxWidth, chartHeight(scaler.scale(1)));
+        int indexAt(double x) => barGroupIndexAt(
+          x: x,
+          plot: barChartLayout(
+            size: size,
+            groups: [for (final g in groups) g.values],
+            textScaler: scaler,
+            labelStyle: style.copyWith(color: ChartColors.axisText),
+            showAxis: showAxis,
+          ).geometry.plot,
+          count: groups.length,
+        );
+        return ExcludeSemantics(
+          child: RepaintBoundary(
+            child: GestureDetector(
+              key: const Key('chart-area'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: onTapIndex == null
+                  ? null
+                  : (d) => onTapIndex!(indexAt(d.localPosition.dx)),
+              onHorizontalDragStart: onDragIndex == null
+                  ? null
+                  : (d) => onDragIndex!(indexAt(d.localPosition.dx)),
+              onHorizontalDragUpdate: onDragIndex == null
+                  ? null
+                  : (d) => onDragIndex!(indexAt(d.localPosition.dx)),
+              child: SizedBox(
+                width: size.width,
+                height: size.height,
+                child: CustomPaint(
+                  painter: BarChartPainter(
+                    groups: groups,
+                    colors: colors,
+                    textScaler: scaler,
+                    labelStyle: style,
+                    showValues: showValues,
+                    showAxis: showAxis,
+                    selectedIndex: selectedIndex,
+                  ),
+                ),
               ),
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Строка со значением выбранной точки над графиком и сам выбор. Высота строки фиксирована: она равна высоте самого длинного из
+/// всех текстов (и подсказки) при текущей ширине и масштабе шрифта, поэтому ничего не прыгает и не обрезается. Текст точный,
+/// без округления. Нажатие по уже выбранной точке снимает выбор, движение по графику только переключает. При смене точки
+/// лёгкий `selectionClick`. Выбор сбрасывается, когда меняется набор текстов (другой период, другие данные).
+/// В дереве семантики строки нет: карточка читается одной подписью `speech_text`, таблица значений лежит отдельно.
+class ChartPointSelector extends StatefulWidget {
+  const ChartPointSelector({
+    super.key,
+    required this.texts,
+    required this.builder,
+    this.resetKey,
+  });
+
+  /// По тексту на каждую точку (группу) графика.
+  final List<String> texts;
+
+  /// Выбор сбрасывается, когда меняется этот ключ (выбранный период 3/6/12 месяцев), даже если данные пришли в тот же кадр и
+  /// виджет не успел пересоздаться; тексты сравниваются отдельно (другие данные — другой выбор).
+  final Object? resetKey;
+  final Widget Function(
+    BuildContext context,
+    int? selected,
+    ValueChanged<int> onTap,
+    ValueChanged<int> onDrag,
+  )
+  builder;
+
+  @override
+  State<ChartPointSelector> createState() => _ChartPointSelectorState();
+}
+
+class _ChartPointSelectorState extends State<ChartPointSelector> {
+  int? _selected;
+
+  @override
+  void didUpdateWidget(ChartPointSelector old) {
+    super.didUpdateWidget(old);
+    if (old.resetKey != widget.resetKey ||
+        !listEquals(old.texts, widget.texts)) {
+      _selected = null;
+    }
+  }
+
+  void _select(int? index) {
+    if (index == _selected) return;
+    unawaited(HapticFeedback.selectionClick());
+    setState(() => _selected = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = _selected != null && _selected! < widget.texts.length
+        ? _selected
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _InfoLine(
+          key: const Key('chart-info'),
+          text: selected == null ? chartSelectHint : widget.texts[selected],
+          all: [chartSelectHint, ...widget.texts],
+          placeholder: selected == null,
         ),
-      ),
+        const SizedBox(height: 4),
+        widget.builder(
+          context,
+          selected,
+          (i) => _select(i == _selected ? null : i),
+          (i) => _select(i),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({
+    super.key,
+    required this.text,
+    required this.all,
+    required this.placeholder,
+  });
+
+  final String text;
+
+  /// Подсказка и тексты всех точек: по ним считается высота строки.
+  final List<String> all;
+  final bool placeholder;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hintStyle = theme.subtitle;
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // высота — по самому высокому из текстов в СВОЁМ стиле (подсказка — подсказочным, значения — выделенным), поэтому она
+        // одна и та же с подсказкой и с любой выбранной точкой
+        var height = 0.0;
+        for (var i = 0; i < all.length; i++) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: all[i],
+              style: i == 0 ? hintStyle : valueStyle,
+            ),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout(maxWidth: constraints.maxWidth);
+          if (painter.height > height) height = painter.height;
+          painter.dispose();
+        }
+        return ExcludeSemantics(
+          child: SizedBox(
+            height: height,
+            width: double.infinity,
+            child: Text(text, style: placeholder ? hintStyle : valueStyle),
+          ),
+        );
+      },
     );
   }
 }

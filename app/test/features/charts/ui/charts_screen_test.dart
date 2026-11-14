@@ -311,10 +311,16 @@ void main() {
     );
 
     testWidgets(
-      'переход в деталь есть у остатка, расходов, долгов и платежей (макет 1: шеврон у заголовка) и нет у доходов с расходами и прибыли',
+      'переход в деталь есть у остатка, расходов, долгов, платежей и прибыли (шеврон у заголовка) и нет у доходов с расходами',
       (tester) async {
         await pumpCharts(tester, ChartsFixture());
-        for (final id in ['balance', 'expenses', 'receivables', 'payments']) {
+        for (final id in [
+          'balance',
+          'expenses',
+          'receivables',
+          'payments',
+          'profit',
+        ]) {
           await tester.scrollUntilVisible(
             find.byKey(Key('detail-open-$id')),
             200,
@@ -335,7 +341,7 @@ void main() {
             reason: 'область нажатия «$id»',
           );
         }
-        for (final id in ['income-expenses', 'profit']) {
+        for (final id in ['income-expenses']) {
           expect(find.byKey(Key('detail-open-$id')), findsNothing);
           expect(
             find.descendant(

@@ -212,3 +212,54 @@ func paymentsChartTexts(c PaymentsChart) (summary, speech string) {
 		format.Rubles(*c.TotalKopecks) + ". По неделям: " + strings.Join(weeks, "; ") + "." + extras
 	return summary, speech
 }
+
+// debtorsBucketTitle — название корзины в начале фразы списка должников.
+var debtorsBucketTitle = map[string]string{
+	BucketCurrent:       "Не просрочено",
+	BucketOverdue1to30:  "Просрочка до 30 дней",
+	BucketOverdue31to60: "Просрочка от 31 до 60 дней",
+	BucketOverdue60Plus: "Просрочка больше 60 дней",
+	BucketNoDueDate:     "Срок оплаты не указан",
+	BucketUnknown:       "Возраст долга не определён",
+}
+
+func debtorsCount(n int) string {
+	return format.Count(int64(n), "должник", "должника", "должников")
+}
+
+// debtorSpeech — одна строка списка для чтения вслух: «Имя» — сумма, срок такого-то числа, просрочено N дней.
+func debtorSpeech(r DebtorRow) string {
+	s := "«" + r.Name + "» — " + format.Rubles(r.AmountKopecks)
+	switch {
+	case r.DueDate == nil:
+		s += ", срок оплаты не указан"
+	default:
+		s += ", срок " + format.LongDateBreakable(r.DueDate.Time())
+		if r.DaysOverdue != nil && *r.DaysOverdue > 0 {
+			s += ", просрочено " + format.Days(*r.DaysOverdue)
+		}
+	}
+	return s
+}
+
+func debtorsChartTexts(c DebtorsChart) (summary, speech string) {
+	title := debtorsBucketTitle[c.Bucket]
+	if c.DebtsCount == 0 {
+		text := title + ": долгов нет."
+		return text, "Кто должен. " + text
+	}
+	summary = title + ": " + format.Rubles(c.TotalKopecks) + ", " + debtorsCount(c.DebtorsCount) + "."
+	if len(c.Items) > 0 {
+		summary += " Больше всех должен «" + c.Items[0].Name + "»: " + format.Rubles(c.Items[0].AmountKopecks) + "."
+	}
+
+	var parts []string
+	for _, r := range c.Items {
+		parts = append(parts, debtorSpeech(r))
+	}
+	speech = "Кто должен. " + title + ": " + format.Rubles(c.TotalKopecks) + ", " + debtorsCount(c.DebtorsCount) + ". " + strings.Join(parts, "; ") + "."
+	if c.More != nil {
+		speech += " Ещё " + debtorsCount(c.More.Count) + " на " + format.Rubles(c.More.AmountKopecks) + "."
+	}
+	return summary, speech
+}

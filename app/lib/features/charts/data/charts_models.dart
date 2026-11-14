@@ -410,6 +410,142 @@ class AgingChart extends Equatable {
   }
 }
 
+/// Шесть корзин возраста дебиторки (`bucket`): закрытый список. Путь списка должников строится только из этих ключей.
+const List<String> agingBucketKeys = [
+  'current',
+  'overdue_1_30',
+  'overdue_31_60',
+  'overdue_60_plus',
+  'no_due_date',
+  'unknown',
+];
+
+/// Должник корзины: все его долги корзины сложены. [dueDate] — самый ранний срок, [daysOverdue] — наибольшая просрочка;
+/// у корзины «срок не указан» оба `null`, у корзины «возраст не определён» срок есть, а просрочки нет.
+class Debtor extends Equatable {
+  const Debtor({
+    required this.name,
+    required this.amountKopecks,
+    required this.dueDate,
+    required this.daysOverdue,
+  });
+
+  final String name;
+  final int amountKopecks;
+  final CalendarDate? dueDate;
+  final int? daysOverdue;
+
+  @override
+  List<Object?> get props => [name, amountKopecks, dueDate, daysOverdue];
+}
+
+/// Должники, не вошедшие в список: сколько их и на какую сумму.
+class DebtorsMore extends Equatable {
+  const DebtorsMore({required this.count, required this.amountKopecks});
+
+  final int count;
+  final int amountKopecks;
+
+  @override
+  List<Object?> get props => [count, amountKopecks];
+}
+
+/// Список должников одной корзины (`metric=receivables_debtors`). [totalKopecks] равен сумме корзины на графике «Кто должен»,
+/// а сумма строк плюс [more] равна ему до копейки. [debtsCount] — число долгов (как `count` корзины), [debtorsCount] — число
+/// должников.
+class DebtorsChart extends Equatable {
+  const DebtorsChart({
+    required this.asOf,
+    required this.bucket,
+    required this.totalKopecks,
+    required this.debtsCount,
+    required this.debtorsCount,
+    required this.items,
+    required this.more,
+    required this.summaryText,
+    required this.speechText,
+  });
+
+  final CalendarDate? asOf;
+  final String bucket;
+  final int totalKopecks;
+  final int debtsCount;
+  final int debtorsCount;
+  final List<Debtor> items;
+  final DebtorsMore? more;
+  final String summaryText;
+  final String speechText;
+
+  /// В корзине нет ни одного долга.
+  bool get isEmpty => debtsCount == 0;
+
+  @override
+  List<Object?> get props => [
+    asOf,
+    bucket,
+    totalKopecks,
+    debtsCount,
+    debtorsCount,
+    items,
+    more,
+    summaryText,
+    speechText,
+  ];
+
+  factory DebtorsChart.fromJson(Map<String, dynamic> json) {
+    _metric(json, 'receivables_debtors');
+    final bucket = json['bucket'];
+    if (bucket is! String || !agingBucketKeys.contains(bucket)) {
+      throw const ApiBadResponse();
+    }
+    final items = _list(json, 'items', (i) {
+      final name = i['name'];
+      if (name is! String || name.trim().isEmpty) throw const ApiBadResponse();
+      final due = _dateOrNull(i, 'due_date');
+      final days = _intOrNull(i, 'days_overdue');
+      if (days != null && (days < 0 || due == null)) {
+        throw const ApiBadResponse();
+      }
+      return Debtor(
+        name: name,
+        amountKopecks: _int(i, 'amount_kopecks'),
+        dueDate: due,
+        daysOverdue: days,
+      );
+    });
+    final rawMore = json['more'];
+    if (!json.containsKey('more')) throw const ApiBadResponse();
+    DebtorsMore? more;
+    if (rawMore != null) {
+      if (rawMore is! Map<String, dynamic>) throw const ApiBadResponse();
+      more = DebtorsMore(
+        count: _int(rawMore, 'count'),
+        amountKopecks: _int(rawMore, 'amount_kopecks'),
+      );
+      if (more.count < 1) throw const ApiBadResponse();
+    }
+    final total = _int(json, 'total_kopecks');
+    final debtors = _int(json, 'debtors_count');
+    // контракт: строки и остаток дают итог корзины до копейки и всех должников
+    final shown = items.fold<int>(0, (sum, d) => sum + d.amountKopecks);
+    if (shown + (more?.amountKopecks ?? 0) != total ||
+        items.length + (more?.count ?? 0) != debtors) {
+      throw const ApiBadResponse();
+    }
+    return DebtorsChart(
+      asOf: _dateOrNull(json, 'as_of'),
+      bucket: bucket,
+      totalKopecks: total,
+      debtsCount: _int(json, 'debts_count'),
+      debtorsCount: debtors,
+      items: items,
+      more: more,
+      summaryText: _text(json, 'summary_text'),
+      speechText: _text(json, 'speech_text'),
+    );
+  }
+}
+
 /// Неделя окна платежей: [days] дней с [from] (последняя короче). [unknownAmountCount] — сроки без известной суммы.
 class PaymentsWeek extends Equatable {
   const PaymentsWeek({

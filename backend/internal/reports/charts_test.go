@@ -359,7 +359,7 @@ func TestChartFuturePeriodRejected(t *testing.T) {
 }
 
 func TestValidChartMetric(t *testing.T) {
-	for _, m := range []string{"balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d"} {
+	for _, m := range []string{"balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d", "receivables_debtors"} {
 		if !ValidChartMetric(m) {
 			t.Errorf("метрика %q отвергнута", m)
 		}
@@ -369,8 +369,8 @@ func TestValidChartMetric(t *testing.T) {
 			t.Errorf("метрика %q принята", m)
 		}
 	}
-	if len(ChartMetrics) != 5 {
-		t.Errorf("метрик %d, ожидалось 5", len(ChartMetrics))
+	if len(ChartMetrics) != 6 {
+		t.Errorf("метрик %d, ожидалось 6", len(ChartMetrics))
 	}
 }
 
@@ -896,6 +896,10 @@ func TestChartsQueryOnlyThroughTheTransaction(t *testing.T) {
 		"expenses_by_category": func() error { _, err := s.ChartExpensesByCategorySeries(bg, clientID, "", 6); return err },
 		"receivables_aging":    func() error { _, err := s.ChartReceivablesAgingSeries(bg, clientID); return err },
 		"payments_30d":         func() error { _, err := s.ChartPayments30dSeries(bg, clientID); return err },
+		"receivables_debtors": func() error {
+			_, err := s.ChartReceivablesDebtorsSeries(bg, clientID, BucketOverdue1to30)
+			return err
+		},
 	} {
 		inTx, viaPool = 0, 0
 		if err := call(); err != nil {

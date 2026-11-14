@@ -1,6 +1,7 @@
 package router_test
 
 import (
+	"log"
 	"net/http"
 	"net/url"
 	"sort"
@@ -17,7 +18,7 @@ import (
 // GET /v1/charts/series: тот же замок (RequireAuth, затем RequireSubscription), no-store и ошибки, что у отчётов. Подписка
 // проверяется для всех метрик в subscription_test.go (protectedRoutes); здесь — маршрут, параметры, ответы на демо-данных.
 
-var chartMetrics = []string{"balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d"}
+var chartMetrics = []string{"balance", "cashflow", "expenses_by_category", "receivables_aging", "payments_30d", "receivables_debtors"}
 
 func chartPath(metric string, query ...string) string {
 	q := url.Values{}
@@ -31,6 +32,14 @@ func chartPath(metric string, query ...string) string {
 		return "/v1/charts/series"
 	}
 	return "/v1/charts/series?" + q.Encode()
+}
+
+// chartTarget — запрос метрики со всем, что ей обязательно нужно: у списка должников это корзина.
+func chartTarget(metric string) string {
+	if metric == "receivables_debtors" {
+		return chartPath(metric, "bucket", "current")
+	}
+	return chartPath(metric)
 }
 
 // Мета-тест: в роутере ровно один маршрут /v1/charts/*, и это GET /v1/charts/series. Новый маршрут графиков без тестов (и
@@ -67,7 +76,7 @@ func TestChartsRequireAuth(t *testing.T) {
 	// без метрики и с неверной метрикой клиент тоже сначала проверяется: ответ 401, а не 400
 	for _, metric := range append([]string{"", "нет-такой"}, chartMetrics...) {
 		for _, tc := range cases {
-			w := do(r, http.MethodGet, chartPath(metric), tc.header)
+			w := do(r, http.MethodGet, chartTarget(metric), tc.header)
 			if w.Code != http.StatusUnauthorized || strings.TrimSpace(w.Body.String()) != unauthorizedBody {
 				t.Errorf("%q, %s: статус %d, тело %s; ожидался 401 %s", metric, tc.name, w.Code, w.Body.String(), unauthorizedBody)
 			}
@@ -105,6 +114,16 @@ func TestChartsParameterErrors(t *testing.T) {
 		{"months у дебиторки", chartPath("receivables_aging", "months", "abc"), "invalid_months"},
 		{"top=x у платежей", chartPath("payments_30d", "top", "x"), "invalid_top"},
 		{"period у платежей", chartPath("payments_30d", "period", "bad"), "invalid_period"},
+		// корзина списка должников
+		{"список без корзины", chartPath("receivables_debtors"), "invalid_bucket"},
+		{"пустая корзина", chartPath("receivables_debtors", "bucket", ""), "invalid_bucket"},
+		{"корзина не из списка", chartPath("receivables_debtors", "bucket", "overdue"), "invalid_bucket"},
+		{"корзина в другом регистре", chartPath("receivables_debtors", "bucket", "CURRENT"), "invalid_bucket"},
+		{"корзина с пробелом", chartPath("receivables_debtors", "bucket", "current "), "invalid_bucket"},
+		{"bucket у остатка проверяется на значение", chartPath("balance", "bucket", "nonsense"), "invalid_bucket"},
+		{"bucket у дебиторки проверяется на значение", chartPath("receivables_aging", "bucket", "x"), "invalid_bucket"},
+		{"months у списка должников", chartPath("receivables_debtors", "bucket", "current", "months", "abc"), "invalid_months"},
+		{"period у списка должников", chartPath("receivables_debtors", "bucket", "current", "period", "bad"), "invalid_period"},
 	}
 	for _, tc := range cases {
 		w := get(t, r, tc.target, token)
@@ -124,6 +143,9 @@ func TestChartsParameterErrors(t *testing.T) {
 		chartPath("balance", "months", ""), chartPath("receivables_aging", "months", "6"),
 		// диапазон проверяется только там, где параметр нужен метрике (у остальных проверяется лишь, что это число)
 		chartPath("payments_30d", "top", "0"), chartPath("payments_30d", "months", "99"), chartPath("balance", "top", "99"),
+		// корзина допустима у любой метрики и используется только списком должников
+		chartPath("balance", "bucket", "unknown"), chartPath("receivables_aging", "bucket", "no_due_date"),
+		chartPath("receivables_debtors", "bucket", "overdue_60_plus"), chartPath("receivables_debtors", "bucket", "unknown", "top", "99"),
 	} {
 		if w := get(t, r, target, token); w.Code != http.StatusOK {
 			t.Errorf("%s: статус %d, ожидался 200; тело %s", target, w.Code, w.Body.String())
@@ -139,7 +161,7 @@ func TestChartsDemoResponses(t *testing.T) {
 
 	// форма ответа: общие поля и тексты
 	for _, metric := range chartMetrics {
-		target := chartPath(metric)
+		target := chartTarget(metric)
 		body := mustOK(t, get(t, r, target, token), target)
 		if str(t, body, "metric") != metric {
 			t.Errorf("%s: metric %q", metric, body["metric"])
@@ -259,7 +281,7 @@ func TestChartsIsolationBetweenClients(t *testing.T) {
 	r := newRouter(db)
 	before := map[string]string{}
 	for _, m := range chartMetrics {
-		before[m] = get(t, r, chartPath(m), demoToken).Body.String()
+		before[m] = get(t, r, chartTarget(m), demoToken).Body.String()
 	}
 
 	other := testutil.CreateClient(t, db, "Другой клиент", "Сфера")
@@ -274,7 +296,7 @@ func TestChartsIsolationBetweenClients(t *testing.T) {
 	}
 
 	for _, m := range chartMetrics {
-		if got := get(t, r, chartPath(m), demoToken).Body.String(); got != before[m] {
+		if got := get(t, r, chartTarget(m), demoToken).Body.String(); got != before[m] {
 			t.Errorf("%s: данные другого клиента изменили ответ демо-клиента", m)
 		}
 	}
@@ -288,7 +310,7 @@ func TestChartsIsolationBetweenClients(t *testing.T) {
 		t.Errorf("расходы другого клиента: %v", items)
 	}
 	for _, m := range chartMetrics {
-		body := get(t, r, chartPath(m), otherToken).Body.String()
+		body := get(t, r, chartTarget(m), otherToken).Body.String()
 		for _, leak := range []string{"Тёплый Дом", "ЛесТорг", "СтройАльянс", "Аренда"} {
 			if strings.Contains(body, leak) {
 				t.Errorf("%s другого клиента содержит чужое %q", m, leak)
@@ -311,7 +333,7 @@ func TestChartsDatabaseErrorIsInternalErrorWithoutLeak(t *testing.T) {
 	})
 	forbidden := []string{"sql", "SQL", "relation", "balance_snapshots", "SQLSTATE", "does not exist", client.ID.String(), "ERROR"}
 	for _, m := range chartMetrics {
-		w := get(t, r, chartPath(m), token)
+		w := get(t, r, chartTarget(m), token)
 		if w.Code != http.StatusInternalServerError || strings.TrimSpace(w.Body.String()) != `{"error":"internal_error"}` {
 			t.Errorf("%s: статус %d, тело %s; ожидался 500 {\"error\":\"internal_error\"}", m, w.Code, w.Body.String())
 		}
@@ -360,5 +382,144 @@ func TestChartsPeriodReachesEveryMetricThatHasOne(t *testing.T) {
 	e := mustOK(t, get(t, r, chartPath("expenses_by_category", "period", "2026-08"), token), "expenses")
 	if str(t, obj(t, e, "period"), "key") != "2026-08" {
 		t.Errorf("expenses: период %v", e["period"])
+	}
+}
+
+// Список должников на демо-данных против независимого эталона (demodata.ChartReferenceFor: свои правила корзин и дней), по каждой
+// корзине: итог, число долгов и должников, строки с именем, суммой, сроком и просрочкой, остаток; порядок корзин и сумма до копейки
+// против ряда «Кто должен».
+func TestChartsDebtorsDemoAgainstReference(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	r := newRouter(db)
+	ref := demodata.ChartReferenceFor(demodata.Generate(), 6)
+
+	aging := mustOK(t, get(t, r, chartPath("receivables_aging"), token), "aging")
+	agingBuckets := list(t, aging, "buckets")
+	if len(ref.Receivables) != 6 || len(agingBuckets) != 6 {
+		t.Fatalf("корзин: эталон %d, график %d", len(ref.Receivables), len(agingBuckets))
+	}
+	for i, want := range ref.Receivables {
+		target := chartPath("receivables_debtors", "bucket", want.Key)
+		got := mustOK(t, get(t, r, target, token), target)
+		if str(t, got, "metric") != "receivables_debtors" || str(t, got, "bucket") != want.Key || str(t, got, "as_of") != ref.AsOf {
+			t.Errorf("%s: шапка ответа %v", want.Key, got)
+		}
+		if num(t, got, "total_kopecks") != want.TotalKopecks || int(num(t, got, "debts_count")) != want.DebtsCount || int(num(t, got, "debtors_count")) != want.DebtorsCount {
+			t.Errorf("%s: итог %v, долгов %v, должников %v; эталон %d, %d, %d", want.Key, got["total_kopecks"], got["debts_count"], got["debtors_count"], want.TotalKopecks, want.DebtsCount, want.DebtorsCount)
+		}
+		// тот же итог и то же число долгов, что у корзины в ряду «Кто должен»
+		ab := agingBuckets[i].(map[string]any)
+		if str(t, ab, "key") != want.Key || num(t, ab, "amount_kopecks") != want.TotalKopecks || int(num(t, ab, "count")) != want.DebtsCount {
+			t.Errorf("%s: корзина графика %v расходится с эталоном", want.Key, ab)
+		}
+		items := list(t, got, "items")
+		if len(items) != len(want.Items) {
+			t.Errorf("%s: %d строк, эталон %d", want.Key, len(items), len(want.Items))
+			continue
+		}
+		var sum int64
+		for j, it := range items {
+			m, w := it.(map[string]any), want.Items[j]
+			sum += num(t, m, "amount_kopecks")
+			if str(t, m, "name") != w.Name || num(t, m, "amount_kopecks") != w.AmountKopecks {
+				t.Errorf("%s, строка %d: %v; эталон %+v", want.Key, j, m, w)
+			}
+			if w.DueDate == nil {
+				if m["due_date"] != nil || m["days_overdue"] != nil {
+					t.Errorf("%s, строка %d: срок и просрочка должны быть null: %v", want.Key, j, m)
+				}
+			} else if str(t, m, "due_date") != *w.DueDate || int(num(t, m, "days_overdue")) != *w.DaysOverdue {
+				t.Errorf("%s, строка %d: срок %v, просрочка %v; эталон %s и %d", want.Key, j, m["due_date"], m["days_overdue"], *w.DueDate, *w.DaysOverdue)
+			}
+		}
+		more := got["more"]
+		if want.MoreCount == 0 {
+			if more != nil {
+				t.Errorf("%s: остаток %v, ожидался null", want.Key, more)
+			}
+		} else {
+			m := more.(map[string]any)
+			sum += num(t, m, "amount_kopecks")
+			if int(num(t, m, "count")) != want.MoreCount || num(t, m, "amount_kopecks") != want.MoreKopecks {
+				t.Errorf("%s: остаток %v; эталон %d на %d", want.Key, m, want.MoreCount, want.MoreKopecks)
+			}
+		}
+		if sum != want.TotalKopecks {
+			t.Errorf("%s: строки и остаток %d, итог %d", want.Key, sum, want.TotalKopecks)
+		}
+		if str(t, got, "summary_text") == "" || str(t, got, "speech_text") == "" {
+			t.Errorf("%s: пустые тексты", want.Key)
+		}
+	}
+}
+
+// Имена должников не попадают в журнал: ни при успешном ответе, ни при сбое БД.
+func TestChartsDebtorsNamesAreNotLogged(t *testing.T) {
+	db := testutil.NewDB(t)
+	client, token := seedDemo(t, db)
+	r := newRouter(db)
+	var buf strings.Builder
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	names := []string{"СтройАльянс", "Крылов", "Домовой", "Меридиан", "Ремстрой", "Соколова"}
+	for _, bucket := range []string{"current", "overdue_1_30", "overdue_31_60", "overdue_60_plus", "no_due_date", "unknown"} {
+		mustOK(t, get(t, r, chartPath("receivables_debtors", "bucket", bucket), token), bucket)
+	}
+	if err := db.Exec("ALTER TABLE receivables RENAME TO receivables_broken").Error; err != nil {
+		t.Fatalf("поломка таблицы: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Exec("ALTER TABLE IF EXISTS receivables_broken RENAME TO receivables").Error })
+	w := get(t, r, chartPath("receivables_debtors", "bucket", "current"), token)
+	if w.Code != http.StatusInternalServerError || strings.TrimSpace(w.Body.String()) != `{"error":"internal_error"}` {
+		t.Errorf("сбой БД: статус %d, тело %s", w.Code, w.Body.String())
+	}
+	for _, n := range names {
+		if strings.Contains(buf.String(), n) {
+			t.Errorf("в журнале имя должника %q", n)
+		}
+	}
+	if strings.Contains(buf.String(), client.ID.String()) {
+		t.Errorf("в журнале идентификатор клиента")
+	}
+	if !strings.Contains(buf.String(), "charts receivables_debtors") {
+		t.Errorf("сбой БД в журнал не попал: %q", buf.String())
+	}
+}
+
+// Чужой клиент не видит должников демо-клиента, а демо-клиент — его должников.
+func TestChartsDebtorsIsolationBetweenClients(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, demoToken := seedDemo(t, db)
+	r := newRouter(db)
+	other := testutil.CreateClient(t, db, "Другой клиент", "Сфера")
+	paid := subscription.Today(time.Now()).AddDays(30)
+	testutil.SetPaidUntil(t, db, other.ID, &paid)
+	otherToken := testutil.CreateToken(t, db, other.ID, time.Now().Add(time.Hour), false)
+	if err := db.Create(&models.BalanceSnapshot{ClientID: other.ID, Date: time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC), BalanceKopecks: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	due := time.Date(2026, time.September, 20, 0, 0, 0, 0, time.UTC)
+	if err := db.Create(&models.Receivable{ClientID: other.ID, CounterpartyName: "Только у другого", AmountKopecks: 12_300, DueDate: &due}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got := mustOK(t, get(t, r, chartPath("receivables_debtors", "bucket", "overdue_1_30"), otherToken), "другой")
+	items := list(t, got, "items")
+	if len(items) != 1 || str(t, items[0].(map[string]any), "name") != "Только у другого" || num(t, got, "total_kopecks") != 12_300 {
+		t.Errorf("другой клиент: %v", got)
+	}
+	for _, bucket := range []string{"current", "overdue_1_30", "overdue_31_60", "overdue_60_plus", "no_due_date", "unknown"} {
+		body := get(t, r, chartPath("receivables_debtors", "bucket", bucket), otherToken).Body.String()
+		for _, leak := range []string{"СтройАльянс", "Крылов", "Домовой", "Меридиан", "Ремстрой", "Соколова"} {
+			if strings.Contains(body, leak) {
+				t.Errorf("%s другого клиента содержит чужое %q", bucket, leak)
+			}
+		}
+		if demo := get(t, r, chartPath("receivables_debtors", "bucket", bucket), demoToken).Body.String(); strings.Contains(demo, "Только у другого") {
+			t.Errorf("%s демо-клиента содержит чужое имя", bucket)
+		}
 	}
 }

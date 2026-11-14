@@ -4,7 +4,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
-import '../../../app/router.dart' show chartsPathRoot;
+import '../../../app/router.dart'
+    show
+        DetailOrigin,
+        chartsDebtorsPath,
+        chartsPathRoot,
+        chartsReceivablesPath,
+        homeDebtorsPath,
+        homePathRoot,
+        homeReceivablesPath;
 import '../../../app/section_problem.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
@@ -12,10 +20,11 @@ import '../../../core/format/compact_money.dart';
 import '../../../core/format/money.dart';
 import '../../../core/state/section.dart';
 import '../bloc/chart_cubit.dart';
+import '../../overview/ui/overview_messages.dart' show overviewTitle;
 import '../data/charts_models.dart';
 import 'chart_cards.dart';
 import 'chart_colors.dart';
-import 'chart_layout.dart' show lineTicks;
+import 'chart_layout.dart' show barScaleOf, lineScaleOf, lineTicks;
 import 'chart_painters.dart';
 import 'chart_widgets.dart';
 import 'charts_messages.dart';
@@ -25,12 +34,73 @@ import 'charts_messages.dart';
 // полосой лежит таблица значений: она нужна чтению с экрана и остаётся при крупном шрифте, когда график заменён. Прогнозов,
 // оценок и своих формулировок нет: только значения и строки сервера (`summary_text`, `speech_text`).
 
-/// Назад из детали: на вкладку «Графики». Если деталь открыта без вкладки под ней (ссылка), переход на саму вкладку.
-void closeChartDetail(BuildContext context) {
+/// Откуда открыты подробности: роутер кладёт его над страницей по префиксу пути (`/home/…` — «Обзор», `/charts/…` — «Графики»).
+/// Без роутера (виджет-тесты экрана) подразумеваются «Графики».
+class DetailOriginScope extends InheritedWidget {
+  const DetailOriginScope({
+    super.key,
+    required this.origin,
+    required super.child,
+  });
+
+  final DetailOrigin origin;
+
+  static DetailOrigin of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DetailOriginScope>()?.origin ??
+      DetailOrigin.charts;
+
+  @override
+  bool updateShouldNotify(DetailOriginScope old) => origin != old.origin;
+}
+
+/// Кнопка «назад» на экране подробностей: видимая подпись, подпись для чтения с экрана и куда вести, если под экраном нет другой
+/// страницы. По умолчанию (`null`) берётся по происхождению: «Обзор» или «Графики». Список должников указывает «Кто должен».
+class DetailBack {
+  const DetailBack({
+    required this.label,
+    required this.semanticLabel,
+    required this.fallbackPath,
+  });
+
+  final String label;
+  final String semanticLabel;
+  final String fallbackPath;
+
+  /// «‹ Кто должен» с запасным переходом на дебиторку того же происхождения.
+  factory DetailBack.receivables(DetailOrigin origin) => DetailBack(
+    label: receivablesCardTitle,
+    semanticLabel: backToReceivablesLabel,
+    fallbackPath: origin == DetailOrigin.overview
+        ? homeReceivablesPath
+        : chartsReceivablesPath,
+  );
+
+  factory DetailBack.origin(DetailOrigin origin) =>
+      origin == DetailOrigin.overview
+      ? const DetailBack(
+          label: overviewTitle,
+          semanticLabel: backToOverviewLabel,
+          fallbackPath: homePathRoot,
+        )
+      : const DetailBack(
+          label: chartsTitle,
+          semanticLabel: backToChartsLabel,
+          fallbackPath: chartsPathRoot,
+        );
+}
+
+/// Назад из подробностей: на экран, откуда они открыты. Если под экраном нет другой страницы (переход по ссылке), переход на
+/// [fallback] (по умолчанию «Обзор» или вкладка «Графики» по происхождению).
+void closeChartDetail(BuildContext context, {String? fallback}) {
   if (context.canPop()) {
     context.pop();
   } else {
-    context.go(chartsPathRoot);
+    context.go(
+      fallback ??
+          (DetailOriginScope.of(context) == DetailOrigin.overview
+              ? homePathRoot
+              : chartsPathRoot),
+    );
   }
 }
 
@@ -43,10 +113,14 @@ class ChartDetailPage extends StatelessWidget {
     required this.children,
     required this.onRefresh,
     this.subtitle,
+    this.back,
   });
 
   final String title;
   final String? subtitle;
+
+  /// Кнопка «назад»; `null` — по происхождению подробностей.
+  final DetailBack? back;
   final List<Widget> children;
   final Future<void> Function() onRefresh;
 
@@ -66,9 +140,9 @@ class ChartDetailPage extends StatelessWidget {
               24,
             ),
             children: [
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
-                child: _BackButton(),
+                child: _BackButton(back: back),
               ),
               const SizedBox(height: 4),
               CappedScale(
@@ -105,46 +179,53 @@ class ChartDetailPage extends StatelessWidget {
   }
 }
 
-/// «‹ Графики»: область нажатия не меньше 48 в обе стороны, для чтения с экрана — «Назад к графикам».
+/// «‹ Графики» или «‹ Обзор» (по тому, откуда открыты подробности): область нажатия не меньше 48 в обе стороны, для чтения с
+/// экрана — «Назад к графикам» или «Назад к обзору».
 class _BackButton extends StatelessWidget {
-  const _BackButton();
+  const _BackButton({this.back});
+
+  final DetailBack? back;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    button: true,
-    label: backToChartsLabel,
-    excludeSemantics: true,
-    onTap: () => closeChartDetail(context),
-    child: InkWell(
-      key: const Key('detail-back'),
-      onTap: () => closeChartDetail(context),
-      borderRadius: BorderRadius.circular(8),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.chevron_left_rounded,
-              size: 28,
-              color: AppColors.accent,
-            ),
-            CappedScale(
-              child: Text(
-                chartsTitle,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: AppColors.accent,
-                  fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    final target = back ?? DetailBack.origin(DetailOriginScope.of(context));
+    void close() => closeChartDetail(context, fallback: target.fallbackPath);
+    return Semantics(
+      container: true,
+      button: true,
+      label: target.semanticLabel,
+      excludeSemantics: true,
+      onTap: close,
+      child: InkWell(
+        key: const Key('detail-back'),
+        onTap: close,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.chevron_left_rounded,
+                size: 28,
+                color: AppColors.accent,
+              ),
+              CappedScale(
+                child: Text(
+                  target.label,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: AppColors.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-          ],
+              const SizedBox(width: 8),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Карточка детали: белая, с рамкой; [title] — необязательный заголовок раздела.
@@ -190,10 +271,19 @@ class DetailValueRow extends StatelessWidget {
     this.notes = const [],
     this.color,
     this.bar,
+    this.semanticLabel,
+    this.onOpen,
   });
 
   final String label;
   final String value;
+
+  /// Подпись для чтения с экрана вместо склейки текстов строки (например, полное имя, когда на экране оно обрезано).
+  final String? semanticLabel;
+
+  /// Строка ведёт дальше (список должников корзины): справа шеврон «›», нажимается вся строка (не ниже 48), для чтения с экрана
+  /// кнопка с подсказкой «Открыть список».
+  final VoidCallback? onOpen;
 
   /// Дополнительные строки значений под основной (прошлый период, изменение, примечание).
   final List<String> notes;
@@ -207,73 +297,118 @@ class DetailValueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) => Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 2,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) => Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (color != null) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: color,
-                              borderRadius: BorderRadius.circular(3),
-                              border: Border.all(color: ChartColors.outline),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Flexible(
-                        child: Text(label, style: theme.textTheme.titleSmall),
-                      ),
-                    ],
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        value,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                  if (color != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: ChartColors.outline),
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                  ],
+                  // Название всегда переносится целиком: ничего не обрезается и не заменяется многоточием (правило проекта).
+                  Flexible(
+                    child: Text(label, style: theme.textTheme.titleSmall),
                   ),
                 ],
               ),
-            ),
-            if (bar != null) ...[
-              const SizedBox(height: 6),
-              ExcludeSemantics(
-                child: _ShareBar(share: bar!, color: color),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ),
             ],
-            for (final note in notes)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(note, style: theme.subtitle),
-              ),
-          ],
+          ),
         ),
-      ),
+        if (bar != null) ...[
+          const SizedBox(height: 6),
+          ExcludeSemantics(
+            child: _ShareBar(share: bar!, color: color),
+          ),
+        ],
+        for (final note in notes)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(note, style: theme.subtitle),
+          ),
+      ],
+    );
+    final open = onOpen;
+    final Widget body = open == null
+        ? Padding(padding: const EdgeInsets.only(top: 10), child: content)
+        : Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: InkWell(
+              onTap: open,
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: content),
+                    const SizedBox(width: 8),
+                    const ExcludeSemantics(
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 24,
+                        color: AppColors.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+    final spoken = semanticLabel;
+    if (spoken != null) {
+      return Semantics(
+        container: true,
+        button: open != null,
+        hint: open == null ? null : openListHint,
+        onTap: open,
+        label: spoken,
+        excludeSemantics: true,
+        child: body,
+      );
+    }
+    return MergeSemantics(
+      child: open == null
+          ? body
+          : Semantics(
+              button: true,
+              hint: openListHint,
+              onTap: open,
+              child: body,
+            ),
     );
   }
 }
@@ -422,7 +557,7 @@ class _BalanceDetailBody extends StatelessWidget {
     final values = [for (final p in chart.points) p.valueKopecks];
     final labels = [for (final p in chart.points) p.label];
     final partialLast = chart.points.last.partial;
-    final unit = axisUnitFor([for (final v in values) ?v]);
+    final unit = lineScaleOf(values).unit;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -450,11 +585,24 @@ class _BalanceDetailBody extends StatelessWidget {
                   truncated: axisIsTruncated(lineTicks(values)),
                 ),
                 const SizedBox(height: 4),
-                LineChartView(
-                  values: values,
-                  labels: labels,
-                  partialLast: partialLast,
-                  unit: unit,
+                ChartPointSelector(
+                  resetKey: context.read<ChartCubit<BalanceChart>>().months,
+                  texts: [
+                    for (final p in chart.points)
+                      monthPointText(
+                        p.key,
+                        balancePointBody(p.valueKopecks),
+                        partial: p.partial,
+                      ),
+                  ],
+                  builder: (context, selected, onTap, onDrag) => LineChartView(
+                    values: values,
+                    labels: labels,
+                    partialLast: partialLast,
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
                 ),
                 if (partialLast) ...[
                   const SizedBox(height: 4),
@@ -478,6 +626,127 @@ class _BalanceDetailBody extends StatelessWidget {
                 value: chart.points[i].valueKopecks == null
                     ? noDataValue
                     : formatKopecks(chart.points[i].valueKopecks!),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---- Прибыль (по образцу «Деньги на счёте», без прогноза)
+
+class ProfitDetailScreen extends StatelessWidget {
+  const ProfitDetailScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => ChartDetailPage(
+    title: profitCardTitle,
+    subtitle: _asOfSubtitle(
+      context.watch<ChartCubit<CashflowChart>>().state.data?.asOf,
+    ),
+    onRefresh: context.read<ChartCubit<CashflowChart>>().refresh,
+    children: [
+      DetailData<ChartCubit<CashflowChart>, CashflowChart>(
+        builder: (_, chart) => _ProfitDetailBody(chart: chart),
+      ),
+    ],
+  );
+}
+
+class _ProfitDetailBody extends StatelessWidget {
+  const _ProfitDetailBody({required this.chart});
+
+  final CashflowChart chart;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!chart.hasValues) {
+      return DetailCard(
+        children: [
+          ChartSemantics(
+            speech: chart.speechText,
+            child: ChartCaption(chart.summaryText),
+          ),
+        ],
+      );
+    }
+    final values = [for (final p in chart.points) p.profitKopecks];
+    final labels = [for (final p in chart.points) p.label];
+    final last = chart.points.lastWhere((p) => p.hasValues);
+    final partialLast = chart.points.last.partial;
+    final unit = lineScaleOf(values, zeroBased: true).unit;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DetailCard(
+          children: [
+            _spoken(chart.speechText, [
+              ChartBigNumber(formatKopecks(last.profitKopecks!)),
+              const SizedBox(height: 4),
+              ChartCaption(chart.summaryText),
+            ]),
+          ],
+        ),
+        // линия с нулём на оси (при крупном шрифте карточка с ней не показывается: значения в таблице ниже)
+        ChartOrList(
+          points: values.length,
+          labelChars: chartLabelChars(labels),
+          chart: (_) => Padding(
+            padding: const EdgeInsets.only(top: cardGap),
+            child: DetailCard(
+              key: const Key('detail-chart'),
+              title: profitChartTitle,
+              children: [
+                AxisCaption(
+                  unitLabel: unit.label,
+                  truncated: axisIsTruncated(
+                    lineTicks(values, includeZero: true),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                ChartPointSelector(
+                  resetKey: context.read<ChartCubit<CashflowChart>>().months,
+                  texts: [
+                    for (final p in chart.points)
+                      monthPointText(
+                        p.key,
+                        profitPointBody(p.profitKopecks),
+                        partial: p.partial,
+                      ),
+                  ],
+                  builder: (context, selected, onTap, onDrag) => LineChartView(
+                    values: values,
+                    labels: labels,
+                    partialLast: partialLast,
+                    zeroBased: true,
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
+                ),
+                if (partialLast) ...[
+                  const SizedBox(height: 4),
+                  const ChartCaption(partialMonthNote, secondary: true),
+                ],
+              ],
+            ),
+          ),
+          list: (_) => const SizedBox.shrink(),
+        ),
+        _gap,
+        DetailCard(
+          title: valuesByMonthTitle,
+          children: [
+            for (var i = 0; i < chart.points.length; i++)
+              DetailValueRow(
+                key: Key('detail-row-$i'),
+                label:
+                    monthYearText(chart.points[i].key) +
+                    (chart.points[i].partial ? partialSuffix : ''),
+                value: chart.points[i].profitKopecks == null
+                    ? noDataValue
+                    : formatKopecks(chart.points[i].profitKopecks!),
               ),
           ],
         ),
@@ -692,6 +961,10 @@ class ReceivablesDetailScreen extends StatelessWidget {
   );
 }
 
+/// Строка корзины ведёт в список должников: известный ключ и в корзине что-то есть. Пустая корзина и неизвестный ключ без нажатия.
+bool _opensDebtors(AgingBucket b) =>
+    agingBucketKeys.contains(b.key) && b.amountKopecks > 0 && b.count > 0;
+
 class _AgingDetailBody extends StatelessWidget {
   const _AgingDetailBody({required this.chart});
 
@@ -748,6 +1021,14 @@ class _AgingDetailBody extends StatelessWidget {
                 value: formatKopecks(buckets[i].amountKopecks),
                 color: colorOf(buckets[i].key),
                 notes: [countText(buckets[i].count)],
+                // в списке открывается только непустая корзина из шести известных; пустой строки с шевроном не бывает
+                onOpen: _opensDebtors(buckets[i])
+                    ? () => context.go(
+                        DetailOriginScope.of(context) == DetailOrigin.overview
+                            ? homeDebtorsPath(buckets[i].key)
+                            : chartsDebtorsPath(buckets[i].key),
+                      )
+                    : null,
               ),
             if (overdue != null)
               DetailValueRow(
@@ -805,7 +1086,9 @@ class _PaymentsDetailBody extends StatelessWidget {
         ],
       );
     }
-    final unit = axisUnitFor([for (final w in chart.weeks) w.amountKopecks]);
+    final unit = barScaleOf([
+      for (final w in chart.weeks) <int?>[w.amountKopecks],
+    ]).unit;
     final labels = [for (final w in chart.weeks) weekAxisLabel(w.from)];
     final anyUnknown = chart.weeks.any((w) => w.unknownAmountCount > 0);
     final overdue = chart.overdueKopecks;
@@ -833,18 +1116,31 @@ class _PaymentsDetailBody extends StatelessWidget {
               children: [
                 ChartCaption(paymentsUnitText(unit.label), secondary: true),
                 const SizedBox(height: 8),
-                BarChartView(
-                  groups: [
-                    for (var i = 0; i < chart.weeks.length; i++)
-                      BarGroup(
-                        label: labels[i],
-                        values: [chart.weeks[i].amountKopecks],
-                        unknownAbove: chart.weeks[i].unknownAmountCount > 0,
+                ChartPointSelector(
+                  texts: [
+                    for (final w in chart.weeks)
+                      weekPointText(
+                        w.from,
+                        w.to,
+                        w.amountKopecks,
+                        hasUnknown: w.unknownAmountCount > 0,
                       ),
                   ],
-                  colors: const [ChartColors.payment],
-                  unit: unit,
-                  showValues: true,
+                  builder: (context, selected, onTap, onDrag) => BarChartView(
+                    groups: [
+                      for (var i = 0; i < chart.weeks.length; i++)
+                        BarGroup(
+                          label: labels[i],
+                          values: [chart.weeks[i].amountKopecks],
+                          unknownAbove: chart.weeks[i].unknownAmountCount > 0,
+                        ),
+                    ],
+                    colors: const [ChartColors.payment],
+                    showValues: true,
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
                 ),
                 if (anyUnknown) ...[
                   const SizedBox(height: 4),

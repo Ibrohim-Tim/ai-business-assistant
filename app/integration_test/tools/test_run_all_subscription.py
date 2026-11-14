@@ -110,10 +110,14 @@ class ChartsInRunAll(unittest.TestCase):
         for metric in ("balance&months=6", "cashflow&months=6"):
             self.assertRegex(text, r'-H @"\$T/hdr" "\$BASE/v1/charts/series\?metric=' + re.escape(metric) + '"')
 
-    def test_all_five_metrics_are_closed_by_an_expired_subscription(self):
+    def test_all_six_metrics_are_closed_by_an_expired_subscription(self):
         text = code_lines(script_text())
-        self.assertIn("for m in balance cashflow expenses_by_category receivables_aging payments_30d", text)
-        self.assertIn('[ "$k4" != " 403 403 403 403 403" ]', text)
+        self.assertIn("for m in balance cashflow expenses_by_category receivables_aging payments_30d receivables_debtors; do", text)
+        self.assertIn('[ "$k4" != " 403 403 403 403 403 403" ]', text)
+        # у списка должников в запросе есть корзина (как у приложения), порядок параметров: metric первым
+        self.assertIn('[ "$m" = "receivables_debtors" ] && q="$q&bucket=overdue_1_30"', text)
+        self.assertIn('"$BASE/v1/charts/series?$q"', text)
+        self.assertIn('"payments_30d", "receivables_debtors"):', text)
         # и после возврата подписки график снова открыт
         self.assertIn('[ "$k5" != "200" ]', text)
 
@@ -170,7 +174,7 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn('grep -cF "\\"/v1/charts/series?metric=$1"', text)
         self.assertIn("grep -cF '\"/v1/charts/series?'", text)
         self.assertIn('for m in $CH_METRICS', text)
-        self.assertIn("CH_METRICS=\"balance cashflow expenses_by_category receivables_aging payments_30d\"", text)
+        self.assertIn("CH_METRICS=\"balance cashflow expenses_by_category receivables_aging payments_30d receivables_debtors\"", text)
 
     def test_host_command_counts_charts_per_metric_with_only_numbers(self):
         text = code_lines(script_text())
@@ -180,6 +184,51 @@ class ChartsTabInLayer1(unittest.TestCase):
             self.assertIn('%s) ' % name, body)
             self.assertIn('echo "ok $(count_chart_metric %s)"' % metric, body)
         self.assertNotIn("cat ", body)
+
+    def test_debtors_lists_are_fetched_per_bucket_and_compared_with_the_reference_to_the_kopeck(self):
+        text = code_lines(script_text())
+        self.assertIn("for b in current overdue_1_30 overdue_31_60 overdue_60_plus no_due_date unknown; do", text)
+        self.assertRegex(text, r'-H @"\$T/hdr" "\$BASE/v1/charts/series\?metric=receivables_debtors&bucket=\$b"')
+        self.assertIn('[ "$c11" = " 200 200 200 200 200 200" ]', text)
+        # сверка: итог, числа, строки, остаток, сумма с рядом «Кто должен»; в сообщении только корзина и вид расхождения
+        self.assertIn('assert got["total_kopecks"] == want["total_kopecks"] == ab["amount_kopecks"]', text)
+        self.assertIn('assert g["name"] == w["name"] and g["amount_kopecks"] == w["amount_kopecks"]', text)
+        self.assertIn('assert g["due_date"] == w["due_date"] and g["days_overdue"] == w["days_overdue"]', text)
+        self.assertIn('assert more["count"] == want["more_count"] and more["amount_kopecks"] == want["more_kopecks"]', text)
+        whole = script_text()
+        i = whole.index("списки должников не совпали с независимым эталоном")
+        message = whole[i - 100:i + 220]
+        self.assertIn("(%s)", message)
+        self.assertNotIn("name", message[message.index("print("):])
+        self.assertNotIn("kopecks", message[message.index("print("):])
+        # эталон для приложения: списки из независимого расчёта, с проверкой сумм
+        self.assertIn('"debtors": {b["key"]: {"total": b["total_kopecks"]', text)
+        self.assertIn('assert sum(i["amount"] for i in d["items"]) + d["more"] == d["total"]', text)
+        # chartref запускается один раз, argv прежних блоков не сдвинут
+        self.assertEqual(len(re.findall(r'"\$T/chartref"\s+--months', text)), 1)
+        self.assertIn("sys.argv[7:13]", text)
+
+    def test_host_command_counts_debtors_requests(self):
+        text = code_lines(script_text())
+        body = block(text, "server_log_count)", "server_log_last)")
+        self.assertIn('charts_debtors)     echo "ok $(count_chart_metric receivables_debtors)"; return 0', body)
+        self.assertNotIn("cat ", body)
+
+    def test_debtors_expected_is_nonempty_buckets_times_walks(self):
+        text = code_lines(script_text())
+        walks = int(re.search(r"^LAYER1_DEBTORS_WALKS=(\d+)", text, re.M).group(1))
+        # обход деталей идёт на каждом масштабе: прогон A на 1.0 и 2.0, прогон B на максимуме
+        flow = self.flow_text()
+        self.assertIn("? [(null, 'cmax')]", flow)                          # прогон B: один масштаб
+        self.assertIn(": [(1.0, 'a1.0'), (2.0, 'b2.0')];", flow)         # прогон A: два масштаба
+        self.assertEqual(walks, 1 + 2)
+        self.assertIn('LAYER1_CHARTS_DEBTORS=$(( $(debtors_buckets_count "$T/ref.json") * LAYER1_DEBTORS_WALKS ))', text)
+        self.assertIn("receivables_debtors) want=$LAYER1_CHARTS_DEBTORS", text)
+        # число корзин: только с суммой больше нуля (у остальных в приложении ни шеврона, ни нажатия)
+        self.assertIn('if b["amount"] > 0', text)
+        # приложение открывает каждую непустую корзину ровно один раз за обход и считает запросы на каждом
+        self.assertIn("debtorsRequestsPerWalk", flow)
+        self.assertEqual(flow.count("await walkReceivableBuckets("), 1)
 
     def test_host_command_for_charts_returns_only_a_number(self):
         text = code_lines(script_text())
@@ -199,11 +248,13 @@ class ChartsTabInLayer1(unittest.TestCase):
         # app_flow_test.dart считает то же самое на одном входе: пять запросов на открытие и по два на переключение
         flow = self.flow_text()
         self.assertIn("const chartSwitchesPerLogin = %d;" % switches, flow)
-        # на одном входе: balance и cashflow — открытие и по одному на переключение периода, остальные три — открытие
-        self.assertIn("'balance': 1 + chartSwitchesPerLogin,", flow)
-        self.assertIn("'cashflow': 1 + chartSwitchesPerLogin,", flow)
-        for metric in ("expenses", "receivables", "payments"):
-            self.assertIn("'%s': 1," % metric, flow)
+        # на одном входе: balance и cashflow — первая загрузка и по одному на переключение периода, остальные три — первая загрузка.
+        # С 2026-11-14 первую загрузку остатка (и метрики детали по правилу карточки) даёт «Обзор», а не вкладка «Графики»:
+        # на открытии вкладки ждут «1, если не загружено раньше, плюс переключения»; итог на вход тот же.
+        flat = re.sub(r"[\s,]+", " ", flow)      # dart format переносит выражение по строкам: сравниваем без пробелов и запятых
+        self.assertIn("(preloadedByOverview.contains(m) ? 0 : 1)", flat)
+        self.assertIn("(m == 'balance' || m == 'cashflow' ? chartSwitchesPerLogin : 0)", flat)
+        self.assertIn("for (final m in [ 'balance' 'cashflow' 'expenses' 'receivables' 'payments' ])", flat)
         # balance и cashflow ждут «периодические» числа, остальные — «постоянные»
         self.assertIn("balance|cashflow) want=$LAYER1_CHARTS_PERIODIC", text)
         self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
@@ -221,9 +272,32 @@ class ChartsTabInLayer1(unittest.TestCase):
         flow = self.flow_text()
         self.assertIn("const chartDetailRequestsFirstTour = %d;" % detail, flow)
         # обход деталей: первый на вход даёт один запрос, повторные (другие масштабы) ни одного
-        self.assertRegex(flow, r"\{'expenses': chartDetailRequestsFirstTour\}")
-        self.assertRegex(flow, r"detailsToured\s*\?\s*const \{\}")
+        # «прошлый месяц» — только на первом обходе, если его не выбрали раньше на «Обзоре»; списки должников — на каждом обходе
+        self.assertRegex(flow, r"if \(!\(detailsToured \|\| lastMonthLoadedBeforeTour\)\)\s*'expenses': chartDetailRequestsFirstTour,")
+        self.assertRegex(flow, r"'debtors': debtorsRequestsPerWalk,")
         self.assertEqual(flow.count("await walkChartDetails(label);"), 1)
+
+    def test_overview_opening_moves_requests_between_stages_but_keeps_the_totals_per_login(self):
+        flow = self.flow_text()
+        text = code_lines(script_text())
+        # «Обзор» создаёт лениво только остаток (карточка остатка) и метрику детали по правилу карточки, по одному запросу
+        self.assertIn("'balance': 1,", flow)
+        self.assertRegex(flow, r"detailMetric\[insightDetail\]!\s*:\s*1")
+        self.assertIn("expected['expenses'] = 2;", flow)      # деталь расходов с «Обзора»: этот месяц и «прошлый месяц»
+        self.assertIn("final preloadedByOverview = <String>{", flow)
+        # правило → деталь записано в самом тесте (независимо от кода приложения) и совпадает со списком бэкенда
+        for rule, detail in (("receivable_overdue", "receivables"), ("cash_gap_30d", "payments"), ("runway", "balance"),
+                             ("profit_decline", "profit"), ("category_change", "expenses")):
+            self.assertIn("'%s': '%s'," % (rule, detail), flow)
+        self.assertEqual(flow.count("await walkOverviewOpen(label);"), 1)
+        # «прошлый месяц» грузится один раз на вход, где бы его ни выбрали первым: на «Обзоре» или в обходе деталей
+        self.assertIn("var expensesLastMonthLoaded = false;", flow)
+        self.assertIn("detailsToured || lastMonthLoadedBeforeTour", flow)
+        # итоги скрипта прежние: открытие + переключения (balance, cashflow), открытие (остальные), открытие + «прошлый месяц» (расходы)
+        logins = int(re.search(r"^LAYER1_LOGINS=(\d+)", text, re.M).group(1))
+        self.assertEqual(logins * (1 + 2), 6)
+        self.assertEqual(logins * (1 + 1), 4)
+        self.assertEqual(logins, 2)
 
     def test_reference_file_carries_detail_numbers_with_sum_checks(self):
         text = script_text()

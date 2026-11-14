@@ -6,7 +6,7 @@ import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/core/format/money.dart' show formatKopecks;
 import 'package:app/features/charts/ui/chart_widgets.dart';
 import 'package:app/features/charts/ui/charts_messages.dart'
-    show monthYearText, partialSuffix;
+    show chartSelectHint, monthYearText, partialSuffix;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -384,6 +384,80 @@ void main() {
       expect(await r.check('balance', title: cardTitles[0]), isEmpty);
       handle.dispose();
     });
+
+    const withArea = ['balance', 'income-expenses', 'profit', 'payments'];
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'выбор точки: нажатие, повтор, движение читаются в любом положении списка (масштаб $scale)',
+        (tester) async {
+          await pumpSmall(tester, scale);
+          final r = reader(tester);
+          for (final id in withArea) {
+            // каждый раз уводим список к самому низу или самому верху, чтобы нужная карточка была не построена
+            position(
+              tester,
+            ).jumpTo(id == 'payments' ? 0 : position(tester).maxScrollExtent);
+            await tester.pumpAndSettle();
+            expect(await r.hasChartArea(id), isTrue, reason: id);
+            expect(await r.infoText(id), chartSelectHint, reason: id);
+            await r.tapPoint(id, 0);
+            final first = await r.infoText(id);
+            expect(first, isNot(chartSelectHint), reason: id);
+            await r.tapPoint(id, 0);
+            expect(
+              await r.infoText(id),
+              chartSelectHint,
+              reason: 'повтор снимает $id',
+            );
+            await r.tapPoint(id, 4);
+            final fifth = await r.infoText(id);
+            expect(fifth, isNot(anyOf(first, chartSelectHint)), reason: id);
+            await r.dragAcross(id, 4, 0);
+            expect(
+              await r.infoText(id),
+              first,
+              reason: 'движение к первой $id',
+            );
+            expect(tester.takeException(), isNull);
+          }
+        },
+      );
+    }
+
+    testWidgets('при крупном шрифте области выбора нет: hasChartArea ложь', (
+      tester,
+    ) async {
+      await pumpSmall(tester, 3.12);
+      final r = reader(tester);
+      for (final id in withArea) {
+        expect(await r.hasChartArea(id), isFalse, reason: id);
+      }
+    });
+
+    testWidgets(
+      'checkSelection проходит на всех четырёх графиках и снимает выбор',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpSmall(tester, 1.0);
+        final r = reader(tester);
+        for (var i = 0; i < cardIds.length; i++) {
+          final id = cardIds[i];
+          if (!withArea.contains(id)) continue;
+          expect(
+            await r.checkSelection(id, title: cardTitles[i]),
+            isEmpty,
+            reason: id,
+          );
+          expect(
+            await r.infoText(id),
+            chartSelectHint,
+            reason: 'выбор снят: $id',
+          );
+        }
+        handle.dispose();
+      },
+    );
   });
 
   group('счёт запросов графиков по метрикам', () {
@@ -466,8 +540,10 @@ void main() {
         'charts_expenses',
         'charts_receivables',
         'charts_payments',
+        'charts_debtors',
       ]);
       expect(got['payments'], 5);
+      expect(got['debtors'], 6);
     });
   });
 

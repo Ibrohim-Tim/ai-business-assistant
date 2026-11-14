@@ -22,14 +22,16 @@ type ChartsHandler struct {
 //	                                months (1–24, по умолчанию 6)
 //	metric=expenses_by_category     period (месяц), top (1–10, по умолчанию 6)
 //	metric=receivables_aging|payments_30d  без параметров
+//	metric=receivables_debtors      bucket (обязателен: current, overdue_1_30, overdue_31_60, overdue_60_plus, no_due_date, unknown)
 //
-// Параметры, не относящиеся к метрике, проверяются на синтаксис, если заданы, и не используются. Неизвестная или
-// отсутствующая метрика — 400 invalid_metric, неверные параметры — 400 invalid_period, invalid_months, invalid_top. Ответ
+// Параметры, не относящиеся к метрике, проверяются на синтаксис, если заданы, и не используются (bucket — на допустимое
+// значение). Неизвестная или отсутствующая метрика — 400 invalid_metric, неверные параметры — 400 invalid_period,
+// invalid_months, invalid_top, invalid_bucket (в том числе когда у receivables_debtors корзины нет). Ответ
 // собирается через serve: клиент только из токена, Cache-Control: no-store, сбой БД — 500 без подробностей. Подписка
 // проверяется до обработчика (группа /v1/charts за RequireSubscription).
 func (h *ChartsHandler) Series(c *gin.Context) {
 	metric, period := c.Query("metric"), c.Query("period")
-	monthsRaw, topRaw := c.Query("months"), c.Query("top")
+	monthsRaw, topRaw, bucket := c.Query("months"), c.Query("top"), c.Query("bucket")
 
 	// Параметры разбираются внутри compute, уже после проверки клиента из токена (как тело запроса у /ask).
 	params := func() (months, top int, err error) {
@@ -41,6 +43,9 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 		}
 		if err = reports.CheckPeriodSyntax(period); err != nil {
 			return 0, 0, err
+		}
+		if bucket != "" && !reports.ValidAgingBucket(bucket) {
+			return 0, 0, &requestError{status: http.StatusBadRequest, code: "invalid_bucket"}
 		}
 		return months, top, nil
 	}
@@ -87,6 +92,14 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 			}
 			return h.Service.ChartPayments30dSeries(ctx, id)
 		})
+	case reports.ChartReceivablesDebtors:
+		serve(c, "charts receivables_debtors", func(ctx context.Context, id uuid.UUID) (reports.DebtorsChart, error) {
+			if _, _, err := params(); err != nil {
+				return reports.DebtorsChart{}, err
+			}
+			out, err := h.Service.ChartReceivablesDebtorsSeries(ctx, id, bucket)
+			return out, chartError(err)
+		})
 	default:
 		serve(c, "charts", func(context.Context, uuid.UUID) (struct{}, error) {
 			return struct{}{}, &requestError{status: http.StatusBadRequest, code: "invalid_metric"}
@@ -119,6 +132,8 @@ func chartError(err error) error {
 		return &requestError{status: http.StatusBadRequest, code: "invalid_months"}
 	case errors.Is(err, reports.ErrInvalidTop):
 		return &requestError{status: http.StatusBadRequest, code: "invalid_top"}
+	case errors.Is(err, reports.ErrInvalidBucket):
+		return &requestError{status: http.StatusBadRequest, code: "invalid_bucket"}
 	}
 	return err
 }

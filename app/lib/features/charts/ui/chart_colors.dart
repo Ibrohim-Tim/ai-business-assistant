@@ -20,6 +20,9 @@ abstract final class ChartColors {
   /// Подписи осей.
   static const Color axisText = AppColors.textSecondary;
 
+  /// Заливка места выбранной группы столбцов (декоративная: выбор виден ещё и по строке со значением).
+  static const Color selection = Color(0xFFE3F0F2);
+
   /// Сетка (декоративная).
   static const Color grid = AppColors.cardBorder;
 

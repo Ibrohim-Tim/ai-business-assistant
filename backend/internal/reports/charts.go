@@ -24,7 +24,7 @@ const (
 )
 
 // ChartMetrics — допустимые значения `metric`.
-var ChartMetrics = []string{ChartBalance, ChartCashflow, ChartExpensesByCategory, ChartReceivablesAging, ChartPayments30d}
+var ChartMetrics = []string{ChartBalance, ChartCashflow, ChartExpensesByCategory, ChartReceivablesAging, ChartPayments30d, ChartReceivablesDebtors}
 
 // ValidChartMetric сообщает, известна ли метрика.
 func ValidChartMetric(metric string) bool {

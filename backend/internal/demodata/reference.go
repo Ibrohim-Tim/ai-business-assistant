@@ -2,6 +2,7 @@ package demodata
 
 import (
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -13,7 +14,33 @@ type ChartReference struct {
 	DataFrom string               `json:"data_from"`
 	Balance  []ChartReferenceBal  `json:"balance"`
 	Cashflow []ChartReferenceFlow `json:"cashflow"`
+	// Receivables — список должников по шести корзинам «Кто должен» (метрика receivables_debtors), в порядке показа.
+	Receivables []ChartReferenceBucket `json:"receivables"`
 }
+
+// ChartReferenceDebtor — должник корзины: все его долги корзины сложены. Срок — самый ранний, просрочка — наибольшая; у корзины
+// без срока оба пусты.
+type ChartReferenceDebtor struct {
+	Name          string  `json:"name"`
+	AmountKopecks int64   `json:"amount_kopecks"`
+	DueDate       *string `json:"due_date"`
+	DaysOverdue   *int    `json:"days_overdue"`
+}
+
+// ChartReferenceBucket — корзина дебиторки: итог, число долгов и должников, первые refDebtorsTop должников и остаток.
+type ChartReferenceBucket struct {
+	Key          string                 `json:"key"`
+	TotalKopecks int64                  `json:"total_kopecks"`
+	DebtsCount   int                    `json:"debts_count"`
+	DebtorsCount int                    `json:"debtors_count"`
+	Items        []ChartReferenceDebtor `json:"items"`
+	MoreCount    int                    `json:"more_count"`
+	MoreKopecks  int64                  `json:"more_kopecks"`
+}
+
+// refDebtorsTop — сколько должников показывается строками (как DebtorsTop в пакете reports; здесь число записано отдельно,
+// пакет reports эталон не импортирует).
+const refDebtorsTop = 20
 
 // ChartReferenceBal — остаток на последний снимок месяца и дата этого снимка.
 type ChartReferenceBal struct {
@@ -86,5 +113,96 @@ func ChartReferenceFor(ds Dataset, months int) ChartReference {
 			Key: key, IncomeKopecks: income, ExpenseKopecks: expense, ProfitKopecks: income - expense, Partial: partial,
 		})
 	}
+	ref.Receivables = referenceDebtors(ds, asOf)
 	return ref
+}
+
+// referenceDebtors считает корзины и должников прямо по строкам генератора: дни просрочки — разница календарных дат, корзины —
+// 0 и меньше, 1–30, 31–60, больше 60, без срока. Правила записаны здесь заново, а не взяты из пакета reports.
+func referenceDebtors(ds Dataset, asOf time.Time) []ChartReferenceBucket {
+	keys := []string{"current", "overdue_1_30", "overdue_31_60", "overdue_60_plus", "no_due_date", "unknown"}
+	type agg struct {
+		amount int64
+		due    *time.Time
+		days   int
+		hasDue bool
+	}
+	type bucket struct {
+		total  int64
+		debts  int
+		byName map[string]*agg
+	}
+	buckets := map[string]*bucket{}
+	for _, k := range keys {
+		buckets[k] = &bucket{byName: map[string]*agg{}}
+	}
+	for _, r := range ds.Receivables {
+		key, days := "no_due_date", 0
+		if r.DueDate != nil {
+			days = int(asOf.Sub(*r.DueDate).Hours() / 24)
+			switch {
+			case days <= 0:
+				key, days = "current", 0
+			case days <= 30:
+				key = "overdue_1_30"
+			case days <= 60:
+				key = "overdue_31_60"
+			default:
+				key = "overdue_60_plus"
+			}
+		}
+		b := buckets[key]
+		b.total += r.AmountKopecks
+		b.debts++
+		name := strings.Join(strings.Fields(r.CounterpartyName), " ")
+		a := b.byName[name]
+		if a == nil {
+			a = &agg{}
+			b.byName[name] = a
+		}
+		a.amount += r.AmountKopecks
+		if r.DueDate != nil {
+			if !a.hasDue || r.DueDate.Before(*a.due) {
+				a.due = r.DueDate
+			}
+			a.days = max(a.days, days)
+			a.hasDue = true
+		}
+	}
+
+	out := make([]ChartReferenceBucket, 0, len(keys))
+	for _, k := range keys {
+		b := buckets[k]
+		names := make([]string, 0, len(b.byName))
+		for n := range b.byName {
+			names = append(names, n)
+		}
+		sort.Slice(names, func(i, j int) bool {
+			x, y := b.byName[names[i]], b.byName[names[j]]
+			if x.amount != y.amount {
+				return x.amount > y.amount
+			}
+			if x.days != y.days {
+				return x.days > y.days
+			}
+			return names[i] < names[j]
+		})
+		cb := ChartReferenceBucket{Key: k, TotalKopecks: b.total, DebtsCount: b.debts, DebtorsCount: len(names), Items: []ChartReferenceDebtor{}}
+		for i, n := range names {
+			a := b.byName[n]
+			if i >= refDebtorsTop {
+				cb.MoreCount++
+				cb.MoreKopecks += a.amount
+				continue
+			}
+			d := ChartReferenceDebtor{Name: n, AmountKopecks: a.amount}
+			if a.hasDue {
+				due, days := a.due.Format("2006-01-02"), a.days
+				d.DueDate, d.DaysOverdue = &due, &days
+			}
+			cb.Items = append(cb.Items, d)
+		}
+		out = append(out, cb)
+	}
+	return out
 }

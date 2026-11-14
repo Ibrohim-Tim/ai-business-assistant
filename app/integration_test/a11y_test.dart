@@ -8,8 +8,13 @@ import 'dart:ui' show Tristate;
 
 import 'package:app/features/charts/ui/charts_messages.dart'
     show
+        backToChartsLabel,
+        backToOverviewLabel,
+        backToReceivablesLabel,
         balanceCardTitle,
         expensesCardTitle,
+        openDetailHint,
+        openListHint,
         incomeExpensesCardTitle,
         paymentsCardTitle,
         profitCardTitle,
@@ -131,7 +136,81 @@ void main() {
           'expenses': expensesCardTitle,
           'receivables': receivablesCardTitle,
           'payments': paymentsCardTitle,
+          'profit': profitCardTitle,
         };
+
+        // «Кто должен»: строки корзин ведут в списки должников. Строка корзины — кнопка с подсказкой «Открыть список» и шевроном; внутри
+        // списка те же правила доступности, что у остальных деталей, кнопка «назад» читается «Назад к «Кто должен»», а каждая строка
+        // должника читается одной фразой (не кнопка, без шеврона).
+        Future<void> auditDebtors(String screen) async {
+          await detailView.top();
+          if (!await detailView.rowHasChevron(0)) {
+            progress(
+              'SKIP $screen: у первой строки корзины нет шеврона (корзин с долгами нет)',
+            );
+            return;
+          }
+          final row = await detailView.rowSemantics(0);
+          if (row.isButton && row.hint == openListHint) {
+            progress(
+              'OK $screen: строка корзины — кнопка с подсказкой «$openListHint»',
+            );
+          } else {
+            failures.add('$screen: строка корзины не кнопка с подсказкой');
+            progress(
+              'FAIL $screen: строка корзины: кнопка ${row.isButton}, подсказка «${row.hint}»',
+            );
+          }
+          await detailView.openRow(0);
+          final list = '$screen → список должников';
+          final title = await detailView.titleText();
+          await auditScreen('$list, верх', navBar: false);
+          final problems = await detailView.check(
+            title: title,
+            backLabel: backToReceivablesLabel,
+          );
+          if (problems.isEmpty) {
+            progress(
+              'OK $list: структура (одна подпись speech_text, заголовок, «назад», цвета текстов)',
+            );
+          } else {
+            failures.add('$list: структура детали');
+            for (final problem in problems) {
+              progress('FAIL $list: $problem');
+            }
+          }
+          if (find.bySemanticsLabel(backToReceivablesLabel).evaluate().length ==
+              1) {
+            progress(
+              'OK $list: кнопка «назад» читается «$backToReceivablesLabel»',
+            );
+          } else {
+            failures.add('$list: подпись кнопки «назад»');
+            progress(
+              'FAIL $list: подпись кнопки «назад» не «$backToReceivablesLabel»',
+            );
+          }
+          final person = await detailView.rowSemantics(0);
+          if (!person.isButton &&
+              person.hint.isEmpty &&
+              person.label.contains(',')) {
+            progress(
+              'OK $list: строка должника читается одной фразой, не кнопка',
+            );
+          } else {
+            failures.add('$list: фраза строки должника');
+            progress(
+              'FAIL $list: строка должника: кнопка ${person.isButton}, подсказка «${person.hint}», фраза пуста или без частей',
+            );
+          }
+          if (await detailView.rowHasChevron(0)) {
+            failures.add('$list: шеврон у строки должника');
+            progress('FAIL $list: у строки должника есть шеврон');
+          }
+          await detailView.bottom();
+          await auditScreen('$list, низ', navBar: false);
+          await detailView.backToParent(parentTitle: receivablesCardTitle);
+        }
 
         // деталь «Графиков»: те же правила, что у остальных экранов (подписи, область нажатия 44/48, контраст), без панели вкладок,
         // плюс структура: одна подпись speech_text, график вне семантики, заголовок, «назад», подписи строк таблицы, цвета текстов
@@ -141,6 +220,16 @@ void main() {
           await detailView.open(id);
           await detailView.top();
           await auditScreen('$screen, верх', navBar: false);
+          if (find.bySemanticsLabel(backToChartsLabel).evaluate().length == 1) {
+            progress(
+              'OK $screen: кнопка «назад» читается «$backToChartsLabel»',
+            );
+          } else {
+            failures.add('$screen: подпись кнопки «назад»');
+            progress(
+              'FAIL $screen: подпись кнопки «назад» не «$backToChartsLabel»',
+            );
+          }
           final problems = await detailView.check(title: detailTitles[id]!);
           if (problems.isEmpty) {
             progress(
@@ -152,9 +241,140 @@ void main() {
               progress('FAIL $screen: $problem');
             }
           }
+          // выбор точки пальцем (только детали с графиком): семантика не меняется, строка значения вне дерева семантики
+          if (id == 'balance' || id == 'payments' || id == 'profit') {
+            await detailView.top();
+            if (id == 'payments'
+                ? await detailView.hasBars()
+                : await detailView.hasLine()) {
+              final selection = await detailView.checkSelection(
+                title: detailTitles[id]!,
+              );
+              if (selection.isEmpty) {
+                progress(
+                  'OK $screen: выбор точки не меняет семантику (одна подпись, строка значения вне дерева)',
+                );
+              } else {
+                failures.add('$screen: выбор точки');
+                for (final problem in selection) {
+                  progress('FAIL $screen: $problem');
+                }
+              }
+            }
+          }
+          if (id == 'receivables') await auditDebtors(screen);
           await detailView.bottom();
           await auditScreen('$screen, низ', navBar: false);
           await detailView.back();
+        }
+
+        // Нажимаемые карточки «Обзора»: видимый шеврон и семантика согласованы. Есть шеврон — карточка одна кнопка с подсказкой
+        // «Открыть подробности» и с текстом внутри подписи; нет шеврона — ни кнопки, ни подсказки.
+        Future<void> auditOverviewCards(String screen) async {
+          for (final (name, key) in [
+            ('карточка «Главное сегодня»', 'insight-card'),
+            ('карточка «Остаток денег»', 'balance-card'),
+          ]) {
+            final card = find.byKey(Key(key));
+            if (key == 'balance-card') {
+              await tester.scrollUntilVisible(
+                card,
+                200,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await e.settle();
+            }
+            final withChevron = find
+                .descendant(
+                  of: card,
+                  matching: find.byIcon(Icons.chevron_right_rounded),
+                )
+                .evaluate()
+                .isNotEmpty;
+            final buttons = find.descendant(
+              of: card,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.button == true,
+              ),
+            );
+            final merged = find.descendant(
+              of: card,
+              matching: find.byType(MergeSemantics),
+            );
+            var ok = true;
+            String why = '';
+            if (withChevron) {
+              final data = merged.evaluate().length == 1
+                  ? tester.getSemantics(merged).getSemanticsData()
+                  : null;
+              ok =
+                  buttons.evaluate().length == 1 &&
+                  data != null &&
+                  data.flagsCollection.isButton &&
+                  data.hint == openDetailHint &&
+                  data.label.trim().isNotEmpty;
+              why = 'шеврон есть, а кнопки с подсказкой и подписью нет';
+            } else {
+              ok = buttons.evaluate().isEmpty;
+              why = 'шеврона нет, а кнопка в семантике есть';
+            }
+            if (ok) {
+              progress(
+                'OK $screen: $name ${withChevron ? 'нажимается: одна кнопка с подсказкой «$openDetailHint»' : 'без нажатия: шеврона и кнопки нет'}',
+              );
+            } else {
+              failures.add('$screen: $name: семантика нажатия');
+              progress('FAIL $screen: $name: $why');
+            }
+          }
+          await e.scrollTop();
+        }
+
+        // Подробности, открытые с «Обзора»: те же правила, что у деталей «Графиков» (подписи, область 44/48, контраст, структура),
+        // кнопка «назад» читается «Назад к обзору».
+        Future<void> auditOverviewDetail(String screen) async {
+          final card = find.byKey(const Key('balance-card'));
+          await tester.scrollUntilVisible(
+            card,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(card),
+            alignment: 0.3,
+            duration: Duration.zero,
+          );
+          await e.settle();
+          await tester.tap(card);
+          await e.settle();
+          await detailView.expectOpened();
+          await detailView.top();
+          await auditScreen('$screen, верх', navBar: false);
+          final problems = await detailView.check(
+            title: balanceCardTitle,
+            backLabel: backToOverviewLabel,
+          );
+          if (problems.isEmpty) {
+            progress('OK $screen: структура детали');
+          } else {
+            failures.add('$screen: структура детали');
+            for (final problem in problems) {
+              progress('FAIL $screen: $problem');
+            }
+          }
+          if (find.bySemanticsLabel(backToOverviewLabel).evaluate().length ==
+              1) {
+            progress(
+              'OK $screen: кнопка «назад» читается «$backToOverviewLabel»',
+            );
+          } else {
+            failures.add('$screen: подпись кнопки «назад»');
+            progress(
+              'FAIL $screen: подпись кнопки «назад» не «$backToOverviewLabel»',
+            );
+          }
+          await detailView.back();
+          await e.scrollTop();
         }
 
         Future<void> auditChartCards(String screen) async {
@@ -167,6 +387,21 @@ void main() {
               );
             } else {
               failures.add('$screen: карточка «$title»');
+              for (final problem in problems) {
+                progress('FAIL $screen: $problem');
+              }
+            }
+          }
+          // выбор точки пальцем (карточки с графиком; при масштабе больше 2,5 вместо графика список): семантика не меняется
+          for (final (id, title) in chartCards) {
+            if (!await chartView.hasChartArea(id)) continue;
+            final problems = await chartView.checkSelection(id, title: title);
+            if (problems.isEmpty) {
+              progress(
+                'OK $screen: карточка «$title»: выбор точки не меняет семантику (одна подпись, строка значения вне дерева)',
+              );
+            } else {
+              failures.add('$screen: выбор точки в «$title»');
               for (final problem in problems) {
                 progress('FAIL $screen: $problem');
               }
@@ -207,6 +442,10 @@ void main() {
           await e.settle();
           await e.scrollTop();
           await auditScreen('«Обзор», масштаб $scale, верх');
+          await auditOverviewCards('«Обзор», масштаб $scale');
+          await auditOverviewDetail(
+            '«Обзор» → «Деньги на счёте», масштаб $scale',
+          );
           // блок «Также отмечено»: прокручиваем до заголовка и проверяем его семантику
           await tester.scrollUntilVisible(
             find.byKey(const Key('others-heading')),

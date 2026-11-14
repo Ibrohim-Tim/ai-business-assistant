@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/open_card.dart';
 import '../../../app/theme.dart';
 import '../data/overview_models.dart';
 
@@ -85,11 +86,13 @@ class InsightLook {
   }
 }
 
-/// Карточка «Обзора»: значки, главное предложение целиком, оговорки под карточкой.
+/// Карточка «Обзора»: значки, главное предложение целиком, оговорки под карточкой. С [onOpen] сама карточка (значки и главное
+/// предложение) целиком нажимается и ведёт в подробности; оговорки и блок «Также отмечено» без нажатия.
 class InsightCardView extends StatelessWidget {
-  const InsightCardView({super.key, required this.card});
+  const InsightCardView({super.key, required this.card, this.onOpen});
 
   final InsightCard card;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -98,10 +101,9 @@ class InsightCardView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        OpenCard(
           key: const Key('insight-card'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
+          onOpen: onOpen,
           decoration: cardDecoration(
             color: look.background,
             borderColor: look.border,

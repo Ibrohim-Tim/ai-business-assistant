@@ -100,18 +100,24 @@ class LinePlot {
   final List<Offset?> points;
 }
 
-/// Деления оси линии по значениям ряда (пропуски не считаются); [includeZero] — ось всегда содержит ноль (прибыль). Пусто, если
+/// Деления оси линии (3–5, `axisTicks`) по значениям ряда (пропуски не считаются); [includeZero] — ось всегда содержит ноль (прибыль). Пусто, если
 /// значений нет. Одна функция и для раскладки, и для подписей оси, и для решения «ось усечена?» (`axisIsTruncated`).
 List<int> lineTicks(List<int?> values, {bool includeZero = false}) {
   final present = [for (final v in values) ?v];
   if (present.isEmpty) return const [];
-  return niceTicks(
+  return axisTicks(
     minKopecks: present.reduce(math.min),
     maxKopecks: present.reduce(math.max),
-    target: 3,
     includeZero: includeZero,
   );
 }
+
+/// Шкала подписей оси линии по её делениям (единица и знаки); без значений рубли.
+AxisScale lineScaleOf(List<int?> values, {bool zeroBased = false}) =>
+    axisScaleFor(lineTicks(values, includeZero: zeroBased));
+
+/// То же для столбцов.
+AxisScale barScaleOf(List<List<int?>> groups) => axisScaleFor(barTicks(groups));
 
 /// Раскладка линии: точки по горизонтали поровну (одна точка — по центру), по вертикали по круглым делениям оси.
 LinePlot computeLinePlot({
@@ -158,6 +164,20 @@ LinePlot computeLinePlot({
   return LinePlot(plot: plot, ticks: ticks, points: points);
 }
 
+/// Деления оси столбцов (3–5): ноль всегда на оси; без значений одно деление 0.
+List<int> barTicks(List<List<int?>> groups) {
+  final present = [
+    for (final g in groups)
+      for (final v in g) ?v,
+  ];
+  if (present.isEmpty) return const [0];
+  return axisTicks(
+    minKopecks: present.reduce(math.min),
+    maxKopecks: present.reduce(math.max),
+    includeZero: true,
+  );
+}
+
 /// Область рисования, деления оси и прямоугольники столбцов.
 class BarPlot {
   const BarPlot({
@@ -188,26 +208,16 @@ BarPlot computeBarPlot({
   required List<List<int?>> groups,
   required double topPad,
   required double bottomBand,
+  double leftBand = 0,
   double sidePad = 6,
 }) {
   final plot = Rect.fromLTRB(
-    sidePad,
+    leftBand + sidePad,
     topPad,
-    math.max(sidePad, size.width - sidePad),
+    math.max(leftBand + sidePad, size.width - sidePad),
     math.max(topPad, size.height - bottomBand),
   );
-  final present = [
-    for (final g in groups)
-      for (final v in g) ?v,
-  ];
-  final ticks = present.isEmpty
-      ? <int>[0]
-      : niceTicks(
-          minKopecks: present.reduce(math.min),
-          maxKopecks: present.reduce(math.max),
-          target: 3,
-          includeZero: true,
-        );
+  final ticks = barTicks(groups);
   final lo = ticks.first;
   final hi = ticks.last;
   final slot = groups.isEmpty ? plot.width : plot.width / groups.length;
@@ -279,3 +289,162 @@ Rect unknownAmountBox({
   width: math.min(slot * 0.8, 30),
   height: 22,
 );
+
+// ---- шкала оси Y и выбор точки: раскладка, общая для рисования и для нажатий
+
+/// Какие деления оси подписывать: все, если подписи не налезают друг на друга (расстояние между соседними делениями не меньше
+/// 1,15 высоты подписи), иначе каждое второе, считая от верхнего (верхнее подписано всегда).
+List<int> axisLabelIndices({
+  required int count,
+  required double plotHeight,
+  required double labelHeight,
+}) {
+  if (count <= 0) return const [];
+  if (count == 1) return const [0];
+  final spacing = plotHeight / (count - 1);
+  final stride = spacing >= labelHeight * 1.15 ? 1 : 2;
+  return [
+    for (var i = 0; i < count; i++)
+      if ((count - 1 - i) % stride == 0) i,
+  ];
+}
+
+/// Раскладка линейного графика целиком: область рисования с левым полем под подписи оси, шкала, подписываемые деления.
+class LineChartLayout {
+  const LineChartLayout({
+    required this.geometry,
+    required this.scale,
+    required this.leftBand,
+    required this.labelTicks,
+  });
+
+  final LinePlot geometry;
+
+  /// Шкала подписей; `null`, если оси нет (нет значений или подписи выключены).
+  final AxisScale? scale;
+  final double leftBand;
+
+  /// Номера делений (в `geometry.ticks`), у которых стоит подпись.
+  final List<int> labelTicks;
+}
+
+LineChartLayout lineChartLayout({
+  required Size size,
+  required List<int?> values,
+  required TextScaler textScaler,
+  required TextStyle labelStyle,
+  bool showAxis = true,
+  bool zeroBased = false,
+}) {
+  final scale = textScaler.scale(1);
+  final ticks = showAxis
+      ? lineTicks(values, includeZero: zeroBased)
+      : const <int>[];
+  final axisScale = ticks.isEmpty ? null : axisScaleFor(ticks);
+  final measured = axisScale == null
+      ? const <TextPainter>[]
+      : [
+          for (final t in ticks)
+            measureLabel(axisScale.format(t), labelStyle, textScaler),
+        ];
+  final leftBand = measured.isEmpty
+      ? 0.0
+      : measured.map((p) => p.width).reduce(math.max) + 4;
+  final geometry = computeLinePlot(
+    size: size,
+    values: values,
+    topPad: plotTopPadFor(scale),
+    bottomBand: labelBandHeight(scale),
+    leftBand: leftBand,
+    includeZero: zeroBased,
+  );
+  final labelHeight = measured.isEmpty ? 0.0 : measured.first.height;
+  return LineChartLayout(
+    geometry: geometry,
+    scale: axisScale,
+    leftBand: leftBand,
+    labelTicks: axisLabelIndices(
+      count: geometry.ticks.length,
+      plotHeight: geometry.plot.height,
+      labelHeight: labelHeight,
+    ),
+  );
+}
+
+/// Раскладка столбцов целиком (то же для столбцов): шкала и левое поле под подписи.
+class BarChartLayout {
+  const BarChartLayout({
+    required this.geometry,
+    required this.scale,
+    required this.leftBand,
+    required this.labelTicks,
+  });
+
+  final BarPlot geometry;
+  final AxisScale? scale;
+  final double leftBand;
+  final List<int> labelTicks;
+}
+
+BarChartLayout barChartLayout({
+  required Size size,
+  required List<List<int?>> groups,
+  required TextScaler textScaler,
+  required TextStyle labelStyle,
+  bool showAxis = true,
+}) {
+  final scale = textScaler.scale(1);
+  final ticks = showAxis ? barTicks(groups) : const <int>[];
+  final hasValues = groups.any((g) => g.any((v) => v != null));
+  final axisScale = ticks.isEmpty || !hasValues ? null : axisScaleFor(ticks);
+  final measured = axisScale == null
+      ? const <TextPainter>[]
+      : [
+          for (final t in ticks)
+            measureLabel(axisScale.format(t), labelStyle, textScaler),
+        ];
+  final leftBand = measured.isEmpty
+      ? 0.0
+      : measured.map((p) => p.width).reduce(math.max) + 4;
+  final geometry = computeBarPlot(
+    size: size,
+    groups: groups,
+    topPad: plotTopPadFor(scale),
+    bottomBand: labelBandHeight(scale),
+    leftBand: leftBand,
+  );
+  return BarChartLayout(
+    geometry: geometry,
+    scale: axisScale,
+    leftBand: leftBand,
+    labelTicks: axisLabelIndices(
+      count: geometry.ticks.length,
+      plotHeight: geometry.plot.height,
+      labelHeight: measured.isEmpty ? 0 : measured.first.height,
+    ),
+  );
+}
+
+/// Ближайшая к горизонтальной координате [x] точка линии: точки стоят поровну от левого до правого края области [plot]
+/// (одна точка — по центру). За краями области берётся крайняя точка.
+int nearestLineIndex({
+  required double x,
+  required Rect plot,
+  required int count,
+}) {
+  if (count <= 1) return 0;
+  final position = (x - plot.left) / plot.width * (count - 1);
+  return position.round().clamp(0, count - 1);
+}
+
+/// Группа столбцов под координатой [x]: зона группы — всё её место (`plot.width / count`) от границы соседней группы до границы
+/// другой, шире видимого столбца. За краями области берётся крайняя группа.
+int barGroupIndexAt({
+  required double x,
+  required Rect plot,
+  required int count,
+}) {
+  if (count <= 1) return 0;
+  final slot = plot.width / count;
+  return ((x - plot.left) / slot).floor().clamp(0, count - 1);
+}

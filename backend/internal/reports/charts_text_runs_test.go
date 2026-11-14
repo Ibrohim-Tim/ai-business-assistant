@@ -94,6 +94,10 @@ func TestChartTextsHaveNoLongNoBreakRuns(t *testing.T) {
 					}
 					receivable(t, db, c.ID, "Покупатель", rk(1_080_000), ptrTime(a.at.AddDate(0, 0, -40)))
 					receivable(t, db, c.ID, "Другой", rk(99_999_999), nil)
+					receivable(t, db, c.ID, "Новый", rk(1_234_567), ptrTime(a.at.AddDate(0, 0, 5)))
+					receivable(t, db, c.ID, "Месяц", rk(77_000), ptrTime(a.at.AddDate(0, 0, -12)))
+					receivable(t, db, c.ID, "Давний", rk(3_500_000), ptrTime(a.at.AddDate(0, 0, -100)))
+					receivable(t, db, c.ID, "Ещё давний", rk(1_000), ptrTime(a.at.AddDate(0, 0, -400)))
 					payable(t, db, c.ID, "Поставщик", rk(380_000), ptrTime(a.at.AddDate(0, 0, 3)))
 					payable(t, db, c.ID, "Просрочка", rk(20_000), ptrTime(a.at.AddDate(0, 0, -4)))
 					payable(t, db, c.ID, "Без срока", rk(30_000), nil)
@@ -117,6 +121,11 @@ func TestChartTextsHaveNoLongNoBreakRuns(t *testing.T) {
 					pay, err := svc.ChartPayments30dSeries(bg, c.ID)
 					mustNoErr(t, err)
 					texts = append(texts, text{"платежи: строка", pay.SummaryText}, text{"платежи: озвучка", pay.SpeechText})
+					for _, bucket := range agingBucketOrder {
+						deb, err := svc.ChartReceivablesDebtorsSeries(bg, c.ID, bucket)
+						mustNoErr(t, err)
+						texts = append(texts, text{"должники " + bucket + ": строка", deb.SummaryText}, text{"должники " + bucket + ": озвучка", deb.SpeechText})
+					}
 
 					for _, tx := range texts {
 						if n, word := longestRun(tx.body); n > format.MaxNoBreakRun {

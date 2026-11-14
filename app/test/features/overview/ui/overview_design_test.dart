@@ -57,8 +57,16 @@ void expectTextHeightFits(Element element) {
   );
 }
 
-BoxDecoration decorationOf(WidgetTester tester, Finder f) =>
-    tester.widget<Container>(f).decoration! as BoxDecoration;
+/// Оформление карточки: у обычной карточки ключ стоит на самом `Container`, у `OpenCard` рамка и фон лежат на её внешнем `Container`.
+BoxDecoration decorationOf(WidgetTester tester, Finder f) {
+  final widget = tester.widget(f);
+  final container = widget is Container
+      ? widget
+      : tester.widget<Container>(
+          find.descendant(of: f, matching: find.byType(Container)).first,
+        );
+  return container.decoration! as BoxDecoration;
+}
 
 void main() {
   // Настоящий шрифт (Roboto из кэша SDK), а не Ahem с одинаковой шириной знаков: раскладка первого экрана зависит от переносов.

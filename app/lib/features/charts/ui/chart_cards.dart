@@ -11,7 +11,7 @@ import '../../../core/state/section.dart';
 import '../bloc/chart_cubit.dart';
 import '../data/charts_models.dart';
 import 'chart_colors.dart';
-import 'chart_layout.dart' show lineTicks;
+import 'chart_layout.dart' show barScaleOf, lineScaleOf, lineTicks;
 import 'chart_painters.dart';
 import 'chart_widgets.dart';
 import 'charts_messages.dart';
@@ -162,8 +162,16 @@ class BalanceCardBody extends StatelessWidget {
     final values = [for (final p in chart.points) p.valueKopecks];
     final labels = [for (final p in chart.points) p.label];
     final partialLast = chart.points.last.partial;
-    final unit = axisUnitFor([for (final v in values) ?v]);
+    final unit = lineScaleOf(values).unit;
     final truncated = axisIsTruncated(lineTicks(values));
+    final pointTexts = [
+      for (final p in chart.points)
+        monthPointText(
+          p.key,
+          balancePointBody(p.valueKopecks),
+          partial: p.partial,
+        ),
+    ];
     // вся карточка читается одной подписью: с пометкой «Шкала не с нуля», только когда график с осью на экране (не список)
     Widget content(Widget middle) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -187,11 +195,17 @@ class BalanceCardBody extends StatelessWidget {
             children: [
               AxisCaption(unitLabel: unit.label, truncated: truncated),
               const SizedBox(height: 4),
-              LineChartView(
-                values: values,
-                labels: labels,
-                partialLast: partialLast,
-                unit: unit,
+              ChartPointSelector(
+                texts: pointTexts,
+                resetKey: context.read<ChartCubit<BalanceChart>>().months,
+                builder: (context, selected, onTap, onDrag) => LineChartView(
+                  values: values,
+                  labels: labels,
+                  partialLast: partialLast,
+                  selectedIndex: selected,
+                  onTapIndex: onTap,
+                  onDragIndex: onDrag,
+                ),
               ),
               if (partialLast) ...[
                 const SizedBox(height: 4),
@@ -235,10 +249,18 @@ class IncomeExpensesCardBody extends StatelessWidget {
     if (!chart.hasValues) {
       return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
     }
-    final all = [
-      for (final p in chart.points) ...[?p.incomeKopecks, ?p.expenseKopecks],
+    final groupValues = [
+      for (final p in chart.points) <int?>[p.incomeKopecks, p.expenseKopecks],
     ];
-    final unit = axisUnitFor(all);
+    final unit = barScaleOf(groupValues).unit;
+    final pointTexts = [
+      for (final p in chart.points)
+        monthPointText(
+          p.key,
+          incomeExpensePointBody(p.incomeKopecks, p.expenseKopecks),
+          partial: p.partial,
+        ),
+    ];
     final labels = [for (final p in chart.points) p.label];
     final partialLast = chart.points.last.partial;
     return ChartSemantics(
@@ -259,17 +281,23 @@ class IncomeExpensesCardBody extends StatelessWidget {
                 const SizedBox(height: 8),
                 const _Legend(),
                 const SizedBox(height: 8),
-                BarChartView(
-                  groups: [
-                    for (final p in chart.points)
-                      BarGroup(
-                        label: p.label,
-                        values: [p.incomeKopecks, p.expenseKopecks],
-                        partial: p.partial,
-                      ),
-                  ],
-                  colors: const [ChartColors.income, ChartColors.expense],
-                  unit: unit,
+                ChartPointSelector(
+                  texts: pointTexts,
+                  resetKey: context.read<ChartCubit<CashflowChart>>().months,
+                  builder: (context, selected, onTap, onDrag) => BarChartView(
+                    groups: [
+                      for (final p in chart.points)
+                        BarGroup(
+                          label: p.label,
+                          values: [p.incomeKopecks, p.expenseKopecks],
+                          partial: p.partial,
+                        ),
+                    ],
+                    colors: const [ChartColors.income, ChartColors.expense],
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
                 ),
                 if (partialLast) ...[
                   const SizedBox(height: 4),
@@ -347,7 +375,15 @@ class ProfitCardBody extends StatelessWidget {
     final values = [for (final p in chart.points) p.profitKopecks];
     final labels = [for (final p in chart.points) p.label];
     final last = chart.points.lastWhere((p) => p.hasValues);
-    final unit = axisUnitFor([for (final v in values) ?v]);
+    final unit = lineScaleOf(values, zeroBased: true).unit;
+    final pointTexts = [
+      for (final p in chart.points)
+        monthPointText(
+          p.key,
+          profitPointBody(p.profitKopecks),
+          partial: p.partial,
+        ),
+    ];
     final partialLast = chart.points.last.partial;
     return ChartSemantics(
       speech: chart.speechText,
@@ -369,13 +405,19 @@ class ProfitCardBody extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                LineChartView(
-                  values: values,
-                  labels: labels,
-                  partialLast: partialLast,
-                  unit: unit,
-                  showEndValues: true,
-                  zeroBased: true,
+                ChartPointSelector(
+                  texts: pointTexts,
+                  resetKey: context.read<ChartCubit<CashflowChart>>().months,
+                  builder: (context, selected, onTap, onDrag) => LineChartView(
+                    values: values,
+                    labels: labels,
+                    partialLast: partialLast,
+                    showEndValues: true,
+                    zeroBased: true,
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
                 ),
                 if (partialLast) ...[
                   const SizedBox(height: 4),
@@ -532,7 +574,18 @@ class PaymentsCardBody extends StatelessWidget {
     if (!chart.hasValues) {
       return _TextOnly(summary: chart.summaryText, speech: chart.speechText);
     }
-    final unit = axisUnitFor([for (final w in chart.weeks) w.amountKopecks]);
+    final unit = barScaleOf([
+      for (final w in chart.weeks) <int?>[w.amountKopecks],
+    ]).unit;
+    final pointTexts = [
+      for (final w in chart.weeks)
+        weekPointText(
+          w.from,
+          w.to,
+          w.amountKopecks,
+          hasUnknown: w.unknownAmountCount > 0,
+        ),
+    ];
     final labels = [for (final w in chart.weeks) weekAxisLabel(w.from)];
     final anyUnknown = chart.weeks.any((w) => w.unknownAmountCount > 0);
     return ChartSemantics(
@@ -550,18 +603,23 @@ class PaymentsCardBody extends StatelessWidget {
               children: [
                 ChartCaption(paymentsUnitText(unit.label), secondary: true),
                 const SizedBox(height: 8),
-                BarChartView(
-                  groups: [
-                    for (var i = 0; i < chart.weeks.length; i++)
-                      BarGroup(
-                        label: labels[i],
-                        values: [chart.weeks[i].amountKopecks],
-                        unknownAbove: chart.weeks[i].unknownAmountCount > 0,
-                      ),
-                  ],
-                  colors: const [ChartColors.payment],
-                  unit: unit,
-                  showValues: true,
+                ChartPointSelector(
+                  texts: pointTexts,
+                  builder: (context, selected, onTap, onDrag) => BarChartView(
+                    groups: [
+                      for (var i = 0; i < chart.weeks.length; i++)
+                        BarGroup(
+                          label: labels[i],
+                          values: [chart.weeks[i].amountKopecks],
+                          unknownAbove: chart.weeks[i].unknownAmountCount > 0,
+                        ),
+                    ],
+                    colors: const [ChartColors.payment],
+                    showValues: true,
+                    selectedIndex: selected,
+                    onTapIndex: onTap,
+                    onDragIndex: onDrag,
+                  ),
                 ),
                 if (anyUnknown) ...[
                   const SizedBox(height: 4),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/shell.dart' show NavBarScope, navBarHeight;
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../bloc/chart_cubit.dart';
@@ -13,6 +14,7 @@ import '../../../app/router.dart'
         chartsBalancePath,
         chartsExpensesPath,
         chartsPaymentsPath,
+        chartsProfitPath,
         chartsReceivablesPath;
 import '../data/charts_models.dart';
 import 'chart_cards.dart';
@@ -21,7 +23,7 @@ import 'charts_messages.dart';
 /// Вкладка «Графики» (макет 1): заголовок, «Данные на …», переключатель периода 3/6/12 месяцев, шесть карточек. Каждая карточка
 /// грузится и падает сама (свой [ChartCubit]); «Доходы и расходы» и «Прибыль» читают один ряд `cashflow`. Период влияет на
 /// остаток и поток; статьи, дебиторка и платежи от него не зависят. Тянуть вниз — обновить все карточки. Карточки «Деньги на счёте», «Расходы по статьям», «Кто должен» и
-/// «Платежи на 30 дней» ведут в детали (макеты 2–5), у «Доходов и расходов» и «Прибыли» перехода нет.
+/// «Платежи на 30 дней» и «Прибыль» ведут в подробности (макеты 2–5 и экран «Прибыль»), у «Доходов и расходов» перехода нет.
 class ChartsScreen extends StatefulWidget {
   const ChartsScreen({super.key});
 
@@ -61,11 +63,13 @@ class _ChartsScreenState extends State<ChartsScreen> {
           onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
+            // Пока поверх вкладки подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
+            // длину прокрутки прежней, и «назад» возвращает список на то же место (как на «Обзоре»).
+            padding: EdgeInsets.fromLTRB(
               screenPadding,
               20,
               screenPadding,
-              24,
+              24 + (NavBarScope.visibleOf(context) ? 0 : navBarHeight),
             ),
             children: [
               const _Header(),
@@ -87,10 +91,12 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 skeletonHeight: 200,
               ),
               const SizedBox(height: cardGap),
-              const ChartSectionCard<CashflowChart>(
-                key: Key('chart-profit'),
+              ChartSectionCard<CashflowChart>(
+                key: const Key('chart-profit'),
                 title: profitCardTitle,
                 builder: _profit,
+                onOpen: () => context.go(chartsProfitPath),
+                openKey: const Key('detail-open-profit'),
               ),
               const SizedBox(height: cardGap),
               ChartSectionCard<ExpensesChart>(

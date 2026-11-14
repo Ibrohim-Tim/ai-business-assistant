@@ -54,6 +54,16 @@ class ChartsApi {
     ),
   );
 
+  /// Список должников одной корзины «Кто должен» ([bucket] — один из `agingBucketKeys`). Параметр `metric` первым: по нему
+  /// считают запросы в журнале сервера.
+  Future<DebtorsChart> receivablesDebtors(String bucket) async =>
+      DebtorsChart.fromJson(
+        await _client.getJson(
+          chartsSeriesPath,
+          query: {'metric': 'receivables_debtors', 'bucket': bucket},
+        ),
+      );
+
   Future<PaymentsChart> payments30d() async => PaymentsChart.fromJson(
     await _client.getJson(chartsSeriesPath, query: {'metric': 'payments_30d'}),
   );

@@ -21,22 +21,13 @@ enum AxisUnit {
   final String label;
 }
 
-/// Единица по самому большому по модулю значению: от миллиона рублей — миллионы, от десяти тысяч — тысячи, иначе рубли.
-AxisUnit axisUnitFor(Iterable<int> kopecks) {
-  var maxAbs = 0;
-  for (final v in kopecks) {
-    final a = v < 0 ? -v : v;
-    if (a > maxAbs) maxAbs = a;
-  }
-  if (maxAbs >= 100000000) return AxisUnit.millions; // 1 000 000 ₽
-  if (maxAbs >= 1000000) return AxisUnit.thousands; // 10 000 ₽
-  return AxisUnit.rubles;
-}
-
-/// Значение в единице оси с [decimals] знаками после запятой (0 или 1): «1,5», «380», «−2 400». Половины округляются от
+/// Значение в единице оси с [decimals] знаками после запятой (0, 1, 2…): «1,5», «1,75», «380», «−2 400». Половины округляются от
 /// нуля; минус не ставится, если округлённое значение нулевое.
 String formatAxisValue(int kopecks, AxisUnit unit, {int decimals = 0}) {
-  final factor = decimals == 0 ? 1 : 10;
+  var factor = 1;
+  for (var i = 0; i < decimals; i++) {
+    factor *= 10;
+  }
   final whole = (kopecks ~/ unit.kopecks).abs();
   final rest = kopecks.remainder(unit.kopecks).abs();
   final fraction = (rest * factor * 2 + unit.kopecks) ~/ (2 * unit.kopecks);
@@ -45,7 +36,9 @@ String formatAxisValue(int kopecks, AxisUnit unit, {int decimals = 0}) {
   final out = StringBuffer();
   if (kopecks < 0 && total != 0) out.write(_minus);
   out.write(_group(integer));
-  if (decimals > 0) out.write(',${(total % factor).toString()}');
+  if (decimals > 0) {
+    out.write(',${(total % factor).toString().padLeft(decimals, '0')}');
+  }
   return out.toString();
 }
 
@@ -54,27 +47,24 @@ String formatAxisValue(int kopecks, AxisUnit unit, {int decimals = 0}) {
 bool axisIsTruncated(List<int> ticks) =>
     ticks.isNotEmpty && (ticks.first > 0 || ticks.last < 0);
 
-/// Подпись деления оси Y в единице оси: у миллионов один знак после запятой («1,5», «2,4»), у тысяч и рублей целые.
-String axisTickText(int kopecks, AxisUnit unit) =>
-    formatAxisValue(kopecks, unit, decimals: unit == AxisUnit.millions ? 1 : 0);
+int _floorDiv(int a, int b) => a >= 0 ? a ~/ b : -((-a + b - 1) ~/ b);
 
-/// Подпись «значение единица» для подписей у точек: «449 тыс. ₽», «1,5 млн ₽», «950 ₽».
-String formatCompactKopecks(int kopecks) {
-  final unit = axisUnitFor([kopecks]);
-  final decimals = unit == AxisUnit.millions ? 1 : 0;
-  var text = formatAxisValue(kopecks, unit, decimals: decimals);
-  if (decimals == 1 && text.endsWith(',0')) {
-    text = text.substring(0, text.length - 2);
+String _group(int value) {
+  final digits = value.toString();
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(_nbsp);
+    out.write(digits[i]);
   }
-  return '$text$_nbsp${unit.label}';
+  return out.toString();
 }
 
-/// Круглые деления оси в копейках от [minKopecks] до [maxKopecks] (с запасом до круглых значений), примерно [target]
-/// делений. [includeZero] добавляет в диапазон ноль (столбцы). Если все значения равны, диапазон раздвигается.
-List<int> niceTicks({
+/// Деления оси Y: от 3 до 5 штук с ровным шагом из ряда 1, 2, 2,5, 5 × 10^n рублей. Берётся самый мелкий шаг, при котором делений
+/// не больше пяти (так подписей получается как можно больше, но не больше пяти). [includeZero] добавляет в диапазон ноль.
+/// Если все значения равны, диапазон раздвигается вокруг них.
+List<int> axisTicks({
   required int minKopecks,
   required int maxKopecks,
-  int target = 4,
   bool includeZero = false,
 }) {
   var lo = minKopecks < maxKopecks ? minKopecks : maxKopecks;
@@ -89,35 +79,62 @@ List<int> niceTicks({
     hi += pad;
     if (includeZero && lo < 0 && minKopecks >= 0) lo = 0;
   }
-  final step = _niceStep(hi - lo, target < 1 ? 1 : target);
-  final first = _floorDiv(lo, step) * step;
-  final last = -_floorDiv(-hi, step) * step;
-  return [for (var v = first; v <= last; v += step) v];
-}
-
-/// Шаг из ряда 1, 2, 2,5, 5 × 10^k рублей (в копейках), не меньше одного рубля.
-int _niceStep(int rangeKopecks, int target) {
-  final raw = rangeKopecks ~/ target;
-  var step = 100;
-  const mantissas = [1, 2, 5];
-  while (true) {
-    for (final m in mantissas) {
-      final candidate = step * m;
-      if (candidate >= raw) return candidate;
-      if (m == 2 && step >= 1000 && step * 5 ~/ 2 >= raw) return step * 5 ~/ 2;
+  for (var power = 100; power <= 100000000000000; power *= 10) {
+    for (final step in [power, power * 2, power * 25 ~/ 10, power * 5]) {
+      final first = _floorDiv(lo, step) * step;
+      final last = -_floorDiv(-hi, step) * step;
+      if ((last - first) ~/ step + 1 <= 5) {
+        final ticks = [for (var v = first; v <= last; v += step) v];
+        // диапазон уже одного шага (меньше рубля): добавляется деление сверху, чтобы подписей было не меньше трёх
+        while (ticks.length < 3) {
+          ticks.add(ticks.last + step);
+        }
+        return ticks;
+      }
     }
-    step *= 10;
   }
+  return [lo, hi];
 }
 
-int _floorDiv(int a, int b) => a >= 0 ? a ~/ b : -((-a + b - 1) ~/ b);
+/// Единица и число знаков подписей оси: у всех подписей одно и то же, подписи без дублей и без округления.
+class AxisScale {
+  const AxisScale(this.unit, this.decimals);
 
-String _group(int value) {
-  final digits = value.toString();
-  final out = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(_nbsp);
-    out.write(digits[i]);
+  final AxisUnit unit;
+  final int decimals;
+
+  String format(int kopecks) =>
+      formatAxisValue(kopecks, unit, decimals: decimals);
+}
+
+/// Единица и знаки по делениям оси (а не только по величине значений): берётся самая крупная единица, в которой все
+/// деления записываются точно (без округления) и подписи различаются. Миллионы (с 1 000 000 ₽ по модулю) с 0–2 знаками, затем
+/// тысячи (с 10 000 ₽) с 0–2 знаками, иначе рубли. Так 1,50 / 1,75 / 2,00 остаются в «млн ₽», а 1 505 / 1 510 уходят в «тыс. ₽».
+AxisScale axisScaleFor(List<int> ticks) {
+  var maxAbs = 0;
+  for (final t in ticks) {
+    final a = t < 0 ? -t : t;
+    if (a > maxAbs) maxAbs = a;
   }
-  return out.toString();
+  final candidates = <AxisScale>[
+    if (maxAbs >= 100000000) ...[
+      const AxisScale(AxisUnit.millions, 0),
+      const AxisScale(AxisUnit.millions, 1),
+      const AxisScale(AxisUnit.millions, 2),
+    ],
+    if (maxAbs >= 1000000) ...[
+      const AxisScale(AxisUnit.thousands, 0),
+      const AxisScale(AxisUnit.thousands, 1),
+      const AxisScale(AxisUnit.thousands, 2),
+    ],
+  ];
+  for (final c in candidates) {
+    var unitPart = c.unit.kopecks;
+    for (var i = 0; i < c.decimals; i++) {
+      unitPart ~/= 10;
+    }
+    if (ticks.any((t) => t % unitPart != 0)) continue;
+    return c;
+  }
+  return const AxisScale(AxisUnit.rubles, 0);
 }

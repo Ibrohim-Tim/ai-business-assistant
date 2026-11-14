@@ -21,12 +21,14 @@ const List<String> detailIds = [
   'expenses',
   'receivables',
   'payments',
+  'profit',
 ];
 const Map<String, String> detailPath = {
   'balance': chartsBalancePath,
   'expenses': chartsExpensesPath,
   'receivables': chartsReceivablesPath,
   'payments': chartsPaymentsPath,
+  'profit': chartsProfitPath,
 };
 
 Finder chosen(String key) => find.descendant(
@@ -84,24 +86,63 @@ void main() {
   setUpAll(loadRoboto);
 
   group('пути деталей', () {
-    test('допустимы ровно четыре пути внутри ветки «Графики»', () {
+    test('допустимы ровно пять путей внутри ветки «Графики»', () {
       expect(chartDetailPaths, [
         '/charts/balance',
         '/charts/expenses',
         '/charts/receivables',
         '/charts/payments',
+        '/charts/profit',
       ]);
       for (final p in chartDetailPaths) {
         expect(p.startsWith('$chartsPathRoot/'), isTrue);
-        expect(isChartDetailPath(p), isTrue);
+        expect(isDetailPath(p), isTrue);
         expect(isSignedInPath(p), isTrue);
         expect(tabPaths.contains(p), isFalse);
+        expect(detailOriginOf(p), DetailOrigin.charts);
       }
       expect(isSignedInPath('/charts/income'), isFalse);
       expect(isSignedInPath('/charts/balance/x'), isFalse);
       expect(isSignedInPath('/charts/'), isFalse);
-      expect(isChartDetailPath('/charts'), isFalse);
-      expect(isChartDetailPath('/home'), isFalse);
+      expect(isDetailPath('/charts'), isFalse);
+      expect(isDetailPath('/home'), isFalse);
+    });
+
+    test('допустимы ровно пять путей внутри ветки «Обзор»', () {
+      expect(homeDetailPaths, [
+        '/home/balance',
+        '/home/expenses',
+        '/home/receivables',
+        '/home/payments',
+        '/home/profit',
+      ]);
+      for (final p in homeDetailPaths) {
+        expect(p.startsWith('$homePathRoot/'), isTrue);
+        expect(isDetailPath(p), isTrue);
+        expect(isSignedInPath(p), isTrue);
+        expect(tabPaths.contains(p), isFalse);
+        expect(detailOriginOf(p), DetailOrigin.overview);
+      }
+      expect(isSignedInPath('/home/income'), isFalse);
+      expect(isSignedInPath('/home/balance/x'), isFalse);
+      expect(isSignedInPath('/home/'), isFalse);
+      expect(isSignedInPath('/home/charts'), isFalse);
+    });
+
+    test('происхождение по префиксу «/home/», сам «/home» и похожие пути — не «Обзор»', () {
+      expect(detailOriginOf('/home'), DetailOrigin.charts);
+      expect(detailOriginOf('/homework'), DetailOrigin.charts);
+      expect(detailOriginOf('/home/balance'), DetailOrigin.overview);
+      expect(detailOriginOf('/charts/balance'), DetailOrigin.charts);
+      expect(detailOriginOf('/charts'), DetailOrigin.charts);
+    });
+
+    test('подробности «Обзора» и «Графиков» не пересекаются и зеркальны', () {
+      expect(
+        [for (final p in homeDetailPaths) p.substring(homePathRoot.length)],
+        [for (final p in chartDetailPaths) p.substring(chartsPathRoot.length)],
+      );
+      expect({...homeDetailPaths}.intersection({...chartDetailPaths}), isEmpty);
     });
   });
 
@@ -189,6 +230,40 @@ void main() {
       expect(position().pixels, before);
       expect(find.byKey(const Key('chart-payments')), findsOneWidget);
     });
+
+    testWidgets(
+      'список прокручен ровно до конца: после «назад» то же место (запас под скрытую панель)',
+      (tester) async {
+        await openChartsTab(tester, size: const Size(402, 600));
+        ScrollPosition position() => tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        // ленивый список: протяжённость уточняется по мере постройки, поэтому прыгаем в конец, пока она не перестанет расти
+        var last = -1.0;
+        for (var i = 0; i < 30 && position().maxScrollExtent != last; i++) {
+          last = position().maxScrollExtent;
+          position().jumpTo(last);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          position().pixels,
+          position().maxScrollExtent,
+          reason: 'предусловие: прокручено до самого конца',
+        );
+        final before = position().pixels;
+        await tester.tap(open('payments'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('detail-title')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('detail-back')));
+        await tester.pumpAndSettle();
+        expect(position().pixels, before);
+        expect(
+          position().pixels,
+          position().maxScrollExtent,
+          reason: 'и по-прежнему в самом конце',
+        );
+      },
+    );
 
     testWidgets(
       'при возврате на вкладку из другой вкладки деталь остаётся открытой',

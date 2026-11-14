@@ -1,4 +1,5 @@
 import '../../../core/format/calendar_date.dart';
+import '../../../core/format/money.dart';
 
 // Тексты раздела «Графики». Слова макета (`docs/design/screens/1_grafiki_glavnaya.png`, `5_platezhi.png`) не меняются;
 // строки под графиками (`summary_text`) и озвучка (`speech_text`) приходят с сервера и здесь не пишутся. Каждая фраза,
@@ -72,14 +73,84 @@ const String noDataValue = 'Нет данных';
 const String otherCategoriesName = 'Остальные статьи';
 
 /// Пометка у единицы оси, когда шкала линии начинается не с нуля (усечённая ось: спад или рост выглядят круче, чем они есть).
+/// Подсказка в строке над графиком, пока точка не выбрана.
+const String chartSelectHint = 'Коснитесь графика, чтобы увидеть значение';
+
+/// Пометка выбранной точки неполного месяца.
+const String partialPointNote = 'данные не за весь месяц';
+
 const String axisNotZeroNote = 'Шкала не с нуля';
 
 // ---- детали (макеты 2–5)
 
 const String backToChartsLabel = 'Назад к графикам';
+const String backToOverviewLabel = 'Назад к обзору';
 const String openDetailHint = 'Открыть подробности';
 
+// ---- список должников корзины («Кто должен» → строка корзины)
+
+/// Подсказка для чтения с экрана у строки корзины, ведущей в список должников.
+const String openListHint = 'Открыть список';
+
+/// Кнопка «назад» со списка должников: на «Кто должен» (видимая подпись — название экрана, для чтения с экрана — с глаголом).
+const String backToReceivablesLabel = 'Назад к «Кто должен»';
+
+const String debtorsListTitle = 'Должники';
+const String debtorsCountLabel = 'Должников';
+const String debtsCountLabel = 'Долгов';
+const String debtorDueNotSet = 'Срок оплаты не указан';
+
+String _ruCount(int n, String one, String few, String many) {
+  final lastTwo = n % 100, last = n % 10;
+  final word = (last == 1 && lastTwo != 11)
+      ? one
+      : (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14))
+      ? few
+      : many;
+  return '$n\u00A0$word';
+}
+
+/// «просрочено 18 дней»: число дней просрочки с правильной формой («1 день», «2 дня», «5 дней», «21 день»).
+String debtorDaysText(int days) => _ruCount(days, 'день', 'дня', 'дней');
+
+/// «4 должника»: число должников с формой слова.
+String debtorsCountText(int n) =>
+    _ruCount(n, 'должник', 'должника', 'должников');
+
+/// Строка «Ещё 4 должника на сумму 120 000 ₽» после первых двадцати.
+String debtorsMoreText(int count, int amountKopecks) =>
+    'Ещё ${debtorsCountText(count)} на сумму ${formatKopecks(amountKopecks)}';
+
+/// Дата срока для строки должника: «6 октября 2026». Неразрывный пробел только внутри «6 октября», перед годом обычный: на
+/// крупном шрифте строка переносится перед годом, а не рвёт дату посреди слова (та же мысль, что у `LongDateBreakable` сервера).
+String debtorDate(CalendarDate date) => '${formatDayMonth(date)} ${date.year}';
+
+/// Строка срока должника: «Срок: 6 октября 2026»; у корзины без срока — «Срок оплаты не указан».
+String debtorDueText(CalendarDate? due) =>
+    due == null ? debtorDueNotSet : 'Срок: ${debtorDate(due)}';
+
+/// Строка просрочки; пусто, если долг не просрочен или просрочку посчитать нельзя.
+String? debtorOverdueText(int? days) =>
+    days == null || days <= 0 ? null : 'Просрочено: ${debtorDaysText(days)}';
+
+/// Одна фраза для чтения вслух на строку должника. Имя полное, даже когда на экране оно обрезано многоточием.
+String debtorSpeechText(
+  String name,
+  int amountKopecks,
+  CalendarDate? due,
+  int? days,
+) {
+  final parts = [
+    name,
+    formatKopecks(amountKopecks),
+    if (due == null) 'срок оплаты не указан' else 'срок ${debtorDate(due)}',
+    if (days != null && days > 0) 'просрочено ${debtorDaysText(days)}',
+  ];
+  return parts.join(', ');
+}
+
 const String balanceChartTitle = 'Остаток на конец месяца';
+const String profitChartTitle = 'Прибыль по месяцам';
 const String valuesByMonthTitle = 'Значения по месяцам';
 
 const String expensesTotalLabel = 'Всего';
@@ -130,3 +201,38 @@ String expensesMonthChoiceLabel(
   if (!partial || from == null || to == null) return capital;
   return '$capital, ${from.day}–${to.day}';
 }
+
+// ---- строка со значением выбранной точки (над графиком)
+
+/// «Август 2026»: название месяца с заглавной.
+String monthTitle(String key) {
+  final text = monthYearText(key);
+  return text.substring(0, 1).toUpperCase() + text.substring(1);
+}
+
+/// Строка выбранного месяца: «Август 2026: 1 482 300 ₽»; у неполного месяца пометка: «Сентябрь 2026 (данные не за весь месяц): …».
+String monthPointText(String key, String body, {required bool partial}) =>
+    '${monthTitle(key)}${partial ? ' ($partialPointNote)' : ''}: $body';
+
+/// Остаток выбранного месяца; без значения «нет данных». Сумма точная, минус настоящий.
+String balancePointBody(int? kopecks) =>
+    kopecks == null ? noDataValue : formatKopecks(kopecks);
+
+String profitPointBody(int? kopecks) =>
+    kopecks == null ? noDataValue : 'прибыль ${formatKopecks(kopecks)}';
+
+String incomeExpensePointBody(int? income, int? expense) =>
+    income == null || expense == null
+    ? noDataValue
+    : '${incomeLegend.toLowerCase()} ${formatKopecks(income)}, ${expenseLegend.toLowerCase()} ${formatKopecks(expense)}';
+
+const String weekUnknownShort = 'есть срок без известной суммы';
+
+/// Строка выбранной недели платежей: «29 сентября — 5 октября: 380 000 ₽» (+ «, есть срок без известной суммы»).
+String weekPointText(
+  CalendarDate from,
+  CalendarDate to,
+  int amountKopecks, {
+  required bool hasUnknown,
+}) =>
+    '${formatDayMonth(from)} — ${formatDayMonth(to)}: ${formatKopecks(amountKopecks)}${hasUnknown ? ', $weekUnknownShort' : ''}';

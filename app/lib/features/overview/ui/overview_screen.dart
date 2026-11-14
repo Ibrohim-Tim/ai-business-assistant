@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/router.dart' show homeBalancePath;
 import '../../../app/section_problem.dart';
+import '../../../app/shell.dart' show NavBarScope, navBarHeight;
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../bloc/overview_cubit.dart';
 import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
 import 'balance_view.dart';
+import 'insight_target.dart';
 import 'insight_view.dart';
 import 'overview_messages.dart';
 
@@ -75,7 +79,14 @@ class _Body extends StatelessWidget {
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(screenPadding, 0, screenPadding, 24),
+      // Пока поверх «Обзора» подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
+      // длину прокрутки прежней, и «назад» возвращает список на то же место.
+      padding: EdgeInsets.fromLTRB(
+        screenPadding,
+        0,
+        screenPadding,
+        24 + (NavBarScope.visibleOf(context) ? 0 : navBarHeight),
+      ),
       children: [
         header,
         if (sharedDate != null) _Freshness(sharedDate),
@@ -124,7 +135,10 @@ class _InsightSection extends StatelessWidget {
           // без даты рисуется как есть (см. [InsightCard.showsAsEmpty]).
           child: card.showsAsEmpty
               ? const _EmptyBox()
-              : InsightCardView(card: card),
+              : InsightCardView(
+                  card: card,
+                  onOpen: _openFor(context, insightDetailPath(card)),
+                ),
         ),
       );
     }
@@ -140,6 +154,11 @@ class _InsightSection extends StatelessWidget {
     );
   }
 }
+
+/// Переход в подробности «Обзора» (`/home/…`): экран открывается поверх «Обзора», «назад» возвращает его с прежней прокруткой.
+/// Без пути перехода нет.
+VoidCallback? _openFor(BuildContext context, String? path) =>
+    path == null ? null : () => context.go(path);
 
 /// Заголовок блока «Главное сегодня» над карточкой (макет), одинаково в любом состоянии секции.
 class _WithHeading extends StatelessWidget {
@@ -184,6 +203,7 @@ class _BalanceSection extends StatelessWidget {
             ? BalanceView(
                 balanceKopecks: balance.balanceKopecks!,
                 change30dKopecks: balance.change30dKopecks,
+                onOpen: _openFor(context, homeBalancePath),
               )
             : const _EmptyBox(title: balanceTitle),
       );

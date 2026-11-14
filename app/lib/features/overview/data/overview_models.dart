@@ -23,13 +23,43 @@ enum InsightStatus {
   unknown,
 }
 
+/// Правило выбранного флага (`rule` в `GET /v1/assistant/daily-insight`). Список закрытый; пустая строка (флага нет), отсутствующий
+/// ключ, не строка и любое незнакомое значение разбираются как [unknown]: карточка остаётся, перехода из неё нет.
+enum InsightRule {
+  receivableOverdue('receivable_overdue'),
+  cashGap30d('cash_gap_30d'),
+  runway('runway'),
+  profitDecline('profit_decline'),
+  categoryChange('category_change'),
+
+  /// Сезонное предупреждение (прогноз): подробностей в «Графиках» у него нет.
+  seasonalOutlook('seasonal_outlook'),
+
+  /// Пусто, незнакомое значение или нечитаемое поле.
+  unknown('');
+
+  const InsightRule(this.wire);
+
+  /// Значение в ответе сервера.
+  final String wire;
+
+  static InsightRule parse(Object? value) {
+    if (value is! String) return unknown;
+    for (final rule in values) {
+      if (rule != unknown && rule.wire == value) return rule;
+    }
+    return unknown;
+  }
+}
+
 /// Оформление карточки. Выводится из `status` и `variant` так, чтобы «спокойно» нельзя было получить,
 /// если проверено не всё, а тревога сервера не терялась ни при каком `status` (см. [InsightCard.fromJson]).
 enum InsightVariant { alert, calm, info }
 
 /// Карточка «Обзора»: готовые тексты сервера, клиент ничего не пересчитывает.
 ///
-/// `rule`, `tone` и `source` пока не разбираются: экран их не использует.
+/// `rule` разбирается терпимо ([InsightRule.parse]) и нужен для перехода в подробности; `tone` и `source` пока не разбираются:
+/// экран их не использует.
 ///
 /// `others` — готовые тексты остальных флагов в порядке приоритета, голые строки: вида и тона у отдельной строки
 /// нет. Каждая строка — отклонение или прогноз, поэтому список показывается при любых `status` и `variant`.
@@ -42,12 +72,16 @@ class InsightCard extends Equatable {
     required this.main,
     required this.notes,
     required this.asOf,
+    this.rule = InsightRule.unknown,
     this.others = const [],
     this.othersUnreadable = false,
   });
 
   final InsightStatus status;
   final InsightVariant variant;
+
+  /// Правило выбранного флага; [InsightRule.unknown], если сервер его не прислал или клиент его не знает.
+  final InsightRule rule;
 
   /// Главное предложение карточки (для `inconclusive` в нём же «Не проверялось: …»).
   final String main;
@@ -90,6 +124,7 @@ class InsightCard extends Equatable {
     main,
     notes,
     asOf,
+    rule,
     others,
     othersUnreadable,
   ];
@@ -135,6 +170,7 @@ class InsightCard extends Equatable {
       main: main,
       notes: notes,
       asOf: asOf,
+      rule: InsightRule.parse(json['rule']),
       others: others,
       othersUnreadable: othersUnreadable,
     );

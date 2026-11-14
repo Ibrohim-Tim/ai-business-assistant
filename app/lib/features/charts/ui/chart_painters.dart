@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../../core/format/compact_money.dart';
 import 'chart_colors.dart';
 import 'chart_layout.dart';
 
@@ -45,7 +44,9 @@ void _dashedRect(Canvas canvas, Rect rect, Paint paint) {
   }
 }
 
-/// Линия ряда: точки соединены, пропуски рвут линию, последняя точка крупнее, у неполного месяца — пустой кружок.
+/// Линия ряда: точки соединены, пропуски рвут линию, последняя точка крупнее, у неполного месяца — пустой кружок. Слева подписи оси
+/// Y (3–5 делений, шкала `axisScaleFor`), нулевая линия видна, если ноль на оси. [selectedIndex] — выбранная точка (направляющая и
+/// крупный значок).
 class LineChartPainter extends CustomPainter {
   LineChartPainter({
     required this.values,
@@ -53,10 +54,10 @@ class LineChartPainter extends CustomPainter {
     required this.partialLast,
     required this.textScaler,
     required this.labelStyle,
-    required this.unit,
     this.showEndValues = false,
     this.showAxis = true,
     this.zeroBased = false,
+    this.selectedIndex,
     this.color = ChartColors.line,
   });
 
@@ -65,77 +66,87 @@ class LineChartPainter extends CustomPainter {
   final bool partialLast;
   final TextScaler textScaler;
   final TextStyle labelStyle;
-  final AxisUnit unit;
 
   /// Подписать значения первой и последней точки (прибыль).
   final bool showEndValues;
 
-  /// Подписи оси Y: наименьшее и наибольшее деления слева (единица оси подписывается над графиком самой карточкой).
+  /// Подписи оси Y слева (единицу оси подписывает сама карточка).
   final bool showAxis;
 
   /// Ось всегда содержит ноль (прибыль).
   final bool zeroBased;
+
+  /// Выбранная точка (номер в ряду) или `null`.
+  final int? selectedIndex;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final scale = textScaler.scale(1);
-    final band = labelBandHeight(scale);
     final axisStyle = labelStyle.copyWith(color: ChartColors.axisText);
-    // крайние деления оси считает та же функция, что и раскладку линии; ширина левого поля по самой длинной подписи
-    final axisTicks = showAxis
-        ? lineTicks(values, includeZero: zeroBased)
-        : const <int>[];
-    final axisTexts = [
-      if (axisTicks.isNotEmpty) axisTickText(axisTicks.first, unit),
-      if (axisTicks.length > 1) axisTickText(axisTicks.last, unit),
-    ];
-    final leftBand = axisTexts.isEmpty
-        ? 0.0
-        : axisTexts
-                  .map((t) => measureLabel(t, axisStyle, textScaler).width)
-                  .reduce(math.max) +
-              4;
-    final geometry = computeLinePlot(
+    final layout = lineChartLayout(
       size: size,
       values: values,
-      topPad: plotTopPadFor(scale),
-      bottomBand: band,
-      leftBand: leftBand,
-      includeZero: zeroBased,
+      textScaler: textScaler,
+      labelStyle: axisStyle,
+      showAxis: showAxis,
+      zeroBased: zeroBased,
     );
+    final geometry = layout.geometry;
     final plot = geometry.plot;
+    final ticks = geometry.ticks;
+    final lo = ticks.isEmpty ? 0 : ticks.first;
+    final hi = ticks.isEmpty ? 0 : ticks.last;
+    double yOfTick(int tick) => hi == lo
+        ? plot.center.dy
+        : plot.bottom - plot.height * (tick - lo) / (hi - lo);
 
     final grid = Paint()
       ..color = ChartColors.grid
       ..strokeWidth = 1;
-    for (final tick in geometry.ticks) {
-      final lo = geometry.ticks.first;
-      final hi = geometry.ticks.last;
-      final y = hi == lo
-          ? plot.center.dy
-          : plot.bottom - plot.height * (tick - lo) / (hi - lo);
+    for (final tick in ticks) {
+      final y = yOfTick(tick);
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
     }
-
-    if (axisTexts.isNotEmpty) {
+    // нулевая линия: заметнее сетки, если ноль на оси (прибыль, любая ось через ноль)
+    if (ticks.contains(0)) {
+      canvas.drawLine(
+        Offset(plot.left, yOfTick(0)),
+        Offset(plot.right, yOfTick(0)),
+        Paint()
+          ..color = ChartColors.outline
+          ..strokeWidth = 1.5,
+      );
+    }
+    final axis = layout.scale;
+    if (axis != null) {
       // подпись стоит над своей линией сетки, справа в левом поле: с подписями месяцев внизу не пересекается
-      final lo = geometry.ticks.first;
-      final hi = geometry.ticks.last;
-      for (final (i, tick) in [lo, if (hi != lo) hi].indexed) {
-        final y = hi == lo
-            ? plot.center.dy
-            : plot.bottom - plot.height * (tick - lo) / (hi - lo);
+      for (final i in layout.labelTicks) {
         _paintLabel(
           canvas,
-          axisTexts[i],
+          axis.format(ticks[i]),
           axisStyle,
           textScaler,
-          Offset(leftBand, y - 2),
+          Offset(layout.leftBand, yOfTick(ticks[i]) - 2),
           width: size.width,
           align: Alignment.bottomRight,
         );
       }
+    }
+
+    final selected = selectedIndex;
+    if (selected != null &&
+        selected >= 0 &&
+        selected < geometry.points.length) {
+      final p = geometry.points[selected];
+      final x = p?.dx ?? _xOf(plot, selected);
+      canvas.drawLine(
+        Offset(x, plot.top),
+        Offset(x, plot.bottom),
+        Paint()
+          ..color = ChartColors.outline
+          ..strokeWidth = 1,
+      );
     }
 
     final line = Paint()
@@ -186,14 +197,25 @@ class LineChartPainter extends CustomPainter {
         );
       }
     }
+    // выбранная точка: крупный значок с белой серединой поверх остальных
+    if (selected != null &&
+        selected >= 0 &&
+        selected < geometry.points.length) {
+      final p = geometry.points[selected];
+      if (p != null) {
+        canvas.drawCircle(p, 8, Paint()..color = color);
+        canvas.drawCircle(p, 3.5, Paint()..color = Colors.white);
+      }
+    }
 
     if (showEndValues && firstIndex >= 0) {
+      final endScale = axis ?? lineScaleOf(values, zeroBased: zeroBased);
       for (final i in {firstIndex, lastIndex}) {
         final p = geometry.points[i]!;
         _paintLabel(
           canvas,
-          formatAxisValue(values[i]!, unit),
-          labelStyle.copyWith(color: ChartColors.axisText),
+          endScale.format(values[i]!),
+          axisStyle,
           textScaler,
           Offset(p.dx, p.dy - 10),
           width: size.width,
@@ -202,22 +224,17 @@ class LineChartPainter extends CustomPainter {
       }
     }
 
-    final style = labelStyle.copyWith(color: ChartColors.axisText);
     for (final i in visibleLabelIndices(
       count: labels.length,
       width: plot.width,
       textScale: scale,
     )) {
       final p = geometry.points[i];
-      final x =
-          p?.dx ??
-          (values.length == 1
-              ? plot.center.dx
-              : plot.left + plot.width * i / (values.length - 1));
+      final x = p?.dx ?? _xOf(plot, i);
       _paintLabel(
         canvas,
         labels[i],
-        style,
+        axisStyle,
         textScaler,
         Offset(x, plot.bottom + 6),
         width: size.width,
@@ -225,16 +242,20 @@ class LineChartPainter extends CustomPainter {
     }
   }
 
+  double _xOf(Rect plot, int i) => values.length == 1
+      ? plot.center.dx
+      : plot.left + plot.width * i / (values.length - 1);
+
   @override
   bool shouldRepaint(LineChartPainter old) =>
       old.values != values ||
       old.labels != labels ||
       old.partialLast != partialLast ||
       old.textScaler != textScaler ||
-      old.unit != unit ||
       old.showEndValues != showEndValues ||
       old.showAxis != showAxis ||
       old.zeroBased != zeroBased ||
+      old.selectedIndex != selectedIndex ||
       old.color != color ||
       old.labelStyle != labelStyle;
 }
@@ -258,52 +279,104 @@ class BarGroup {
   final bool unknownAbove;
 }
 
-/// Вертикальные столбцы: один ряд (платежи по неделям) или два (доходы и расходы).
+/// Вертикальные столбцы: один ряд (платежи по неделям) или два (доходы и расходы). Слева подписи оси Y (3–5 делений), ноль на оси.
+/// [selectedIndex] — выбранная группа: её место (до границы соседних) закрашено.
 class BarChartPainter extends CustomPainter {
   BarChartPainter({
     required this.groups,
     required this.colors,
     required this.textScaler,
     required this.labelStyle,
-    required this.unit,
     this.showValues = false,
+    this.showAxis = true,
+    this.selectedIndex,
   });
 
   final List<BarGroup> groups;
   final List<Color> colors;
   final TextScaler textScaler;
   final TextStyle labelStyle;
-  final AxisUnit unit;
 
   /// Подписать значение над каждым столбцом, если хватает места.
   final bool showValues;
 
+  /// Подписи оси Y слева.
+  final bool showAxis;
+
+  /// Выбранная группа или `null`.
+  final int? selectedIndex;
+
   @override
   void paint(Canvas canvas, Size size) {
     final scale = textScaler.scale(1);
-    final geometry = computeBarPlot(
+    final style = labelStyle.copyWith(color: ChartColors.axisText);
+    final layout = barChartLayout(
       size: size,
       groups: [for (final g in groups) g.values],
-      topPad: plotTopPadFor(scale),
-      bottomBand: labelBandHeight(scale),
+      textScaler: textScaler,
+      labelStyle: style,
+      showAxis: showAxis,
     );
+    final geometry = layout.geometry;
     final plot = geometry.plot;
+    final lo = geometry.ticks.first;
+    final hi = geometry.ticks.last;
+    double yOfTick(int tick) => hi == lo
+        ? plot.bottom
+        : plot.bottom - plot.height * (tick - lo) / (hi - lo);
+
+    final selected = selectedIndex;
+    if (selected != null && selected >= 0 && selected < groups.length) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(
+            plot.left + geometry.slot * selected,
+            plot.top,
+            plot.left + geometry.slot * (selected + 1),
+            plot.bottom,
+          ),
+          const Radius.circular(4),
+        ),
+        Paint()..color = ChartColors.selection,
+      );
+    }
 
     final grid = Paint()
       ..color = ChartColors.grid
       ..strokeWidth = 1;
-    final lo = geometry.ticks.first;
-    final hi = geometry.ticks.last;
     for (final tick in geometry.ticks) {
-      final y = hi == lo
-          ? plot.bottom
-          : plot.bottom - plot.height * (tick - lo) / (hi - lo);
+      final y = yOfTick(tick);
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
     }
+    final axis = layout.scale;
+    if (axis != null) {
+      for (final i in layout.labelTicks) {
+        _paintLabel(
+          canvas,
+          axis.format(geometry.ticks[i]),
+          style,
+          textScaler,
+          Offset(layout.leftBand, yOfTick(geometry.ticks[i]) - 2),
+          width: size.width,
+          align: Alignment.bottomRight,
+        );
+      }
+    }
 
-    final style = labelStyle.copyWith(color: ChartColors.axisText);
+    // подпись значения над столбцом: в той же шкале, что и ось, если помещается в место группы
+    final valueScale = axis ?? barScaleOf([for (final g in groups) g.values]);
+    final valueTexts = [
+      for (final g in groups)
+        for (final v in g.values)
+          if (v != null) valueScale.format(v),
+    ];
+    final valueChars = valueTexts.fold<int>(
+      3,
+      (m, t) => t.length > m ? t.length : m,
+    );
     final valueFits =
-        showValues && geometry.slot >= estimatedLabelWidth(scale, chars: 3);
+        showValues &&
+        geometry.slot >= estimatedLabelWidth(scale, chars: valueChars);
     for (var g = 0; g < groups.length; g++) {
       final group = groups[g];
       for (var s = 0; s < group.values.length; s++) {
@@ -328,9 +401,10 @@ class BarChartPainter extends CustomPainter {
           canvas.drawRRect(rrect, Paint()..color = color);
         }
         if (valueFits) {
+          final v = group.values[s]!;
           _paintLabel(
             canvas,
-            formatAxisValue(group.values[s]!, unit),
+            valueScale.format(v),
             style,
             textScaler,
             Offset(rect.center.dx, rect.top - 3),
@@ -400,7 +474,8 @@ class BarChartPainter extends CustomPainter {
       old.groups != groups ||
       old.colors != colors ||
       old.textScaler != textScaler ||
-      old.unit != unit ||
       old.showValues != showValues ||
+      old.showAxis != showAxis ||
+      old.selectedIndex != selectedIndex ||
       old.labelStyle != labelStyle;
 }

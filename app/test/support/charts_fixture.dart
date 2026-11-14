@@ -224,6 +224,44 @@ AgingChart sampleAging({bool empty = false}) => AgingChart(
   speechText: 'Кто должен. Вам должны всего 1 800 000 ₽.',
 );
 
+/// Список должников корзины, согласованный с [sampleAging]: сумма и число долгов корзины те же (выдуманные имена и числа).
+DebtorsChart sampleDebtors(String bucket, {bool empty = false}) {
+  const rows = <String, List<(String, int, String?, int?)>>{
+    'current': [
+      ('ООО «Меридиан»', 46000000, '2026-10-10', 0),
+      ('АО «Ремстрой-Юг»', 42000000, '2026-10-20', 0),
+    ],
+    'overdue_1_30': [('ООО «Домовой»', 18500000, '2026-09-22', 7)],
+    'overdue_31_60': [('ИП Крылов А.В.', 9500000, '2026-08-25', 35)],
+    'overdue_60_plus': [('ООО «СтройАльянс»', 64000000, '2026-07-29', 62)],
+  };
+  final list = empty
+      ? const <(String, int, String?, int?)>[]
+      : rows[bucket] ?? const [];
+  final total = list.fold<int>(0, (sum, r) => sum + r.$2);
+  return DebtorsChart(
+    asOf: chartsAsOf,
+    bucket: bucket,
+    totalKopecks: total,
+    debtsCount: list.length,
+    debtorsCount: list.length,
+    items: [
+      for (final r in list)
+        Debtor(
+          name: r.$1,
+          amountKopecks: r.$2,
+          dueDate: r.$3 == null ? null : CalendarDate.tryParse(r.$3!),
+          daysOverdue: r.$4,
+        ),
+    ],
+    more: null,
+    summaryText: list.isEmpty
+        ? 'Корзина «$bucket»: долгов нет.'
+        : 'Корзина «$bucket»: $total коп., должников ${list.length}.',
+    speechText: 'Кто должен. Корзина «$bucket», должников ${list.length}.',
+  );
+}
+
 PaymentsChart samplePayments({bool empty = false, int unknownInWeek3 = 1}) {
   PaymentsWeek week(int i, int amount, int unknown) => PaymentsWeek(
     from: _weekFrom(i),
@@ -269,12 +307,16 @@ CalendarDate _weekTo(int i) {
 /// Фальшивый `ChartsApi`: по умолчанию отвечает макетными образцами; месяцы запоминаются, сбои задаются по метрикам.
 class ChartsFixture {
   ChartsFixture() {
+    registerFallbackValue('');
     returnsBalance(sampleBalance());
     returnsCashflow(sampleCashflow());
     returnsExpenses(sampleExpenses());
     returnsExpensesLastMonth(sampleExpensesLastMonth());
     returnsAging(sampleAging());
     returnsPayments(samplePayments());
+    when(() => api.receivablesDebtors(any())).thenAnswer(
+      (i) async => sampleDebtors(i.positionalArguments.single as String),
+    );
   }
 
   final MockChartsApi api = MockChartsApi();
@@ -306,6 +348,11 @@ class ChartsFixture {
       when(api.expensesByCategory).thenAnswer((_) async => throw e);
   void agingThrows(Object e) =>
       when(api.receivablesAging).thenAnswer((_) async => throw e);
+  void returnsDebtors(String bucket, DebtorsChart v) =>
+      when(() => api.receivablesDebtors(bucket)).thenAnswer((_) async => v);
+  void debtorsThrow(Object e) =>
+      when(() => api.receivablesDebtors(any()))
+          .thenAnswer((_) async => throw e);
   void paymentsThrows(Object e) =>
       when(api.payments30d).thenAnswer((_) async => throw e);
 

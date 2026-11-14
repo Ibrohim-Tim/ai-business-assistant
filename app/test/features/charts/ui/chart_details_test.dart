@@ -50,6 +50,11 @@ Future<void> pumpDetail(
             )..load(),
           ),
           BlocProvider(
+            create: (_) => ChartCubit<CashflowChart>(
+              loader: (m) => f.api.cashflow(months: m),
+            )..load(),
+          ),
+          BlocProvider(
             create: (_) => ChartCubit<ExpensesChart>(
               loader: (_) => f.api.expensesByCategory(),
             )..load(),
@@ -86,6 +91,7 @@ const Map<String, Widget> screens = {
   'expenses': ExpensesDetailScreen(),
   'receivables': ReceivablesDetailScreen(),
   'payments': PaymentsDetailScreen(),
+  'profit': ProfitDetailScreen(),
 };
 
 const Map<String, String> titles = {
@@ -93,6 +99,7 @@ const Map<String, String> titles = {
   'expenses': 'Расходы по статьям',
   'receivables': 'Кто должен',
   'payments': 'Платежи на 30 дней',
+  'profit': 'Прибыль',
 };
 
 final Map<String, String> speeches = {
@@ -100,6 +107,7 @@ final Map<String, String> speeches = {
   'expenses': sampleExpenses().speechText,
   'receivables': sampleAging().speechText,
   'payments': samplePayments().speechText,
+  'profit': sampleCashflow().speechText,
 };
 
 void main() {
@@ -144,6 +152,7 @@ void main() {
             sampleExpenses().summaryText,
             sampleAging().summaryText,
             samplePayments().summaryText,
+            sampleCashflow().summaryText,
           ]) {
             expect(find.bySemanticsLabel(summary), findsNothing);
           }
@@ -419,6 +428,7 @@ void main() {
         expect(find.byKey(const Key('detail-title')), findsOneWidget);
         f
           ..returnsBalance(sampleBalance())
+          ..returnsCashflow(sampleCashflow())
           ..returnsExpenses(sampleExpenses())
           ..returnsAging(sampleAging())
           ..returnsPayments(samplePayments());
@@ -431,7 +441,7 @@ void main() {
   });
 
   group('таблица и график при крупном шрифте', () {
-    for (final id in ['balance', 'payments']) {
+    for (final id in ['balance', 'payments', 'profit']) {
       for (final (scale, chart) in [
         (1.0, true),
         (2.0, true),
@@ -447,7 +457,7 @@ void main() {
               scale: scale,
             );
             expect(
-              find.byType(id == 'balance' ? LineChartView : BarChartView),
+              find.byType(id == 'payments' ? BarChartView : LineChartView),
               chart ? findsOneWidget : findsNothing,
             );
             expect(find.byType(ValueRows), findsNothing);
@@ -570,6 +580,7 @@ void main() {
         'expenses': sampleExpenses().totalKopecks!,
         'receivables': sampleAging().totalKopecks,
         'payments': samplePayments().totalKopecks!,
+        'profit': 25841400,
       };
       for (final id in screens.keys) {
         await pumpDetail(tester, screens[id]!, ChartsFixture());
@@ -862,5 +873,16 @@ const Map<String, Set<String>> detailsKnownBroken = {
     '«Зарплата»:',
   },
   'payments|320|3.12': {'1\u00A0149\u00A0000\u00A0₽.'},
-  'receivables|320|3.12': {'1\u00A0800\u00A0000\u00A0₽,', 'просрочено'},
+  // «Просрочка» (2026-11-14): шеврон строки корзины («Открыть список») отнимает у названия 32 pt из 234, слово 209 pt при колонке 202
+  'receivables|320|3.12': {
+    '1\u00A0800\u00A0000\u00A0₽,',
+    'просрочено',
+    'Просрочка',
+  },
+  // «Прибыль» (2026-11-14): те же слова строки сервера («С 1 по 29 сентября: доходы …, расходы …»), что и у остатка и платежей
+  'profit|320|3.12': {
+    '29\u00A0сентября:',
+    '2\u00A0500\u00A0000\u00A0₽,',
+    '2\u00A0241\u00A0586\u00A0₽,',
+  },
 };

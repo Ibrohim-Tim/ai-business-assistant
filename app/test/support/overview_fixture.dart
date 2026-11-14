@@ -19,8 +19,10 @@ InsightCard card({
   List<String> notes = const [],
   List<String> others = const [],
   bool othersUnreadable = false,
+  InsightRule rule = InsightRule.unknown,
   CalendarDate? asOf,
 }) => InsightCard(
+  rule: rule,
   status: status,
   variant: variant,
   main: main,
