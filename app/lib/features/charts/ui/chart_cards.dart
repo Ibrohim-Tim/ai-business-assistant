@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/skeleton_layouts.dart';
 import '../../../app/section_problem.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
@@ -24,14 +25,16 @@ class ChartSectionCard<T> extends StatelessWidget {
     super.key,
     required this.title,
     required this.builder,
-    this.skeletonHeight = 160,
+    this.skeleton = const ChartCardSkeleton(),
     this.onOpen,
     this.openKey,
   });
 
   final String title;
   final Widget Function(BuildContext context, T data) builder;
-  final double skeletonHeight;
+
+  /// Заглушка загрузки по форме содержимого карточки (под настоящим заголовком).
+  final Widget skeleton;
 
   /// Переход в деталь (у карточек без детали `null`).
   final VoidCallback? onOpen;
@@ -71,21 +74,7 @@ class ChartSectionCard<T> extends StatelessWidget {
         );
       }
       if (state.loading) {
-        return ChartCardFrame(
-          title: title,
-          children: [
-            Semantics(
-              label: loadingLabel,
-              child: Container(
-                height: skeletonHeight,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        );
+        return ChartCardFrame(title: title, children: [skeleton]);
       }
       return const SizedBox.shrink();
     },

@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/pull_to_refresh.dart';
+import '../../../app/skeleton_layouts.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
@@ -59,7 +61,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: PullToRefresh(
           onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -88,7 +90,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 key: Key('chart-income-expenses'),
                 title: incomeExpensesCardTitle,
                 builder: _incomeExpenses,
-                skeletonHeight: 200,
+                skeleton: ChartCardSkeleton(areaHeight: 200, rows: 3),
               ),
               const SizedBox(height: cardGap),
               ChartSectionCard<CashflowChart>(
@@ -103,7 +105,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 key: const Key('chart-expenses'),
                 title: expensesCardTitle,
                 builder: _expenses,
-                skeletonHeight: 120,
+                skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 7),
                 onOpen: () => context.go(chartsExpensesPath),
                 openKey: const Key('detail-open-expenses'),
               ),
@@ -112,7 +114,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
                 key: const Key('chart-receivables'),
                 title: receivablesCardTitle,
                 builder: _aging,
-                skeletonHeight: 120,
+                skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 6),
                 onOpen: () => context.go(chartsReceivablesPath),
                 openKey: const Key('detail-open-receivables'),
               ),

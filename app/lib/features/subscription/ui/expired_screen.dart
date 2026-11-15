@@ -124,7 +124,7 @@ class ExpiredScreen extends StatelessWidget {
                           if (checking)
                             const SizedBox(
                               height: 52,
-                              child: Center(child: MoneyLoader(size: 32)),
+                              child: Center(child: MoneyLoader.slot()),
                             )
                           else
                             FilledButton(

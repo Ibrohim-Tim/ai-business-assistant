@@ -199,7 +199,7 @@ class _CodeScreenState extends State<CodeScreen> {
                   FilledButton(
                     onPressed: _canSubmit ? _submit : null,
                     child: _busy
-                        ? const MoneyLoader(size: 20)
+                        ? const MoneyLoader.inButton()
                         : const ButtonLabel('Войти'),
                   ),
                   const SizedBox(height: 8),

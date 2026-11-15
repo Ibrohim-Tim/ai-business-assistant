@@ -9,6 +9,11 @@
 #     чтение (`info`, `compose ps`, `volume ls`); ни down, ни prune, ни volume rm здесь нет (проверяет test_run_on_phone.py).
 #  2. Сервер слушает 0.0.0.0:8080 ТОЛЬКО на время работы скрипта (по выходу, Ctrl+C и сигналам останавливается). Показывается
 #     LAN-IP Мака и адрес для приложения. LLM выключен, оплата с выдуманными реквизитами (как в тестах).
+#     Необязательная задержка ответов (только для просмотра индикатора загрузки): RESPONSE_DELAY_MS=<1–10000> bash run_on_phone.sh.
+#     Тогда сервер слушает 127.0.0.1:8081, а на 0.0.0.0:8080 стоит прокси tools/delay_proxy.py (только стандартная библиотека), который
+#     ждёт заданное число мс перед пересылкой каждого запроса и возвращает ответ как есть; адрес для приложения тот же. Прокси ничего не
+#     пишет про запросы (ни путей, ни заголовков, ни тел), останавливается вместе со скриптом; 0 или не задано: всё как обычно.
+#     Значение вне 1–10000 или не число: скрипт останавливается до старта чего-либо (код 2). В режиме --loader-preview не используется.
 #  3. Данные: только демо-клиент. seeddemo без --reset: если данных нет, запишет; если есть, ничего не изменит. Подписка демо-клиента
 #     выставляется на 30 дней вперёд (одна колонка одной строки, как в run_all.sh).
 #  4. Код активации: issuecode --no-print-code --code-fd 3; код идёт только в память скрипта и сразу в буфер обмена (pbcopy). На экран,
@@ -30,7 +35,13 @@ umask 077
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-PORT=8080                                # как в run_all.sh
+PORT=8080                                # как в run_all.sh; по этому порту приложение ходит на сервер (или на прокси задержки)
+SERVER_PORT=$PORT                        # порт настоящего сервера; при RESPONSE_DELAY_MS > 0 это 8081, а на $PORT слушает прокси
+SERVER_HOST=0.0.0.0                      # при RESPONSE_DELAY_MS > 0 сервер слушает только 127.0.0.1
+REAL_SERVER_PORT_WITH_DELAY=8081
+RESPONSE_DELAY_MS="${RESPONSE_DELAY_MS:-0}"
+DELAY_ON=0                               # 1 — прокси задержки запущен
+PROBE_TIMEOUT=3                          # секунд на проверку /health по адресу приложения (с задержкой ответа увеличивается)
 CLIENT_NAME="ООО «Тёплый Дом» (демо)"
 ROLE_LABEL="директор"
 MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
@@ -45,6 +56,7 @@ done
 
 T=""
 SERVER_PID=""
+PROXY_PID=""
 LAN_IP="${LAN_IP:-}"
 PHONE_ID="${PHONE_ID:-}"
 CLEANED=0
@@ -165,8 +177,17 @@ pid_alive() {
   [ -n "$st" ] && [ "${st#Z}" = "$st" ]
 }
 
-port_listening() { lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; }
-server_up() { [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health")" = "200" ]; }
+port_listening() { lsof -nP -iTCP:"${1:-$PORT}" -sTCP:LISTEN >/dev/null 2>&1; }
+server_up() { [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SERVER_PORT/health")" = "200" ]; }
+
+# Значение RESPONSE_DELAY_MS: 0 (без задержки) или целое число от 1 до 10000 без ведущих нулей и знаков; пустое значение считается 0.
+valid_delay() {
+  case "$1" in
+    0) return 0 ;;
+    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|10000) return 0 ;;
+  esac
+  return 1
+}
 
 # ---------------------------------------------------------------- остановка (EXIT, INT, TERM, HUP)
 stop_server() {
@@ -180,7 +201,23 @@ stop_server() {
     fi
   fi
   SERVER_PID=""
-  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do port_listening || return 0; sleep 0.25; done
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do port_listening "$SERVER_PORT" || return 0; sleep 0.25; done
+  return 1
+}
+
+# Останавливает прокси задержки (если он запущен этим скриптом) и проверяет, что порт приложения закрыт.
+stop_proxy() {
+  local i
+  if [ -n "$PROXY_PID" ] && pid_alive "$PROXY_PID"; then
+    kill "$PROXY_PID" 2>/dev/null
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$PROXY_PID" || break; sleep 0.25; done
+    if pid_alive "$PROXY_PID"; then
+      kill -9 "$PROXY_PID" 2>/dev/null
+      for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$PROXY_PID" || break; sleep 0.25; done
+    fi
+  fi
+  PROXY_PID=""
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do port_listening "$PORT" || return 0; sleep 0.25; done
   return 1
 }
 
@@ -217,8 +254,12 @@ cleanup() {
     if pgrep -f "API_BASE_URL=http://$LAN_IP:$PORT" >/dev/null 2>&1; then log "    ВНИМАНИЕ: процесс запуска приложения всё ещё жив (pgrep -fl API_BASE_URL)"; problems=1
     else log "    процессов запуска приложения не осталось"; fi
   fi
-  if stop_server; then log "    сервер остановлен, порт $PORT закрыт"
-  else log "    ВНИМАНИЕ: порт $PORT всё ещё слушают (lsof -nP -iTCP:$PORT -sTCP:LISTEN)"; problems=1; fi
+  if [ "$DELAY_ON" = "1" ]; then
+    if stop_proxy; then log "    прокси задержки остановлен, порт $PORT закрыт"
+    else log "    ВНИМАНИЕ: порт $PORT всё ещё слушают (lsof -nP -iTCP:$PORT -sTCP:LISTEN)"; problems=1; fi
+  fi
+  if stop_server; then log "    сервер остановлен, порт $SERVER_PORT закрыт"
+  else log "    ВНИМАНИЕ: порт $SERVER_PORT всё ещё слушают (lsof -nP -iTCP:$SERVER_PORT -sTCP:LISTEN)"; problems=1; fi
   # код активации в буфере: стираем, только если там всё ещё код (по виду); чужое содержимое не трогаем
   if [ "$CODE_ISSUED" = "1" ] && command -v pbpaste >/dev/null 2>&1 && looks_like_code "$(pbpaste 2>/dev/null)"; then
     printf '' | pbcopy
@@ -237,7 +278,7 @@ cleanup() {
   # журналы: коды, токены, значения из backend/.env не должны попасть ни в один
   if [ -n "$T" ]; then
     local f
-    for f in "$T/run.log" "$T/server.log" "$T/flutter.log"; do
+    for f in "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"; do
       [ -s "$f" ] || continue
       if python3 "$REPO/backend/tools/secretscan/scan.py" --file "$f" > "$T/scan.out" 2>&1; then
         log "    журнал $(basename "$f"): secretscan, находок нет"
@@ -245,7 +286,7 @@ cleanup() {
         log "    ВНИМАНИЕ: журнал $(basename "$f"): secretscan нашёл совпадения или не отработал (отчёт со счётчиками без значений: $T/scan.out); журнал не публикуйте"; problems=1
       fi
     done
-    log "    журналы: $T (run.log, server.log, flutter.log)"
+    log "    журналы: $T (run.log, server.log, proxy.log, flutter.log)"
   fi
   [ "$problems" = "0" ] && log "Готово: всё остановлено, база на месте." || log "Остановка с замечаниями, см. выше."
   [ "$rc" = "0" ] && [ "$problems" != "0" ] && rc=1
@@ -253,6 +294,19 @@ cleanup() {
 }
 # Файл подключён командой `source` (тесты): определения выше, обработчиков и выполнения ниже не будет.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+
+# Задержка ответов: значение проверяется ДО старта чего-либо (ни каталога, ни обработчиков, ни проверок). Режим --loader-preview
+# сервера не поднимает, задержка в нём не используется (значение всё равно проверяется).
+if ! valid_delay "$RESPONSE_DELAY_MS"; then
+  echo "RESPONSE_DELAY_MS задан неверно: допустимо целое число миллисекунд от 1 до 10000 (задержка ответов для просмотра индикатора) или 0 / не задано (без задержки). Скрипт ничего не запускал."
+  exit 2
+fi
+if [ "$RESPONSE_DELAY_MS" != "0" ] && [ "$LOADER_PREVIEW" != "1" ]; then
+  DELAY_ON=1
+  SERVER_PORT=$REAL_SERVER_PORT_WITH_DELAY
+  SERVER_HOST=127.0.0.1
+  PROBE_TIMEOUT=$((4 + RESPONSE_DELAY_MS / 1000))
+fi
 
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -262,8 +316,8 @@ trap 'exit 129' HUP
 # ================================================================ 0. Проверки до старта
 T="$(mktemp -d "${TMPDIR:-/tmp}/run_on_phone.XXXXXX")" || { echo "не удалось создать каталог в TMPDIR"; exit 1; }
 chmod 700 "$T"
-: > "$T/run.log"; : > "$T/server.log"; : > "$T/flutter.log"
-chmod 600 "$T/run.log" "$T/server.log" "$T/flutter.log"
+: > "$T/run.log"; : > "$T/server.log"; : > "$T/proxy.log"; : > "$T/flutter.log"
+chmod 600 "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"
 cd "$REPO" || exit 1
 
 if [ "$LOADER_PREVIEW" = "1" ]; then
@@ -273,6 +327,11 @@ else
 fi
 log ""
 log "0. Проверки до старта"
+if [ "$DELAY_ON" = "1" ]; then
+  log "    задержка ответов $RESPONSE_DELAY_MS мс включена (только для просмотра, в боевой код не попадает)"
+elif [ "$RESPONSE_DELAY_MS" != "0" ]; then
+  log "    RESPONSE_DELAY_MS=$RESPONSE_DELAY_MS в режиме --loader-preview не используется: сервера нет"
+fi
 
 command -v flutter >/dev/null 2>&1 || die "не найден flutter в PATH: установите Flutter или добавьте его в PATH"
 preflight_pub
@@ -289,8 +348,13 @@ if ! docker compose --env-file backend/.env ps --services --status running 2>/de
 fi
 log "    Docker Desktop запущен, контейнер базы работает"
 
-if port_listening; then
+if port_listening "$PORT"; then
   die "порт $PORT занят (lsof -nP -iTCP:$PORT -sTCP:LISTEN): остановите то, что его слушает, например сервер из другого терминала"
+fi
+if [ "$DELAY_ON" = "1" ]; then
+  port_listening "$SERVER_PORT" && die "порт $SERVER_PORT занят (lsof -nP -iTCP:$SERVER_PORT -sTCP:LISTEN): при включённой задержке на нём слушает настоящий сервер, остановите то, что его занимает"
+  [ -f "$HERE/tools/delay_proxy.py" ] || die "нет $HERE/tools/delay_proxy.py: прокси задержки не найден"
+  command -v python3 >/dev/null 2>&1 || die "не найден python3 в PATH: он нужен для прокси задержки ответов"
 fi
 fi
 
@@ -383,9 +447,13 @@ fi
 
 # ================================================================ 3. Сервер в локальной сети
 log ""
-log "3. Сервер на 0.0.0.0:$PORT (только на время работы скрипта)"
+if [ "$DELAY_ON" = "1" ]; then
+  log "3. Сервер на 127.0.0.1:$SERVER_PORT и прокси задержки на 0.0.0.0:$PORT (только на время работы скрипта)"
+else
+  log "3. Сервер на 0.0.0.0:$PORT (только на время работы скрипта)"
+fi
 (
-  cd "$REPO/backend" && exec env LISTEN_HOST=0.0.0.0 PORT="$PORT" LLM_API_KEY= LLM_PROJECT= \
+  cd "$REPO/backend" && exec env LISTEN_HOST="$SERVER_HOST" PORT="$SERVER_PORT" LLM_API_KEY= LLM_PROJECT= \
     PAYMENT_SBP_PHONE="+7 900 000-00-00" PAYMENT_AMOUNT_RUB=15000 PAYMENT_SUPPORT_CONTACT="@support_example" \
     "$T/server" >> "$T/server.log" 2>&1
 ) &
@@ -397,7 +465,19 @@ for _ in $(seq 1 30); do
 done
 [ "$ok" = "1" ] || die "сервер не поднялся за 30 с (журнал: $T/server.log)"
 grep -qF 'LLM: режим «только шаблоны»' "$T/server.log" || die "LLM не выключен, остановка"
-[ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$APP_URL/health")" = "200" ] \
+if [ "$DELAY_ON" = "1" ]; then
+  log "    задержка ответов $RESPONSE_DELAY_MS мс включена (только для просмотра, в боевой код не попадает)"
+  python3 "$HERE/tools/delay_proxy.py" --listen-host 0.0.0.0 --listen-port "$PORT" --upstream-port "$SERVER_PORT" --delay-ms "$RESPONSE_DELAY_MS" >> "$T/proxy.log" 2>&1 &
+  PROXY_PID=$!
+  ok=0
+  for _ in $(seq 1 30); do
+    if [ "$(curl -s -m "$PROBE_TIMEOUT" -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health")" = "200" ]; then ok=1; break; fi
+    pid_alive "$PROXY_PID" || break
+    sleep 1
+  done
+  [ "$ok" = "1" ] || die "прокси задержки не поднялся (журнал без содержимого запросов: $T/proxy.log)"
+fi
+[ "$(curl -s -m "$PROBE_TIMEOUT" -o /dev/null -w '%{http_code}' "$APP_URL/health")" = "200" ] \
   || die "сервер не отвечает по адресу $APP_URL: проверьте, что Мак в этой сети; если macOS спросила про входящие соединения для server, разрешите их"
 log "    сервер отвечает по $APP_URL (доступен из локальной сети; macOS может спросить про входящие соединения: разрешите)"
 

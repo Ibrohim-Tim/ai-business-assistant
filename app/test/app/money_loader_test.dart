@@ -1240,6 +1240,48 @@ void main() {
       },
     );
 
+    testWidgets(
+      'перерисовка привязана к тикам: слушатель рисовальщика получает сигнал на каждом кадре цикла',
+      (tester) async {
+        animationsOn();
+        await tester.pumpWidget(host(const MoneyLoader()));
+        final painter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(MoneyLoader),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter!;
+        var signals = 0;
+        painter.addListener(() => signals++);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(signals, greaterThanOrEqualTo(2));
+        // без анимации (статичный ₽) рисунок не перерисовывается: слушать нечего
+        await tester.pumpWidget(
+          host(const MoneyLoader(), disableAnimations: true),
+        );
+        final still = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(MoneyLoader),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter!;
+        var stillSignals = 0;
+        still.addListener(() => stillSignals++);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(stillSignals, 0);
+      },
+    );
+
     testWidgets('рисунок в RepaintBoundary, контроллер один', (tester) async {
       animationsOn();
       await tester.pumpWidget(host(const MoneyLoader()));
@@ -1331,6 +1373,28 @@ void main() {
     );
 
     testWidgets(
+      'движение выключили и снова включили на ходу (идёт, статика, снова идёт): второй тикер создаётся без ошибки, цикл с ₽',
+      (tester) async {
+        animationsOn();
+        for (var round = 0; round < 3; round++) {
+          await tester.pumpWidget(host(const MoneyLoader()));
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.binding.transientCallbackCount, greaterThan(0));
+          await tester.pumpWidget(
+            host(const MoneyLoader(), disableAnimations: true),
+          );
+          await tester.pump();
+          expect(tester.binding.transientCallbackCount, 0);
+        }
+        await tester.pumpWidget(host(const MoneyLoader()));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+      },
+    );
+
+    testWidgets(
       'экран не виден (TickerMode выключен): тикер молчит, включили — пошёл',
       (tester) async {
         animationsOn();
@@ -1376,6 +1440,217 @@ void main() {
           reason: 'pumpAndSettle должен был выйти по таймауту',
         );
         await tester.pumpWidget(const SizedBox());
+      },
+    );
+  });
+
+  group('цикл каждого экземпляра начинается с ₽', () {
+    /// Кадр, который сейчас рисует индикатор.
+    MoneyLoaderFrame shownFrame(WidgetTester tester) {
+      final paint = tester.widget<CustomPaint>(
+        find
+            .descendant(
+              of: find.byType(MoneyLoader),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+      );
+      return (paint.painter! as MoneyLoaderPainter).frame();
+    }
+
+    const start = MoneyLoaderFrame(0, 0); // ₽, штрих ещё не начат
+
+    testWidgets(
+      'первый кадр — ₽, как бы поздно ни появился индикатор: часы приложения не влияют',
+      (tester) async {
+        animationsOn();
+        // приложение «работает» уже 7 с, потом на экран выходит индикатор
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpWidget(host(const MoneyLoader()));
+        expect(shownFrame(tester), start);
+        await tester.pump();
+        expect(shownFrame(tester), start);
+        await tester.pump(const Duration(milliseconds: 2300));
+        expect(
+          shownFrame(tester),
+          moneyLoaderFrameAt(const Duration(milliseconds: 2300)),
+        );
+        expect(shownFrame(tester).glyph, 1);
+      },
+    );
+
+    testWidgets(
+      'долгий первый кадр (отсчёт тикера ушёл вперёд на 5 с) цикл не сдвигает: после первого тика снова ₽ с нуля',
+      (tester) async {
+        animationsOn();
+        await tester.pumpWidget(host(const MoneyLoader()));
+        await tester.pump(
+          const Duration(seconds: 5),
+        ); // первый тик приходит с опозданием
+        expect(
+          shownFrame(tester),
+          start,
+          reason: 'без этого индикатор начинался бы с третьего знака',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          shownFrame(tester),
+          moneyLoaderFrameAt(const Duration(milliseconds: 100)),
+        );
+        expect(shownFrame(tester).glyph, 0);
+      },
+    );
+
+    testWidgets(
+      'перестроение родителя много раз цикл не сбрасывает и не сдвигает: время идёт от появления',
+      (tester) async {
+        animationsOn();
+        await tester.pumpWidget(host(const MoneyLoader()));
+        expect(shownFrame(tester), start);
+        await tester.pump();
+        var elapsed = 0;
+        for (var i = 0; i < 6; i++) {
+          // каждый раз другой родитель (масштаб текста), тот же индикатор в том же месте дерева
+          await tester.pumpWidget(
+            host(const MoneyLoader(), scale: 1.0 + i * 0.1),
+          );
+          await tester.pump(const Duration(milliseconds: 700));
+          elapsed += 700;
+          expect(
+            shownFrame(tester),
+            moneyLoaderFrameAt(Duration(milliseconds: elapsed)),
+            reason: 'после $elapsed мс и $i перестроений',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'при повторном появлении (удалили и показали снова) снова с ₽ с нуля',
+      (tester) async {
+        animationsOn();
+        for (var round = 0; round < 3; round++) {
+          await tester.pumpWidget(host(const MoneyLoader()));
+          expect(shownFrame(tester), start, reason: 'появление $round');
+          await tester.pump();
+          await tester.pump(
+            const Duration(milliseconds: 4300),
+          ); // успел показать третий знак
+          expect(shownFrame(tester).glyph, 2);
+          await tester.pumpWidget(const SizedBox()); // убрали
+          await tester.pump(const Duration(seconds: 3));
+        }
+      },
+    );
+
+    testWidgets(
+      'создан под выключенным тикером (скрытая вкладка), включён спустя 5 с: цикл с ₽ с нуля, а не со сдвигом',
+      (tester) async {
+        animationsOn();
+        await tester.pumpWidget(host(const MoneyLoader(), tickers: false));
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpWidget(host(const MoneyLoader()));
+        await tester.pump();
+        expect(
+          shownFrame(tester),
+          start,
+          reason: 'часы тикера за 5 с в глушении не должны попасть в цикл',
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          shownFrame(tester),
+          moneyLoaderFrameAt(const Duration(milliseconds: 300)),
+        );
+      },
+    );
+
+    testWidgets('глушение посреди цикла и возврат: цикл снова с ₽', (
+      tester,
+    ) async {
+      animationsOn();
+      await tester.pumpWidget(host(const MoneyLoader()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3000)); // второй знак
+      expect(shownFrame(tester).glyph, 1);
+      await tester.pumpWidget(host(const MoneyLoader(), tickers: false));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpWidget(host(const MoneyLoader()));
+      await tester.pump();
+      expect(shownFrame(tester), start);
+    });
+  });
+
+  group('размеры по местам: константы и предел при крупном шрифте', () {
+    double sideAt(WidgetTester tester) => tester
+        .getSize(
+          find
+              .descendant(
+                of: find.byType(MoneyLoader),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        )
+        .width;
+
+    test('константы записаны отдельно от кода: место → размер и предел', () {
+      expect((moneyLoaderSizeScreen, moneyLoaderMaxScreen), (72.0, 96.0));
+      expect((moneyLoaderSizeInButton, moneyLoaderMaxInButton), (28.0, 40.0));
+      expect((moneyLoaderSizeSlot, moneyLoaderMaxSlot), (40.0, 52.0));
+      expect((moneyLoaderSizePull, moneyLoaderMaxPull), (32.0, 40.0));
+      // место кнопки крупнее значка в кнопке, заставка крупнее всех
+      expect(moneyLoaderSizeSlot, greaterThan(moneyLoaderSizeInButton));
+      expect(moneyLoaderSizeScreen, greaterThan(moneyLoaderSizeSlot));
+      expect(
+        moneyLoaderSizeInButton,
+        greaterThan(20.0),
+      ); // прежний размер в кнопке
+    });
+
+    test('именованные конструкторы дают размеры своих мест', () {
+      expect(const MoneyLoader.screen().size, 72);
+      expect(const MoneyLoader.screen().maxSize, 96);
+      expect(const MoneyLoader.inButton().size, 28);
+      expect(const MoneyLoader.inButton().maxSize, 40);
+      expect(const MoneyLoader.slot().size, 40);
+      expect(const MoneyLoader.slot().maxSize, 52);
+      expect(const MoneyLoader.pull().size, 32);
+      expect(const MoneyLoader.pull().maxSize, 40);
+    });
+
+    for (final (name, ctor, base, cap)
+        in <(String, MoneyLoader, double, double)>[
+          ('screen', const MoneyLoader.screen(), 72.0, 96.0),
+          ('inButton', const MoneyLoader.inButton(), 28.0, 40.0),
+          ('slot', const MoneyLoader.slot(), 40.0, 52.0),
+          ('pull', const MoneyLoader.pull(), 32.0, 40.0),
+        ]) {
+      testWidgets(
+        '$name: обычный шрифт $base, растёт с текстом, дальше $cap не растёт (масштаб 2,0 и максимум 3,12)',
+        (tester) async {
+          await tester.pumpWidget(host(ctor));
+          expect(sideAt(tester), base);
+          await tester.pumpWidget(host(ctor, scale: 1.25));
+          expect(
+            sideAt(tester),
+            closeTo(base * 1.25 > cap ? cap : base * 1.25, 1e-9),
+          );
+          await tester.pumpWidget(host(ctor, scale: 2.0));
+          expect(sideAt(tester), cap);
+          await tester.pumpWidget(host(ctor, scale: 3.1176));
+          expect(sideAt(tester), cap);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'без предела (обычный конструктор) размер растёт до масштаба 2,0, как раньше',
+      (tester) async {
+        await tester.pumpWidget(
+          host(const MoneyLoader(size: 28), scale: 3.1176),
+        );
+        expect(sideAt(tester), 56);
       },
     );
   });

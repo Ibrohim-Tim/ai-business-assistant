@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/skeleton_layouts.dart';
+import '../../../app/pull_to_refresh.dart';
 import '../../../app/section_problem.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
@@ -20,7 +22,7 @@ class DeadlinesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: PullToRefresh(
           onRefresh: () => context.read<DeadlinesCubit>().refresh(),
           child: BlocBuilder<DeadlinesCubit, DeadlinesState>(
             builder: (context, state) => ListView(
@@ -77,17 +79,7 @@ class DeadlinesScreen extends StatelessWidget {
     if (state.loading) {
       return [
         for (var i = 0; i < 2; i++) ...[
-          Semantics(
-            label: 'Загрузка',
-            child: Container(
-              key: Key('deadline-skeleton-$i'),
-              height: 104,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(cardRadius),
-              ),
-            ),
-          ),
+          DeadlineCardSkeleton(key: Key('deadline-skeleton-$i')),
           const SizedBox(height: cardGap),
         ],
       ];

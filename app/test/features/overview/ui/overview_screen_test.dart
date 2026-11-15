@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/app/pull_to_refresh.dart';
 import 'package:app/app/money_loader.dart';
 import 'package:app/core/format/money.dart';
 import 'package:app/core/network/api_error.dart';
@@ -23,6 +24,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../../support/auth_fixture.dart';
 import '../../../support/layout_checks.dart';
 import '../../../support/overview_fixture.dart';
+import '../../../support/scroll_checks.dart';
 
 final nb = String.fromCharCode(0xA0);
 final date29 = 'Данные на 29$nbсентября${nb}2026';
@@ -97,6 +99,20 @@ void main() {
       expect(find.text('Розница'), findsNothing);
       expect(find.text('Выйти'), findsNothing);
     });
+  });
+
+  group('прокрутка', () {
+    testWidgets(
+      'iOS (с отскоком): данные загружены, листаем вниз до конца и назад — ни заглушки, ни индикатора, ни новых запросов',
+      (tester) async {
+        await onIos(() async {
+          final f = OverviewFixture();
+          await pumpScreen(tester, f, size: const Size(390, 300));
+          await scrollDownAndBackWithoutLoading(tester, apis: [f.api]);
+          expect(find.text(amount), findsOneWidget);
+        });
+      },
+    );
   });
 
   group('загрузка', () {
@@ -579,6 +595,25 @@ void main() {
   });
 
   group('обновление свайпом', () {
+    testWidgets(
+      'пока идёт обновление, сверху кружок с индикатором (потянуть для обновления), с ответом он исчезает',
+      (tester) async {
+        final f = OverviewFixture();
+        await pumpScreen(tester, f);
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
+        final pending = Completer<InsightCard>();
+        when(f.api.dailyInsight).thenAnswer((_) => pending.future);
+        await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byKey(const Key('pull-refresh-loader')), findsOneWidget);
+        expect(find.byType(PullToRefresh), findsOneWidget);
+        pending.complete(card());
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
+      },
+    );
+
     testWidgets(
       'жест вниз перезапрашивает обе секции и показывает новые данные',
       (tester) async {

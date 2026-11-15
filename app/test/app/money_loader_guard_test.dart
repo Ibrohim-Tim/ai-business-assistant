@@ -38,37 +38,157 @@ void main() {
     );
   });
 
-  test('в lib нет колец загрузки: везде MoneyLoader (RefreshIndicator — потянуть для обновления — остаётся)', () {
+  test('положительный контроль: охрана видит голую серую заглушку и самодельные блоки', () {
+    const bare =
+        "color: Theme.of(context).colorScheme.surfaceContainerHighest, child: SkeletonBar(height: 3)";
+    expect(bare.contains('surfaceContainerHighest'), isTrue);
+    final blocks = RegExp(
+      r'\bSkeletonBar\b|\bSkeletonCard\b|\bSkeletonRows\b|\bSkeleton\(',
+    );
+    expect(blocks.hasMatch('final a = SkeletonBar(height: 3);'), isTrue);
+    expect(blocks.hasMatch('final a = Skeleton(child: x);'), isTrue);
+    expect(blocks.hasMatch('const InsightCardSkeleton()'), isFalse);
+    expect(blocks.hasMatch('const ChartCardSkeleton(rows: 3)'), isFalse);
+  });
+
+  test('в lib нет колец загрузки и колец вытягивания; подписи «Загрузка» и индикаторов с числовым размером вручную нет', () {
+    const ringsAndPullRings =
+        r'CircularProgressIndicator|LinearProgressIndicator|CupertinoActivityIndicator|CupertinoSliverRefreshControl|RefreshProgressIndicator';
     for (final f in _dart('lib')) {
+      final code = _code(f.readAsStringSync());
+      expect(RegExp(ringsAndPullRings).hasMatch(code), isFalse, reason: f.path);
+      // голого RefreshIndicator нет нигде, кроме общего PullToRefresh (там без кольца: noSpinner)
+      if (f.path != 'lib/app/pull_to_refresh.dart') {
+        expect(
+          RegExp(r'RefreshIndicator[.(]').hasMatch(code),
+          isFalse,
+          reason: f.path,
+        );
+      }
+      // своих подписей «Загрузка» и своих индикаторов с числовым размером нет: подпись даёт константа moneyLoaderLabel
+      if (f.path != 'lib/app/money_loader.dart') {
+        expect(
+          RegExp(r"label:\s*'Загрузка'").hasMatch(code),
+          isFalse,
+          reason: f.path,
+        );
+        expect(
+          RegExp(r'MoneyLoader\(').hasMatch(code),
+          isFalse,
+          reason:
+              '${f.path}: размер только через MoneyLoader.screen/inButton/slot/pull',
+        );
+      }
+    }
+    final pull = File('lib/app/pull_to_refresh.dart').readAsStringSync();
+    expect(_code(pull), contains('RefreshIndicator.noSpinner('));
+    expect(_code(pull), isNot(contains('RefreshIndicator(')));
+    // прозрачный цвет кольца взводит обновление от любого сдвига у начала списка (см. docstring PullToRefresh)
+    expect(_code(pull), isNot(contains('Colors.transparent')));
+    expect(pull, contains('MoneyLoader.pull('));
+  });
+
+  test('MoneyLoader только на заставке, блокировке, в кнопках и в кружке вытягивания; везде, где есть содержимое, серая заглушка с полосой', () {
+    String read(String p) => File(p).readAsStringSync();
+    const loaderAllowed = {
+      'lib/app/money_loader.dart',
+      'lib/app/pull_to_refresh.dart',
+      'lib/features/auth/ui/splash_screen.dart',
+      'lib/features/auth/ui/lock_screen.dart',
+      'lib/features/auth/ui/code_screen.dart',
+      'lib/features/subscription/ui/expired_screen.dart',
+    };
+    for (final f in _dart('lib')) {
+      if (loaderAllowed.contains(f.path)) continue;
       expect(
-        RegExp(_ring).hasMatch(_code(f.readAsStringSync())),
+        _code(f.readAsStringSync()).contains('MoneyLoader'),
         isFalse,
-        reason: f.path,
+        reason:
+            '${f.path}: на экранах с содержимым индикатора нет, там заглушка',
       );
     }
-    final withLoader = [
-      for (final f in _dart('lib'))
-        if (f.path != 'lib/app/money_loader.dart' &&
-            f.readAsStringSync().contains('MoneyLoader('))
-          f.path,
-    ];
+    // (файл, что должно быть)
+    const expected = {
+      'lib/features/auth/ui/splash_screen.dart': 'MoneyLoader.screen()',
+      'lib/features/auth/ui/lock_screen.dart': 'MoneyLoader.screen()',
+      'lib/features/auth/ui/code_screen.dart': 'MoneyLoader.inButton()',
+      'lib/features/subscription/ui/expired_screen.dart': 'MoneyLoader.slot()',
+      'lib/features/overview/ui/overview_screen.dart': 'InsightCardSkeleton(',
+      'lib/features/deadlines/ui/deadlines_screen.dart':
+          'DeadlineCardSkeleton(',
+      'lib/features/charts/ui/chart_cards.dart': 'ChartCardSkeleton(',
+      'lib/features/charts/ui/chart_details.dart': 'DetailSkeleton(',
+      'lib/features/charts/ui/debtors_screen.dart': 'DebtorsSkeleton(',
+      'lib/features/charts/ui/charts_screen.dart': 'ChartCardSkeleton(',
+    };
+    expected.forEach((path, needle) {
+      expect(_code(read(path)), contains(needle), reason: path);
+    });
     expect(
-      withLoader,
-      containsAll([
-        'lib/features/auth/ui/code_screen.dart',
-        'lib/features/auth/ui/splash_screen.dart',
-        'lib/features/auth/ui/lock_screen.dart',
-        'lib/features/subscription/ui/expired_screen.dart',
-      ]),
+      _code(read('lib/features/overview/ui/overview_screen.dart')),
+      contains('BalanceCardSkeleton('),
     );
-    final refresh = _dart('lib')
-        .where((f) => f.readAsStringSync().contains('RefreshIndicator('))
-        .length;
-    expect(
-      refresh,
-      greaterThanOrEqualTo(3),
-      reason: 'потянуть для обновления не трогали',
-    );
+    // потянуть для обновления: общий PullToRefresh на всех четырёх списках
+    for (final path in [
+      'lib/features/overview/ui/overview_screen.dart',
+      'lib/features/deadlines/ui/deadlines_screen.dart',
+      'lib/features/charts/ui/charts_screen.dart',
+      'lib/features/charts/ui/chart_details.dart',
+    ]) {
+      expect(_code(read(path)), contains('PullToRefresh('), reason: path);
+    }
+  });
+
+  test('голых серых заглушек нет: серый цвет заглушки и серые блоки только в skeleton.dart, экраны берут готовые раскладки', () {
+    // цвет заглушки темы: только общий виджет
+    for (final f in _dart('lib')) {
+      final code = _code(f.readAsStringSync());
+      if (f.path != 'lib/app/skeleton.dart' && f.path != 'lib/app/theme.dart') {
+        expect(
+          code.contains('surfaceContainerHighest'),
+          isFalse,
+          reason: f.path,
+        );
+      }
+      // цвет плашки (он же серый заглушки в палитре) в приложении только в двух плашках-значках, не в заглушках
+      if (f.path != 'lib/app/theme.dart') {
+        final uses = RegExp(r'AppColors\.note\b').allMatches(code).length;
+        final allowed = {
+          'lib/features/auth/ui/retry_screen.dart',
+          'lib/features/more/ui/more_screen.dart',
+        }.contains(f.path);
+        expect(uses == 0 || allowed, isTrue, reason: f.path);
+      }
+      // серые блоки и оболочки заглушек собираются только в skeleton*.dart; экраны ставят готовые раскладки
+      if (!f.path.startsWith('lib/app/skeleton')) {
+        expect(
+          RegExp(
+            r'\bSkeletonBar\b|\bSkeletonCard\b|\bSkeletonRows\b|\bSkeleton\(',
+          ).hasMatch(code),
+          isFalse,
+          reason: f.path,
+        );
+      }
+    }
+    final skeleton = File('lib/app/skeleton.dart').readAsStringSync();
+    expect(skeleton, contains('surfaceContainerHighest'));
+    // полоса идёт только при включённой настройке и без «Уменьшить движение»
+    expect(skeleton, contains('moneyLoaderAnimationsEnabled'));
+    expect(skeleton, contains('MediaQuery.disableAnimationsOf(context)'));
+    expect(skeleton, contains('moneyLoaderLabel'));
+    expect(skeleton, contains('excludeSemantics: true'));
+    // у каждой раскладки внутри один общий Skeleton
+    final layouts = File('lib/app/skeleton_layouts.dart').readAsStringSync();
+    for (final name in [
+      'InsightCardSkeleton',
+      'BalanceCardSkeleton',
+      'DeadlineCardSkeleton',
+      'ChartCardSkeleton',
+      'DetailSkeleton',
+      'DebtorsSkeleton',
+    ]) {
+      expect(layouts, contains('class $name extends StatelessWidget'));
+    }
   });
 
   test('в тестах и сквозных тестах ждут MoneyLoader, а не кольцо', () {
@@ -109,28 +229,33 @@ void main() {
     expect(off, lessThan(layer.indexOf('E2e(tester, binding')));
   });
 
-  test(
-    'включает анимацию только тест самого индикатора, и возвращает настройку',
-    () {
-      for (final f in _dart('test')) {
-        final text = _code(f.readAsStringSync());
-        if (f.path.endsWith('money_loader_test.dart') ||
-            f.path.endsWith('money_loader_guard_test.dart') ||
-            f.path.endsWith('loader_preview_guard_test.dart')) {
-          continue;
-        }
-        expect(
-          text.contains('moneyLoaderAnimationsEnabled = true'),
-          isFalse,
-          reason: f.path,
-        );
+  test('включают анимацию только тесты самого индикатора и заглушек, и возвращают настройку', () {
+    for (final f in _dart('test')) {
+      final text = _code(f.readAsStringSync());
+      if (f.path.endsWith('money_loader_test.dart') ||
+          f.path.endsWith('skeleton_test.dart') ||
+          f.path.endsWith('money_loader_guard_test.dart') ||
+          f.path.endsWith('loader_preview_guard_test.dart')) {
+        continue;
       }
-      final own = File('test/app/money_loader_test.dart').readAsStringSync();
-      expect(own, contains('moneyLoaderAnimationsEnabled = true;'));
+      expect(
+        text.contains('moneyLoaderAnimationsEnabled = true'),
+        isFalse,
+        reason: f.path,
+      );
+    }
+    for (final name in ['money_loader_test.dart', 'skeleton_test.dart']) {
+      final own = File('test/app/$name').readAsStringSync();
+      expect(
+        own,
+        contains('moneyLoaderAnimationsEnabled = true;'),
+        reason: name,
+      );
       expect(
         own,
         contains('addTearDown(() => moneyLoaderAnimationsEnabled = before)'),
+        reason: name,
       );
-    },
-  );
+    }
+  });
 }

@@ -1,4 +1,5 @@
 import 'package:app/app/money_loader.dart';
+import 'package:app/app/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,7 +9,7 @@ import '../../tool/loader_preview.dart';
 // кнопок заморозки знака (по одной на знак набора). Анимация в тестах выключена общей настройкой, поэтому экран можно листать `pumpAndSettle`.
 
 Future<void> pumpPreview(WidgetTester tester, {double scale = 1.0}) async {
-  tester.view.physicalSize = const Size(402, 1400);
+  tester.view.physicalSize = const Size(402, 3600);
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.textScaleFactorTestValue = scale;
   addTearDown(tester.view.reset);
@@ -23,20 +24,52 @@ Size sizeOf(WidgetTester tester, Finder loader) => tester.getSize(
 
 void main() {
   testWidgets(
-    'крупный индикатор около 160 pt, три размера 20, 32, 36 и статичный ₽ ниже',
+    'крупный индикатор 160 pt, четыре размера приложения (28, 32, 40, 72) и статичный ₽ ниже',
     (tester) async {
       await pumpPreview(tester);
       final loaders = find.byType(MoneyLoader);
-      expect(loaders, findsNWidgets(5));
-      expect(sizeOf(tester, loaders.at(0)).width, 160);
-      expect(sizeOf(tester, loaders.at(1)).width, 20);
-      expect(sizeOf(tester, loaders.at(2)).width, 32);
-      expect(sizeOf(tester, loaders.at(3)).width, 36);
-      expect(sizeOf(tester, loaders.at(4)).width, 36);
-      expect(find.text('20 pt'), findsOneWidget);
-      expect(find.text('32 pt'), findsOneWidget);
-      expect(find.text('36 pt'), findsOneWidget);
-      expect(find.text('Уменьшить движение'), findsOneWidget);
+      expect(loaders, findsNWidgets(6));
+      final sizes = [160.0, 28.0, 32.0, 40.0, 72.0, 72.0];
+      for (var i = 0; i < sizes.length; i++) {
+        expect(
+          sizeOf(tester, loaders.at(i)).width,
+          sizes[i],
+          reason: 'индикатор $i',
+        );
+      }
+      for (final label in [
+        '28 pt: внутри кнопки («Войти»)',
+        '32 pt: кружок «потяни для обновления»',
+        '40 pt: на месте кнопки («Проверить оплату»)',
+        '72 pt: заставка и блокировка',
+        'Уменьшить движение (72 pt)',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+    },
+  );
+
+  testWidgets(
+    'заглушки загрузки: четыре примера с полосой и один без неё («Уменьшить движение»), индикатора в них нет',
+    (tester) async {
+      await pumpPreview(tester);
+      expect(find.byType(Skeleton), findsNWidgets(5));
+      expect(
+        find.text('Заглушки загрузки (серые блоки с полосой)'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Уменьшить движение: те же блоки без полосы'),
+        findsOneWidget,
+      );
+      final last = find.byType(Skeleton).at(4);
+      expect(MediaQuery.disableAnimationsOf(tester.element(last)), isTrue);
+      expect(
+        MediaQuery.disableAnimationsOf(
+          tester.element(find.byType(Skeleton).at(0)),
+        ),
+        isFalse,
+      );
     },
   );
 
@@ -44,7 +77,7 @@ void main() {
     'последний индикатор в режиме «Уменьшить движение»: MediaQuery.disableAnimations',
     (tester) async {
       await pumpPreview(tester);
-      final last = find.byType(MoneyLoader).at(4);
+      final last = find.byType(MoneyLoader).at(5);
       expect(MediaQuery.disableAnimationsOf(tester.element(last)), isTrue);
       expect(
         MediaQuery.disableAnimationsOf(
@@ -60,7 +93,7 @@ void main() {
     (tester) async {
       await pumpPreview(tester);
       expect(find.text('Идёт цикл: все знаки по очереди'), findsOneWidget);
-      expect(find.byType(MoneyLoader), findsNWidgets(5));
+      expect(find.byType(MoneyLoader), findsNWidgets(6));
       expect(moneyLoaderGlyphCount, 5);
       // подписи записаны отдельно от кода экрана
       const names = ['₽', 'диаграмма', 'AI', 'календарь', 'щит'];
@@ -83,8 +116,8 @@ void main() {
           findsOneWidget,
           reason: 'знак $i',
         );
-        // крупный заменён замороженным рисунком (тот же размер), остальные четыре индикатора на месте
-        expect(find.byType(MoneyLoader), findsNWidgets(4));
+        // крупный заменён замороженным рисунком (тот же размер), остальные пять индикаторов на месте
+        expect(find.byType(MoneyLoader), findsNWidgets(5));
         final frozen = find.byKey(const Key('preview-big'));
         expect(tester.getSize(frozen), const Size.square(160));
         final painter =
@@ -110,7 +143,7 @@ void main() {
       await tester.tap(find.byKey(const Key('resume')));
       await tester.pumpAndSettle();
       expect(find.text('Идёт цикл: все знаки по очереди'), findsOneWidget);
-      expect(find.byType(MoneyLoader), findsNWidgets(5));
+      expect(find.byType(MoneyLoader), findsNWidgets(6));
     },
   );
 

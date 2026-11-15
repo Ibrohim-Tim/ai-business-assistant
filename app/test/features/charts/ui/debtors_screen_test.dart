@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:app/app/router.dart' show DetailOrigin;
+import 'package:app/app/money_loader.dart';
+import 'package:app/app/skeleton_layouts.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
@@ -22,6 +24,7 @@ import 'package:go_router/go_router.dart';
 import '../../../support/charts_fixture.dart';
 import '../../../support/layout_checks.dart' show expectNothingClipped;
 import '../../../support/roboto.dart';
+import '../../../support/scroll_checks.dart';
 import '../../../support/word_checks.dart';
 
 // Экран списка должников корзины отдельно от роутера: состояния (загрузка, ошибка, пусто, данные), строка должника (имя до двух
@@ -153,6 +156,26 @@ void main() {
       },
     );
 
+    testWidgets(
+      'iOS (с отскоком): список загружен, листаем вниз до конца и назад — ни заглушки, ни индикатора, ни новых запросов',
+      (tester) async {
+        await onIos(() async {
+          var calls = 0;
+          await pumpScreen(tester, () async {
+            calls++;
+            return chart(
+              items: [
+                for (var i = 0; i < 12; i++) debtor('Должник $i', 10000000 + i),
+              ],
+            );
+          }, height: 500);
+          expect(calls, 1);
+          await scrollDownAndBackWithoutLoading(tester, apis: []);
+          expect(calls, 1, reason: 'запросов при прокрутке не прибавилось');
+        });
+      },
+    );
+
     testWidgets('загрузка: заглушка вместо списка, ни строк, ни ошибки', (
       tester,
     ) async {
@@ -161,10 +184,49 @@ void main() {
       expect(find.byKey(const Key('detail-title')), findsOneWidget);
       expect(row(0), findsNothing);
       expect(find.text('Повторить'), findsNothing);
+      // заглушка по форме списка: число, строка и строки «имя и сумма», без индикатора
+      expect(find.byType(DebtorsSkeleton), findsOneWidget);
+      expect(find.byType(MoneyLoader), findsNothing);
       done.complete(chart());
       await tester.pumpAndSettle();
       expect(row(0), findsOneWidget);
     });
+
+    testWidgets(
+      'высота заглушки близка к высоте списка из нескольких должников (страница не прыгает)',
+      (tester) async {
+        double contentHeight() => tester
+            .getSize(
+              find.byWidgetPredicate(
+                (w) => w.runtimeType.toString().startsWith('DetailData'),
+              ),
+            )
+            .height;
+        await pumpScreen(
+          tester,
+          () async => chart(
+            items: [
+              debtor('Первый', 120000000),
+              debtor('Второй', 90000000),
+              debtor('Третий', 70000000),
+              debtor('Четвёртый', 50000000),
+            ],
+          ),
+        );
+        final real = contentHeight();
+        await tester.pumpWidget(const SizedBox());
+        final done = Completer<DebtorsChart>();
+        await pumpScreen(tester, () => done.future, settle: false);
+        final skeleton = contentHeight();
+        expect(
+          (skeleton - real).abs(),
+          lessThanOrEqualTo(real * 0.08),
+          reason: 'заглушка $skeleton, список $real',
+        );
+        done.complete(chart());
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets('ошибка: «Повторить», после повтора список', (tester) async {
       var calls = 0;

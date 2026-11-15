@@ -56,8 +56,8 @@ class LockScreen extends StatelessWidget {
           ],
           bottom: lock.busy
               ? const SizedBox(
-                  height: 52,
-                  child: Center(child: MoneyLoader(size: 32)),
+                  height: 80,
+                  child: Center(child: MoneyLoader.screen()),
                 )
               : FilledButton(
                   onPressed: () => context.read<AuthCubit>().unlock(),

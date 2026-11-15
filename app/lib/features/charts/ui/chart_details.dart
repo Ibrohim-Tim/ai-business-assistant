@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/skeleton_layouts.dart';
+import '../../../app/pull_to_refresh.dart';
 import '../../../app/router.dart'
     show
         DetailOrigin,
@@ -129,7 +131,7 @@ class ChartDetailPage extends StatelessWidget {
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: PullToRefresh(
           onRefresh: onRefresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -444,11 +446,13 @@ class DetailData<C extends ChartCubit<T>, T> extends StatelessWidget {
   const DetailData({
     super.key,
     required this.builder,
-    this.skeletonHeight = 200,
+    this.skeleton = const DetailSkeleton(),
   });
 
   final Widget Function(BuildContext context, T data) builder;
-  final double skeletonHeight;
+
+  /// Заглушка загрузки по форме содержимого экрана (в карточке под настоящим заголовком экрана).
+  final Widget skeleton;
 
   @override
   Widget build(BuildContext context) => BlocBuilder<C, Section<T>>(
@@ -481,20 +485,7 @@ class DetailData<C extends ChartCubit<T>, T> extends StatelessWidget {
         );
       }
       if (state.loading) {
-        return DetailCard(
-          children: [
-            Semantics(
-              label: loadingLabel,
-              child: Container(
-                height: skeletonHeight,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ],
-        );
+        return DetailCard(children: [skeleton]);
       }
       return const SizedBox.shrink();
     },
@@ -809,10 +800,12 @@ class _ExpensesDetailScreenState extends State<ExpensesDetailScreen> {
         if (_lastMonth)
           DetailData<ExpensesLastMonthCubit, ExpensesChart>(
             builder: (_, chart) => _ExpensesDetailBody(chart: chart),
+            skeleton: const DetailSkeleton(areaHeight: 300, rows: 20),
           )
         else
           DetailData<ChartCubit<ExpensesChart>, ExpensesChart>(
             builder: (_, chart) => _ExpensesDetailBody(chart: chart),
+            skeleton: const DetailSkeleton(areaHeight: 300, rows: 20),
           ),
       ],
     );
@@ -956,6 +949,7 @@ class ReceivablesDetailScreen extends StatelessWidget {
     children: [
       DetailData<ChartCubit<AgingChart>, AgingChart>(
         builder: (_, chart) => _AgingDetailBody(chart: chart),
+        skeleton: const DetailSkeleton(areaHeight: 200, rows: 5),
       ),
     ],
   );
@@ -1062,6 +1056,7 @@ class PaymentsDetailScreen extends StatelessWidget {
       children: [
         DetailData<ChartCubit<PaymentsChart>, PaymentsChart>(
           builder: (_, chart) => _PaymentsDetailBody(chart: chart),
+          skeleton: const DetailSkeleton(areaHeight: 200, rows: 20),
         ),
       ],
     );

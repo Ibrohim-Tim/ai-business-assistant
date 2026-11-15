@@ -403,6 +403,10 @@ void main() {
         );
         expect(find.byType(FilledButton), findsNothing);
         final indicator = tester.getRect(find.byType(MoneyLoader));
+        expect(
+          indicator.size,
+          const Size.square(72),
+        ); // блокировка: индикатор крупный, как заставка
         expect(indicator.bottom, lessThanOrEqualTo(874 - 16));
         expect(indicator.center.dy, greaterThan(874 - 16 - 52));
       },

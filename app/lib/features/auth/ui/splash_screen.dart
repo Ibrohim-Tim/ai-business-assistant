@@ -7,6 +7,6 @@ class SplashScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(body: Center(child: MoneyLoader(size: 36)));
+    return const Scaffold(body: Center(child: MoneyLoader.screen()));
   }
 }

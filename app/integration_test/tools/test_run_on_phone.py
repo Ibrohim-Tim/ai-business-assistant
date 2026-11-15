@@ -133,11 +133,16 @@ class ActivationCode(unittest.TestCase):
 class Server(unittest.TestCase):
     def test_listens_on_all_interfaces_on_the_port_of_run_all_only_for_the_run(self):
         src = text()
-        self.assertIn("LISTEN_HOST=0.0.0.0", src)
+        # по умолчанию (без задержки) сервер слушает 0.0.0.0 на порту приложения; в запуск он получает их через SERVER_HOST и SERVER_PORT
+        self.assertRegex(src, r"(?m)^SERVER_HOST=0\.0\.0\.0 ")
+        self.assertRegex(src, r"(?m)^SERVER_PORT=\$PORT ")
+        self.assertIn('LISTEN_HOST="$SERVER_HOST" PORT="$SERVER_PORT"', src)
         port = re.search(r"^PORT=(\d+)", src, re.M).group(1)
         with open(RUN_ALL, encoding="utf-8") as f:
             self.assertIn('BASE="http://127.0.0.1:%s"' % port, f.read())
-        self.assertIn('PORT="$PORT"', src)
+        # с задержкой настоящий сервер уходит на 127.0.0.1:8081, а 0.0.0.0 остаётся только у прокси на порту приложения
+        self.assertIn("REAL_SERVER_PORT_WITH_DELAY=8081", src)
+        self.assertRegex(src, r"DELAY_ON=1\n  SERVER_PORT=\$REAL_SERVER_PORT_WITH_DELAY\n  SERVER_HOST=127\.0\.0\.1")
 
     def test_fake_payment_details_as_in_tests(self):
         src = text()
@@ -648,6 +653,254 @@ class OfflinePubPreflight(unittest.TestCase):
         # на настоящем вызове из режима предпросмотра это проверяет LoaderPreviewMode.test_preview_runs_flutter_only...; здесь по тексту
         for line in self.calls_of(SCRIPT, "run"):
             self.assertRegex(line, r"--no-pub \)", line)    # флаг стоит в самом вызове, до закрывающей скобки подоболочки
+
+
+class ResponseDelay(unittest.TestCase):
+    """RESPONSE_DELAY_MS: необязательная задержка ответов через прокси (только для просмотра индикатора на телефоне)."""
+
+    LOW = ("0", "1", "9", "10", "99", "100", "999", "1000", "9999", "10000")
+    BAD = ("", "-1", "10001", "99999", "007", "01", "1.5", "abc", "1000ms", " 100", "100 ", "0x10", "+5", "1e3", "١٢٣", "-0", "00")
+
+    def valid(self, value):
+        code, _ = bash("valid_delay '%s'; exit $?" % value)
+        return code == 0
+
+    def test_validation_table(self):
+        for v in self.LOW:
+            self.assertTrue(self.valid(v), v)
+        for v in self.BAD:
+            self.assertFalse(self.valid(v), repr(v))
+
+    def test_default_is_off_and_the_ports_are_as_before(self):
+        src = text()
+        self.assertIn('RESPONSE_DELAY_MS="${RESPONSE_DELAY_MS:-0}"', src)
+        self.assertIn("DELAY_ON=0", src)
+        code, out = bash('echo "$DELAY_ON $SERVER_PORT $SERVER_HOST $PORT"')
+        self.assertEqual(out.strip(), "0 8080 0.0.0.0 8080")
+
+    def test_validation_happens_before_the_temp_dir_and_the_handlers(self):
+        src = text()
+        i = src.index('if ! valid_delay "$RESPONSE_DELAY_MS"; then')
+        for later in ("trap cleanup EXIT", "mktemp -d", "preflight_pub\n", "command -v flutter"):
+            self.assertGreater(src.index(later, i), i, later)
+        # после защиты от source: подключение скрипта в тестах ничего не проверяет и не выходит
+        self.assertLess(src.index('if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi'), i)
+        block = src[i:src.index("trap cleanup EXIT")]
+        self.assertIn("exit 2", block)
+
+    def test_delay_ports_and_proxy_command(self):
+        src = text()
+        # адрес для приложения не меняется: ни в одном режиме
+        self.assertEqual(src.count('APP_URL="http://$LAN_IP:$PORT"'), 1)
+        self.assertEqual(len(re.findall(r"(?m)^APP_URL=", src)), 1)
+        cmd = [l for l in src.splitlines() if "delay_proxy.py" in l and "python3" in l]
+        self.assertEqual(len(cmd), 1, cmd)
+        self.assertIn('--listen-host 0.0.0.0 --listen-port "$PORT" --upstream-port "$SERVER_PORT" --delay-ms "$RESPONSE_DELAY_MS"', cmd[0])
+        self.assertIn('>> "$T/proxy.log" 2>&1 &', cmd[0])
+        self.assertIn("PROXY_PID=$!", src)
+        # настоящий сервер стартует раньше прокси и слушает $SERVER_HOST:$SERVER_PORT
+        self.assertLess(src.index('"$T/server" >> "$T/server.log"'), src.index('python3 "$HERE/tools/delay_proxy.py"'))
+
+    def test_the_message_about_the_delay_is_as_agreed(self):
+        src = text()
+        self.assertIn("задержка ответов $RESPONSE_DELAY_MS мс включена (только для просмотра, в боевой код не попадает)", src)
+
+    def test_checks_know_about_the_second_port(self):
+        src = text()
+        self.assertIn('port_listening "$PORT"', src)
+        self.assertIn('port_listening "$SERVER_PORT" && die', src)
+        self.assertIn("порт $SERVER_PORT занят", src)
+        # проверка здоровья по адресу приложения ждёт дольше, чем задержка ответа
+        self.assertIn("PROBE_TIMEOUT=$((4 + RESPONSE_DELAY_MS / 1000))", src)
+        self.assertIn('-m "$PROBE_TIMEOUT"', src)
+
+    def test_cleanup_stops_the_proxy_before_the_server_and_checks_both_ports(self):
+        src = text()
+        body = src[src.index("cleanup() {"):src.index("trap cleanup EXIT")]
+        self.assertLess(body.index("stop_proxy"), body.index("stop_server"))
+        self.assertIn("прокси задержки остановлен, порт $PORT закрыт", body)
+        self.assertIn("сервер остановлен, порт $SERVER_PORT закрыт", body)
+        self.assertIn('"$T/proxy.log"', body)                  # журнал прокси проходит secretscan, как остальные
+        self.assertIn("proxy.log, flutter.log", body)
+        # журнал прокси создаётся с правами 600 рядом с остальными
+        self.assertIn('chmod 600 "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"', src)
+
+    def test_stop_proxy_kills_the_proxy_and_checks_the_port(self):
+        import time
+        t0 = time.monotonic()
+        code, out = bash(
+            'PORT=$(python3 -c "import socket; s=socket.socket(); s.bind((\'127.0.0.1\',0)); print(s.getsockname()[1])"); '
+            'sleep 60 & PROXY_PID=$!; pid=$PROXY_PID; stop_proxy; rc=$?; '
+            'if kill -0 $pid 2>/dev/null; then echo alive; else echo dead; fi; echo "rc=$rc pid=[$PROXY_PID]"'
+        )
+        self.assertEqual(out.split(), ["dead", "rc=0", "pid=[]"])
+        # процесс завершается по обычному kill сразу, а не по kill -9 после ожидания (до 5 с)
+        self.assertLess(time.monotonic() - t0, 3.0)
+
+    def test_stop_proxy_without_a_proxy_is_harmless(self):
+        code, out = bash(
+            'PORT=$(python3 -c "import socket; s=socket.socket(); s.bind((\'127.0.0.1\',0)); print(s.getsockname()[1])"); '
+            'PROXY_PID=""; stop_proxy; echo "rc=$?"'
+        )
+        self.assertEqual(out.strip(), "rc=0")
+
+    def test_the_proxy_file_is_next_to_the_script_and_uses_only_the_standard_library(self):
+        path = os.path.join(HERE, "delay_proxy.py")
+        self.assertTrue(os.path.exists(path))
+        self.assertIn('"$HERE/tools/delay_proxy.py"', text())
+
+    # ---- запуск скрипта на подставных утилитах (без сервера, Docker, симулятора и телефона)
+    def _env(self, tmp, extra_tools=False):
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        calls = os.path.join(tmp, "calls.log")
+
+        def w(name, body):
+            with open(os.path.join(bin_dir, name), "w", encoding="utf-8") as f:
+                f.write("#!/bin/bash\n" + body)
+            os.chmod(os.path.join(bin_dir, name), 0o755)
+
+        w("flutter",
+          'echo "FLUTTER $*" >> "%s"\n'
+          'case "$*" in\n'
+          '  "pub get --offline") exit 0 ;;\n'
+          '  "devices --machine") echo \'[{"id":"FAKE-PHONE-1","name":"Тестовый iPhone","targetPlatform":"ios","emulator":false}]\' ;;\n'
+          '  "devices") echo "Тестовый iPhone (mobile) • FAKE-PHONE-1 • ios • iOS 26" ;;\n'
+          '  run*) echo "RUN $*" >> "%s" ;;\n'
+          "esac\n" % (calls, calls))
+        if extra_tools:
+            w("go", 'echo "GO $*" >> "%s"\nexit 0\n' % calls)
+            w("pbcopy", 'echo "PBCOPY" >> "%s"\ncat > /dev/null\n' % calls)
+            w("docker", 'echo "DOCKER $*" >> "%s"\n'
+                        'case "$*" in\n  "info") exit 0 ;;\n  compose*) echo db ;;\n  volume*) echo ai_pgdata ;;\nesac\n' % calls)
+            w("lsof", 'echo "LSOF $*" >> "%s"\nexit 1\n' % calls)        # ни один порт не слушают
+            w("curl", 'echo "CURL $*" >> "%s"\nexit 1\n' % calls)
+            w("ipconfig", 'echo 192.168.1.50\n')
+            w("route", 'echo "   interface: en0"\n')
+            w("security", 'echo "  1) ABC \\"Apple Development: Тест (X)\\""\n')
+        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env.pop("PHONE_ID", None)
+        env.pop("LAN_IP", None)
+        return env, calls
+
+    def _run(self, args, delay=None, extra_tools=False):
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix="response_delay_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        env, calls = self._env(tmp, extra_tools)
+        if delay is not None:
+            env["RESPONSE_DELAY_MS"] = delay
+        else:
+            env.pop("RESPONSE_DELAY_MS", None)
+        r = subprocess.run(["bash", SCRIPT] + list(args), capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        recorded = ""
+        if os.path.exists(calls):
+            with open(calls, encoding="utf-8") as f:
+                recorded = f.read()
+        leftovers = [n for n in os.listdir(tmp) if n.startswith("run_on_phone.")]
+        return r, recorded, leftovers
+
+    def test_an_invalid_value_stops_the_script_before_anything_starts(self):
+        for value in ("abc", "-5", "10001", "1.5", "007", "100ms"):
+            for args in (["--loader-preview"], ["--check"], []):
+                r, calls, leftovers = self._run(args, delay=value)
+                out = r.stdout + r.stderr
+                self.assertEqual(r.returncode, 2, (value, args, out))
+                self.assertIn("RESPONSE_DELAY_MS задан неверно", out)
+                self.assertIn("от 1 до 10000", out)
+                self.assertEqual(calls, "", (value, args, calls))        # ни flutter, ни docker, ни одной утилиты
+                self.assertEqual(leftovers, [], (value, args))           # ни временного каталога, ни журналов
+
+    def test_valid_values_pass_the_validation(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env: secretscan журналов в cleanup не отработает")
+        for value in ("1", "10000", "0", "1500"):
+            r, calls, _ = self._run(["--loader-preview", "--check"], delay=value)
+            self.assertEqual(r.returncode, 0, (value, r.stdout + r.stderr))
+            self.assertNotIn("RESPONSE_DELAY_MS задан неверно", r.stdout)
+
+    def test_preview_mode_ignores_the_delay_and_says_so(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        r, calls, _ = self._run(["--loader-preview"], delay="1500")
+        out = r.stdout
+        self.assertEqual(r.returncode, 0, out + r.stderr)
+        self.assertIn("в режиме --loader-preview не используется", out)
+        self.assertNotIn("включена (только для просмотра", out)
+        self.assertNotIn("delay_proxy", out + calls)
+        self.assertEqual([l for l in calls.splitlines() if l.startswith("RUN ")],
+                         ["RUN run -d FAKE-PHONE-1 --debug -t tool/loader_preview.dart --no-pub"])
+
+    def _run_busy(self, busy_port, delay):
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix="response_delay_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        env, calls = self._env(tmp, True)
+        with open(os.path.join(tmp, "bin", "lsof"), "w", encoding="utf-8") as f:
+            f.write('#!/bin/bash\necho "LSOF $*" >> "%s"\ncase "$*" in *"iTCP:%s "*) exit 0 ;; esac\nexit 1\n' % (calls, busy_port))
+        if delay is not None:
+            env["RESPONSE_DELAY_MS"] = delay
+        r = subprocess.run(["bash", SCRIPT, "--check"], capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        return r
+
+    def test_a_busy_port_8080_stops_the_script_with_or_without_the_delay(self):
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        for delay in (None, "1500"):
+            r = self._run_busy("8080", delay)
+            out = r.stdout + r.stderr
+            self.assertNotEqual(r.returncode, 0, out)
+            self.assertIn("порт 8080 занят", out)
+            self.assertNotIn("проверки пройдены", out)
+
+    def test_a_busy_port_8081_stops_the_script_only_with_the_delay(self):
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        r = self._run_busy("8081", "1500")
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertIn("порт 8081 занят", out)
+        self.assertNotIn("проверки пройдены", out)
+        # без задержки порт 8081 скрипту безразличен
+        r = self._run_busy("8081", None)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_check_mode_without_the_delay_looks_only_at_port_8080(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        r, calls, _ = self._run(["--check"], delay=None, extra_tools=True)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out)
+        self.assertNotIn("задержка ответов", out)
+        ports = sorted({m for l in calls.splitlines() if l.startswith("LSOF ") for m in re.findall(r"iTCP:(\d+)", l)})
+        self.assertEqual(ports, ["8080"], calls)
+        self.assertIn("адрес сервера для приложения: http://192.168.1.50:8080", out)
+        self.assertNotIn("PROXY", out)
+        self.assertNotIn("прокси", out)
+
+    def test_check_mode_with_the_delay_says_so_checks_both_ports_and_keeps_the_app_address(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        r, calls, _ = self._run(["--check"], delay="1500", extra_tools=True)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn("задержка ответов 1500 мс включена (только для просмотра, в боевой код не попадает)", out)
+        ports = sorted({m for l in calls.splitlines() if l.startswith("LSOF ") for m in re.findall(r"iTCP:(\d+)", l)})
+        self.assertEqual(ports, ["8080", "8081"], calls)
+        self.assertIn("адрес сервера для приложения: http://192.168.1.50:8080", out)    # тот же адрес, что без задержки
+        self.assertNotIn("8081", out.split("адрес сервера для приложения")[1].splitlines()[0])
+        self.assertNotIn("GO ", calls)                             # --check ничего не собирает и не запускает
+        self.assertNotIn("PBCOPY", calls)
 
 
 if __name__ == "__main__":

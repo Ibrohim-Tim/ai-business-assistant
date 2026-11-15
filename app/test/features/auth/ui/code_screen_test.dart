@@ -222,6 +222,12 @@ void main() {
         expect(submitEnabled(tester), isFalse);
         expect(tester.widget<TextField>(field).enabled, isFalse);
         expect(find.byType(MoneyLoader), findsOneWidget);
+        // внутри кнопки на месте надписи индикатор 28 pt: кнопка не раздувается
+        expect(tester.getSize(find.byType(MoneyLoader)).width, 28);
+        expect(
+          tester.getSize(find.byType(FilledButton)).height,
+          lessThanOrEqualTo(56),
+        );
 
         // нажатие по уже недоступной кнопке тоже ничего не запускает
         await tester.tap(submit, warnIfMissed: false);

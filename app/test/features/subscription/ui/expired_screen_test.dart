@@ -461,6 +461,8 @@ void main() {
         await pumpExpired(tester, inactive(allPayment, checking: true));
         expect(find.byKey(const Key('check-payment')), findsNothing);
         expect(find.byType(MoneyLoader), findsOneWidget);
+        // на месте кнопки (высота места 52) индикатор 40 pt
+        expect(tester.getSize(find.byType(MoneyLoader)).width, 40);
       },
     );
 

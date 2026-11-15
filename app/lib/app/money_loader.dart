@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'capped_scale.dart';
 
@@ -383,16 +384,60 @@ class MoneyLoaderPainter extends CustomPainter {
   bool shouldRepaint(MoneyLoaderPainter old) => true;
 }
 
-/// Индикатор загрузки: ₽, диаграмма, «AI» в квадрате, календарь и щит с галочкой по очереди рисуются штрихом и стираются в обратную сторону
-/// (цикл 10 с, по 2 с на знак). Один контроллер на виджет, рисунок в `RepaintBoundary`. Анимация идёт, только пока экран виден
-/// (`TickerMode` глушит тикер); при «Уменьшить движение» (`MediaQuery.disableAnimations`) и при выключенной настройке
-/// [moneyLoaderAnimationsEnabled] контроллера нет вовсе, виден статичный ₽. Для чтения с экрана одна подпись [moneyLoaderLabel],
-/// рисунок вне семантики.
-class MoneyLoader extends StatefulWidget {
-  const MoneyLoader({super.key, this.size = 28, this.color});
+// ---- размеры индикатора по местам (логические пиксели при обычном шрифте); при крупном шрифте растут вместе с текстом, но не
+// дальше своего предела (второе число пары): так индикатор не раздувает кнопку, карточку и экран.
 
-  /// Размер при обычном шрифте; при крупном растёт вместе с текстом, но не дальше масштаба 2,0.
+/// Заставка и блокировка: индикатор один на весь экран.
+const double moneyLoaderSizeScreen = 72;
+const double moneyLoaderMaxScreen = 96;
+
+/// Внутри кнопки на месте её надписи («Войти»): кнопка не должна раздуваться.
+const double moneyLoaderSizeInButton = 28;
+const double moneyLoaderMaxInButton = 40;
+
+/// На месте самой кнопки (высота места 52, например «Проверить оплату»).
+const double moneyLoaderSizeSlot = 40;
+const double moneyLoaderMaxSlot = 52;
+
+/// В кружке вытягивания «потяни для обновления».
+const double moneyLoaderSizePull = 32;
+const double moneyLoaderMaxPull = 40;
+
+/// Индикатор загрузки: ₽, диаграмма, «AI» в квадрате, календарь и щит с галочкой по очереди рисуются штрихом и стираются в обратную сторону
+/// (цикл 10 с, по 2 с на знак). Цикл каждого экземпляра ВСЕГДА начинается с ₽ в момент его первого кадра: время отсчитывается от
+/// первого тика собственного тикера, а не от часов кадров и не от создания виджета (долгий первый кадр, глушение тикера скрытой
+/// вкладкой или экраном под другим экраном фазу не сдвигают). Один тикер на виджет, рисунок в `RepaintBoundary`. Анимация идёт,
+/// только пока экран виден (`TickerMode` глушит тикер; при возобновлении цикл снова с ₽); при «Уменьшить движение»
+/// (`MediaQuery.disableAnimations`) и при выключенной настройке [moneyLoaderAnimationsEnabled] тикера нет вовсе, виден статичный ₽.
+/// Для чтения с экрана одна подпись [moneyLoaderLabel], рисунок вне семантики.
+class MoneyLoader extends StatefulWidget {
+  const MoneyLoader({super.key, this.size = 28, this.maxSize, this.color});
+
+  /// Заставка и блокировка ([moneyLoaderSizeScreen]).
+  const MoneyLoader.screen({super.key, this.color})
+    : size = moneyLoaderSizeScreen,
+      maxSize = moneyLoaderMaxScreen;
+
+  /// Внутри кнопки ([moneyLoaderSizeInButton]).
+  const MoneyLoader.inButton({super.key, this.color})
+    : size = moneyLoaderSizeInButton,
+      maxSize = moneyLoaderMaxInButton;
+
+  /// На месте кнопки ([moneyLoaderSizeSlot]).
+  const MoneyLoader.slot({super.key, this.color})
+    : size = moneyLoaderSizeSlot,
+      maxSize = moneyLoaderMaxSlot;
+
+  /// В кружке «потяни для обновления» ([moneyLoaderSizePull]).
+  const MoneyLoader.pull({super.key, this.color})
+    : size = moneyLoaderSizePull,
+      maxSize = moneyLoaderMaxPull;
+
+  /// Размер при обычном шрифте; при крупном растёт вместе с текстом, но не дальше масштаба 2,0 и не дальше [maxSize].
   final double size;
+
+  /// Наибольший размер при крупном шрифте; без него предел только масштаб 2,0.
+  final double? maxSize;
 
   /// Цвет штриха; по умолчанию цвет индикаторов темы.
   final Color? color;
@@ -402,28 +447,51 @@ class MoneyLoader extends StatefulWidget {
 }
 
 class _MoneyLoaderState extends State<MoneyLoader>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
+    with TickerProviderStateMixin {
+  Ticker? _ticker;
+
+  /// Время от первого тика (после создания тикера или после возврата из глушения): по нему считается кадр.
+  final ValueNotifier<Duration> _phase = ValueNotifier(Duration.zero);
+
+  /// Отсчёт тикера в момент первого тика цикла; `null`, пока тика не было: следующий тик станет началом цикла.
+  Duration? _origin;
+  bool _tickerEnabled = true;
 
   bool get _animate =>
       moneyLoaderAnimationsEnabled && !MediaQuery.disableAnimationsOf(context);
+
+  void _onTick(Duration elapsed) {
+    _origin ??= elapsed;
+    _phase.value = elapsed - _origin!;
+  }
+
+  void _restart() {
+    _origin = null;
+    _phase.value = Duration.zero;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final want = _animate;
-    if (want && _controller == null) {
-      _controller = AnimationController(vsync: this, duration: moneyLoaderCycle)
-        ..repeat();
-    } else if (!want && _controller != null) {
-      _controller!.dispose();
-      _controller = null;
+    if (want && _ticker == null) {
+      _restart();
+      _ticker = createTicker(_onTick)..start();
+    } else if (!want && _ticker != null) {
+      _ticker!.dispose();
+      _ticker = null;
+      _restart();
     }
+    // тикер был заглушен (вкладка или экран скрыты) и снова включён: часы тикера шли всё это время, цикл начинаем заново с ₽
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled && !_tickerEnabled) _restart();
+    _tickerEnabled = enabled;
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _ticker?.dispose();
+    _phase.dispose();
     super.dispose();
   }
 
@@ -433,14 +501,16 @@ class _MoneyLoaderState extends State<MoneyLoader>
         widget.color ??
         Theme.of(context).progressIndicatorTheme.color ??
         Theme.of(context).colorScheme.primary;
-    final side = scaledIconSize(context, widget.size);
-    final controller = _controller;
+    final scaled = scaledIconSize(context, widget.size);
+    final cap = widget.maxSize;
+    final side = cap == null ? scaled : math.min(scaled, cap);
+    final animated = _ticker != null;
     final painter = MoneyLoaderPainter(
-      frame: controller == null
-          ? () => const MoneyLoaderFrame(0, 1)
-          : () => moneyLoaderFrameAt(moneyLoaderCycle * controller.value),
+      frame: animated
+          ? () => moneyLoaderFrameAt(_phase.value)
+          : () => const MoneyLoaderFrame(0, 1),
       color: color,
-      repaint: controller,
+      repaint: animated ? _phase : null,
     );
     return Semantics(
       label: moneyLoaderLabel,

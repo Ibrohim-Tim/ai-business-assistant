@@ -1,6 +1,10 @@
 import 'dart:ui' show SemanticsAction;
 import 'dart:async';
 
+import 'package:app/app/pull_to_refresh.dart';
+import 'package:app/app/skeleton.dart';
+import 'package:app/app/skeleton_layouts.dart';
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
@@ -19,6 +23,7 @@ import '../../../support/charts_fixture.dart';
 import '../../../support/charts_json.dart' as cj;
 import '../../../support/layout_checks.dart';
 import '../../../support/roboto.dart';
+import '../../../support/scroll_checks.dart';
 
 // Вкладка «Графики» (макет 1): шесть карточек, независимые состояния, переключатель периода, обновление, подписи сервера как
 // есть, график или список по масштабу.
@@ -90,6 +95,7 @@ Finder loadingIn(String id) => find.descendant(
     (w) => w is Semantics && w.properties.label == 'Загрузка',
   ),
 );
+
 const List<String> cardIds = [
   'balance',
   'income-expenses',
@@ -422,6 +428,19 @@ void main() {
     );
   });
 
+  group('прокрутка', () {
+    testWidgets(
+      'iOS (с отскоком): данные загружены, листаем вниз до конца и назад — ни заглушки, ни индикатора, ни новых запросов',
+      (tester) async {
+        await onIos(() async {
+          final f = ChartsFixture();
+          await pumpCharts(tester, f, height: 600);
+          await scrollDownAndBackWithoutLoading(tester, apis: [f.api]);
+        });
+      },
+    );
+  });
+
   group('состояния карточек независимы', () {
     testWidgets(
       'загрузка: у каждой карточки заглушка «Загрузка», заголовки на месте, данных нет',
@@ -618,6 +637,29 @@ void main() {
   });
 
   group('обновление и период', () {
+    testWidgets(
+      'пока идёт обновление, сверху кружок с индикатором (потянуть для обновления), с ответом он исчезает',
+      (tester) async {
+        final f = ChartsFixture();
+        await pumpCharts(tester, f, height: 800);
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
+        final pending = Completer<ExpensesChart>();
+        when(f.api.expensesByCategory).thenAnswer((_) => pending.future);
+        await tester.fling(
+          find.byType(Scrollable).first,
+          const Offset(0, 400),
+          1000,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byKey(const Key('pull-refresh-loader')), findsOneWidget);
+        expect(find.byType(PullToRefresh), findsOneWidget);
+        pending.complete(sampleExpenses());
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
+      },
+    );
+
     testWidgets('потянуть вниз — обновляются все пять запросов', (
       tester,
     ) async {
@@ -804,33 +846,52 @@ void main() {
       },
     );
 
-    testWidgets('заглушка загрузки не нулевой высоты, у каждой карточки своя', (
-      tester,
-    ) async {
-      final f = ChartsFixture();
-      when(() => f.api.balance(months: any(named: 'months')))
-          .thenAnswer((_) => Completer<BalanceChart>().future);
-      when(() => f.api.cashflow(months: any(named: 'months')))
-          .thenAnswer((_) => Completer<CashflowChart>().future);
-      when(f.api.expensesByCategory)
-          .thenAnswer((_) => Completer<ExpensesChart>().future);
-      when(f.api.receivablesAging)
-          .thenAnswer((_) => Completer<AgingChart>().future);
-      when(f.api.payments30d)
-          .thenAnswer((_) => Completer<PaymentsChart>().future);
-      await pumpCharts(tester, f, settle: false);
-      const heights = {
-        'balance': 160.0,
-        'income-expenses': 200.0,
-        'profit': 160.0,
-        'expenses': 120.0,
-        'receivables': 120.0,
-        'payments': 160.0,
-      };
-      for (final e in heights.entries) {
-        expect(tester.getSize(loadingIn(e.key)).height, e.value, reason: e.key);
-      }
-    });
+    testWidgets(
+      'заглушка по форме содержимого: серые блоки с полосой вместо индикатора, высота карточки близка к настоящей (страница не прыгает)',
+      (tester) async {
+        await pumpCharts(tester, ChartsFixture());
+        final real = {
+          for (final id in cardIds) id: tester.getSize(card(id)).height,
+        };
+        final f = ChartsFixture();
+        when(() => f.api.balance(months: any(named: 'months')))
+            .thenAnswer((_) => Completer<BalanceChart>().future);
+        when(() => f.api.cashflow(months: any(named: 'months')))
+            .thenAnswer((_) => Completer<CashflowChart>().future);
+        when(f.api.expensesByCategory)
+            .thenAnswer((_) => Completer<ExpensesChart>().future);
+        when(f.api.receivablesAging)
+            .thenAnswer((_) => Completer<AgingChart>().future);
+        when(f.api.payments30d)
+            .thenAnswer((_) => Completer<PaymentsChart>().future);
+        await tester.pumpWidget(const SizedBox());
+        await pumpCharts(tester, f, settle: false);
+        expect(find.byType(MoneyLoader), findsNothing);
+        for (final id in cardIds) {
+          final skeleton = find.descendant(
+            of: card(id),
+            matching: find.byType(ChartCardSkeleton),
+          );
+          expect(skeleton, findsOneWidget, reason: id);
+          final height = tester.getSize(card(id)).height;
+          expect(
+            (height - real[id]!).abs(),
+            lessThanOrEqualTo(real[id]! * 0.05 + 8),
+            reason: '$id: с заглушкой $height, с данными ${real[id]}',
+          );
+          // область графика (если она есть) с радиусом 12, как у прежних заглушек
+          final areas = find.descendant(
+            of: skeleton,
+            matching: find.byWidgetPredicate(
+              (w) => w is SkeletonBar && !w.scaled,
+            ),
+          );
+          for (final e in areas.evaluate()) {
+            expect((e.widget as SkeletonBar).radius, 12, reason: id);
+          }
+        }
+      },
+    );
 
     testWidgets(
       '«Данные на» нет, пока данных нет: загрузка и ошибки всех карточек',

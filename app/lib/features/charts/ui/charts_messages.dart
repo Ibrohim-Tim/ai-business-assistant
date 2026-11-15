@@ -1,4 +1,5 @@
 import '../../../core/format/calendar_date.dart';
+import '../../../app/money_loader.dart' show moneyLoaderLabel;
 import '../../../core/format/money.dart';
 
 // Тексты раздела «Графики». Слова макета (`docs/design/screens/1_grafiki_glavnaya.png`, `5_platezhi.png`) не меняются;
@@ -27,7 +28,9 @@ String monthsChoiceLabel(int months) => '$months мес';
 const String partialMonthNote = 'Неполный месяц показан контуром.';
 const String unknownAmountNote =
     'Пунктир с вопросом: срок есть, сумма пока неизвестна.';
-const String loadingLabel = 'Загрузка';
+
+/// Подпись загрузки карточки и подробностей: та же, что у индикатора (его и читает VoiceOver).
+const String loadingLabel = moneyLoaderLabel;
 
 /// Строка единиц под заголовком столбцов: «млн ₽, Мар — Сен».
 String unitRangeText(String unit, String firstLabel, String lastLabel) =>

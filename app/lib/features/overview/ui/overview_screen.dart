@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/skeleton_layouts.dart';
+import '../../../app/pull_to_refresh.dart';
 import '../../../app/router.dart' show homeBalancePath;
 import '../../../app/section_problem.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
@@ -27,7 +29,7 @@ class OverviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: PullToRefresh(
           onRefresh: () => context.read<OverviewCubit>().refresh(),
           child: BlocBuilder<OverviewCubit, OverviewState>(
             builder: (context, state) =>
@@ -148,8 +150,7 @@ class _InsightSection extends StatelessWidget {
     return _WithHeading(
       child: _NoData(
         section: section,
-        skeletonKey: const Key('insight-skeleton'),
-        skeletonHeight: 120,
+        skeleton: const InsightCardSkeleton(key: Key('insight-skeleton')),
       ),
     );
   }
@@ -211,8 +212,7 @@ class _BalanceSection extends StatelessWidget {
     return _NoData(
       section: section,
       title: balanceTitle,
-      skeletonKey: const Key('balance-skeleton'),
-      skeletonHeight: 104,
+      skeleton: const BalanceCardSkeleton(key: Key('balance-skeleton')),
     );
   }
 }
@@ -257,19 +257,15 @@ class _Loaded extends StatelessWidget {
 
 /// Секция без данных: загрузка, ошибка или ничего (после `401` экран ничего не рисует).
 class _NoData<T> extends StatelessWidget {
-  const _NoData({
-    required this.section,
-    this.title,
-    required this.skeletonKey,
-    required this.skeletonHeight,
-  });
+  const _NoData({required this.section, this.title, required this.skeleton});
 
   final Section<T> section;
 
   /// Заголовок внутри карточки ошибки; у блока «Главное сегодня» его нет (заголовок над карточкой).
   final String? title;
-  final Key skeletonKey;
-  final double skeletonHeight;
+
+  /// Заглушка загрузки по форме карточки секции (с ключом, по которому тесты ждут загрузку).
+  final Widget skeleton;
 
   @override
   Widget build(BuildContext context) {
@@ -285,17 +281,7 @@ class _NoData<T> extends StatelessWidget {
       );
     }
     if (section.loading) {
-      return Semantics(
-        label: 'Загрузка',
-        child: Container(
-          key: skeletonKey,
-          height: skeletonHeight,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(cardRadius),
-          ),
-        ),
-      );
+      return skeleton;
     }
     return const SizedBox.shrink();
   }

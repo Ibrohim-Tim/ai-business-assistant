@@ -1,3 +1,5 @@
+import 'package:app/app/money_loader.dart';
+import 'package:app/app/skeleton.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/overview/data/overview_models.dart';
@@ -138,6 +140,42 @@ void main() {
       }
     }
 
+    testWidgets(
+      'высота заглушек близка к высоте настоящих карточек (страница не прыгает)',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          OverviewFixture(),
+          size: const Size(390, 2000),
+        );
+        final cards = find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).border != null,
+        );
+        final real = [
+          for (final e in cards.evaluate())
+            tester.getSize(find.byWidget(e.widget)).height,
+        ];
+        expect(real.length, 2);
+        await pumpScreen(
+          tester,
+          OverviewFixture(),
+          size: const Size(390, 2000),
+          load: false,
+        );
+        final insight = tester.getSize(
+          find.byKey(const Key('insight-skeleton')),
+        );
+        final balance = tester.getSize(
+          find.byKey(const Key('balance-skeleton')),
+        );
+        expect((insight.height - real[0]).abs(), lessThanOrEqualTo(16));
+        expect((balance.height - real[1]).abs(), lessThanOrEqualTo(16));
+      },
+    );
+
     testWidgets('загрузка: заглушки не вылезают за край и не пустые', (
       tester,
     ) async {
@@ -159,8 +197,26 @@ void main() {
             expect(rect.left, greaterThanOrEqualTo(16 - 0.5));
             expect(rect.right, lessThanOrEqualTo(width - 16 + 0.5));
             expect(rect.height, greaterThan(0));
+            // внутри заглушки серые блоки с полосой (не индикатор), оболочка — карточка с радиусом 16
+            expect(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(Skeleton),
+              ),
+              findsOneWidget,
+            );
+            expect(find.byType(MoneyLoader), findsNothing);
             final shape =
-                tester.widget<Container>(find.byKey(key)).decoration!
+                tester
+                        .widget<Container>(
+                          find
+                              .descendant(
+                                of: find.byKey(key),
+                                matching: find.byType(Container),
+                              )
+                              .first,
+                        )
+                        .decoration!
                     as BoxDecoration;
             expect(shape.borderRadius, BorderRadius.circular(16));
           }

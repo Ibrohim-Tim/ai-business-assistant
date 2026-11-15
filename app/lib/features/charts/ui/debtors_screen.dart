@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/skeleton_layouts.dart';
 import '../../../core/format/money.dart';
 import '../bloc/chart_cubit.dart';
 import '../data/charts_models.dart';
@@ -27,6 +28,7 @@ class DebtorsScreen extends StatelessWidget {
     children: [
       DetailData<ChartCubit<DebtorsChart>, DebtorsChart>(
         builder: (_, chart) => _DebtorsBody(chart: chart),
+        skeleton: const DebtorsSkeleton(),
       ),
     ],
   );

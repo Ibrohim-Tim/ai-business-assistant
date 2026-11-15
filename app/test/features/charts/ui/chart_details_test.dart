@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
+import 'package:app/app/pull_to_refresh.dart';
+import 'package:app/app/money_loader.dart';
+import 'package:app/app/skeleton.dart';
+import 'package:app/app/skeleton_layouts.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
@@ -18,6 +22,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../../../support/charts_fixture.dart';
 import '../../../support/roboto.dart';
+import '../../../support/scroll_checks.dart';
 import '../../../support/word_checks.dart';
 
 // Экраны-детали (макеты 2–5) отдельно от роутера: данные и состояния, таблица значений, подписи для чтения вслух, область
@@ -115,6 +120,21 @@ void main() {
     registerFallbackValue(0);
   });
   setUpAll(loadRoboto);
+
+  group('прокрутка', () {
+    for (final id in screens.keys) {
+      testWidgets(
+        '«$id», iOS (с отскоком): листаем вниз до конца и назад — ни заглушки, ни индикатора, ни новых запросов',
+        (tester) async {
+          await onIos(() async {
+            final f = ChartsFixture();
+            await pumpDetail(tester, screens[id]!, f, height: 500);
+            await scrollDownAndBackWithoutLoading(tester, apis: [f.api]);
+          });
+        },
+      );
+    }
+  });
 
   group('заголовок, назад, подпись для чтения вслух', () {
     for (final id in screens.keys) {
@@ -329,7 +349,54 @@ void main() {
       await pumpDetail(tester, const ExpensesDetailScreen(), f, settle: false);
       expect(find.byKey(const Key('month-last')), findsNothing);
       expect(find.bySemanticsLabel('Загрузка'), findsWidgets);
+      // загрузка подробностей: серая заглушка с бегущей полосой, а не индикатор; область графика с радиусом 12
+      expect(find.byType(Skeleton), findsOneWidget);
+      expect(find.byType(DetailSkeleton), findsOneWidget);
+      expect(find.byType(MoneyLoader), findsNothing);
+      final area = find.descendant(
+        of: find.byType(DetailSkeleton),
+        matching: find.byWidgetPredicate(
+          (w) => w is SkeletonBar && !w.scaled && w.radius == 12,
+        ),
+      );
+      expect(area, findsOneWidget);
     });
+
+    for (final id in screens.keys) {
+      testWidgets(
+        '«$id»: высота заглушки близка к высоте настоящего содержимого (страница не прыгает)',
+        (tester) async {
+          double contentHeight() => tester
+              .getSize(
+                find.byWidgetPredicate(
+                  (w) => w.runtimeType.toString().startsWith('DetailData'),
+                ),
+              )
+              .height;
+          await pumpDetail(tester, screens[id]!, ChartsFixture());
+          final real = contentHeight();
+          final f = ChartsFixture();
+          when(() => f.api.balance(months: any(named: 'months')))
+              .thenAnswer((_) => Completer<BalanceChart>().future);
+          when(() => f.api.cashflow(months: any(named: 'months')))
+              .thenAnswer((_) => Completer<CashflowChart>().future);
+          when(f.api.expensesByCategory)
+              .thenAnswer((_) => Completer<ExpensesChart>().future);
+          when(f.api.receivablesAging)
+              .thenAnswer((_) => Completer<AgingChart>().future);
+          when(f.api.payments30d)
+              .thenAnswer((_) => Completer<PaymentsChart>().future);
+          await tester.pumpWidget(const SizedBox());
+          await pumpDetail(tester, screens[id]!, f, settle: false);
+          final skeleton = contentHeight();
+          expect(
+            (skeleton - real).abs(),
+            lessThanOrEqualTo(real * 0.05 + 8),
+            reason: '$id: заглушка $skeleton, содержимое $real',
+          );
+        },
+      );
+    }
 
     testWidgets('все строки статей: сумма, доля, было, изменение', (
       tester,
@@ -611,6 +678,29 @@ void main() {
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'пока идёт обновление подробностей, сверху кружок с индикатором (потянуть для обновления)',
+      (tester) async {
+        final f = ChartsFixture();
+        await pumpDetail(tester, const ExpensesDetailScreen(), f);
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
+        final pending = Completer<ExpensesChart>();
+        when(f.api.expensesByCategory).thenAnswer((_) => pending.future);
+        unawaited(
+          tester
+              .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
+              .show(),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byKey(const Key('pull-refresh-loader')), findsOneWidget);
+        expect(find.byType(PullToRefresh), findsOneWidget);
+        pending.complete(sampleExpenses());
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('pull-refresh-loader')), findsNothing);
       },
     );
 
