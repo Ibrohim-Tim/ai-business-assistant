@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../app/money_loader.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/button_label.dart';
@@ -54,7 +57,7 @@ class LockScreen extends StatelessWidget {
           bottom: lock.busy
               ? const SizedBox(
                   height: 52,
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: MoneyLoader(size: 32)),
                 )
               : FilledButton(
                   onPressed: () => context.read<AuthCubit>().unlock(),

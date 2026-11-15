@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/bloc/auth_state.dart';
@@ -459,7 +460,7 @@ void main() {
       (tester) async {
         await pumpExpired(tester, inactive(allPayment, checking: true));
         expect(find.byKey(const Key('check-payment')), findsNothing);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(MoneyLoader), findsOneWidget);
       },
     );
 

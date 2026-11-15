@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../app/money_loader.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/button_label.dart';
@@ -196,11 +199,7 @@ class _CodeScreenState extends State<CodeScreen> {
                   FilledButton(
                     onPressed: _canSubmit ? _submit : null,
                     child: _busy
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const MoneyLoader(size: 20)
                         : const ButtonLabel('Войти'),
                   ),
                   const SizedBox(height: 8),

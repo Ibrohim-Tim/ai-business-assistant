@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/session_client.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -1148,7 +1149,7 @@ void main() {
       await background(tester, const Duration(minutes: 1), rig.f);
       expect(expiredTitle, findsOneWidget);
       expect(find.byKey(const Key('payment-notice')), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(MoneyLoader), findsNothing);
     });
 
     testWidgets(

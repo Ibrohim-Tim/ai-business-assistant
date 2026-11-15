@@ -160,7 +160,12 @@ class Server(unittest.TestCase):
     def test_kill_patterns_are_limited_to_this_run(self):
         body = text()
         for m in re.finditer(r"pkill[^\n]*", body):
-            self.assertIn('API_BASE_URL=http://$LAN_IP:$PORT', m.group(0))
+            # свой запуск: адрес сервера этого запуска или (предпросмотр индикатора) id телефона плюс точка входа предпросмотра
+            self.assertTrue(
+                'API_BASE_URL=http://$LAN_IP:$PORT' in m.group(0)
+                or '-d $PHONE_ID --debug -t tool/loader_preview.dart' in m.group(0),
+                m.group(0),
+            )
         self.assertNotRegex(body, r"killall|pkill\s+-f\s+(flutter|dart|server)\b")
 
     def test_check_mode_exits_before_anything_is_started(self):
@@ -356,6 +361,293 @@ class Functions(unittest.TestCase):
         # свободный порт, сервер не запускали: остановка ничего не делает и возвращает успех
         code, out = bash("PORT=59871; SERVER_PID=''; stop_server; echo rc=$?")
         self.assertIn("rc=0", out)
+
+
+class LoaderPreviewMode(unittest.TestCase):
+    """Режим --loader-preview: предпросмотр индикатора на телефоне без сервера, базы, Docker и кода активации."""
+
+    PREVIEW_ARGS = "run -d FAKE-PHONE-1 --debug -t tool/loader_preview.dart --no-pub"
+    FORBIDDEN = ("go", "docker", "pbcopy", "pbpaste", "curl", "lsof", "ipconfig", "route")
+
+    def preview_block(self):
+        src = text()
+        start = src.index('if [ "$LOADER_PREVIEW" = "1" ]; then\n  # предпросмотр индикатора')
+        end = src.index('if [ -z "$LAN_IP" ]; then LAN_IP="$(detect_lan_ip)"; fi')
+        return src[start:end]
+
+    def test_flag_is_parsed_and_defaults_to_off(self):
+        src = text()
+        self.assertIn("LOADER_PREVIEW=0", src)
+        self.assertRegex(src, r"--loader-preview\) LOADER_PREVIEW=1 ;;")
+        self.assertRegex(src, r"--check\) CHECK_ONLY=1 ;;")
+
+    def test_preview_exits_before_anything_of_the_server_is_built_or_started(self):
+        src = text()
+        block = self.preview_block()
+        self.assertIn('exit "$frc"', block)
+        end = src.index(block) + len(block)
+        # всё про сервер, базу и код стоит после выхода из режима предпросмотра
+        for later in ("go build", "issuecode", "seeddemo", '"$T/server"', "pbcopy", "subscription"):
+            self.assertGreater(src.index(later, end - 1) if later in src[end - 1:] else 10**9, end - 1, later)
+        # и внутри самого блока предпросмотра их нет
+        body = "\n".join(l for l in block.splitlines() if not l.strip().startswith("#") and not re.search(r'\blog\s+"', l))
+        for word in ("docker", "pbcopy", "issuecode", "seeddemo", "$T/server", "API_BASE_URL", "go build", "curl", "tokens"):
+            self.assertNotIn(word, body, word)
+        self.assertIn("-t tool/loader_preview.dart", body)
+        self.assertIn('-d "$PHONE_ID" --debug', body)
+
+    def test_server_side_checks_are_skipped_in_preview(self):
+        src = text()
+        guard = src.index('if [ "$LOADER_PREVIEW" != "1" ]; then\ncommand -v go')
+        tail = src[guard:src.index("devices_json=")]
+        for word in ("command -v go", "command -v pbcopy", "backend/.env", "docker info", "port_listening"):
+            self.assertIn(word, tail, word)
+        # проверки телефона и подписи остаются общими
+        rest = src[src.index("devices_json="):]
+        for word in ("flutter devices --machine", "is_wireless_line", "find-identity", "PRODUCT_BUNDLE_IDENTIFIER"):
+            self.assertIn(word, rest, word)
+
+    def test_cleanup_in_preview_skips_server_port_and_database(self):
+        src = text()
+        body = src[src.index("cleanup() {"):src.index("trap cleanup EXIT")]
+        i = body.index('if [ "$LOADER_PREVIEW" = "1" ]; then')
+        j = body.index("  else\n", i)
+        self.assertNotIn("stop_server", body[i:j])
+        self.assertNotIn("docker", body[i:j])
+        # журналы и secretscan общие для обоих режимов
+        self.assertGreater(body.index("secretscan", j), j)
+
+    def _run(self, *args):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env: secretscan журналов в cleanup не отработает")
+        tmp = tempfile.mkdtemp(prefix="loader_preview_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        calls = os.path.join(tmp, "calls.log")
+        fake_flutter = (
+            "#!/bin/bash\n"
+            'echo "CALL $*" >> "%s"\n'
+            'case "$*" in\n'
+            '  "pub get --offline") exit 0 ;;\n'
+            '  "devices --machine") echo \'[{"id":"FAKE-PHONE-1","name":"Тестовый iPhone","targetPlatform":"ios","emulator":false}]\' ;;\n'
+            '  "devices") echo "Тестовый iPhone (mobile) • FAKE-PHONE-1 • ios • iOS 26" ;;\n'
+            '  run*) echo "RUN $*" >> "%s"; echo "fake flutter run" ;;\n'
+            "esac\n" % (calls, calls)
+        )
+        with open(os.path.join(bin_dir, "flutter"), "w", encoding="utf-8") as f:
+            f.write(fake_flutter)
+        os.chmod(os.path.join(bin_dir, "flutter"), 0o755)
+        for name in self.FORBIDDEN:
+            path = os.path.join(bin_dir, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('#!/bin/bash\necho "FORBIDDEN %s $*" >> "%s"\nexit 1\n' % (name, calls))
+            os.chmod(path, 0o755)
+        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env.pop("PHONE_ID", None)
+        env.pop("LAN_IP", None)
+        r = subprocess.run(["bash", SCRIPT] + list(args), capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        recorded = ""
+        if os.path.exists(calls):
+            with open(calls, encoding="utf-8") as f:
+                recorded = f.read()
+        return r, recorded
+
+    def test_preview_runs_flutter_only_and_calls_nothing_of_the_server_side(self):
+        r, calls = self._run("--loader-preview")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("FORBIDDEN", calls, calls)
+        runs = [l for l in calls.splitlines() if l.startswith("RUN ")]
+        self.assertEqual(runs, ["RUN " + self.PREVIEW_ARGS])
+        self.assertNotIn("API_BASE_URL", calls)
+        self.assertIn("Предпросмотр индикатора загрузки", r.stdout)
+        self.assertIn("Тестовый iPhone", r.stdout)           # телефон найден и показан
+        self.assertIn("secretscan, находок нет", r.stdout)    # журналы проверены в конце
+        self.assertNotIn("код в буфере", r.stdout)
+        self.assertNotIn("сервер", r.stdout.split("Завершение")[0].replace("без сервера", ""))
+        self.assertIn("процессов запуска предпросмотра не осталось", r.stdout)
+
+    def test_preview_with_check_only_does_not_start_flutter_run(self):
+        r, calls = self._run("--loader-preview", "--check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("RUN ", calls)
+        self.assertNotIn("FORBIDDEN", calls)
+        self.assertIn("проверки пройдены, ничего не запускалось", r.stdout)
+
+    def test_preview_stops_with_an_explanation_when_no_phone_is_visible(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        tmp = tempfile.mkdtemp(prefix="loader_preview_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "flutter"), "w", encoding="utf-8") as f:
+            f.write('#!/bin/bash\n[ "$1 $2" = "devices --machine" ] && echo "[]"\nexit 0\n')
+        os.chmod(os.path.join(bin_dir, "flutter"), 0o755)
+        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env.pop("PHONE_ID", None)
+        r = subprocess.run(["bash", SCRIPT, "--loader-preview"], capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("iPhone не виден во flutter devices", r.stdout)
+
+
+class OfflinePubPreflight(unittest.TestCase):
+    """Прогоны не зависят от интернета: `--no-pub` у каждого flutter drive и flutter run, а pub get один раз и только из кеша."""
+
+    SCRIPTS = (("run_all.sh", RUN_ALL), ("run_on_phone.sh", SCRIPT))
+    FORBIDDEN = ("go", "docker", "xcrun", "lsof", "curl", "git", "pbcopy", "pbpaste", "ipconfig", "route", "security")
+    # run_on_phone.sh в cleanup всегда прогоняет secretscan журнала (git rev-parse, python3): это не «следующий этап», их не подставляем
+    FORBIDDEN_PHONE = tuple(w for w in FORBIDDEN if w != "git")
+
+    def src(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def calls_of(self, path, word):
+        """Строки кода (без комментариев и без текста внутри log/echo), в которых вызывается `flutter <word>`."""
+        out = []
+        for line in self.src(path).splitlines():
+            t = line.strip()
+            if t.startswith("#") or re.search(r'\b(echo|log|die)\s+"', t):
+                continue
+            if re.search(r"(^|[\s(])flutter " + word + r"\b", t):
+                out.append(t)
+        return out
+
+    def test_every_flutter_drive_and_run_has_no_pub(self):
+        drive = self.calls_of(RUN_ALL, "drive")
+        run = self.calls_of(SCRIPT, "run")
+        self.assertEqual(len(drive), 1, drive)   # единственный вызов drive: им пользуются все слои
+        self.assertEqual(len(run), 2, run)       # предпросмотр индикатора и запуск с сервером
+        for line in drive + run:
+            self.assertIn(" --no-pub", line, line)
+
+    def test_no_other_flutter_command_that_resolves_packages_without_no_pub(self):
+        # build, test, analyze и pub get в скриптах не вызываются (pub get только в предпроверке с --offline)
+        for name, path in self.SCRIPTS:
+            for word in ("build", "test", "analyze", "attach", "pub upgrade"):
+                self.assertEqual(self.calls_of(path, word), [], (name, word))
+            for line in self.calls_of(path, "pub"):
+                self.assertIn("pub get --offline", line, (name, line))
+
+    def test_preflight_runs_offline_from_the_cache_in_the_app_directory(self):
+        for name, path in self.SCRIPTS:
+            src = self.src(path)
+            self.assertIn('cd "$REPO/app" && flutter pub get --offline', src, name)
+            self.assertIn("PUB_EXIT=78", src, name)
+            self.assertNotIn("PUB_EXIT=69", src, name)
+            # не подменяется проверкой давности файлов: pub get --offline выполняется всегда, поэтому нехватка пакетов в кеше при
+            # новом pubspec.yaml или pubspec.lock не скрывается
+            code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
+            self.assertNotRegex(code, r"-nt\b|-ot\b|package_config\.json", name)
+
+    def test_preflight_is_called_unconditionally_and_before_everything_else(self):
+        src = self.src(RUN_ALL)
+        call = src.index("\npreflight_pub\n")
+        for later in ("mktemp -d", "trap cleanup EXIT", "go build", "docker compose", "xcrun simctl", "lsof -i", "start_server ||", "git log"):
+            self.assertGreater(src.index(later, call), call, later)
+        self.assertEqual(src.count("\npreflight_pub\n"), 1)
+        src = self.src(SCRIPT)
+        call = src.index("\npreflight_pub\n")
+        for later in ("command -v go", "docker info", "flutter devices --machine", "security find-identity", "go build", "issuecode", "pbcopy"):
+            self.assertGreater(src.index(later, call), call, later)
+        self.assertEqual(src.count("\npreflight_pub\n"), 1)
+        # сразу после проверки, что flutter вообще есть
+        self.assertLess(src.index('command -v flutter >/dev/null 2>&1 || die'), call)
+
+    def _fake_bin(self, tmp, pub_exit, pub_text, forbidden):
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        calls = os.path.join(tmp, "calls.log")
+        fake = (
+            "#!/bin/bash\n"
+            'echo "FLUTTER $*" >> "%s"\n'
+            'if [ "$1 $2 $3" = "pub get --offline" ]; then echo "%s"; exit %d; fi\n'
+            'exit 0\n' % (calls, pub_text, pub_exit)
+        )
+        with open(os.path.join(bin_dir, "flutter"), "w", encoding="utf-8") as f:
+            f.write(fake)
+        os.chmod(os.path.join(bin_dir, "flutter"), 0o755)
+        for name in forbidden:
+            path = os.path.join(bin_dir, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('#!/bin/bash\necho "FORBIDDEN %s $*" >> "%s"\nexit 1\n' % (name, calls))
+            os.chmod(path, 0o755)
+        return bin_dir, calls
+
+    def _run(self, script, args, pub_exit, pub_text="Failed host lookup: 'pub.dev'"):
+        import tempfile
+        tmp = tempfile.mkdtemp(prefix="offline_pub_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir, calls = self._fake_bin(tmp, pub_exit, pub_text, self.FORBIDDEN if script == RUN_ALL else self.FORBIDDEN_PHONE)
+        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env.pop("PHONE_ID", None)
+        env.pop("LAN_IP", None)
+        r = subprocess.run(["bash", script] + list(args), capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        recorded = open(calls, encoding="utf-8").read() if os.path.exists(calls) else ""
+        return r, recorded
+
+    def test_run_all_stops_with_its_own_code_and_a_russian_explanation_before_anything_starts(self):
+        r, calls = self._run(RUN_ALL, ["--layers", "1"], 1)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 78, out)
+        self.assertNotEqual(r.returncode, 69)
+        self.assertIn("не удалось подготовить пакеты Flutter без интернета", out)
+        self.assertIn("flutter pub get --offline", out)
+        self.assertIn("подключите интернет", out)
+        self.assertIn("cd app && flutter pub get", out)
+        self.assertIn("Failed host lookup", out)              # причина из вывода pub показана
+        # ничего дальше не запускалось: единственный вызов, это pub get --offline
+        self.assertEqual(calls.strip().splitlines(), ["FLUTTER pub get --offline"], calls)
+        self.assertNotIn("FORBIDDEN", calls)
+        self.assertNotIn("Проверки перед началом", out)
+        self.assertNotIn("Очистка", out)                       # до временного каталога и обработчика выхода
+
+    def test_run_on_phone_stops_with_its_own_code_and_a_russian_explanation_before_the_phone_checks(self):
+        for args in (["--loader-preview"], []):
+            r, calls = self._run(SCRIPT, args, 1)
+            out = r.stdout + r.stderr
+            self.assertEqual(r.returncode, 78, out)
+            self.assertIn("не удалось подготовить пакеты Flutter без интернета", out)
+            self.assertIn("подключите интернет", out)
+            self.assertIn("cd app && flutter pub get", out)
+            self.assertIn("Failed host lookup", out)
+            self.assertEqual([l for l in calls.splitlines() if l.startswith("FLUTTER")], ["FLUTTER pub get --offline"], calls)
+            if args:
+                # в режиме предпросмотра ни одна из серверных утилит не вызывается; в полном режиме их зовёт только cleanup
+                # (порт и база), а не проверки до старта: flutter devices, телефон, сборка сервера не начинались
+                self.assertNotIn("FORBIDDEN", calls)
+            self.assertNotIn("FLUTTER devices", calls)
+            self.assertNotIn("FORBIDDEN go ", calls)
+            self.assertNotIn("RUN ", calls)
+
+    def test_the_exit_code_follows_the_failure_not_the_pub_code(self):
+        # любой ненулевой код pub get (в том числе 69) даёт 78, а при успехе предпроверка пропускает дальше
+        for pub_code in (1, 69, 255):
+            r, _ = self._run(RUN_ALL, ["--layers", "1"], pub_code)
+            self.assertEqual(r.returncode, 78, pub_code)
+
+    def test_success_passes_through_and_the_next_stage_starts(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env: secretscan журналов в cleanup не отработает")
+        r, calls = self._run(SCRIPT, ["--loader-preview", "--check"], 0, "Got dependencies!")
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 78, out)
+        self.assertIn("пакеты Flutter на месте", out)
+        lines = [l for l in calls.splitlines() if l.startswith("FLUTTER")]
+        self.assertEqual(lines[0], "FLUTTER pub get --offline", lines)
+        self.assertIn("FLUTTER devices --machine", lines)       # дальше пошли проверки телефона
+
+    def test_no_pub_is_the_last_argument_of_flutter_run(self):
+        # на настоящем вызове из режима предпросмотра это проверяет LoaderPreviewMode.test_preview_runs_flutter_only...; здесь по тексту
+        for line in self.calls_of(SCRIPT, "run"):
+            self.assertRegex(line, r"--no-pub \)", line)    # флаг стоит в самом вызове, до закрывающей скобки подоболочки
 
 
 if __name__ == "__main__":

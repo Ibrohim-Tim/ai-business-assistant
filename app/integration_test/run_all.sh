@@ -114,6 +114,28 @@ done
 [ "$UPDATE_GOLDENS" = "1" ] && WANT4=1
 RUN1=0; { [ "$WANT1" = "1" ] || [ "$WANT4" = "1" ]; } && RUN1=1
 if [ "$WANT1$WANT2$WANT3$WANT4$WANT5" = "00000" ]; then echo "не выбран ни один слой"; exit 2; fi
+# Предпроверка пакетов без интернета (до временного каталога, сервера, базы и симулятора). Сам `flutter drive` запускается с --no-pub:
+# без него каждый запуск делает pub get и ходит на pub.dev (проверка advisories), а без сети падает с «Failed host lookup: pub.dev»
+# (код 69), и тест не стартует. Здесь pub get выполняется один раз и только из локального кеша (--offline); если пакетов в кеше не
+# хватает (pubspec.yaml или pubspec.lock изменились, кеш пуст), прогон останавливается с понятным объяснением и кодом 78, а не 69.
+PUB_EXIT=78
+preflight_pub() {
+  local out rc
+  if ! command -v flutter >/dev/null 2>&1; then
+    echo "не найден flutter в PATH: установите Flutter или добавьте его в PATH"
+    exit "$PUB_EXIT"
+  fi
+  out="$( cd "$REPO/app" && flutter pub get --offline 2>&1 )"; rc=$?
+  if [ "$rc" != "0" ]; then
+    echo "не удалось подготовить пакеты Flutter без интернета (flutter pub get --offline, код $rc): в локальном кеше пакетов чего-то не хватает, либо pubspec.yaml или pubspec.lock изменились после последнего pub get."
+    echo "Что сделать: подключите интернет, один раз выполните  cd app && flutter pub get  и запустите прогон снова (после этого интернет не нужен)."
+    printf '%s\n' "$out" | tail -n 6 | sed 's/^/    /'
+    exit "$PUB_EXIT"
+  fi
+  echo "пакеты Flutter на месте (flutter pub get --offline), интернет для прогона не нужен"
+}
+preflight_pub
+
 TIMEOUT_SEC=$((LAYER_TIMEOUT_MIN * 60))
 # Сбой запуска приложения (flutter drive не подключился): тест ещё не стартовал, запуск можно повторить, но не больше стольки раз.
 # LAUNCH_GUARD_SEC отсчитывается от строки «Xcode build done» (сборка в него не входит, её ограничивает общий лимит слоя);
@@ -772,7 +794,7 @@ run_drive() {
         GOLDEN_REPORT="$T/golden_$name.txt" \
         python3 "$HERE/tools/run_timeout.py" "$TIMEOUT_SEC" "$T/drive_$name.log" \
         --launch-guard "$LAUNCH_GUARD_SEC" --build-fallback "$LAUNCH_NOBUILD_SEC" --progress "$CTRL/progress.log" --reason-file "$T/launch_reason_$name" --timing-file "$T/launch_timing_$name" -- \
-        flutter drive --driver=test_driver/integration_test.dart --target="integration_test/$target" -d "$SIM_ID" \
+        flutter drive --no-pub --driver=test_driver/integration_test.dart --target="integration_test/$target" -d "$SIM_ID" \
         --dart-define=CTRL_DIR="$CTRL" --dart-define=REFERENCE_FILE="$T/ref.json" --dart-define=SCALE_MODE="$mode" \
         --dart-define=CODE_FILE="$codefile" )
     rc=$?

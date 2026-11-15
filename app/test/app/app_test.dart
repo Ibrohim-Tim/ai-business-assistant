@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/config_error_screen.dart';
 import 'package:app/app/router.dart';
@@ -196,7 +197,7 @@ void main() {
 
       expect(lockScreen, findsOneWidget);
       expect(retryButton, findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(MoneyLoader), findsOneWidget);
 
       gate.complete(UnlockResult.cancelled);
       await tester.pumpAndSettle();

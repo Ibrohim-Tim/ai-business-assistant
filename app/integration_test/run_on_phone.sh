@@ -1,6 +1,7 @@
 #!/bin/bash
 # Просмотр приложения на настоящем iPhone: debug-сборка на телефон против локального сервера на этом Маке (демо-клиент).
 # Запуск: bash app/integration_test/run_on_phone.sh   (только проверки без запуска: --check; другой телефон: PHONE_ID=<id>)
+# Предпросмотр индикатора загрузки: bash app/integration_test/run_on_phone.sh --loader-preview   (см. ниже, «Режим --loader-preview»)
 #
 # Что делает:
 #  1. Проверки до старта (по-русски, что сделать, и остановка): Docker Desktop запущен, контейнер базы поднят, iPhone по кабелю виден во
@@ -16,6 +17,10 @@
 #     (HTTP по локальной сети) есть только в debug-конфигурации (ios/Runner/Info-Debug.plist), в release его нет.
 #  6. Журналы в $TMPDIR (каталог 700, файлы 600), в конце прогон через secretscan --file.
 #  7. После выхода: сервер остановлен, порт закрыт, процессы запуска не висят, контейнер базы и том на месте.
+# Режим --loader-preview: показать на телефоне индикатор MoneyLoader (app/tool/loader_preview.dart, отдельная точка входа). БЕЗ бэкенда,
+#  Docker, базы, сервера, кода активации и буфера обмена: из проверок остаются flutter в PATH, телефон виден по кабелю, подпись; всё про
+#  сервер и код пропускается. Запуск: flutter run на выбранный телефон с точкой входа tool/loader_preview.dart, debug. Выход: q в этом окне или Ctrl+C.
+#  Журналы и secretscan в конце по тем же правилам. Можно вместе с --check (только проверки).
 # Подпись приложения (Apple ID, Team) скрипт не настраивает: Team и Bundle ID берутся из проекта и показываются на экране.
 # Совместимо с bash 3.2 (системный bash macOS).
 
@@ -30,7 +35,13 @@ CLIENT_NAME="ООО «Тёплый Дом» (демо)"
 ROLE_LABEL="директор"
 MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
 CHECK_ONLY=0
-[ "${1:-}" = "--check" ] && CHECK_ONLY=1
+LOADER_PREVIEW=0                         # 1 — режим --loader-preview: ни сервера, ни базы, ни кода активации
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK_ONLY=1 ;;
+    --loader-preview) LOADER_PREVIEW=1 ;;
+  esac
+done
 
 T=""
 SERVER_PID=""
@@ -88,6 +99,23 @@ looks_like_code() { printf '%s' "$1" | grep -Eq '^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-
 
 # Количество строк «активен» у демо-клиента во входе `tokens list` (stdin).
 active_demo_tokens() { awk -v n="Тёплый Дом" 'index($0, n) && $NF == "активен" {c++} END {print c+0}'; }
+
+# Предпроверка пакетов без интернета. `flutter run` запускается с --no-pub: без него каждый запуск делает pub get и ходит на pub.dev
+# (проверка advisories), а без сети падает с «Failed host lookup: pub.dev» (код 69). Здесь pub get выполняется один раз и только из
+# локального кеша (--offline); если пакетов в кеше не хватает (pubspec.yaml или pubspec.lock изменились, кеш пуст), скрипт
+# останавливается с понятным объяснением и кодом 78 (не 69) до проверок телефона, Docker и сборки сервера.
+PUB_EXIT=78
+preflight_pub() {
+  local out rc
+  out="$( cd "$REPO/app" && flutter pub get --offline 2>&1 )"; rc=$?
+  if [ "$rc" != "0" ]; then
+    log "    не удалось подготовить пакеты Flutter без интернета (flutter pub get --offline, код $rc): в локальном кеше пакетов чего-то не хватает, либо pubspec.yaml или pubspec.lock изменились после последнего pub get."
+    log "    Что сделать: подключите интернет, один раз выполните  cd app && flutter pub get  и запустите скрипт снова (после этого интернет не нужен)."
+    printf '%s\n' "$out" | tail -n 6 | while IFS= read -r line; do log "      $line"; done
+    exit "$PUB_EXIT"
+  fi
+  log "    пакеты Flutter на месте (flutter pub get --offline), интернет для запуска не нужен"
+}
 
 # Команды backend (issuecode, tokens, subscription, seeddemo) читают backend/.env из ТЕКУЩЕГО каталога (godotenv.Load): без него нет
 # DATABASE_URL, и они завершаются ошибкой. Поэтому все они запускаются отсюда, а не из корня репозитория.
@@ -165,6 +193,19 @@ cleanup() {
   local problems=0
   log ""
   log "Завершение: остановка и проверка"
+  if [ "$LOADER_PREVIEW" = "1" ]; then
+    # предпросмотр индикатора: сервера, порта, базы и кода не было; остаётся только свой flutter run
+    if [ -n "$PHONE_ID" ]; then
+      pkill -TERM -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" 2>/dev/null
+      sleep 1
+      if pgrep -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" >/dev/null 2>&1; then
+        pkill -KILL -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" 2>/dev/null
+        sleep 1
+      fi
+      if pgrep -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" >/dev/null 2>&1; then log "    ВНИМАНИЕ: процесс flutter run предпросмотра всё ещё жив"; problems=1
+      else log "    процессов запуска предпросмотра не осталось"; fi
+    fi
+  else
   # хвосты запуска приложения: свой flutter run (в командной строке адрес этого запуска) и вспомогательные процессы
   if [ -n "$LAN_IP" ]; then
     pkill -TERM -f "API_BASE_URL=http://$LAN_IP:$PORT" 2>/dev/null
@@ -191,6 +232,7 @@ cleanup() {
     else log "    ВНИМАНИЕ: том pgdata не найден в docker volume ls"; problems=1; fi
   else
     log "    Docker не отвечает: состояние контейнера и тома не проверено"; problems=1
+  fi
   fi
   # журналы: коды, токены, значения из backend/.env не должны попасть ни в один
   if [ -n "$T" ]; then
@@ -224,11 +266,17 @@ chmod 700 "$T"
 chmod 600 "$T/run.log" "$T/server.log" "$T/flutter.log"
 cd "$REPO" || exit 1
 
-log "Просмотр приложения на iPhone (демо-клиент, debug-сборка)"
+if [ "$LOADER_PREVIEW" = "1" ]; then
+  log "Предпросмотр индикатора загрузки на iPhone (debug-сборка, без сервера, базы и кода активации)"
+else
+  log "Просмотр приложения на iPhone (демо-клиент, debug-сборка)"
+fi
 log ""
 log "0. Проверки до старта"
 
 command -v flutter >/dev/null 2>&1 || die "не найден flutter в PATH: установите Flutter или добавьте его в PATH"
+preflight_pub
+if [ "$LOADER_PREVIEW" != "1" ]; then
 command -v go >/dev/null 2>&1 || die "не найден go в PATH: он нужен, чтобы собрать сервер"
 command -v pbcopy >/dev/null 2>&1 || die "не найден pbcopy (скрипт только для macOS): код активации некуда положить"
 [ -f "$REPO/backend/.env" ] || die "нет backend/.env: скопируйте backend/.env.example и заполните (подробности в CLAUDE.md)"
@@ -243,6 +291,7 @@ log "    Docker Desktop запущен, контейнер базы работа
 
 if port_listening; then
   die "порт $PORT занят (lsof -nP -iTCP:$PORT -sTCP:LISTEN): остановите то, что его слушает, например сервер из другого терминала"
+fi
 fi
 
 devices_json="$(flutter devices --machine 2>/dev/null)"
@@ -270,6 +319,26 @@ TEAM_ID="$(grep -E 'DEVELOPMENT_TEAM = ' "$PBX" | head -n 1 | sed -E 's/.*= ([^;
 log "    проект iOS: Bundle ID $BUNDLE_ID, Team $TEAM_ID (из app/ios/Runner.xcodeproj; подпись и Apple ID настраиваются в Xcode)"
 if ! security find-identity -v -p codesigning 2>/dev/null | grep -q 'Apple Development'; then
   log "    ВНИМАНИЕ: в связке ключей нет сертификата Apple Development: откройте app/ios/Runner.xcworkspace в Xcode → Runner → Signing & Capabilities, выберите свой Team (войдите в Apple ID в Xcode → Settings → Accounts); без этого сборка на телефон не пройдёт"
+fi
+
+if [ "$LOADER_PREVIEW" = "1" ]; then
+  # предпросмотр индикатора: адрес сервера не нужен (сервера нет), локальную сеть не проверяем
+  if [ "$CHECK_ONLY" = "1" ]; then
+    log ""
+    log "Режим --check: проверки пройдены, ничего не запускалось."
+    exit 0
+  fi
+  log ""
+  log "1. Предпросмотр индикатора на $PHONE_NAME (debug; первая сборка занимает несколько минут)"
+  log "    на телефоне: Настройки → Основные → VPN и управление устройством → «Доверять разработчику» (при первой установке)."
+  log "    экран: крупный индикатор, три размера из приложения (20, 32, 36 pt), статичный ₽ («Уменьшить движение»), пять кнопок (₽, диаграмма, AI, календарь, щит) замораживают знак, «Снова» запускает цикл."
+  log "    остановить: q в этом окне или Ctrl+C."
+  log ""
+  ( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug -t tool/loader_preview.dart --no-pub ) 2>&1 | tee -a "$T/flutter.log"
+  frc=${PIPESTATUS[0]}
+  log ""
+  log "flutter run завершён (код $frc)"
+  exit "$frc"
 fi
 
 if [ -z "$LAN_IP" ]; then LAN_IP="$(detect_lan_ip)"; fi
@@ -359,7 +428,7 @@ log "    на телефоне: Настройки → Основные → VPN 
 log "    при первом запросе «Найти устройства в локальной сети» нажмите «Разрешить»; затем вставьте код."
 log "    остановить: q в этом окне или Ctrl+C (сервер остановится сам)."
 log ""
-( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug "--dart-define=API_BASE_URL=$APP_URL" ) 2>&1 | tee -a "$T/flutter.log"
+( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug "--dart-define=API_BASE_URL=$APP_URL" --no-pub ) 2>&1 | tee -a "$T/flutter.log"
 frc=${PIPESTATUS[0]}
 log ""
 log "flutter run завершён (код $frc)"

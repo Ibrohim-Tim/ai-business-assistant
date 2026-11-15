@@ -1,3 +1,4 @@
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -114,7 +115,7 @@ void main() {
               state.unavailable ? findsOneWidget : findsNothing,
             );
             expect(
-              find.byType(CircularProgressIndicator),
+              find.byType(MoneyLoader),
               state.busy ? findsOneWidget : findsNothing,
             );
           });
@@ -401,9 +402,7 @@ void main() {
           height: 874,
         );
         expect(find.byType(FilledButton), findsNothing);
-        final indicator = tester.getRect(
-          find.byType(CircularProgressIndicator),
-        );
+        final indicator = tester.getRect(find.byType(MoneyLoader));
         expect(indicator.bottom, lessThanOrEqualTo(874 - 16));
         expect(indicator.center.dy, greaterThan(874 - 16 - 52));
       },

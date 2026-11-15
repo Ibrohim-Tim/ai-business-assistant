@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/core/format/money.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -700,7 +701,7 @@ void main() {
 
       expect(insightSkeleton, findsNothing);
       expect(balanceSkeleton, findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(MoneyLoader), findsNothing);
       expect(retry, findsNothing);
       expect(find.byIcon(Icons.error_outline), findsNothing);
       expect(find.textContaining('₽'), findsNothing);

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
@@ -220,7 +221,7 @@ void main() {
         ).called(1);
         expect(submitEnabled(tester), isFalse);
         expect(tester.widget<TextField>(field).enabled, isFalse);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(MoneyLoader), findsOneWidget);
 
         // нажатие по уже недоступной кнопке тоже ничего не запускает
         await tester.tap(submit, warnIfMissed: false);
@@ -335,7 +336,7 @@ void main() {
           isTrue,
           reason: 'после ответа поле снова доступно',
         );
-        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(MoneyLoader), findsNothing);
       });
     }
 

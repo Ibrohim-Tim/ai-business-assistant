@@ -12,6 +12,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:app/app/money_loader.dart';
 import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/core/storage/token_store.dart' show SecureTokenStore;
 import 'package:app/features/auth/bloc/auth_cubit.dart'
@@ -161,6 +162,8 @@ Future<void> e2eLayer(
   required String layer,
   required Future<void> Function(E2e e) body,
 }) async {
+  // индикатор загрузки без вечной анимации: ожидания слоёв (settle) не должны упираться в тикер, статичный ₽ виден тем же виджетом
+  moneyLoaderAnimationsEnabled = false;
   final e = E2e(tester, binding, layer: layer);
   try {
     await e.guarded(() async {
@@ -476,7 +479,7 @@ class E2e {
     final lockedSince = DateTime.now();
     bool waiting() =>
         find.text(lockedTitle).evaluate().isNotEmpty &&
-        find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+        find.byType(MoneyLoader).evaluate().isNotEmpty;
     for (var attempt = 1; attempt <= 3; attempt++) {
       progress(
         'INFO $where: Face ID, попытка $attempt: приложение ${WidgetsBinding.instance.lifecycleState?.name}, '
@@ -609,8 +612,7 @@ class E2e {
   bool loginEnabled() =>
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed != null;
 
-  bool busyIndicator() =>
-      find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+  bool busyIndicator() => find.byType(MoneyLoader).evaluate().isNotEmpty;
 
   /// Число запросов `POST /v1/auth/activate` (или другого маршрута из белого списка хоста) в журнале сервера.
   Future<int> requestCount(String name) async {
