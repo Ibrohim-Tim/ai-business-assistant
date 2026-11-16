@@ -9,3 +9,6 @@ dump*.sql
 *.pid
 resp_*.json
 .claude/settings.local.json
+
+# локальный id демо-клиента для скриптов прогонов (шаблон: app/integration_test/demo_client.env.example)
+app/integration_test/demo_client.env

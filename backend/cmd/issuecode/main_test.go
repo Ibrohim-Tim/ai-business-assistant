@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/security"
@@ -88,70 +93,55 @@ func TestIssueDoesNotRevokeAnything(t *testing.T) {
 	}
 }
 
-func TestFindOrCreateClient(t *testing.T) {
-	db := testutil.NewDB(t)
-	a, err := findOrCreateClient(db, "Новый клиент", "торговля")
-	if err != nil {
-		t.Fatal(err)
+func TestFindClientByID(t *testing.T) {
+	gdb := testutil.NewDB(t)
+	a := testutil.CreateClient(t, gdb, "Клиент А", "торговля")
+	b := testutil.CreateClient(t, gdb, "Клиент Б", "")
+	got, err := findClient(gdb, b.ID)
+	if err != nil || got.ID != b.ID || got.Name != "Клиент Б" {
+		t.Fatalf("клиент по id: %+v, %v", got, err)
 	}
-	b, err := findOrCreateClient(db, "Новый клиент", "другая сфера")
-	if err != nil {
-		t.Fatal(err)
+	got, err = findClient(gdb, a.ID)
+	if err != nil || got.ID != a.ID {
+		t.Fatalf("клиент по id: %+v, %v", got, err)
 	}
-	if a.ID != b.ID || b.Industry != "торговля" {
-		t.Errorf("повторный вызов создал другого клиента или изменил сферу: %+v, %+v", a, b)
+	if _, err := findClient(gdb, uuid.New()); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("неизвестный id: %v, ожидалась ErrRecordNotFound", err)
+	}
+	var n int64
+	gdb.Model(&models.Client{}).Count(&n)
+	if n != 2 {
+		t.Errorf("поиск не должен создавать клиентов: их %d, ожидалось 2", n)
 	}
 }
 
-// ---- вывод кода: печать, дескриптор, отказ от печати
+// ---- вывод кода: никогда не в stdout, только в дескриптор
 
 var testIssued = issued{
-	ClientID:  "11111111-2222-3333-4444-555555555555",
-	Label:     "директор",
-	ExpiresAt: time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC),
-	Code:      "ABCD-2345-WXYZ",
+	ClientID:   "11111111-2222-3333-4444-555555555555",
+	ClientName: "ООО Тест",
+	Label:      "директор",
+	ExpiresAt:  time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC),
+	Code:       "ABCD-2345-WXYZ",
 }
 
-func TestWriteIssuedPrintsCodeByDefault(t *testing.T) {
-	var out bytes.Buffer
-	if err := writeIssued(&out, nil, testIssued, true); err != nil {
-		t.Fatal(err)
-	}
-	text := out.String()
-	for _, want := range []string{"client_id:  " + testIssued.ClientID, "label:      директор", "code:       ABCD-2345-WXYZ"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("в выводе нет %q:\n%s", want, text)
-		}
-	}
-}
-
-func TestWriteIssuedWithoutPrintHidesCodeEverywhereOnStdout(t *testing.T) {
+func TestWriteIssuedNeverPrintsTheCode(t *testing.T) {
 	var out, sink bytes.Buffer
-	if err := writeIssued(&out, &sink, testIssued, false); err != nil {
+	if err := writeIssued(&out, &sink, testIssued); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
 	if strings.Contains(text, testIssued.Code) || strings.Contains(text, strings.ReplaceAll(testIssued.Code, "-", "")) || strings.Contains(text, "code:") {
 		t.Errorf("код попал в stdout:\n%s", text)
 	}
-	// остальное (не секрет) по-прежнему печатается: по client_id выставляется подписка
-	for _, want := range []string{"client_id:  " + testIssued.ClientID, "label:      директор", "действует до: 2026-11-04 10:00 UTC"} {
+	// остальное (не секрет) печатается: по client_id выставляется подписка
+	for _, want := range []string{"client:     ООО Тест", "client_id:  " + testIssued.ClientID, "label:      директор", "действует до: 2026-11-04 10:00 UTC"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("в выводе нет %q:\n%s", want, text)
 		}
 	}
 	if got := sink.String(); got != testIssued.Code {
 		t.Errorf("в дескриптор записано %q, ожидалось ровно код без перевода строки %q", got, testIssued.Code)
-	}
-}
-
-func TestWriteIssuedSinkAlsoWorksWithPrint(t *testing.T) {
-	var out, sink bytes.Buffer
-	if err := writeIssued(&out, &sink, testIssued, true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "code:       "+testIssued.Code) || sink.String() != testIssued.Code {
-		t.Errorf("печать и дескриптор вместе: stdout %q, дескриптор %q", out.String(), sink.String())
 	}
 }
 
@@ -162,8 +152,8 @@ func TestValidateCodeOutput(t *testing.T) {
 		fd      int
 		wantErr string
 	}{
-		{"по умолчанию", false, 0, ""},
-		{"дескриптор 3 с печатью", false, 3, ""},
+		{"по умолчанию: дескриптора нет, код некуда отдать", false, 0, "не указан --code-fd"},
+		{"дескриптор 3", false, 3, ""},
 		{"без печати, дескриптор 3", true, 3, ""},
 		{"без печати, дескриптор 9", true, 9, ""},
 		{"без печати и без дескриптора: код потерялся бы", true, 0, "нигде бы не появился"},
@@ -188,11 +178,21 @@ func TestOpenCodeSinkWritesToTheDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	sink, err := openCodeSink(int(w.Fd()))
+	defer w.Close()
+	// openCodeSink оборачивает номер в свой *os.File, а его финализатор закрывает номер: передаём копию дескриптора, чтобы
+	// закрытие не задело ни канал теста, ни чужой дескриптор, получивший тот же номер позже (так подвисали соседние тесты с базой)
+	dup, err := syscall.Dup(int(w.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink, err := openCodeSink(dup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.WriteString(sink, "ABCD-2345-WXYZ"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.(*os.File).Close(); err != nil {
 		t.Fatal(err)
 	}
 	w.Close()
@@ -208,24 +208,38 @@ func TestOpenCodeSinkRejectsClosedDescriptor(t *testing.T) {
 	}
 }
 
-// Собранная команда: --no-print-code без --code-fd отказывает ещё до обращения к базе и ничего не печатает, а в сообщении об
-// ошибке нет ни кода, ни значений.
-func TestBinaryRejectsNoPrintWithoutFD(t *testing.T) {
+// Собранная команда: без --client и без --code-fd отказывает ещё до обращения к базе, ничего не печатает в stdout, а в сообщении
+// об ошибке нет ни кода, ни значений.
+func TestBinaryRejectsBeforeTouchingTheDatabase(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "issuecode")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("сборка: %v\n%s", err, out)
 	}
-	cmd := exec.Command(bin, "--name", "Тест", "--label", "директор", "--no-print-code")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // без DATABASE_URL: до базы дело не дойдёт
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err == nil {
-		t.Fatal("ожидался отказ")
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"нет --client", []string{"--label", "директор", "--code-fd", "3"}, "--client обязателен"},
+		{"выбор по имени убран", []string{"--name", "Тест", "--label", "директор", "--code-fd", "3"}, "клиент выбирается только по --client"},
+		{"нет --code-fd", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор"}, "не указан --code-fd"},
+		{"--no-print-code без --code-fd", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор", "--no-print-code"}, "нигде бы не появился"},
 	}
-	if stdout.Len() != 0 {
-		t.Errorf("в stdout что-то напечатано: %q", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "нигде бы не появился") {
-		t.Errorf("не то сообщение: %q", stderr.String())
+	for _, c := range cases {
+		cmd := exec.Command(bin, c.args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // без DATABASE_URL: до базы дело не дойдёт
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+			t.Errorf("%s: ожидался код возврата 2, получено %v", c.name, err)
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("%s: в stdout что-то напечатано: %q", c.name, stdout.String())
+		}
+		if !strings.Contains(stderr.String(), c.want) {
+			t.Errorf("%s: не то сообщение: %q", c.name, stderr.String())
+		}
 	}
 }

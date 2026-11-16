@@ -15,6 +15,21 @@ SCRIPT = os.path.join(HERE, "..", "run_on_phone.sh")
 RUN_ALL = os.path.join(HERE, "..", "run_all.sh")
 
 
+SYNTHETIC_CLIENT_ID = "3f2b8c1e-5a4d-4e7f-9b60-1d2c3e4f5a6b"
+SYNTHETIC_DSN = "host=127.0.0.1 user=synthetic password=synthetic dbname=assistant port=5432 sslmode=disable"
+
+
+def with_preflight(env, tmp):
+    """Проверки базы и id демо-клиента (preflight_env.py) проходят на выдуманных значениях: прогон скрипта на подставных утилитах
+    не должен зависеть ни от настоящего backend/.env, ни от настоящего demo_client.env."""
+    path = os.path.join(tmp, "demo_client.env")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("DEMO_CLIENT_ID=%s\n" % SYNTHETIC_CLIENT_ID)
+    env["DATABASE_URL"] = SYNTHETIC_DSN
+    env["DEMO_CLIENT_FILE"] = path
+    return env
+
+
 def text():
     with open(SCRIPT, encoding="utf-8") as f:
         return f.read()
@@ -95,11 +110,13 @@ class ActivationCode(unittest.TestCase):
     def test_code_comes_only_through_fd3_and_goes_only_to_the_clipboard(self):
         src = text()
         self.assertIn('--no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err"', src)
+        self.assertIn('"$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL"', src)
+        self.assertNotIn("--name", src)
         # единственные места, где встречается значение кода
         allowed = {
             'ISSUED_CODE=""; CLIENT_ID=""',
             'ISSUED_CODE=""; CLIENT_ID=""',
-            'ISSUED_CODE="$(backend_cmd "$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {',
+            'ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {',
             'ISSUED_CODE=""',
             'if [ -z "$CLIENT_ID" ] || [ -z "$ISSUED_CODE" ]; then',
             "printf '%s' \"$ISSUED_CODE\" | pbcopy",
@@ -235,7 +252,7 @@ class BackendCommands(unittest.TestCase):
 
     def run_snippet(self, root, tmp, snippet):
         r = subprocess.run(
-            ["bash", "-c", 'source "%s" || exit 99; T="%s"; REPO="%s/repo"; CLIENT_NAME="Демо"; ROLE_LABEL="директор"; %s' % (SCRIPT, tmp, root, snippet)],
+            ["bash", "-c", 'source "%s" || exit 99; T="%s"; REPO="%s/repo"; DEMO_CLIENT_ID="%s"; ROLE_LABEL="директор"; %s' % (SCRIPT, tmp, root, SYNTHETIC_CLIENT_ID, snippet)],
             capture_output=True, text=True, timeout=30,
         )
         with open(os.path.join(tmp, "run.log"), encoding="utf-8") if os.path.exists(os.path.join(tmp, "run.log")) else open(os.devnull) as f:
@@ -257,13 +274,37 @@ class BackendCommands(unittest.TestCase):
     def test_success_path_gets_the_code_only_into_memory_and_client_id_from_stdout(self):
         # поддельная команда падает, если запущена не из backend/ (как настоящая без .env); код пишет в fd 3, client_id в stdout
         body = ('[ "$(basename "$PWD")" = backend ] || { echo "DATABASE_URL не задан" >&2; exit 1; }\n'
-                'echo "client_id:  11111111-2222-3333-4444-555555555555"\n'
+                'echo "client_id:  %s"\n' % SYNTHETIC_CLIENT_ID +
                 'printf %s "' + self.SECRET_CODE + '" >&3\n')
         root, tmp = self.sandbox(body)
         r, log = self.run_snippet(root, tmp, 'issue_demo_code; echo "rc=$? id=$CLIENT_ID len=${#ISSUED_CODE}"')
-        self.assertIn("rc=0 id=11111111-2222-3333-4444-555555555555 len=%d" % len(self.SECRET_CODE), r.stdout)
+        self.assertIn("rc=0 id=%s len=%d" % (SYNTHETIC_CLIENT_ID, len(self.SECRET_CODE)), r.stdout)
         self.assertNotIn(self.SECRET_CODE, r.stdout + r.stderr + log)
         self.assertFalse(os.path.exists(os.path.join(tmp, "issue.out")))
+
+    def test_issuecode_gets_the_explicit_client_id_and_never_a_name(self):
+        body = ('echo "$@" > "$(dirname "$0")/args.txt"\n'
+                'echo "client_id:  %s"\n' % SYNTHETIC_CLIENT_ID +
+                'printf %s "' + self.SECRET_CODE + '" >&3\n')
+        root, tmp = self.sandbox(body)
+        r, _ = self.run_snippet(root, tmp, 'issue_demo_code; echo rc=$?')
+        self.assertIn("rc=0", r.stdout)
+        with open(os.path.join(tmp, "args.txt"), encoding="utf-8") as f:
+            args = f.read().split()
+        self.assertEqual(args[:2], ["--client", SYNTHETIC_CLIENT_ID])
+        self.assertNotIn("--name", args)
+        self.assertEqual(args.count("--client"), 1)
+        # код выводится только в дескриптор
+        self.assertEqual(args[args.index("--code-fd") + 1], "3")
+
+    def test_an_answer_for_another_client_discards_the_code(self):
+        body = ('echo "client_id:  99999999-2222-3333-4444-555555555555"\n'
+                'printf %s "' + self.SECRET_CODE + '" >&3\n')
+        root, tmp = self.sandbox(body)
+        r, log = self.run_snippet(root, tmp, 'issue_demo_code; echo "rc=$? len=${#ISSUED_CODE}"')
+        self.assertIn("rc=1 len=0", r.stdout)
+        self.assertIn("не совпадающий с DEMO_CLIENT_ID", r.stdout + log)
+        self.assertNotIn(self.SECRET_CODE, r.stdout + r.stderr + log)
 
     def test_failure_shows_the_reason_with_codes_and_tokens_masked(self):
         err = ("ошибка: код %s и без дефисов %s, токен %s, password=hunter2abc, dsn postgres://user:secretpw@host/db, "
@@ -450,7 +491,7 @@ class LoaderPreviewMode(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as f:
                 f.write('#!/bin/bash\necho "FORBIDDEN %s $*" >> "%s"\nexit 1\n' % (name, calls))
             os.chmod(path, 0o755)
-        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env = with_preflight(dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp), tmp)
         env.pop("PHONE_ID", None)
         env.pop("LAN_IP", None)
         r = subprocess.run(["bash", SCRIPT] + list(args), capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
@@ -589,7 +630,7 @@ class OfflinePubPreflight(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="offline_pub_test.")
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         bin_dir, calls = self._fake_bin(tmp, pub_exit, pub_text, self.FORBIDDEN if script == RUN_ALL else self.FORBIDDEN_PHONE)
-        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env = with_preflight(dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp), tmp)
         env.pop("PHONE_ID", None)
         env.pop("LAN_IP", None)
         r = subprocess.run(["bash", script] + list(args), capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
@@ -778,7 +819,7 @@ class ResponseDelay(unittest.TestCase):
             w("ipconfig", 'echo 192.168.1.50\n')
             w("route", 'echo "   interface: en0"\n')
             w("security", 'echo "  1) ABC \\"Apple Development: Тест (X)\\""\n')
-        env = dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp)
+        env = with_preflight(dict(os.environ, PATH=bin_dir + ":/usr/bin:/bin:/usr/sbin:/sbin", TMPDIR=tmp), tmp)
         env.pop("PHONE_ID", None)
         env.pop("LAN_IP", None)
         return env, calls

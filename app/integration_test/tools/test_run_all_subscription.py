@@ -35,10 +35,15 @@ class SubscriptionInRunAll(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         call = calls[0]
         self.assertIn(' set --client "$id" --until "$1"', call)
-        # id берётся только из файла, который пишет issue_code_to по выводу issuecode для CLIENT_NAME
+        # id берётся только из файла, который пишет issue_code_to, когда issuecode подтвердил заданный DEMO_CLIENT_ID
         text = code_lines(script_text())
         self.assertRegex(text, r'id="\$\(cat "\$T/demo_client_id"')
-        self.assertEqual(len(re.findall(r'--client "', text.replace('"$T/tokens"', ""))), 1)
+        self.assertIn('[ "$printed" = "$DEMO_CLIENT_ID" ]', text)
+        # каждый --client в скрипте несёт явный id: подписка берёт $id, остальные команды DEMO_CLIENT_ID
+        values = re.findall(r'--client\s+("[^"]+")', text)
+        self.assertTrue(values)
+        for v in values:
+            self.assertIn(v, ('"$id"', '"$DEMO_CLIENT_ID"'))
 
     def test_no_clear_and_no_other_clients(self):
         text = code_lines(script_text())

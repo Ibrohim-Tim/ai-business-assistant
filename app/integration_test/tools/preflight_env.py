@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Проверки перед прогонами run_all.sh и run_on_phone.sh: база только локальная, id демо-клиента задан явно.
+
+Запуск (его делают скрипты, до сборки, сервера и любого теста):
+    preflight_env.py db [ENV_FILE]       DATABASE_URL указывает на локальную Docker-базу проекта
+    preflight_env.py demo-id FILE        id демо-клиента из файла demo_client.env (печатает только id)
+
+Коды возврата: 0 — всё в порядке; 2 — неверное использование; 3 — база не та (не локальная, не тот порт или имя); 4 — DATABASE_URL
+пуст или не разобран; 5 — id демо-клиента не задан или неверный.
+
+БЕЗОПАСНОСТЬ. Пароль из строки подключения никогда не печатается: выводятся только хост, порт и имя базы, и только если они состоят
+из безопасных знаков; при любой ошибке разбора не показывается ничего из значения. Источник значения такой же, как у команд backend:
+переменная окружения DATABASE_URL, если она задана (godotenv не перезаписывает окружение), иначе backend/.env.
+
+Что считается Docker-базой проекта (docker-compose.yml): хост localhost, 127.0.0.1 или ::1, порт 5432, база assistant. Всё должно быть
+записано явно (нет значения по умолчанию, нет подстановки из PGHOST и подобных переменных); hostaddr и service отвергаются, списки
+через запятую тоже. Хост без учёта регистра, имя базы с учётом (в Postgres оно чувствительно к регистру); «localhost.example.com»,
+«localhost.» и «127.0.0.1.nip.io» не локальные.
+"""
+import ipaddress
+import os
+import re
+import sys
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+EXIT_OK = 0
+EXIT_USAGE = 2
+EXIT_WRONG_DB = 3
+EXIT_BAD_VALUE = 4
+EXIT_BAD_DEMO_ID = 5
+
+KEY = "DATABASE_URL"
+LOCAL_NAMES = ("localhost",)
+LOCAL_IPS = (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1"))
+PROJECT_PORT = "5432"
+PROJECT_DB = "assistant"
+
+SAFE_SHOWN = re.compile(r"^[A-Za-z0-9._:\-]{1,255}$")
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+NIL_UUID = "00000000-0000-0000-0000-000000000000"
+
+
+class DsnError(Exception):
+    """Значение не разобрано. Текст исключения НЕ содержит ничего из значения."""
+
+
+# ---------------------------------------------------------------- чтение значения
+
+
+def parse_env_file(path):
+    """Значения из файла вида godotenv: KEY=VALUE, `export KEY=…`, комментарии `#`, значение в одинарных или двойных кавычках."""
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].lstrip()
+            if "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            else:
+                # комментарий в конце строки: « #…» (с пробелом перед #)
+                m = re.search(r"\s#", value)
+                if m:
+                    value = value[: m.start()].rstrip()
+            values[key] = value  # позднее значение перекрывает раннее
+    return values
+
+
+def effective_value(environ, env_file):
+    """(значение, источник) или (None, None). Заданная в окружении переменная (даже пустая) главнее файла, как у godotenv."""
+    if KEY in environ:
+        return environ[KEY], "окружение"
+    if env_file and os.path.isfile(env_file):
+        values = parse_env_file(env_file)
+        if KEY in values:
+            return values[KEY], env_file
+    return None, None
+
+
+# ---------------------------------------------------------------- разбор строки подключения
+
+
+def _parse_keyword_value(value):
+    """Строка вида `host=… port=… dbname=…` (libpq): значения в одинарных кавычках, обратная косая — экранирование."""
+    result = {}
+    i, n = 0, len(value)
+    while i < n:
+        while i < n and value[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        j = i
+        while j < n and not value[j].isspace() and value[j] != "=":
+            j += 1
+        key = value[i:j]
+        while j < n and value[j].isspace():
+            j += 1
+        if not key or j >= n or value[j] != "=":
+            raise DsnError("разбор")
+        j += 1
+        while j < n and value[j].isspace():
+            j += 1
+        buf = []
+        if j < n and value[j] == "'":
+            j += 1
+            while True:
+                if j >= n:
+                    raise DsnError("разбор")
+                c = value[j]
+                if c == "\\" and j + 1 < n:
+                    buf.append(value[j + 1])
+                    j += 2
+                    continue
+                if c == "'":
+                    j += 1
+                    break
+                buf.append(c)
+                j += 1
+        else:
+            while j < n and not value[j].isspace():
+                if value[j] == "\\" and j + 1 < n:
+                    buf.append(value[j + 1])
+                    j += 2
+                    continue
+                buf.append(value[j])
+                j += 1
+        result[key] = "".join(buf)
+        i = j
+    if not result:
+        raise DsnError("разбор")
+    return result
+
+
+def _parse_url(value):
+    try:
+        parts = urlsplit(value)
+        netloc = parts.netloc
+        hostport = netloc.rpartition("@")[2]
+        if "," in hostport or "," in parts.path:
+            raise DsnError("несколько хостов")
+        host = parts.hostname or ""
+        port = parts.port
+        query = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=False)
+    except ValueError:
+        raise DsnError("разбор")
+    result = {}
+    if host:
+        result["host"] = host
+    if port is not None:
+        result["port"] = str(port)
+    db = unquote(parts.path[1:]) if parts.path.startswith("/") else ""
+    if db:
+        result["dbname"] = db
+    for k, v in query:
+        result[k] = v  # параметры строки запроса перекрывают адрес (так делает libpq)
+    return result
+
+
+def parse_dsn(value):
+    """Словарь ключей подключения (host, port, dbname, …). DsnError — не разобрано; её текст значения не содержит."""
+    if value.startswith(("postgres://", "postgresql://")):
+        return _parse_url(value)
+    return _parse_keyword_value(value)
+
+
+# ---------------------------------------------------------------- проверка цели
+
+
+def _is_local_host(host):
+    if host != host.strip() or not host:
+        return False
+    name = host.lower()
+    if name in LOCAL_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(name) in LOCAL_IPS
+    except ValueError:
+        return False
+
+
+def _shown(text):
+    return text if SAFE_SHOWN.match(text or "") else "(не показан)"
+
+
+def evaluate(value):
+    """(код возврата, сообщение). Сообщение никогда не содержит пароль и пользователя."""
+    if value is None or value.strip() == "":
+        return EXIT_BAD_VALUE, "DATABASE_URL не задан или пуст (ни в окружении, ни в backend/.env)."
+    try:
+        d = parse_dsn(value.strip())
+    except DsnError:
+        return EXIT_BAD_VALUE, "не удалось разобрать DATABASE_URL (значение не показывается, чтобы не вывести пароль)."
+
+    db_names = {d[k] for k in ("dbname", "database") if k in d}
+    host = d.get("host", "")
+    port = d.get("port", "")
+    dbname = next(iter(db_names)) if len(db_names) == 1 else ""
+
+    problems = []
+    for forbidden in ("hostaddr", "service"):
+        if forbidden in d:
+            problems.append("параметр %s не допускается (он меняет адрес подключения)" % forbidden)
+    if "," in host or "," in port:
+        problems.append("несколько хостов или портов через запятую не допускаются")
+    if not host:
+        problems.append("host не указан явно")
+    elif not _is_local_host(host):
+        problems.append("хост не локальный")
+    if not port:
+        problems.append("port не указан явно")
+    elif port != PROJECT_PORT:
+        problems.append("порт не %s" % PROJECT_PORT)
+    if len(db_names) > 1:
+        problems.append("имя базы указано дважды по-разному")
+    elif not dbname:
+        problems.append("имя базы (dbname) не указано явно")
+    elif dbname != PROJECT_DB:
+        problems.append("база не %s" % PROJECT_DB)
+
+    if not problems:
+        return EXIT_OK, "база локальная: host=%s, port=%s, dbname=%s" % (_shown(host), _shown(port), _shown(dbname))
+    msg = (
+        "DATABASE_URL указывает не на локальную базу проекта: %s. Найдено: host=%s, port=%s, dbname=%s (пароль и пользователь не показываются). "
+        "Нужно: host localhost, 127.0.0.1 или ::1, port %s, dbname %s (Docker-база из docker-compose.yml)."
+        % ("; ".join(problems), _shown(host), _shown(port), _shown(dbname), PROJECT_PORT, PROJECT_DB)
+    )
+    return EXIT_WRONG_DB, msg
+
+
+def check_database(environ, env_file):
+    value, source = effective_value(environ, env_file)
+    code, msg = evaluate(value)
+    if code == EXIT_OK:
+        return code, "%s (значение взято из: %s)" % (msg, "окружения" if source == "окружение" else "backend/.env")
+    return code, msg
+
+
+# ---------------------------------------------------------------- id демо-клиента
+
+
+def read_demo_id(path):
+    """(код, сообщение или id). Файл: строка DEMO_CLIENT_ID=<uuid>; шаблон из нулей не принимается."""
+    hint = (
+        "Создайте app/integration_test/demo_client.env по образцу demo_client.env.example и впишите id демо-клиента "
+        "(как его узнать, см. app/README.md, «Выдача кода активации»). Клиент по имени или «первый попавшийся» не выбирается."
+    )
+    if not os.path.isfile(path):
+        return EXIT_BAD_DEMO_ID, "нет файла с id демо-клиента. " + hint
+    try:
+        values = parse_env_file(path)
+    except (OSError, UnicodeDecodeError):
+        return EXIT_BAD_DEMO_ID, "файл с id демо-клиента не читается. " + hint
+    raw = values.get("DEMO_CLIENT_ID", "").strip()
+    if not raw:
+        return EXIT_BAD_DEMO_ID, "в файле нет DEMO_CLIENT_ID. " + hint
+    if not UUID_RE.match(raw):
+        return EXIT_BAD_DEMO_ID, "DEMO_CLIENT_ID должен быть UUID вида xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx. " + hint
+    if raw == NIL_UUID:
+        return EXIT_BAD_DEMO_ID, "DEMO_CLIENT_ID остался шаблоном из нулей. " + hint
+    return EXIT_OK, raw.lower()
+
+
+# ---------------------------------------------------------------- командная строка
+
+
+def main(argv=None, environ=None, out=None, err=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    environ = os.environ if environ is None else environ
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    if not argv:
+        err.write(__doc__.split("\n\n")[0] + "\n")
+        return EXIT_USAGE
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "db" and len(rest) <= 1:
+        code, msg = check_database(environ, rest[0] if rest else None)
+        (out if code == EXIT_OK else err).write(("    " if code == EXIT_OK else "    ОСТАНОВКА: ") + msg + "\n")
+        return code
+    if cmd == "demo-id" and len(rest) == 1:
+        code, msg = read_demo_id(rest[0])
+        if code == EXIT_OK:
+            out.write(msg + "\n")
+        else:
+            err.write("    ОСТАНОВКА: " + msg + "\n")
+        return code
+    err.write("неверное использование: preflight_env.py db [ENV_FILE] | demo-id FILE\n")
+    return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

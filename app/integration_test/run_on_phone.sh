@@ -42,8 +42,10 @@ REAL_SERVER_PORT_WITH_DELAY=8081
 RESPONSE_DELAY_MS="${RESPONSE_DELAY_MS:-0}"
 DELAY_ON=0                               # 1 — прокси задержки запущен
 PROBE_TIMEOUT=3                          # секунд на проверку /health по адресу приложения (с задержкой ответа увеличивается)
-CLIENT_NAME="ООО «Тёплый Дом» (демо)"
 ROLE_LABEL="директор"
+# id демо-клиента берётся ТОЛЬКО из этого файла (шаблон: demo_client.env.example); клиент по имени или «первый попавшийся» не выбирается
+DEMO_CLIENT_FILE="${DEMO_CLIENT_FILE:-$HERE/demo_client.env}"   # переменную окружения задают только тесты скриптов
+DEMO_CLIENT_ID=""
 MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
 CHECK_ONLY=0
 LOADER_PREVIEW=0                         # 1 — режим --loader-preview: ни сервера, ни базы, ни кода активации
@@ -155,7 +157,7 @@ show_masked() {
 # client_id (не секрет) в CLIENT_ID. При сбое причина (stderr команды через mask_secrets) идёт на экран и в журнал.
 issue_demo_code() {
   ISSUED_CODE=""; CLIENT_ID=""
-  ISSUED_CODE="$(backend_cmd "$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {
+  ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {
     ISSUED_CODE=""
     log "    issuecode завершился с ошибкой; его сообщение (коды и токены скрыты):"
     show_masked "$T/issue.err"
@@ -167,6 +169,11 @@ issue_demo_code() {
   if [ -z "$CLIENT_ID" ] || [ -z "$ISSUED_CODE" ]; then
     ISSUED_CODE=""
     log "    issuecode отработал, но не вернул client_id или код"
+    return 1
+  fi
+  if [ "$CLIENT_ID" != "$DEMO_CLIENT_ID" ]; then
+    ISSUED_CODE=""
+    log "    issuecode вернул client_id, не совпадающий с DEMO_CLIENT_ID из demo_client.env: код не используется"
     return 1
   fi
   return 0
@@ -308,6 +315,15 @@ if [ "$RESPONSE_DELAY_MS" != "0" ] && [ "$LOADER_PREVIEW" != "1" ]; then
   PROBE_TIMEOUT=$((4 + RESPONSE_DELAY_MS / 1000))
 fi
 
+# База только локальная и id демо-клиента задан явно: САМЫМ первым делом (до каталога, обработчиков выхода, flutter, Docker, сборки и
+# любого запуска). Пароль из DATABASE_URL нигде не печатается. Подробности и коды возврата 3, 4, 5: tools/preflight_env.py.
+# Режим --loader-preview базы не касается.
+if [ "$LOADER_PREVIEW" != "1" ]; then
+  command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
+  python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
+  DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+fi
+
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -339,6 +355,8 @@ if [ "$LOADER_PREVIEW" != "1" ]; then
 command -v go >/dev/null 2>&1 || die "не найден go в PATH: он нужен, чтобы собрать сервер"
 command -v pbcopy >/dev/null 2>&1 || die "не найден pbcopy (скрипт только для macOS): код активации некуда положить"
 [ -f "$REPO/backend/.env" ] || die "нет backend/.env: скопируйте backend/.env.example и заполните (подробности в CLAUDE.md)"
+log "    база локальная, демо-клиент: $DEMO_CLIENT_ID (id из demo_client.env)"
+
 
 if ! docker info >/dev/null 2>&1; then
   die "Docker Desktop не запущен: откройте приложение Docker Desktop, подождите, пока оно запустится, и запустите скрипт снова"
@@ -425,7 +443,7 @@ log "1. Сборка сервера и команд (в $T)"
   || die "сборка не удалась (go build, подробности в $T/run.log)"
 log "    собрано"
 
-tokens_out="$(backend_cmd "$T/tokens" list 2>"$T/tokens.err")" || {
+tokens_out="$(backend_cmd "$T/tokens" list --client "$DEMO_CLIENT_ID" 2>"$T/tokens.err")" || {
   log "    tokens list завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/tokens.err"; die "не удалось получить список токенов демо-клиента"
 }
 active_now="$(printf '%s\n' "$tokens_out" | active_demo_tokens)"

@@ -5,7 +5,7 @@
 // Без --reset команда не трогает клиента, у которого уже есть данные, и
 // явно отказывается. С --reset данные демо-клиента пересоздаются; коды
 // активации и токены при этом не сбрасываются. Код активации выдаётся отдельно:
-// issuecode --name "ООО «Тёплый Дом» (демо)" --label директор.
+// issuecode --client <uuid> --label директор --code-fd 3 (клиента по имени issuecode не выбирает и сам не создаёт).
 package main
 
 import (
@@ -58,5 +58,5 @@ func main() {
 	fmt.Printf("Демо-датасет записан для клиента %q.\n", demodata.ClientName)
 	fmt.Printf("Строк: %s\n", counts)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
-	fmt.Printf("Код активации выдаётся отдельно:\n  go run ./cmd/issuecode --name %q --label директор\n", demodata.ClientName)
+	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
 }

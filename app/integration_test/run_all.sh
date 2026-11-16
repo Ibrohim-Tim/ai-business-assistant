@@ -49,8 +49,9 @@ SIM_NAME_RE='iPhone 16 Pro \('
 # Идентификатор приложения берётся из проекта (цель Runner, не RunnerTests), а не дублируется строкой.
 BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$REPO/app/ios/Runner.xcodeproj/project.pbxproj" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
 case "$BUNDLE_ID" in ''|*[!A-Za-z0-9.-]*) echo "не удалось прочитать идентификатор приложения из app/ios/Runner.xcodeproj/project.pbxproj"; exit 1 ;; esac
-CLIENT_NAME="ООО «Тёплый Дом» (демо)"
 ROLE_LABEL="директор"
+# id демо-клиента берётся ТОЛЬКО из этого файла (шаблон: demo_client.env.example); клиент по имени или «первый попавшийся» не выбирается
+DEMO_CLIENT_FILE="${DEMO_CLIENT_FILE:-$HERE/demo_client.env}"   # переменную окружения задают только тесты скриптов
 BASE="http://127.0.0.1:8080"
 SCREENS_DIR="$HOME/Desktop/app_screens"
 MAX_FONT="accessibility-extra-extra-extra-large"   # наибольший размер Dynamic Type на iOS (AX5)
@@ -134,6 +135,12 @@ preflight_pub() {
   fi
   echo "пакеты Flutter на месте (flutter pub get --offline), интернет для прогона не нужен"
 }
+# Проверки САМЫМИ первыми (ни flutter, ни временных файлов, ни сборки, ни сервера, ни Docker): база локальная и id демо-клиента задан явно.
+# Пароль из DATABASE_URL нигде не печатается. Подробности и коды возврата 3, 4, 5: tools/preflight_env.py.
+command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
+python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
+DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+
 preflight_pub
 
 TIMEOUT_SEC=$((LAYER_TIMEOUT_MIN * 60))
@@ -182,13 +189,13 @@ ST1="не выбран"; RS1=""; ST2="не выбран"; RS2=""; ST3="не вы
 demo_filter() { awk -v n="Тёплый Дом" 'index($0, n) {print}'; }
 ids_active()  { awk '$NF == "активен" {print $1}'; }
 ids_all()     { awk '{print $1}'; }
-active_demo_token_ids() { "$T/tokens" list 2>/dev/null | demo_filter | ids_active; }
-unused_demo_code_ids()  { "$T/tokens" codes 2>/dev/null | demo_filter | ids_all; }
+active_demo_token_ids() { "$T/tokens" list --client "$DEMO_CLIENT_ID" 2>/dev/null | demo_filter | ids_active; }
+unused_demo_code_ids()  { "$T/tokens" codes --client "$DEMO_CLIENT_ID" 2>/dev/null | demo_filter | ids_all; }
 
 take_snapshot() {
   local tl cl
-  tl="$("$T/tokens" list 2>/dev/null)" || return 1
-  cl="$("$T/tokens" codes 2>/dev/null)" || return 1
+  tl="$("$T/tokens" list --client "$DEMO_CLIENT_ID" 2>/dev/null)" || return 1
+  cl="$("$T/tokens" codes --client "$DEMO_CLIENT_ID" 2>/dev/null)" || return 1
   BEFORE_TOKENS="$(printf '%s\n' "$tl" | demo_filter | ids_active | tr '\n' ' ')"
   BEFORE_CODES="$(printf '%s\n' "$cl" | demo_filter | ids_all | tr '\n' ' ')"
   BEFORE_TAKEN=1
@@ -243,12 +250,14 @@ count_charts_all() { grep -cF '"/v1/charts/series?' "$SERVER_LOG" | tr -d ' '; }
 # ---------------------------------------------------------------- коды и токены (в файлах, не в аргументах)
 # Выдаёт код в файл $1 (600). Код не печатается.
 issue_code_to() {
-  local out code
-  out="$("$T/issuecode" --name "$CLIENT_NAME" --label "$ROLE_LABEL" 2>/dev/null)" || return 1
-  code="$(printf '%s\n' "$out" | awk '/^code:/ {print $2}')"
-  # client_id демо-клиента (не секрет): по нему выставляется подписка, см. set_demo_subscription
-  printf '%s\n' "$out" | awk '/^client_id:/ {print $2}' | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1 > "$T/demo_client_id"
-  out=""
+  local code printed
+  # клиент выбирается только явным id (DEMO_CLIENT_ID), код приходит ТОЛЬКО через дескриптор 3, stdout команды уходит в файл без кода
+  code="$("$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>/dev/null)" || { rm -f "$T/issue.out"; return 1; }
+  # client_id (не секрет): команда обязана подтвердить тот же id, по нему выставляется подписка, см. set_demo_subscription
+  printed="$(awk '/^client_id:/ {print $2}' "$T/issue.out" | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1)"
+  rm -f "$T/issue.out"
+  [ "$printed" = "$DEMO_CLIENT_ID" ] || { code=""; return 1; }
+  printf '%s\n' "$printed" > "$T/demo_client_id"
   [ -n "$code" ] || return 1
   printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
   printf '%s' "$code" > "$1"; chmod 600 "$1"
@@ -271,7 +280,7 @@ exchange_to_header() {
 
 # Подписка демо-клиента. Отчёты и ассистент закрыты, пока подписка не оплачена (403 subscription_inactive), поэтому перед
 # эталоном и слоями демо-клиенту выставляется «оплачено до» = сегодня + 30 дней по Москве. Пишется ТОЛЬКО клиент, id которого
-# напечатал issuecode для CLIENT_NAME (демо-клиент), одним вызовом `subscription set --client <id> --until <дата>`: других
+# подтвердил issuecode для DEMO_CLIENT_ID (демо-клиент из demo_client.env), одним вызовом `subscription set --client <id> --until <дата>`: других
 # клиентов скрипт не трогает (команда меняет одну колонку одной строки). Вывод команды не содержит секретов.
 msk_date() { TZ=Europe/Moscow date -v"$1" +%Y-%m-%d; }   # BSD date (macOS): msk_date +30d, msk_date -1d
 set_demo_subscription() {
