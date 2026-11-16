@@ -124,7 +124,7 @@ func TestListenBindsLoopbackByDefault(t *testing.T) {
 	}
 }
 
-// main.go запускает сервер по cfg.Addr(), а не по «:порт» (все интерфейсы): сам main тестом не запустить,
+// main.go открывает порт и собирает сервер по cfg.Addr(), а не по «:порт» (все интерфейсы): сам main тестом не запустить,
 // поэтому проверяется исходник.
 func TestMainRunsOnConfiguredAddress(t *testing.T) {
 	src, err := os.ReadFile("../../main.go")
@@ -132,10 +132,12 @@ func TestMainRunsOnConfiguredAddress(t *testing.T) {
 		t.Fatalf("чтение main.go: %v", err)
 	}
 	text := string(src)
-	if !strings.Contains(text, "r.Run(cfg.Addr())") {
-		t.Error("main.go должен запускать сервер через r.Run(cfg.Addr())")
+	for _, want := range []string{`net.Listen("tcp", cfg.Addr())`, "server.New(r, cfg.Addr())"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("main.go должен содержать %s", want)
+		}
 	}
-	if strings.Contains(text, `":" +`) || strings.Contains(text, "cfg.Port") {
-		t.Error("main.go собирает адрес сам из порта: так сервер слушает все интерфейсы")
+	if strings.Contains(text, `":" +`) || strings.Contains(text, "cfg.Port") || strings.Contains(text, "r.Run(") {
+		t.Error("main.go собирает адрес сам из порта или запускает сервер через r.Run: так сервер слушает все интерфейсы")
 	}
 }

@@ -25,7 +25,10 @@ const (
 	// Ассистент: 30 запросов в час на клиента на каждый маршрут; модель ждём не дольше пяти секунд.
 	assistantRateLimitMax    = 30
 	assistantRateLimitWindow = time.Hour
-	assistantModelDeadline   = 5 * time.Second
+
+	// AssistantModelDeadline — сколько маршруты ассистента ждут модель; это самая долгая из заранее известных пауз внутри
+	// запроса, от неё считается допустимое время ответа сервера (пакет server).
+	AssistantModelDeadline = 5 * time.Second
 )
 
 func New(db *gorm.DB, cfg config.Config) *gin.Engine {
@@ -35,7 +38,10 @@ func New(db *gorm.DB, cfg config.Config) *gin.Engine {
 // NewWithClock — New с заданным источником времени для проверки подписки (граница суток по Москве); в тестах
 // время фиксируется.
 func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Engine {
-	r := gin.Default()
+	// gin.New вместо gin.Default: порядок middleware задан здесь явно. Заголовки безопасности стоят ПЕРВЫМИ, до журнала и
+	// recover, чтобы были у любого ответа, в том числе у отказа и у 500 после паники.
+	r := gin.New()
+	r.Use(middleware.SecureHeaders(), gin.Logger(), gin.Recovery())
 	// Сервер пока без reverse proxy перед собой — не доверяем
 	// X-Forwarded-For/X-Real-IP от кого попало.
 	if err := r.SetTrustedProxies(nil); err != nil {
@@ -61,11 +67,11 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 		TokenTTL: cfg.AuthTokenTTL,
 	}
 	// Обмен одноразового кода активации на токен. Лимит неудач (10 за 15 минут на IP, затем 429) считает
-	// каждый 401, в том числе за неверный формат кода; 400 и 413 в счёт не идут. NoStore стоит первым,
-	// чтобы Cache-Control был и у 429.
+	// каждый 401, в том числе за неверный формат кода; 400 и 413 в счёт не идут. Cache-Control есть и у 429:
+	// его ставит общий middleware SecureHeaders.
 	failureLimiter := ratelimit.NewFailureLimiter(authFailureLimitMax, authFailureLimitWindow, authFailureLimitBlockFor)
 	v1 := r.Group("/v1")
-	v1.POST("/auth/activate", middleware.NoStore(), rateLimitAuthFailures(failureLimiter), authHandler.Activate)
+	v1.POST("/auth/activate", rateLimitAuthFailures(failureLimiter), authHandler.Activate)
 
 	// Защищённые маршруты. Без rate limit на 401: токен 256-битный, перебор
 	// бессмыслен, а лимит по IP ударил бы по клиентам за общим NAT.
@@ -106,7 +112,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantHandler := &handlers.AssistantHandler{
 		Reports:       &reports.Service{DB: db},
 		Narrator:      insights.NewNarrator(formulator),
-		ModelDeadline: assistantModelDeadline,
+		ModelDeadline: AssistantModelDeadline,
 	}
 	// У каждого маршрута своя корзина квоты: исчерпанная у одного не блокирует другой.
 	// Квота считается по клиенту из токена и хранится в памяти процесса: сервер

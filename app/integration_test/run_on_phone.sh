@@ -200,8 +200,10 @@ valid_delay() {
 stop_server() {
   local i
   if [ -n "$SERVER_PID" ] && pid_alive "$SERVER_PID"; then
+    # SIGTERM: сервер завершается аккуратно (начатые запросы дорабатывают до server.ShutdownTimeout = 10 с), ждём до 15 с;
+    # tools/test_server_stop.py держит ожидание больше времени завершения сервера.
     kill "$SERVER_PID" 2>/dev/null
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$SERVER_PID" || break; sleep 0.25; done
+    for i in $(seq 1 60); do pid_alive "$SERVER_PID" || break; sleep 0.25; done
     if pid_alive "$SERVER_PID"; then
       kill -9 "$SERVER_PID" 2>/dev/null
       for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do pid_alive "$SERVER_PID" || break; sleep 0.25; done

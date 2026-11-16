@@ -225,13 +225,15 @@ pid_alive() {
   [ -n "$st" ] && [ "${st#Z}" = "$st" ]
 }
 
-# Останавливает сервер и проверяет, что порт закрыт: сначала kill, при необходимости kill -9 (до 5 с каждый), затем health
-# не должен отвечать (до 5 с). Выход 1, если сервер всё ещё отвечает.
+# Останавливает сервер и проверяет, что порт закрыт: сначала kill (SIGTERM; сервер завершается аккуратно, начатые запросы
+# дорабатывают до server.ShutdownTimeout = 10 с, поэтому ждём до 15 с), при необходимости kill -9 (до 5 с), затем health
+# не должен отвечать (до 5 с). Выход 1, если сервер всё ещё отвечает. Тест tools/test_server_stop.py держит ожидание
+# больше времени завершения сервера.
 stop_server() {
   local pid i; pid="$(cat "$T/server.pid" 2>/dev/null)"
   if [ -n "$pid" ] && pid_alive "$pid"; then
     kill "$pid" 2>/dev/null
-    for i in $(seq 1 20); do pid_alive "$pid" || break; sleep 0.25; done
+    for i in $(seq 1 60); do pid_alive "$pid" || break; sleep 0.25; done
     if pid_alive "$pid"; then
       kill -9 "$pid" 2>/dev/null
       for i in $(seq 1 20); do pid_alive "$pid" || break; sleep 0.25; done

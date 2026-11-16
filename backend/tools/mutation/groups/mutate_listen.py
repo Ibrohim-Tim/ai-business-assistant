@@ -6,7 +6,7 @@ C = B + '/internal/config/config.go'
 MAIN = B + '/main.go'
 
 # Мутанты на привязку сервера к адресу (config.go: DefaultListenHost, host, Addr, ListensBeyondLoopback,
-# parseListenHost, Load; main.go: r.Run). Тесты: internal/config/listen_test.go. Строки лога в main.go
+# parseListenHost, Load; main.go: net.Listen). Тесты: internal/config/listen_test.go. Строки лога в main.go
 # (какое сообщение печатается) не мутировались: тест их не наблюдает.
 LOAD_ERR = 'listenHost, err := parseListenHost(os.Getenv("LISTEN_HOST"))\n\tif err != nil {\n\t\treturn Config{}, err\n\t}'
 M = [
@@ -25,7 +25,7 @@ M = [
  (C, "L13 ошибка разбора LISTEN_HOST проглатывается", [(LOAD_ERR, 'listenHost, err := parseListenHost(os.Getenv("LISTEN_HOST"))\n\t_ = err')]),
  (C, "L14 ListenHost в конфигурации всегда по умолчанию", [('\t\tListenHost:     listenHost,\n', '\t\tListenHost:     DefaultListenHost + listenHost[:0],\n')]),
  (C, "L15 порт по умолчанию другой", [('port = "8080"', 'port = "8081"')]),
- (MAIN, "L16 сервер снова слушает все интерфейсы", [('r.Run(cfg.Addr())', 'r.Run(":" + cfg.Port)')]),
+ (MAIN, "L16 сервер снова слушает все интерфейсы", [('net.Listen("tcp", cfg.Addr())', 'net.Listen("tcp", ":" + cfg.Port)')]),
 ]
 
 
