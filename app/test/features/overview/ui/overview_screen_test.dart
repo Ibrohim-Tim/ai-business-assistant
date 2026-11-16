@@ -19,10 +19,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/core/time/app_clock.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
 import '../../../support/layout_checks.dart';
+import '../../../support/clock_fixture.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/scroll_checks.dart';
 
@@ -47,6 +49,7 @@ Future<Screen> pumpScreen(
   Size size = const Size(390, 844),
   double textScale = 1.0,
   bool load = true,
+  AppClock? clock,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -59,19 +62,22 @@ Future<Screen> pumpScreen(
   addTearDown(cubit.close);
 
   await tester.pumpWidget(
-    MultiBlocProvider(
-      providers: [
-        BlocProvider<AuthCubit>.value(value: auth),
-        BlocProvider<OverviewCubit>.value(value: cubit),
-      ],
-      child: MaterialApp(
-        theme: buildAppTheme(),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+    RepositoryProvider<AppClock>.value(
+      value: clock ?? testClock,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthCubit>.value(value: auth),
+          BlocProvider<OverviewCubit>.value(value: cubit),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: const OverviewScreen(),
         ),
-        home: const OverviewScreen(),
       ),
     ),
   );
@@ -855,7 +861,7 @@ void main() {
       final icon = tester.widget<Icon>(
         find.descendant(of: tile(0), matching: find.byType(Icon)),
       );
-      expect(icon.color, InsightLook.alertForeground);
+      expect(icon.color, InsightLook.alertForeground(scheme));
     });
 
     // Тона у строки нет, поэтому её нельзя скрывать по status или variant карточки.

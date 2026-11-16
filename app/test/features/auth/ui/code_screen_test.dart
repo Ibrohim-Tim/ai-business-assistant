@@ -11,6 +11,9 @@ import 'package:app/features/auth/ui/code_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/clock_fixture.dart';
+
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/auth_fixture.dart';
@@ -472,6 +475,7 @@ void main() {
           overview: OverviewFixture().api,
           deadlines: DeadlinesFixture().api,
           charts: ChartsFixture().api,
+          clock: testClock,
           readLabel: () async => deviceLabel,
         ),
       );

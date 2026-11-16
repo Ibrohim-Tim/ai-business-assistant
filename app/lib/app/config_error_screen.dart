@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/config/api_config.dart';
+import 'theme.dart';
 
 /// Экран ошибки сборки: адрес сервера не принят. Значение адреса не показывается.
 class ConfigErrorApp extends StatelessWidget {
@@ -26,6 +27,10 @@ class ConfigErrorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Ассистент',
+      // Тема та же, что у приложения, и тоже по системной (светлая или тёмная).
+      theme: buildAppTheme(),
+      darkTheme: buildAppTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: Scaffold(
         body: SafeArea(
           child: Center(

@@ -1,0 +1,490 @@
+import 'dart:async';
+
+import 'package:app/app/app.dart';
+import 'package:app/app/money_loader.dart';
+import 'package:app/app/pull_to_refresh.dart';
+import 'package:app/app/theme.dart';
+import 'package:app/core/network/api_error.dart';
+import 'package:app/features/auth/data/biometrics.dart';
+import 'package:app/features/deadlines/data/deadlines_models.dart';
+import 'package:app/features/overview/data/overview_models.dart';
+import 'package:app/features/subscription/data/subscription_models.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../support/auth_fixture.dart';
+import '../support/charts_fixture.dart';
+import '../support/clock_fixture.dart';
+import '../support/deadlines_fixture.dart';
+import '../support/logout_helpers.dart';
+import '../support/overview_fixture.dart';
+import '../support/roboto.dart';
+import '../support/theme_audit.dart';
+import '../support/wcag.dart';
+import '../features/auth/ui/code_screen_test.dart' show submitValidCode;
+import 'chart_details_flow_test.dart' show openDetail;
+import 'debtors_flow_test.dart' show openReceivables, tapRow;
+import 'shell_test.dart' show openTab, pumpShell;
+
+// Ключевые экраны в обеих темах через платформенную тему (`platformBrightnessTestValue`), как это делает телефон: система переключает
+// тему, приложение следует за ней. Для каждого экрана: старт в одной теме, проверка (тема, фон, контраст всего текста, цвета
+// только из палитры), переключение на другую тему на ходу и та же проверка, возврат. При смене темы раскладка и дерево семантики
+// не меняются ни на пиксель и ни на подпись: тема перекрашивает, но не перекладывает и не переименовывает.
+
+class Scenario {
+  const Scenario(this.name, this.setup, {this.hasText = true});
+
+  final String name;
+
+  /// На экране есть текст (у заставки только индикатор).
+  final bool hasText;
+  final Future<void> Function(WidgetTester tester, Brightness start) setup;
+}
+
+void _startIn(WidgetTester tester, Brightness b) {
+  tester.platformDispatcher.platformBrightnessTestValue = b;
+  addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+}
+
+Future<void> _shell(
+  WidgetTester tester,
+  Brightness start, {
+  AuthFixture? auth,
+  OverviewFixture? overview,
+  DeadlinesFixture? deadlines,
+  ChartsFixture? charts,
+  bool stale = false,
+  String? tab,
+}) async {
+  _startIn(tester, start);
+  await pumpShell(
+    tester,
+    authFixture: auth,
+    overview: overview,
+    deadlines: deadlines,
+    charts: charts,
+    clock: stale ? clockDaysAfterFixtureData(10) : null,
+  );
+  if (tab != null) await openTab(tester, tab);
+}
+
+Future<void> _app(
+  WidgetTester tester,
+  Brightness start,
+  AuthFixture f, {
+  bool startSession = true,
+}) async {
+  _startIn(tester, start);
+  final cubit = f.cubit();
+  addTearDown(cubit.close);
+  await tester.pumpWidget(
+    AssistantApp(
+      auth: cubit,
+      overview: OverviewFixture().api,
+      deadlines: DeadlinesFixture().api,
+      charts: ChartsFixture().api,
+      clock: testClock,
+      readLabel: () async => 'тестовый телефон',
+    ),
+  );
+  if (startSession) await cubit.start();
+  await tester.pumpAndSettle();
+}
+
+final List<Scenario> scenarios = [
+  Scenario('вход: экран кода', (t, b) => _app(t, b, AuthFixture(stored: null))),
+  Scenario('вход: код не подошёл', (t, b) async {
+    final f = AuthFixture(stored: null);
+    when(
+      () => f.api.activate(
+        code: any(named: 'code'),
+        deviceLabel: any(named: 'deviceLabel'),
+      ),
+    ).thenAnswer((_) async => throw const ApiUnauthorized());
+    await _app(t, b, f);
+    await submitValidCode(t);
+    expect(find.textContaining('Код не подошёл'), findsOneWidget);
+  }),
+  Scenario('заставка', (t, b) async {
+    await _app(t, b, AuthFixture(), startSession: false);
+    expect(find.byType(Scaffold), findsWidgets);
+  }, hasText: false),
+  Scenario('блокировка', (t, b) {
+    final f = AuthFixture()..faceIdReturns([UnlockResult.cancelled]);
+    return _app(t, b, f);
+  }),
+  Scenario('нет связи', (t, b) {
+    final f = AuthFixture()..meThrows(const ApiNetworkError());
+    return _app(t, b, f);
+  }),
+  Scenario('оплата истекла', (t, b) async {
+    final f = AuthFixture();
+    when(() => f.api.me())
+        .thenAnswer((_) async => profileWith(SubscriptionStatus.expired));
+    await _app(t, b, f);
+    expect(find.byKey(const Key('expired-title')), findsOneWidget);
+  }),
+  Scenario(
+    'обзор: тревога',
+    (t, b) => _shell(
+      t,
+      b,
+      overview: OverviewFixture(
+        insight: card(
+          status: InsightStatus.flag,
+          variant: InsightVariant.alert,
+          main: 'Расходы на аренду выросли на 18% за три месяца.',
+          others: const ['Остаток покрывает 12 дней платежей.'],
+        ),
+      ),
+    ),
+  ),
+  Scenario('обзор: всё в порядке', (t, b) => _shell(t, b)),
+  Scenario(
+    'обзор: данные устарели (плашка)',
+    (t, b) => _shell(t, b, stale: true),
+  ),
+  Scenario('обзор: загрузка (скелетон)', (t, b) {
+    final o = OverviewFixture();
+    when(o.api.dailyInsight).thenAnswer((_) => Completer<InsightCard>().future);
+    when(o.api.balance).thenAnswer((_) => Completer<BalanceSummary>().future);
+    return _shell(t, b, overview: o);
+  }),
+  Scenario('обзор: ошибка секции', (t, b) {
+    final o = OverviewFixture()..insightThrows(const ApiNetworkError());
+    return _shell(t, b, overview: o);
+  }),
+  Scenario('графики', (t, b) => _shell(t, b, tab: 'Графики')),
+  Scenario('сроки', (t, b) => _shell(t, b, tab: 'Сроки')),
+  Scenario(
+    'сроки: данные устарели (плашка)',
+    (t, b) => _shell(t, b, tab: 'Сроки', stale: true),
+  ),
+  Scenario('сроки: загрузка (скелетон)', (t, b) async {
+    final d = DeadlinesFixture();
+    await _shell(t, b, deadlines: d);
+    when(d.api.deadlines)
+        .thenAnswer((_) => Completer<DeadlinesReport>().future);
+    await openTab(t, 'Сроки');
+  }),
+  Scenario('сроки: ошибка', (t, b) async {
+    final d = DeadlinesFixture()..throws(const ApiNetworkError());
+    await _shell(t, b, deadlines: d, tab: 'Сроки');
+  }),
+  for (final id in ['balance', 'profit', 'expenses', 'receivables', 'payments'])
+    Scenario('деталь «$id»', (t, b) async {
+      await _shell(t, b, tab: 'Графики');
+      await openDetail(t, id);
+    }),
+  Scenario('должники: список корзины', (t, b) async {
+    await _shell(t, b);
+    await openReceivables(t);
+    await tapRow(t, 0);
+  }),
+  Scenario('ещё', (t, b) => _shell(t, b, tab: 'Ещё')),
+  Scenario('ещё: диалог «Выйти из аккаунта?»', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('logout')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('logout-dialog')), findsOneWidget);
+  }),
+];
+
+void main() {
+  setUpAll(() {
+    registerFallbackValue('');
+    loadRoboto();
+  });
+
+  group('экран в обеих темах: цвета из палитры, контраст, раскладка и семантика не меняются', () {
+    for (final s in scenarios) {
+      for (final start in Brightness.values) {
+        final other = start == Brightness.light
+            ? Brightness.dark
+            : Brightness.light;
+        testWidgets('${s.name}, старт в теме «${start.name}»', (tester) async {
+          final handle = tester.ensureSemantics();
+          await s.setup(tester, start);
+          auditTheme(tester, start, where: s.name);
+          final layout = layoutSnapshot(tester);
+          final semantics = semanticsSnapshot(tester);
+          if (s.hasText) {
+            expect(layout, isNotEmpty, reason: 'на экране есть текст');
+          }
+
+          await setSystemBrightness(tester, other);
+          auditTheme(tester, other, where: '${s.name} после переключения');
+          expect(layoutSnapshot(tester), layout, reason: 'раскладка');
+          expect(semanticsSnapshot(tester), semantics, reason: 'семантика');
+
+          await setSystemBrightness(tester, start);
+          auditTheme(tester, start, where: '${s.name} после возврата');
+          expect(layoutSnapshot(tester), layout, reason: 'раскладка (возврат)');
+          expect(
+            semanticsSnapshot(tester),
+            semantics,
+            reason: 'семантика (возврат)',
+          );
+          handle.dispose();
+        });
+      }
+    }
+  });
+
+  group('приложение следует за темой системы', () {
+    testWidgets(
+      'MaterialApp: светлая и тёмная темы из палитр, режим «как в системе»',
+      (tester) async {
+        await _app(tester, Brightness.light, AuthFixture(stored: null));
+        final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+        expect(app.themeMode, ThemeMode.system);
+        expect(app.theme!.brightness, Brightness.light);
+        expect(app.darkTheme, isNotNull);
+        expect(app.darkTheme!.brightness, Brightness.dark);
+        expect(app.theme!.scaffoldBackgroundColor, AppPalette.light.background);
+        expect(
+          app.darkTheme!.scaffoldBackgroundColor,
+          AppPalette.dark.background,
+        );
+      },
+    );
+
+    testWidgets(
+      'тема переключается вслед за системой, пока приложение открыто',
+      (tester) async {
+        await _app(tester, Brightness.light, AuthFixture(stored: null));
+        Brightness now() =>
+            Theme.of(tester.element(find.byType(Scaffold).first)).brightness;
+        expect(now(), Brightness.light);
+        await setSystemBrightness(tester, Brightness.dark);
+        expect(now(), Brightness.dark);
+        await setSystemBrightness(tester, Brightness.light);
+        expect(now(), Brightness.light);
+      },
+    );
+
+    for (final b in Brightness.values) {
+      testWidgets('системные панели: ${b.name} тема', (tester) async {
+        await _app(tester, b, AuthFixture(stored: null));
+        final regions = tester
+            .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+            )
+            .toList();
+        expect(regions, isNotEmpty);
+        // внешняя область приложения: значки статус-бара и панель навигации по теме
+        final want = systemUiStyleFor(b);
+        expect(regions.first.value, want);
+        final expectedIcons = b == Brightness.dark
+            ? Brightness.light
+            : Brightness.dark;
+        expect(regions.first.value.statusBarIconBrightness, expectedIcons);
+        expect(regions.first.value.statusBarBrightness, b);
+      });
+    }
+
+    testWidgets('смена темы меняет системные панели вслед за ней', (
+      tester,
+    ) async {
+      await _app(tester, Brightness.light, AuthFixture(stored: null));
+      SystemUiOverlayStyle outer() => tester
+          .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(
+            find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+          )
+          .first
+          .value;
+      expect(outer(), systemUiStyleFor(Brightness.light));
+      await setSystemBrightness(tester, Brightness.dark);
+      expect(outer(), systemUiStyleFor(Brightness.dark));
+    });
+
+    for (final b in Brightness.values) {
+      testWidgets('клавиатура и поле ввода: ${b.name} тема', (tester) async {
+        await _app(tester, b, AuthFixture(stored: null));
+        final editable = tester.widget<EditableText>(find.byType(EditableText));
+        expect(
+          editable.keyboardAppearance,
+          b,
+          reason: 'клавиатура iOS следует за темой',
+        );
+        final p = AppPalette.of(b);
+        final field = tester.widget<TextField>(find.byType(TextField));
+        final theme = Theme.of(tester.element(find.byType(TextField)));
+        expect(
+          field.decoration?.fillColor ?? theme.inputDecorationTheme.fillColor,
+          p.card,
+        );
+        final border =
+            theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+        expect(border.borderSide.color, p.fieldBorder);
+      });
+    }
+  });
+
+  group('диалог выхода и плашка в тёмной теме', () {
+    testWidgets(
+      'диалог: фон карточки тёмной темы, «Выйти» цветом ошибки, «Отмена» акцентом',
+      (tester) async {
+        await _shell(tester, Brightness.dark, tab: 'Ещё');
+        await tester.tap(find.byKey(const Key('logout')));
+        await tester.pumpAndSettle();
+        final alert = tester.widget<AlertDialog>(find.byType(AlertDialog));
+        expect(alert.backgroundColor, AppPalette.dark.card);
+        Color colorOf(String key) {
+          final button = tester.widget<TextButton>(find.byKey(Key(key)));
+          return button.style!.foregroundColor!.resolve({})!;
+        }
+
+        expect(colorOf('logout-confirm'), AppPalette.dark.error);
+        expect(colorOf('logout-cancel'), AppPalette.dark.accent);
+        // подписи те же, что и в светлой теме
+        final dialog = find.byKey(const Key('logout-dialog'));
+        for (final label in ['Выйти из аккаунта?', 'Отмена', 'Выйти']) {
+          expect(
+            find.descendant(of: dialog, matching: find.text(label)),
+            findsWidgets,
+            reason: label,
+          );
+        }
+        await confirmLogoutDialog(tester);
+      },
+    );
+
+    testWidgets(
+      'плашка «Данные могли устареть»: тёмная заливка, жёлтый текст бренда',
+      (tester) async {
+        await _shell(tester, Brightness.dark, tab: 'Сроки', stale: true);
+        final box = tester.widget<Container>(
+          find.byKey(const Key('stale-notice')),
+        );
+        final d = box.decoration! as BoxDecoration;
+        expect(d.color, AppPalette.dark.alertBackground);
+        expect((d.border! as Border).top.color, AppPalette.dark.alertBorder);
+        final samples = [
+          for (final sample in textSamples(tester, AppPalette.dark.background))
+            if (sample.text.contains('Данные на')) sample,
+        ];
+        expect(samples, hasLength(1));
+        expect(samples.single.color, AppPalette.dark.alertText);
+        expect(samples.single.background, AppPalette.dark.alertBackground);
+        expect(samples.single.color, AppColors.brandYellow);
+      },
+    );
+  });
+
+  group('индикаторы и кружок вытягивания в обеих темах', () {
+    Widget themedApp(Widget home) => MaterialApp(
+      theme: buildAppTheme(),
+      darkTheme: buildAppTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
+      home: home,
+    );
+
+    MoneyLoaderPainter loaderPainter(WidgetTester tester) => tester
+        .widgetList<CustomPaint>(
+          find.descendant(
+            of: find.byType(MoneyLoader),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .map((c) => c.painter)
+        .whereType<MoneyLoaderPainter>()
+        .single;
+
+    for (final b in Brightness.values) {
+      testWidgets(
+        'MoneyLoader: цвет акцента темы (${b.name}) и контраст с фоном',
+        (tester) async {
+          _startIn(tester, b);
+          await tester.pumpWidget(
+            themedApp(
+              const Scaffold(body: Center(child: MoneyLoader.screen())),
+            ),
+          );
+          final p = AppPalette.of(b);
+          expect(loaderPainter(tester).color, p.accent);
+          expect(
+            wcagContrast(loaderPainter(tester).color, p.background),
+            greaterThanOrEqualTo(3.0),
+          );
+        },
+      );
+
+      testWidgets(
+        'MoneyLoader в неактивной кнопке (${b.name}): виден на её заливке',
+        (tester) async {
+          _startIn(tester, b);
+          await tester.pumpWidget(
+            themedApp(
+              const Scaffold(
+                body: Center(
+                  child: FilledButton(
+                    onPressed: null,
+                    child: MoneyLoader.inButton(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final p = AppPalette.of(b);
+          expect(loaderPainter(tester).color, p.accent);
+          expect(
+            wcagContrast(loaderPainter(tester).color, p.disabledButton),
+            greaterThanOrEqualTo(3.0),
+          );
+        },
+      );
+
+      testWidgets(
+        'кружок вытягивания (${b.name}): заливка карточки, стрелка акцентом',
+        (tester) async {
+          _startIn(tester, b);
+          await tester.pumpWidget(
+            themedApp(
+              Scaffold(
+                body: PullToRefresh(
+                  onRefresh: () async {},
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      for (var i = 0; i < 5; i++)
+                        SizedBox(height: 80, child: Text('строка $i')),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          final g = await tester.startGesture(
+            tester.getCenter(find.byType(ListView)),
+          );
+          for (var i = 0; i < 12; i++) {
+            await g.moveBy(const Offset(0, 8));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          final p = AppPalette.of(b);
+          final circle = find.byKey(const Key('pull-refresh-circle'));
+          expect(circle, findsOneWidget);
+          final material = tester.widget<Material>(
+            find.descendant(of: circle, matching: find.byType(Material)).first,
+          );
+          expect(material.color, p.card);
+          final arrow = tester.widget<Icon>(
+            find.byKey(const Key('pull-refresh-arrow')).evaluate().isEmpty
+                ? find.byType(Icon).first
+                : find.descendant(
+                    of: find.byKey(const Key('pull-refresh-arrow')),
+                    matching: find.byType(Icon),
+                  ),
+          );
+          expect(arrow.color, p.accent);
+          expect(wcagContrast(p.accent, p.card), greaterThanOrEqualTo(3.0));
+          await g.up();
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+  });
+}

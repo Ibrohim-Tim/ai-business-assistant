@@ -10,6 +10,10 @@ import 'package:app/features/auth/data/biometrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/core/time/app_clock.dart';
+
+import '../support/clock_fixture.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -42,6 +46,7 @@ Future<Harness> pumpShell(
   OverviewFixture? overview,
   DeadlinesFixture? deadlines,
   ChartsFixture? charts,
+  AppClock? clock,
 }) async {
   // размер и вставки заданы ДО первого кадра: после него проверки попадания и контраста дают ложные результаты
   tester.view.physicalSize = size * devicePixelRatio;
@@ -62,6 +67,7 @@ Future<Harness> pumpShell(
       overview: o.api,
       deadlines: d.api,
       charts: (charts ?? ChartsFixture()).api,
+      clock: clock ?? testClock,
     ),
   );
   await auth.start();

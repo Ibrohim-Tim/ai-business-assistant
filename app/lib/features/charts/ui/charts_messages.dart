@@ -126,7 +126,7 @@ String debtorsMoreText(int count, int amountKopecks) =>
 
 /// Дата срока для строки должника: «6 октября 2026». Неразрывный пробел только внутри «6 октября», перед годом обычный: на
 /// крупном шрифте строка переносится перед годом, а не рвёт дату посреди слова (та же мысль, что у `LongDateBreakable` сервера).
-String debtorDate(CalendarDate date) => '${formatDayMonth(date)} ${date.year}';
+String debtorDate(CalendarDate date) => formatLongDateBreakable(date);
 
 /// Строка срока должника: «Срок: 6 октября 2026»; у корзины без срока — «Срок оплаты не указан».
 String debtorDueText(CalendarDate? due) =>

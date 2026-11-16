@@ -48,6 +48,7 @@ class BalanceView extends StatelessWidget {
       key: const Key('balance-card'),
       onOpen: onOpen,
       decoration: cardDecoration(
+        context,
         color: theme.colorScheme.surface,
         borderColor: theme.colorScheme.outlineVariant,
       ),
@@ -91,14 +92,14 @@ class _Change extends StatelessWidget {
             Icons.arrow_upward,
             '+${formatKopecks(kopecks)}',
             'рост',
-            AppColors.calmText,
+            context.palette.calmText,
           )
         : kopecks < 0
         ? (
             Icons.arrow_downward,
             formatKopecks(kopecks),
             'снижение',
-            AppColors.warnText,
+            context.palette.warnText,
           )
         : (
             Icons.remove,

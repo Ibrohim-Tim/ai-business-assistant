@@ -207,16 +207,16 @@ class _BackButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.chevron_left_rounded,
                 size: 28,
-                color: AppColors.accent,
+                color: context.palette.accent,
               ),
               CappedScale(
                 child: Text(
                   target.label,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: AppColors.accent,
+                    color: context.palette.accent,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -241,7 +241,7 @@ class DetailCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(16),
-    decoration: cardDecoration(),
+    decoration: cardDecoration(context),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -322,7 +322,9 @@ class DetailValueRow extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: color,
                           borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: ChartColors.outline),
+                          border: Border.all(
+                            color: context.chartColors.outline,
+                          ),
                         ),
                       ),
                     ),
@@ -378,11 +380,11 @@ class DetailValueRow extends StatelessWidget {
                   children: [
                     Expanded(child: content),
                     const SizedBox(width: 8),
-                    const ExcludeSemantics(
+                    ExcludeSemantics(
                       child: Icon(
                         Icons.chevron_right_rounded,
                         size: 24,
-                        color: AppColors.accent,
+                        color: context.palette.accent,
                       ),
                     ),
                   ],
@@ -429,10 +431,10 @@ class _ShareBar extends StatelessWidget {
       height: 8,
       child: Stack(
         children: [
-          Container(color: ChartColors.grid),
+          Container(color: context.chartColors.grid),
           FractionallySizedBox(
             widthFactor: share.clamp(0.0, 1.0),
-            child: Container(color: color ?? ChartColors.line),
+            child: Container(color: color ?? context.chartColors.line),
           ),
         ],
       ),
@@ -870,7 +872,7 @@ class _ExpensesDetailBody extends StatelessWidget {
         if (chart.items[i].amountKopecks > 0)
           BarSegment(
             chart.items[i].amountKopecks,
-            ChartColors.category(i, other: chart.items[i].other),
+            context.chartColors.category(i, other: chart.items[i].other),
           ),
     ];
     return Column(
@@ -911,18 +913,22 @@ class _ExpensesDetailBody extends StatelessWidget {
           title: expensesCategoriesTitle,
           children: [
             for (var i = 0; i < chart.items.length; i++)
-              _expenseRow(i, chart.items[i]),
+              _expenseRow(context, i, chart.items[i]),
           ],
         ),
       ],
     );
   }
 
-  Widget _expenseRow(int i, ExpenseItem item) => DetailValueRow(
+  Widget _expenseRow(
+    BuildContext context,
+    int i,
+    ExpenseItem item,
+  ) => DetailValueRow(
     key: Key('detail-row-$i'),
     label: item.other ? otherCategoriesName : item.category,
     value: formatKopecks(item.amountKopecks),
-    color: ChartColors.category(i, other: item.other),
+    color: context.chartColors.category(i, other: item.other),
     bar: item.shareBps / 10000,
     notes: [
       if (item.other) expensesOtherCount(item.count),
@@ -977,7 +983,7 @@ class _AgingDetailBody extends StatelessWidget {
       );
     }
     Color colorOf(String key) =>
-        ChartColors.aging[key] ?? ChartColors.otherCategory;
+        context.chartColors.aging[key] ?? context.chartColors.otherCategory;
     // все корзины отчёта, включая «не просрочено», «без срока» и «неизвестно»: сумма сходится с итогом
     final buckets = [
       for (final b in chart.buckets)
@@ -1130,7 +1136,7 @@ class _PaymentsDetailBody extends StatelessWidget {
                           unknownAbove: chart.weeks[i].unknownAmountCount > 0,
                         ),
                     ],
-                    colors: const [ChartColors.payment],
+                    colors: [context.chartColors.payment],
                     showValues: true,
                     selectedIndex: selected,
                     onTapIndex: onTap,

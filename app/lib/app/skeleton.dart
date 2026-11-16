@@ -16,8 +16,8 @@ const Duration skeletonPeriod = Duration(milliseconds: 1400);
 /// Ширина полосы в долях ширины области.
 const double skeletonStripeFraction = 0.45;
 
-/// Непрозрачность светлой полосы в самой яркой точке: цвет полосы — `surface` темы, контраст с серым блоком небольшой.
-const double skeletonHighlightAlpha = 0.6;
+/// Непрозрачность полосы в самой яркой точке задаёт палитра темы ([AppPalette.skeletonHighlightAlpha]): на светлой 0,6 (цвет полосы —
+/// `surface`, контраст с серым блоком небольшой), на тёмной 0,1 (светлая полоса едва заметна, иначе блоки «вспыхивают»).
 
 /// Радиус серых полос текста и радиус серых областей (график, таблица).
 const double skeletonBarRadius = 8;
@@ -141,8 +141,10 @@ class SkeletonState extends State<Skeleton> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final highlight = Theme.of(context).colorScheme.surface
-        .withValues(alpha: skeletonHighlightAlpha);
+    final palette = context.palette;
+    final highlight = palette.skeletonHighlight.withValues(
+      alpha: palette.skeletonHighlightAlpha,
+    );
     return Semantics(
       label: moneyLoaderLabel,
       container: true,
@@ -216,7 +218,7 @@ class SkeletonCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(screenPadding),
-    decoration: cardDecoration(),
+    decoration: cardDecoration(context),
     child: Skeleton(child: child),
   );
 }

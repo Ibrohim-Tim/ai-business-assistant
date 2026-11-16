@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/storage/install_marker.dart';
 import '../../../core/storage/token_store.dart';
+import '../../../core/time/app_clock.dart';
 import '../data/auth_api.dart';
 import '../../subscription/data/subscription_models.dart';
 import '../data/biometrics.dart';
@@ -48,7 +49,7 @@ class AuthCubit extends Cubit<AuthState> {
     required this._api,
     DateTime Function()? clock,
     this.relockAfter = const Duration(minutes: 5),
-  }) : _clock = clock ?? DateTime.now,
+  }) : _clock = clock ?? systemNow,
        super(const AuthStarting());
 
   /// Повторная блокировка: приложение было в фоне дольше этого срока.

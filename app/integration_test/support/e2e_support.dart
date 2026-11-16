@@ -14,6 +14,7 @@ import 'dart:ui' as ui;
 
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/shell.dart' show AppNavBar;
+import 'package:app/app/theme.dart' show AppPalette;
 import 'package:app/core/storage/token_store.dart' show SecureTokenStore;
 import 'package:app/features/auth/bloc/auth_cubit.dart'
     show ActivationOutcome, AuthCubit;
@@ -594,7 +595,16 @@ class E2e {
     return false;
   }
 
-  /// Снимок экрана приложения в общую папку; перед снимком код активации на экране недопустим.
+  /// Приложение сейчас в тёмной теме (настройка симулятора `appearance dark`, проход слоя 5 в тёмной теме).
+  bool get isDark {
+    final scaffold = find.byType(Scaffold);
+    if (scaffold.evaluate().isEmpty) return false;
+    return Theme.of(tester.element(scaffold.first)).brightness ==
+        Brightness.dark;
+  }
+
+  /// Снимок экрана приложения в общую папку; перед снимком код активации на экране недопустим. В тёмной теме к имени добавляется
+  /// `_dark`, чтобы снимки тёмного прохода не затирали светлые.
   Future<void> shot(String name) async {
     expect(
       secretVisible(),
@@ -602,8 +612,9 @@ class E2e {
       reason: 'на снимке «$name» виден код активации',
     );
     await pump(const Duration(milliseconds: 300));
-    final png = await binding.takeScreenshot(name);
-    await assertNotBlank(name, png);
+    final shotName = isDark ? '${name}_dark' : name;
+    final png = await binding.takeScreenshot(shotName);
+    await assertNotBlank(shotName, png);
   }
 
   int fieldLength() =>
@@ -773,10 +784,7 @@ class E2e {
   /// Вход по коду до экрана «Обзор» (карточка загружена). Без включённого Face ID падает с понятной подсказкой.
   Future<void> login(String code) async {
     await submitCode(code);
-    await pumpUntilAny([
-      find.byKey(const Key('insight-card')),
-      find.text(noPasscodeText),
-    ]);
+    await pumpUntilCard(alt: [find.text(noPasscodeText)]);
     if (find.text(noPasscodeText).evaluate().isNotEmpty) {
       fail(
         'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
@@ -789,9 +797,151 @@ class E2e {
   ScrollPosition position() =>
       tester.state<ScrollableState>(find.byType(Scrollable).first).position;
 
+  /// Сколько раз пробуем вернуть список наверх, если положение «уезжает» обратно (фокус после возврата с экрана).
+  static const int scrollTopTries = 5;
+
+  /// Возвращает первый список экрана к началу и проверяет, что он там остался. Список ленивый: всё, что стоит выше текущего
+  /// положения (плашка устаревших данных, подпись «Данные на …»), после прокрутки вниз не построено и `find` его не видит.
   Future<void> scrollTop() async {
-    position().jumpTo(0);
-    await settle();
+    for (var attempt = 1; attempt <= scrollTopTries; attempt++) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      position().jumpTo(0);
+      await settle();
+      if (position().pixels <= 0.5) return;
+    }
+    fail(
+      'список не вернулся наверх за $scrollTopTries попыток (прокрутка ${position().pixels.toStringAsFixed(0)})',
+    );
+  }
+
+  /// Ждёт, пока в ленивом списке экрана появится любой из [targets]. Список ленивый: на крупном шрифте нужный элемент может оказаться
+  /// за краем первого экрана и не быть построенным, поэтому, пока его нет, а список уже длиннее окна, он докручивается вниз шагами
+  /// (показ), а после находки возвращается к началу (проверки верха списка начинаются с начала).
+  Future<void> pumpUntilShown(
+    List<Finder> targets, {
+    required String what,
+    int seconds = 25,
+  }) async {
+    final end = DateTime.now().add(Duration(seconds: seconds));
+    while (targets.every((f) => f.evaluate().isEmpty)) {
+      if (DateTime.now().isAfter(end)) {
+        fail('не дождались на экране: $what');
+      }
+      if (find.byType(Scrollable).evaluate().isNotEmpty) {
+        final p = position();
+        if (p.maxScrollExtent > p.viewportDimension * 0.5 &&
+            p.pixels < p.maxScrollExtent) {
+          p.jumpTo(
+            (p.pixels + p.viewportDimension * 0.5).clamp(
+              0.0,
+              p.maxScrollExtent,
+            ),
+          );
+        }
+      }
+      await pump(const Duration(milliseconds: 200));
+    }
+    if (find.byType(Scrollable).evaluate().isNotEmpty) await scrollTop();
+    await pump(const Duration(milliseconds: 200));
+  }
+
+  /// Ждёт карточку «Главное сегодня» (или любое из [alt]) на «Обзоре» (с показом, см. [pumpUntilShown]).
+  Future<void> pumpUntilCard({
+    List<Finder> alt = const [],
+    int seconds = 25,
+  }) => pumpUntilShown(
+    [find.byKey(const Key('insight-card')), ...alt],
+    what:
+        'карточка «Главное сегодня»${alt.isEmpty ? '' : ' или ${alt.map((f) => f.describeMatch(Plurality.one)).join(' или ')}'}',
+    seconds: seconds,
+  );
+
+  /// Проверка карточки «Главное сегодня» после того, как список вернули к началу.
+  Future<void> expectOverviewCard(Matcher matcher, {String? reason}) async {
+    await scrollTop();
+    expect(find.byKey(const Key('insight-card')), matcher, reason: reason);
+  }
+
+  /// Плашка устаревших данных и подпись свежести стоят в НАЧАЛЕ ленивого списка («Обзор», «Сроки»). Любая проверка их ключей идёт
+  /// только здесь: список сначала возвращается к началу, и только потом ищется ключ (после прокрутки вниз плашка не построена, и
+  /// проверка падала бы, хотя плашка есть). Охрана: `test/integration_support/top_keys_guard_test.dart`.
+  Future<void> expectStaleNotice({
+    required bool stale,
+    required String screen,
+    bool checkFreshnessGone = false,
+    bool several = false,
+    String? text,
+  }) async {
+    await scrollTop();
+    expect(
+      find.byKey(const Key('stale-notice')),
+      stale ? (several ? findsWidgets : findsOneWidget) : findsNothing,
+      reason: 'плашка устаревших данных на «$screen» по правилу трёх суток',
+    );
+    if (stale && text != null) {
+      expect(
+        find.text(text),
+        findsOneWidget,
+        reason: 'текст плашки на «$screen»',
+      );
+    }
+    if (stale && checkFreshnessGone) {
+      expect(
+        find.byKey(const Key('freshness')),
+        findsNothing,
+        reason: 'при устаревших данных обычной подписи свежести нет',
+      );
+    }
+  }
+
+  /// Подпись свежести «Данные на …» (данные свежие), проверка в начале списка.
+  Future<void> expectFreshnessLabel({required String screen}) async {
+    await scrollTop();
+    expect(
+      find.byKey(const Key('freshness')),
+      findsOneWidget,
+      reason: 'подпись «Данные на …» на «$screen» (данные свежие)',
+    );
+  }
+
+  /// Семантическая подпись плашки (для VoiceOver одним блоком), прочитанная после возврата к началу; `null`, если плашки нет.
+  Future<String?> staleNoticeSemanticsLabel() async {
+    await scrollTop();
+    final notice = find.byKey(const Key('stale-notice'));
+    if (notice.evaluate().isEmpty) return null;
+    return tester.getSemantics(notice).label;
+  }
+
+  /// Плашка над списком срок: абсолютное положение нижнего края плашки (в начале списка) выше абсолютного положения верха
+  /// [firstText] (его сначала показывают: на максимальном шрифте он за краем первого экрана и в начале списка не построен).
+  Future<void> expectNoticeAbove(
+    Finder firstText, {
+    required String name,
+  }) async {
+    await scrollTop();
+    final noticeBottom = tester
+        .getBottomLeft(find.byKey(const Key('stale-notice')))
+        .dy;
+    await revealInList(firstText, name: name);
+    final textTop = position().pixels + tester.getTopLeft(firstText).dy;
+    expect(noticeBottom, lessThan(textTop), reason: 'плашка над списком срок');
+  }
+
+  /// Показывает [target] в ленивом списке: от начала шагами вниз, пока он не построен (на максимальном шрифте за краем первого
+  /// экрана). Нет и после прохода до конца — падение с названием.
+  Future<void> revealInList(Finder target, {required String name}) async {
+    await scrollTop();
+    var guard = 0;
+    while (target.evaluate().isEmpty) {
+      final p = position();
+      if (p.pixels >= p.maxScrollExtent - 0.5 || guard++ > 120) {
+        fail('«$name» не построено и после прокрутки списка до конца');
+      }
+      p.jumpTo(
+        (p.pixels + p.viewportDimension * 0.7).clamp(0.0, p.maxScrollExtent),
+      );
+      await settle();
+    }
   }
 
   Future<void> pullToRefresh() async {
@@ -862,8 +1012,22 @@ class E2e {
       );
     }
     await pump(const Duration(milliseconds: 300));
+    // «Выйти» сначала открывает подтверждение; выход выполняется только после «Выйти» в диалоге
     await tester.tap(logout);
+    await pumpUntil(find.byKey(const Key('logout-dialog')));
+    await tester.tap(find.byKey(const Key('logout-confirm')));
     await pumpUntil(find.text(codeTitle));
+  }
+
+  /// Открывает подтверждение выхода с вкладки «Ещё» (вкладку открывает и докручивает до строки сам) и возвращает управление,
+  /// когда диалог на экране. Выхода не выполняет: дальше тест нажимает «Отмена», закрывает вне диалога или подтверждает.
+  Future<void> openLogoutDialog() async {
+    await tester.tap(find.byKey(const Key('nav-Ещё')));
+    await settle();
+    await revealLogout();
+    await tester.tap(find.byKey(const Key('logout')));
+    await pumpUntil(find.byKey(const Key('logout-dialog')));
+    await settle();
   }
 
   final List<String> _planned = [];
@@ -974,3 +1138,9 @@ class E2e {
     progress('OK $name');
   }
 }
+
+/// Палитра темы, в которой сейчас работает приложение (светлая или тёмная по настройке симулятора): ожидания по цветам в слоях 1 и 5
+/// не привязаны к светлой теме, поэтому слой 5 можно гнать и в тёмной (`run_all.sh`).
+AppPalette paletteOf(WidgetTester tester) => AppPalette.of(
+  Theme.of(tester.element(find.byType(Scaffold).first)).brightness,
+);

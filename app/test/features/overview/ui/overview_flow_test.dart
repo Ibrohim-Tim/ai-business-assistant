@@ -12,6 +12,9 @@ import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/clock_fixture.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
@@ -21,6 +24,7 @@ import '../../../support/deadlines_fixture.dart';
 import '../../../support/charts_fixture.dart';
 import '../../../support/capture_output.dart';
 import '../../../support/overview_fixture.dart';
+import '../../../support/logout_helpers.dart';
 
 final amount = formatKopecks(150012345);
 final codeScreen = find.text('Введите код активации');
@@ -42,6 +46,7 @@ Future<AuthCubit> pumpHome(
       overview: overview,
       deadlines: DeadlinesFixture().api,
       charts: ChartsFixture().api,
+      clock: testClock,
       releaseCover: releaseCover ?? () async {},
     ),
   );
@@ -246,6 +251,7 @@ void main() {
             overview: o.api,
             deadlines: DeadlinesFixture().api,
             charts: ChartsFixture().api,
+            clock: testClock,
           ),
         );
         unawaited(auth.start());
@@ -287,7 +293,7 @@ void main() {
       // «Выйти» на вкладке «Ещё»
       await tester.tap(find.byKey(const Key('nav-Ещё')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('logout')));
+      await tapLogoutAndConfirm(tester, find.byKey(const Key('logout')));
       await tester.pumpAndSettle();
 
       expect(codeScreen, findsOneWidget);
@@ -402,6 +408,7 @@ void main() {
             overview: OverviewApi(client),
             deadlines: DeadlinesFixture().api,
             charts: ChartsFixture().api,
+            clock: testClock,
           ),
         );
         await auth.start();
@@ -455,6 +462,7 @@ void main() {
                 overview: OverviewApi(client),
                 deadlines: DeadlinesFixture().api,
                 charts: ChartsFixture().api,
+                clock: testClock,
               ),
             );
             await auth.start();
@@ -513,6 +521,7 @@ void main() {
             overview: OverviewApi(client),
             deadlines: DeadlinesFixture().api,
             charts: ChartsFixture().api,
+            clock: testClock,
           ),
         );
         await auth.start();

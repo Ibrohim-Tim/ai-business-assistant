@@ -14,6 +14,7 @@ import '../../../support/auth_fixture.dart';
 import '../../../support/layout_checks.dart';
 import '../../../support/roboto.dart';
 import '../../../support/word_checks.dart';
+import '../../../support/logout_helpers.dart';
 
 const double maxIosScale = 3.1176;
 const List<double> widths = [360, 402];
@@ -164,7 +165,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.tap(row);
+        await tapLogoutAndConfirm(tester, row);
         await tester.pumpAndSettle();
         verify(() => s.fixture.api.logout()).called(1);
         verify(() => s.fixture.tokens.delete()).called(1);
@@ -177,6 +178,7 @@ void main() {
       final s = await pumpMore(tester);
       final r = tester.getRect(find.byKey(const Key('logout')));
       await tester.tapAt(Offset(r.right - 4, r.center.dy));
+      await confirmLogoutDialog(tester);
       await tester.pumpAndSettle();
       verify(() => s.fixture.api.logout()).called(1);
     });
@@ -188,9 +190,8 @@ void main() {
         final release = Completer<void>();
         when(() => f.api.logout()).thenAnswer((_) => release.future);
         await pumpMore(tester, fixture: f);
-        await tester.tap(find.byKey(const Key('logout')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('logout')));
+        await tapLogoutAndConfirm(tester, find.byKey(const Key('logout')));
+        await tester.tap(find.byKey(const Key('logout')), warnIfMissed: false);
         await tester.pump();
         release.complete();
         await tester.pumpAndSettle();

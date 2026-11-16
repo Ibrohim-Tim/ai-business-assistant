@@ -17,7 +17,10 @@
 #   4 golden  сравнение снимков экрана кода на трёх масштабах (экраны с данными в эталоны не входят) с эталонами в
 #             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
 #   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано»), «Графики» (карточки:
-#             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки» и «Ещё» (средствами Flutter, не XCUITest)
+#             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки» и «Ещё» (средствами Flutter, не XCUITest);
+#             два прохода: в светлой теме симулятора и затем в тёмной (`xcrun simctl ui <id> appearance dark`; снимки тёмного прохода
+#             с суффиксом _dark); результат слоя общий (прошёл, только если прошли оба прохода); тема симулятора в конце и при
+#             прерывании возвращается светлой (trap), файлов симулятора скрипт не трогает
 #
 # Использование:
 #   bash run_all.sh                      все слои
@@ -690,7 +693,7 @@ leaks_in() {
 # Метка слоя в именах сохраняемых файлов: журналы слоёв не перезаписывают друг друга.
 layer_label() {
   case "$1" in
-    e2e_a) echo l1a ;; e2e_max) echo l1max ;; errors) echo l2 ;; native) echo l3 ;; a11y) echo l5 ;; *) echo "$1" ;;
+    e2e_a) echo l1a ;; e2e_max) echo l1max ;; errors) echo l2 ;; native) echo l3 ;; a11y) echo l5 ;; a11y_dark) echo l5dark ;; *) echo "$1" ;;
   esac
 }
 
@@ -900,6 +903,10 @@ cleanup() {
   if [ -n "$SIM_ID" ] && [ -n "$ORIG_CONTENT_SIZE" ]; then
     xcrun simctl ui "$SIM_ID" content_size "$ORIG_CONTENT_SIZE" >/dev/null 2>&1 && echo "    размер шрифта симулятора возвращён: $ORIG_CONTENT_SIZE"
   fi
+  # Тема симулятора: проход слоя 5 в тёмной теме мог быть прерван, поэтому светлая возвращается всегда (xcrun simctl ui, не файлы симулятора)
+  if [ -n "$SIM_ID" ] && [ "${APPEARANCE_TOUCHED:-0}" = "1" ]; then
+    xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1 && echo "    тема симулятора возвращена: light"
+  fi
   [ -n "$SIM_ID" ] && xcrun simctl terminate "$SIM_ID" "$BUNDLE_ID" >/dev/null 2>&1
   tcc_cleanup
   rm -rf "$T"
@@ -967,6 +974,10 @@ echo "    симулятор загружен"
 open -a Simulator >/dev/null 2>&1 || true   # на Xcode 27 приложения «Simulator» нет, окно симулятора не нужно
 sleep 3
 ORIG_CONTENT_SIZE="$(xcrun simctl ui "$SIM_ID" content_size 2>/dev/null)"
+# Тема симулятора: все слои идут в светлой теме, тёмная ставится только на проход слоя 5 (run_simple_layer, проход dark).
+# Метка выставляется ДО первой смены, чтобы очистка вернула светлую и при прерывании.
+APPEARANCE_TOUCHED=1
+xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1 || echo "    не удалось поставить светлую тему симулятора (xcrun simctl ui appearance light)"
 try_enroll_faceid
 if [ "$FRESH_SIM" = "1" ]; then
   echo "    после erase Face ID включался заново; значение notifyutil -g com.apple.BiometricKit.enrollmentChanged = $(xcrun simctl spawn "$SIM_ID" notifyutil -g com.apple.BiometricKit.enrollmentChanged 2>/dev/null | awk '{print $NF}') (это установленное нами значение; принял ли симулятор включение, покажет первый вход в тесте)"
@@ -1086,8 +1097,9 @@ fi
 
 # ================================================================ Слои 2, 3, 5: прогон по файлу теста
 run_simple_layer() {
-  # $1 номер слоя, $2 название, $3 имя прогона, $4 файл теста
-  say "Слой $1: $2"
+  # $1 номер слоя, $2 название, $3 имя прогона, $4 файл теста, $5 "dark" для прохода в тёмной теме (только слой 5)
+  local pass="${5:-}" prev_st="" prev_rs=""
+  if [ "$pass" = "dark" ]; then prev_st="$ST5"; prev_rs="$RS5"; say "Слой $1 (проход в тёмной теме): $2"; else say "Слой $1: $2"; fi
   # Защита от каскада: токены, оставленные прошлым слоем, отзываются; сервер перезапускается (заодно сбрасываются лимиты в памяти)
   cd "$REPO/backend" || true
   local left; left="$(revoke_new_tokens)"
@@ -1098,26 +1110,47 @@ run_simple_layer() {
     echo "    сервер не поднялся, слой не запускается"
     return
   fi
+  if [ "$pass" = "dark" ]; then
+    # тема ставится командой симулятора и проверяется чтением обратно: тёмный проход в светлой теме ничего бы не доказал
+    if ! xcrun simctl ui "$SIM_ID" appearance dark >/dev/null 2>&1 || [ "$(xcrun simctl ui "$SIM_ID" appearance 2>/dev/null)" != "dark" ]; then
+      xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1
+      set_result "$1" "УПАЛ" "${prev_rs:+$prev_rs | }тёмная тема: симулятор не перешёл в appearance dark"
+      echo "    симулятор не перешёл в appearance dark, проход не запускается"
+      return
+    fi
+    echo "    тема симулятора: dark (после прохода и при прерывании вернётся light)"
+  fi
   run_drive "$3" "$4" a "-" large; local rc=$?
+  [ "$pass" = "dark" ] && { xcrun simctl ui "$SIM_ID" appearance light >/dev/null 2>&1 && echo "    тема симулятора возвращена: light"; }
   show_progress "$3"
   if [ "$rc" = "0" ]; then
     local skips; skips="$(grep -c '^SKIP' "$T/progress_$3.log" 2>/dev/null)"
-    set_result "$1" "прошёл" "все шаги прошли$( [ "${skips:-0}" != "0" ] && echo ", не автоматизировано: $skips (строки SKIP выше)" )"
+    local ok_text="все шаги прошли$( [ "${skips:-0}" != "0" ] && echo ", не автоматизировано: $skips (строки SKIP выше)" )"
+    if [ "$pass" != "dark" ]; then
+      set_result "$1" "прошёл" "$ok_text"
+    elif [ "$prev_st" = "прошёл" ]; then
+      set_result "$1" "прошёл" "светлая и тёмная темы: $ok_text"
+    else
+      set_result "$1" "УПАЛ" "${prev_rs:+$prev_rs | }тёмная тема: прошла"
+    fi
   else
     local why; why="$(drive_reason "$3" "$rc")"
+    [ "$pass" = "dark" ] && why="тёмная тема: $why"
     if [ "$1" = "3" ] && grep -q '^FAIL Face ID разрешён' "$T/progress_$3.log" 2>/dev/null; then
       FACEID_NOTE="разрешение Face ID не выдано: см. строки INFO grant_faceid выше"
       echo "    ВНИМАНИЕ: Face ID не разрешён автоматически ($FACEID_NOTE). Системный вопрос «Хотите разрешить приложению использовать Face ID?»"
       echo "    тест не нажимает; шаги слоя 3 с Face ID остановятся на нём."
       why="$why | учтите: $FACEID_NOTE"
     fi
-    set_result "$1" "УПАЛ" "$why"
+    set_result "$1" "УПАЛ" "${prev_rs:+$prev_rs | }$why"
     show_failure "$3"
   fi
 }
 [ "$WANT2" = "1" ] && run_simple_layer 2 "ошибки против живого бэкенда" errors errors_test.dart
 [ "$WANT3" = "1" ] && run_simple_layer 3 "нативный слой (фон, Face ID, перезапуск)" native native_test.dart
 [ "$WANT5" = "1" ] && run_simple_layer 5 "доступность (области нажатия, подписи, контраст)" a11y a11y_test.dart
+# Тот же слой 5 ещё раз при тёмной теме симулятора; результат слоя общий (прошёл, только если прошли оба прохода)
+[ "$WANT5" = "1" ] && run_simple_layer 5 "доступность (области нажатия, подписи, контраст)" a11y_dark a11y_test.dart dark
 
 # ================================================================ Проверки после прогонов
 say "Проверки после прогонов"

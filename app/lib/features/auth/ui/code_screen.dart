@@ -156,8 +156,12 @@ class _CodeScreenState extends State<CodeScreen> {
                               contentPadding: codeFieldContentPadding,
                               // Красная рамка при ошибке (текст ошибки лежит под полем, а не в нём: иначе он шёл бы по
                               // уменьшенному масштабу поля).
-                              enabledBorder: hasError ? fieldErrorBorder : null,
-                              focusedBorder: hasError ? fieldErrorBorder : null,
+                              enabledBorder: hasError
+                                  ? fieldErrorBorder(context)
+                                  : null,
+                              focusedBorder: hasError
+                                  ? fieldErrorBorder(context)
+                                  : null,
                             ),
                             onChanged: (_) => setState(() => _error = null),
                             onSubmitted: (_) => _submit(),

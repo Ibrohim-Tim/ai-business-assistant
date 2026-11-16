@@ -23,8 +23,8 @@ class RetryScreen extends StatelessWidget {
             : UnavailableReason.network;
         return StateView(
           icon: Icons.wifi_off_rounded,
-          iconColor: AppColors.noteText,
-          iconBackground: AppColors.note,
+          iconColor: context.palette.noteText,
+          iconBackground: context.palette.note,
           content: [
             // Отдельного заголовка («Нет связи») в приложении нет: текст сообщения и есть заголовок экрана.
             Semantics(

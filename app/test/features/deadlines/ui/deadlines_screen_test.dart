@@ -14,9 +14,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/core/time/app_clock.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/deadlines_fixture.dart';
+import '../../../support/clock_fixture.dart';
 import '../../../support/layout_checks.dart';
 import '../../../support/roboto.dart';
 import '../../../support/scroll_checks.dart';
@@ -40,6 +42,7 @@ Future<Screen> pumpDeadlines(
   Size size = const Size(402, 874),
   double textScale = 1.0,
   bool load = true,
+  AppClock? clock,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -49,9 +52,12 @@ Future<Screen> pumpDeadlines(
   final cubit = DeadlinesCubit(api: fixture.api);
   addTearDown(cubit.close);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: buildAppTheme(),
-      home: BlocProvider.value(value: cubit, child: const DeadlinesScreen()),
+    RepositoryProvider<AppClock>.value(
+      value: clock ?? testClock,
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: BlocProvider.value(value: cubit, child: const DeadlinesScreen()),
+      ),
     ),
   );
   if (load) {

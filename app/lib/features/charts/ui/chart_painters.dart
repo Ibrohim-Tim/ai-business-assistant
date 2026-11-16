@@ -54,18 +54,22 @@ class LineChartPainter extends CustomPainter {
     required this.partialLast,
     required this.textScaler,
     required this.labelStyle,
+    required this.palette,
     this.showEndValues = false,
     this.showAxis = true,
     this.zeroBased = false,
     this.selectedIndex,
-    this.color = ChartColors.line,
-  });
+    Color? color,
+  }) : color = color ?? palette.line;
 
   final List<int?> values;
   final List<String> labels;
   final bool partialLast;
   final TextScaler textScaler;
   final TextStyle labelStyle;
+
+  /// Цвета сетки, осей и точек для текущей темы.
+  final ChartPalette palette;
 
   /// Подписать значения первой и последней точки (прибыль).
   final bool showEndValues;
@@ -83,7 +87,7 @@ class LineChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final scale = textScaler.scale(1);
-    final axisStyle = labelStyle.copyWith(color: ChartColors.axisText);
+    final axisStyle = labelStyle.copyWith(color: palette.axisText);
     final layout = lineChartLayout(
       size: size,
       values: values,
@@ -102,7 +106,7 @@ class LineChartPainter extends CustomPainter {
         : plot.bottom - plot.height * (tick - lo) / (hi - lo);
 
     final grid = Paint()
-      ..color = ChartColors.grid
+      ..color = palette.grid
       ..strokeWidth = 1;
     for (final tick in ticks) {
       final y = yOfTick(tick);
@@ -114,7 +118,7 @@ class LineChartPainter extends CustomPainter {
         Offset(plot.left, yOfTick(0)),
         Offset(plot.right, yOfTick(0)),
         Paint()
-          ..color = ChartColors.outline
+          ..color = palette.outline
           ..strokeWidth = 1.5,
       );
     }
@@ -144,7 +148,7 @@ class LineChartPainter extends CustomPainter {
         Offset(x, plot.top),
         Offset(x, plot.bottom),
         Paint()
-          ..color = ChartColors.outline
+          ..color = palette.outline
           ..strokeWidth = 1,
       );
     }
@@ -152,7 +156,7 @@ class LineChartPainter extends CustomPainter {
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
+      ..strokeWidth = palette.lineWidth
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     // Линия — отрезки между соседними точками со значениями; одиночная точка (соседи без значений) линии не даёт, только кружок.
@@ -184,7 +188,7 @@ class LineChartPainter extends CustomPainter {
       canvas.drawCircle(
         p,
         isLast ? 5 : 3,
-        Paint()..color = hollow ? Colors.white : color,
+        Paint()..color = hollow ? palette.marker : color,
       );
       if (hollow) {
         canvas.drawCircle(
@@ -204,7 +208,7 @@ class LineChartPainter extends CustomPainter {
       final p = geometry.points[selected];
       if (p != null) {
         canvas.drawCircle(p, 8, Paint()..color = color);
-        canvas.drawCircle(p, 3.5, Paint()..color = Colors.white);
+        canvas.drawCircle(p, 3.5, Paint()..color = palette.marker);
       }
     }
 
@@ -257,6 +261,7 @@ class LineChartPainter extends CustomPainter {
       old.zeroBased != zeroBased ||
       old.selectedIndex != selectedIndex ||
       old.color != color ||
+      old.palette != palette ||
       old.labelStyle != labelStyle;
 }
 
@@ -287,6 +292,7 @@ class BarChartPainter extends CustomPainter {
     required this.colors,
     required this.textScaler,
     required this.labelStyle,
+    required this.palette,
     this.showValues = false,
     this.showAxis = true,
     this.selectedIndex,
@@ -296,6 +302,9 @@ class BarChartPainter extends CustomPainter {
   final List<Color> colors;
   final TextScaler textScaler;
   final TextStyle labelStyle;
+
+  /// Цвета сетки, осей и столбцов для текущей темы.
+  final ChartPalette palette;
 
   /// Подписать значение над каждым столбцом, если хватает места.
   final bool showValues;
@@ -309,7 +318,7 @@ class BarChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final scale = textScaler.scale(1);
-    final style = labelStyle.copyWith(color: ChartColors.axisText);
+    final style = labelStyle.copyWith(color: palette.axisText);
     final layout = barChartLayout(
       size: size,
       groups: [for (final g in groups) g.values],
@@ -337,12 +346,12 @@ class BarChartPainter extends CustomPainter {
           ),
           const Radius.circular(4),
         ),
-        Paint()..color = ChartColors.selection,
+        Paint()..color = palette.selection,
       );
     }
 
     final grid = Paint()
-      ..color = ChartColors.grid
+      ..color = palette.grid
       ..strokeWidth = 1;
     for (final tick in geometry.ticks) {
       final y = yOfTick(tick);
@@ -389,7 +398,7 @@ class BarChartPainter extends CustomPainter {
           topRight: const Radius.circular(3),
         );
         if (group.partial) {
-          canvas.drawRRect(rrect, Paint()..color = Colors.white);
+          canvas.drawRRect(rrect, Paint()..color = palette.marker);
           canvas.drawRRect(
             rrect.deflate(1),
             Paint()
@@ -428,7 +437,7 @@ class BarChartPainter extends CustomPainter {
           canvas,
           box,
           Paint()
-            ..color = ChartColors.outline
+            ..color = palette.outline
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
@@ -448,7 +457,7 @@ class BarChartPainter extends CustomPainter {
       Offset(plot.left, plot.bottom),
       Offset(plot.right, plot.bottom),
       Paint()
-        ..color = ChartColors.outline
+        ..color = palette.outline
         ..strokeWidth = 1,
     );
 
@@ -477,5 +486,6 @@ class BarChartPainter extends CustomPainter {
       old.showValues != showValues ||
       old.showAxis != showAxis ||
       old.selectedIndex != selectedIndex ||
+      old.palette != palette ||
       old.labelStyle != labelStyle;
 }

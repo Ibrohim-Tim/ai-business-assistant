@@ -130,10 +130,10 @@ class AppNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(color: AppColors.card),
+    decoration: BoxDecoration(color: context.palette.card),
     // Линия сверху рисуется поверх и места не занимает: вся панель ровно 64 (макет), а не 64 плюс линия.
-    foregroundDecoration: const BoxDecoration(
-      border: Border(top: BorderSide(color: AppColors.cardBorder)),
+    foregroundDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: context.palette.cardBorder)),
     ),
     child: SafeArea(
       top: false,
@@ -170,9 +170,10 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = context.palette;
     final color = selected || destination.emphasized
-        ? AppColors.accent
-        : AppColors.textSecondary;
+        ? palette.accent
+        : palette.textSecondary;
     final icon = selected ? destination.selectedIcon : destination.icon;
     return Semantics(
       container: true,
@@ -192,11 +193,11 @@ class _NavItem extends StatelessWidget {
               Container(
                 width: 40,
                 height: 40,
-                decoration: const BoxDecoration(
-                  color: AppColors.accent,
+                decoration: BoxDecoration(
+                  color: palette.accentFill,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 24, color: Colors.white),
+                child: Icon(icon, size: 24, color: palette.onAccent),
               )
             else
               Icon(icon, size: 24, color: color),

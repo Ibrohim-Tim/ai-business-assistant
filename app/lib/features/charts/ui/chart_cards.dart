@@ -282,7 +282,10 @@ class IncomeExpensesCardBody extends StatelessWidget {
                           partial: p.partial,
                         ),
                     ],
-                    colors: const [ChartColors.income, ChartColors.expense],
+                    colors: [
+                      context.chartColors.income,
+                      context.chartColors.expense,
+                    ],
                     selectedIndex: selected,
                     onTapIndex: onTap,
                     onDragIndex: onDrag,
@@ -327,8 +330,8 @@ class _Legend extends StatelessWidget {
     runSpacing: 4,
     children: [
       for (final (color, text) in [
-        (ChartColors.income, incomeLegend),
-        (ChartColors.expense, expenseLegend),
+        (context.chartColors.income, incomeLegend),
+        (context.chartColors.expense, expenseLegend),
       ])
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -429,6 +432,7 @@ class ProfitCardBody extends StatelessWidget {
 /// Статьи для легенды: первые [limit], остальные собраны в одну строку «Остальные статьи» (вместе со свёрткой сервера).
 List<({String name, int amount, Color color})> expenseLegendRows(
   ExpensesChart chart, {
+  required ChartPalette palette,
   int limit = 4,
 }) {
   final rows = <({String name, int amount, Color color})>[];
@@ -441,7 +445,7 @@ List<({String name, int amount, Color color})> expenseLegendRows(
       rows.add((
         name: item.category,
         amount: item.amountKopecks,
-        color: ChartColors.category(i, other: false),
+        color: palette.category(i, other: false),
       ));
     } else {
       hasRest = true;
@@ -452,7 +456,7 @@ List<({String name, int amount, Color color})> expenseLegendRows(
     rows.add((
       name: otherCategoriesName,
       amount: restAmount,
-      color: ChartColors.otherCategory,
+      color: palette.otherCategory,
     ));
   }
   return rows;
@@ -473,7 +477,7 @@ class ExpensesCardBody extends StatelessWidget {
         if (chart.items[i].amountKopecks > 0)
           BarSegment(
             chart.items[i].amountKopecks,
-            ChartColors.category(i, other: chart.items[i].other),
+            context.chartColors.category(i, other: chart.items[i].other),
           ),
     ];
     return ChartSemantics(
@@ -485,7 +489,10 @@ class ExpensesCardBody extends StatelessWidget {
           const SizedBox(height: 12),
           SegmentedBar(segments: scaleSegments(shown)),
           const SizedBox(height: 6),
-          for (final row in expenseLegendRows(chart))
+          for (final row in expenseLegendRows(
+            chart,
+            palette: context.chartColors,
+          ))
             LegendRow(
               color: row.color,
               label: row.name,
@@ -524,7 +531,7 @@ class AgingCardBody extends StatelessWidget {
         if (b.amountKopecks > 0) b,
     ];
     Color colorOf(String key) =>
-        ChartColors.aging[key] ?? ChartColors.otherCategory;
+        context.chartColors.aging[key] ?? context.chartColors.otherCategory;
     return ChartSemantics(
       speech: chart.speechText,
       child: Column(
@@ -603,7 +610,7 @@ class PaymentsCardBody extends StatelessWidget {
                           unknownAbove: chart.weeks[i].unknownAmountCount > 0,
                         ),
                     ],
-                    colors: const [ChartColors.payment],
+                    colors: [context.chartColors.payment],
                     showValues: true,
                     selectedIndex: selected,
                     onTapIndex: onTap,

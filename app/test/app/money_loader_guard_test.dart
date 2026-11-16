@@ -97,6 +97,8 @@ void main() {
       'lib/features/auth/ui/lock_screen.dart',
       'lib/features/auth/ui/code_screen.dart',
       'lib/features/subscription/ui/expired_screen.dart',
+      // строка «Выйти» на «Ещё»: пока выход идёт, вместо стрелки индикатор в кнопке
+      'lib/features/more/ui/more_screen.dart',
     };
     for (final f in _dart('lib')) {
       if (loaderAllowed.contains(f.path)) continue;
@@ -113,6 +115,7 @@ void main() {
       'lib/features/auth/ui/lock_screen.dart': 'MoneyLoader.screen()',
       'lib/features/auth/ui/code_screen.dart': 'MoneyLoader.inButton()',
       'lib/features/subscription/ui/expired_screen.dart': 'MoneyLoader.slot()',
+      'lib/features/more/ui/more_screen.dart': 'MoneyLoader.inButton()',
       'lib/features/overview/ui/overview_screen.dart': 'InsightCardSkeleton(',
       'lib/features/deadlines/ui/deadlines_screen.dart':
           'DeadlineCardSkeleton(',

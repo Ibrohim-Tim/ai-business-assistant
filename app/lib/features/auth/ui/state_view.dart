@@ -12,10 +12,14 @@ class AppLogoTile extends StatelessWidget {
       width: 56,
       height: 56,
       decoration: BoxDecoration(
-        color: AppColors.accent,
+        color: context.palette.accentFill,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: const Icon(Icons.bar_chart_rounded, size: 28, color: Colors.white),
+      child: Icon(
+        Icons.bar_chart_rounded,
+        size: 28,
+        color: context.palette.onAccent,
+      ),
     ),
   );
 }

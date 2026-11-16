@@ -268,6 +268,15 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      testWidgets('«Ещё»: диалог выхода — «Отмена» и «Выйти», $where', (
+        tester,
+      ) async {
+        await pumpMore(tester, size: Size(width, 12000), textScale: scale);
+        await tester.tap(find.byKey(const Key('logout')));
+        await tester.pumpAndSettle();
+        await check(tester, 'выход', ['Отмена', 'Выйти']);
+      });
+
       testWidgets('«Обзор»: «Повторить» секций, $where', (tester) async {
         await overview.pumpScreen(
           tester,

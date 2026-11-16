@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/color_distance.dart';
 import '../../../support/roboto.dart';
 import '../../../support/wcag.dart';
 
@@ -21,6 +22,7 @@ Future<RenderCustomPaint> pumpChart(
   Widget chart, {
   double width = 300,
   double scale = 1.0,
+  Brightness brightness = Brightness.light,
 }) async {
   tester.view.physicalSize = Size(width + 40, 600);
   tester.view.devicePixelRatio = 1;
@@ -29,7 +31,7 @@ Future<RenderCustomPaint> pumpChart(
   addTearDown(tester.platformDispatcher.clearAllTestValues);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildAppTheme(),
+      theme: buildAppTheme(brightness),
       home: Scaffold(
         body: Center(
           child: SizedBox(width: width, child: chart),
@@ -449,6 +451,7 @@ void main() {
           partialLast: false,
           textScaler: TextScaler.noScaling,
           labelStyle: const TextStyle(fontSize: 12),
+          palette: ChartPalette.light,
           showAxis: axis,
           zeroBased: zero,
           selectedIndex: selected,
@@ -467,6 +470,7 @@ void main() {
         partialLast: false,
         textScaler: TextScaler.noScaling,
         labelStyle: const TextStyle(),
+        palette: ChartPalette.light,
       );
       final bars = BarChartPainter(
         groups: const [
@@ -475,6 +479,7 @@ void main() {
         colors: const [ChartColors.income],
         textScaler: TextScaler.noScaling,
         labelStyle: const TextStyle(),
+        palette: ChartPalette.light,
       );
       expect(line.semanticsBuilder, isNull);
       expect(bars.semanticsBuilder, isNull);
@@ -498,6 +503,7 @@ void main() {
         partialLast: partialLast,
         textScaler: scaler,
         labelStyle: labelStyle ?? style,
+        palette: ChartPalette.light,
         showEndValues: end,
         color: color,
       );
@@ -918,6 +924,7 @@ void main() {
           colors: c ?? colors,
           textScaler: scaler,
           labelStyle: labelStyle,
+          palette: ChartPalette.light,
           showValues: showValues,
         );
         final base = make();
@@ -1072,5 +1079,543 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('палитры графиков: значения записаны отдельно от кода', () {
+    test('светлая палитра не менялась (макет DESIGN.md)', () {
+      const l = ChartPalette.light;
+      expect(l.line, const Color(0xFF0F5E6E));
+      expect(l.payment, const Color(0xFF0F5E6E));
+      expect(l.income, const Color(0xFF1F4E8C));
+      expect(l.expense, const Color(0xFFC25E0A));
+      expect(l.outline, const Color(0xFF596270));
+      expect(l.axisText, const Color(0xFF596270));
+      expect(l.selection, const Color(0xFFE3F0F2));
+      expect(l.grid, const Color(0xFFE3E0D6));
+      expect(l.marker, const Color(0xFFFFFFFF));
+      expect(l.categories, const [
+        Color(0xFF0F5E6E),
+        Color(0xFF2B7F8E),
+        Color(0xFF5AA3B0),
+        Color(0xFF8FC3CC),
+        Color(0xFFBCDCE2),
+        Color(0xFFD8EAED),
+      ]);
+      expect(l.otherCategory, const Color(0xFFD9D6CA));
+      expect(l.aging, const {
+        'current': Color(0xFFE3F0F2),
+        'overdue_1_30': Color(0xFFF3D9B1),
+        'overdue_31_60': Color(0xFFE8A64F),
+        'overdue_60_plus': Color(0xFF8F3F05),
+        'no_due_date': Color(0xFFECEAE0),
+        'unknown': Color(0xFFD9D6CA),
+      });
+      expect(l.lineWidth, 2.5);
+      expect(l.segmentGap, 0);
+    });
+
+    test('тёмная палитра', () {
+      const d = ChartPalette.dark;
+      expect(d.line, const Color(0xFF5BB7C9));
+      expect(d.payment, const Color(0xFF5BB7C9));
+      expect(d.income, const Color(0xFF5FD0B0));
+      expect(d.expense, const Color(0xFFEC7F3A));
+      expect(d.outline, const Color(0xFFAEBCC2));
+      expect(d.axisText, const Color(0xFFAEBCC2));
+      expect(d.selection, const Color(0xFF1F3C46));
+      expect(d.grid, const Color(0xFF355660));
+      expect(d.marker, const Color(0xFF182F36));
+      expect(d.categories, const [
+        Color(0xFF5BB7C9), // бирюзовый
+        Color(0xFFF2B544), // янтарный
+        Color(0xFFF2826B), // коралловый
+        Color(0xFFB39DDB), // лавандовый
+        Color(0xFF7BCB8F), // зелёный
+        Color(0xFF8FA8C0), // серо-голубой
+      ]);
+      expect(d.otherCategory, const Color(0xFF7C8B91));
+      expect(d.aging, const {
+        'current': Color(0xFF6C98A5),
+        'overdue_1_30': Color(0xFFF2B544),
+        'overdue_31_60': Color(0xFFF2826B),
+        'overdue_60_plus': Color(0xFFFF5A36),
+        'no_due_date': Color(0xFF8FA8C0),
+        'unknown': Color(0xFF7C8B91),
+      });
+      expect(d.lineWidth, 3.0);
+      expect(d.segmentGap, 2.0);
+    });
+
+    test('линия в тёмной теме на 0,5 pt толще, чем в светлой', () {
+      expect(
+        ChartPalette.dark.lineWidth - ChartPalette.light.lineWidth,
+        closeTo(0.5, 1e-9),
+      );
+    });
+
+    test('палитра выбирается по яркости темы', () {
+      expect(ChartPalette.of(Brightness.dark), same(ChartPalette.dark));
+      expect(ChartPalette.of(Brightness.light), same(ChartPalette.light));
+    });
+  });
+
+  group('категории и корзины: одни и те же места в обеих палитрах', () {
+    test('шесть статей и шесть корзин, ключи корзин одни и те же', () {
+      expect(ChartPalette.light.categories, hasLength(6));
+      expect(ChartPalette.dark.categories, hasLength(6));
+      expect(
+        ChartPalette.dark.aging.keys.toList(),
+        ChartPalette.light.aging.keys.toList(),
+        reason: 'порядок и состав корзин сервера',
+      );
+      expect(ChartPalette.dark.aging.keys.toList(), [
+        'current',
+        'overdue_1_30',
+        'overdue_31_60',
+        'overdue_60_plus',
+        'no_due_date',
+        'unknown',
+      ]);
+    });
+
+    test('цвет статьи берётся по номеру одинаково в обеих палитрах: дальше последнего — последний, свёртка — отдельный цвет', () {
+      for (final p in [ChartPalette.light, ChartPalette.dark]) {
+        for (var i = 0; i < 6; i++) {
+          expect(p.category(i, other: false), p.categories[i]);
+        }
+        expect(p.category(6, other: false), p.categories.last);
+        expect(p.category(99, other: false), p.categories.last);
+        expect(p.category(0, other: true), p.otherCategory);
+        expect(p.categories, isNot(contains(p.otherCategory)));
+        expect(p.categories.toSet().length, 6);
+      }
+    });
+
+    test('все цвета непрозрачные', () {
+      for (final p in [ChartPalette.light, ChartPalette.dark]) {
+        for (final c in [...p.categories, p.otherCategory, ...p.aging.values]) {
+          expect(c.a, 1.0);
+        }
+      }
+    });
+  });
+
+  group('тёмная палитра графиков: все пары, числа измерены', () {
+    const d = ChartPalette.dark;
+    final card = AppPalette.dark.card;
+    final page = AppPalette.dark.background;
+
+    void ratio(String name, Color a, Color b, double measured, double min) {
+      final v = wcagContrast(a, b);
+      expect(
+        v,
+        closeTo(measured, 0.01),
+        reason: '$name: измерено ${v.toStringAsFixed(2)}',
+      );
+      expect(v, greaterThanOrEqualTo(min), reason: '$name: не меньше $min');
+    }
+
+    test(
+      'линия, платежи, доходы, расходы и контур на карточке: не менее 3:1',
+      () {
+        ratio('линия', d.line, card, 6.05, 3.0);
+        ratio('платежи', d.payment, card, 6.05, 3.0);
+        ratio('доходы', d.income, card, 7.43, 3.0);
+        ratio('расходы', d.expense, card, 5.11, 3.0);
+        ratio('контур', d.outline, card, 7.19, 3.0);
+      },
+    );
+
+    test(
+      'подписи осей и контур: не менее 7:1 к карточке и к фону страницы',
+      () {
+        ratio('подписи на карточке', d.axisText, card, 7.19, 7.0);
+        ratio('подписи на фоне', d.axisText, page, 9.58, 7.0);
+        ratio('контур на фоне', d.outline, page, 9.58, 7.0);
+      },
+    );
+
+    test(
+      'сетка приглушённая, но не менее 1,5:1 к карточке; не ярче подписей',
+      () {
+        ratio('сетка', d.grid, card, 1.77, 1.5);
+        expect(wcagContrast(d.grid, card), lessThan(3.0));
+      },
+    );
+
+    test(
+      'подложка выбранной группы: тёмная, подписи и столбцы на ней читаются',
+      () {
+        ratio('подложка к карточке', d.selection, card, 1.20, 1.0);
+        expect(wcagContrast(d.selection, card), lessThan(1.5));
+        ratio('подписи на подложке', d.axisText, d.selection, 6.01, 4.5);
+        ratio('доходы на подложке', d.income, d.selection, 6.21, 3.0);
+        ratio('расходы на подложке', d.expense, d.selection, 4.27, 3.0);
+        ratio('линия на подложке', d.line, d.selection, 5.05, 3.0);
+      },
+    );
+
+    test('точка выбора: кольцо цвета линии и середина цвета карточки заметно различаются', () {
+      ratio('середина к кольцу', d.marker, d.line, 6.05, 3.0);
+      expect(d.marker, card, reason: 'середина точки — цвет карточки');
+    });
+
+    test('доходы и расходы различаются и цветом (бирюзово-зелёный и тёплый), и яркостью', () {
+      expect(wcagContrast(d.income, d.expense), closeTo(1.45, 0.01));
+      expect(wcagContrast(d.income, d.expense), greaterThan(1.3));
+      expect(colorDistance(d.income, d.expense), greaterThan(40));
+      final inc = HSLColor.fromColor(d.income).hue;
+      final exp = HSLColor.fromColor(d.expense).hue;
+      expect(
+        inc,
+        inInclusiveRange(150, 200),
+        reason: 'доходы бирюзово-зелёные',
+      );
+      expect(exp, inInclusiveRange(0, 45), reason: 'расходы тёплые');
+    });
+
+    test('статьи: каждый цвет не менее 3:1 к карточке, измерено', () {
+      final measured = [6.05, 7.65, 5.46, 5.85, 7.19, 5.69];
+      for (var i = 0; i < 6; i++) {
+        ratio('статья ${i + 1}', d.categories[i], card, measured[i], 3.0);
+      }
+      ratio('«Остальные статьи»', d.otherCategory, card, 3.98, 3.0);
+    });
+
+    test('статьи: разные оттенки, а не один ряд (бирюзовый, янтарный, коралловый, лавандовый, зелёный, серо-голубой)', () {
+      final hues = [for (final c in d.categories) HSLColor.fromColor(c).hue];
+      expect(hues[0], inInclusiveRange(180, 200), reason: 'бирюзовый');
+      expect(hues[1], inInclusiveRange(30, 50), reason: 'янтарный');
+      expect(hues[2], inInclusiveRange(0, 20), reason: 'коралловый');
+      expect(hues[3], inInclusiveRange(250, 280), reason: 'лавандовый');
+      expect(hues[4], inInclusiveRange(110, 150), reason: 'зелёный');
+      expect(hues[5], inInclusiveRange(195, 225), reason: 'серо-голубой');
+      expect(d.categories[1], const Color(0xFFF2B544), reason: 'янтарь бренда');
+    });
+
+    test('соседние статьи различаются цветом (ΔE не меньше 40, измерено) и зазором 2 pt', () {
+      final measured = [88.0, 44.5, 63.6, 77.3, 51.3];
+      for (var i = 0; i < 5; i++) {
+        final v = colorDistance(d.categories[i], d.categories[i + 1]);
+        expect(
+          v,
+          closeTo(measured[i], 0.3),
+          reason: 'статьи ${i + 1} и ${i + 2}',
+        );
+        expect(v, greaterThanOrEqualTo(40));
+      }
+      expect(d.segmentGap, greaterThanOrEqualTo(2.0));
+    });
+
+    test('корзины долга: каждый цвет не менее 3:1 к карточке, измерено', () {
+      final measured = {
+        'current': 4.45,
+        'overdue_1_30': 7.65,
+        'overdue_31_60': 5.46,
+        'overdue_60_plus': 4.52,
+        'no_due_date': 5.69,
+        'unknown': 3.98,
+      };
+      measured.forEach((key, v) {
+        ratio('корзина $key', d.aging[key]!, card, v, 3.0);
+      });
+    });
+
+    test('корзины: «не просрочено» нейтральное серо-голубое не темнее #6C98A5, просрочка в тёплой гамме и краснеет с возрастом', () {
+      final current = d.aging['current']!;
+      expect(
+        current.computeLuminance(),
+        greaterThanOrEqualTo(const Color(0xFF6C98A5).computeLuminance() - 1e-9),
+      );
+      final hsl = HSLColor.fromColor(current);
+      expect(hsl.hue, inInclusiveRange(185, 215));
+      expect(hsl.saturation, lessThan(0.3), reason: 'нейтральный, не яркий');
+      final warm = ['overdue_1_30', 'overdue_31_60', 'overdue_60_plus'];
+      for (final k in warm) {
+        final h = HSLColor.fromColor(d.aging[k]!).hue;
+        expect(h, inInclusiveRange(0, 45), reason: '$k тёплый');
+      }
+      // янтарный → коралловый → красно-оранжевый: тон смещается к красному
+      double hue(String k) => HSLColor.fromColor(d.aging[k]!).hue;
+      expect(hue('overdue_1_30'), greaterThan(hue('overdue_31_60')));
+      expect(
+        hue('overdue_31_60'),
+        greaterThanOrEqualTo(hue('overdue_60_plus') - 3),
+      );
+      expect(d.aging['overdue_1_30'], const Color(0xFFF2B544));
+    });
+
+    test(
+      'соседние корзины различаются цветом (ΔE, измерено) и зазором 2 pt',
+      () {
+        final keys = d.aging.keys.toList();
+        final measured = [80.4, 44.5, 30.2, 94.1, 14.9];
+        for (var i = 0; i < 5; i++) {
+          final v = colorDistance(d.aging[keys[i]]!, d.aging[keys[i + 1]]!);
+          expect(
+            v,
+            closeTo(measured[i], 0.3),
+            reason: '${keys[i]} и ${keys[i + 1]}',
+          );
+          expect(v, greaterThanOrEqualTo(12));
+        }
+        expect(d.segmentGap, greaterThanOrEqualTo(2.0));
+      },
+    );
+  });
+
+  group('составная полоса: зазор цветом карточки', () {
+    Future<void> pumpBar(WidgetTester tester, Brightness b, int segments) =>
+        tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(b),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: SegmentedBar(
+                    segments: [
+                      for (var i = 0; i < segments; i++)
+                        BarSegment(100, ChartPalette.of(b).categories[i]),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    Finder gaps() => find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('segment-gap-'),
+    );
+
+    testWidgets(
+      'тёмная тема: между сегментами зазор 2 pt, на один меньше, чем сегментов',
+      (tester) async {
+        await pumpBar(tester, Brightness.dark, 4);
+        expect(gaps(), findsNWidgets(3));
+        for (final e in gaps().evaluate()) {
+          expect(tester.getSize(find.byWidget(e.widget)).width, 2.0);
+        }
+      },
+    );
+
+    testWidgets(
+      'зазоры разные по ключам: при смене темы полоса пересобирается без смещений',
+      (tester) async {
+        await pumpBar(tester, Brightness.light, 4);
+        expect(gaps(), findsNothing);
+        await pumpBar(tester, Brightness.dark, 4);
+        await tester.pumpAndSettle();
+        expect(gaps(), findsNWidgets(3));
+        expect(tester.getSize(find.byType(SegmentedBar)).height, 16);
+        await pumpBar(tester, Brightness.light, 4);
+        await tester.pumpAndSettle();
+        expect(gaps(), findsNothing);
+      },
+    );
+
+    testWidgets('тёмная тема: один сегмент без зазора', (tester) async {
+      await pumpBar(tester, Brightness.dark, 1);
+      expect(gaps(), findsNothing);
+    });
+
+    testWidgets('светлая тема: зазоров нет (сегменты различает рамка)', (
+      tester,
+    ) async {
+      await pumpBar(tester, Brightness.light, 4);
+      expect(gaps(), findsNothing);
+    });
+
+    testWidgets('под зазором цвет карточки палитры, а не рамки или сегмента', (
+      tester,
+    ) async {
+      await pumpBar(tester, Brightness.dark, 3);
+      final box = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byType(SegmentedBar),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(
+        (box.decoration! as BoxDecoration).color,
+        ChartPalette.dark.marker,
+      );
+      expect(ChartPalette.dark.marker, AppPalette.dark.card);
+    });
+
+    testWidgets('ширина сегментов делится по долям без учёта зазоров', (
+      tester,
+    ) async {
+      await pumpBar(tester, Brightness.dark, 2);
+      final colored = find.descendant(
+        of: find.byType(SegmentedBar),
+        matching: find.byType(ColoredBox),
+      );
+      final widths = [
+        for (final e in colored.evaluate())
+          tester.getSize(find.byWidget(e.widget)).width,
+      ];
+      expect(widths, hasLength(2));
+      expect(widths[0], closeTo(widths[1], 0.01));
+    });
+  });
+
+  group('тёмная тема: цвета графика из тёмной палитры', () {
+    const d = ChartPalette.dark;
+    final dark = Brightness.dark;
+
+    BarChartView darkBars({List<BarGroup>? groups, int? selected}) =>
+        BarChartView(
+          groups:
+              groups ??
+              [
+                for (var i = 0; i < 6; i++)
+                  BarGroup(
+                    label: labels6[i],
+                    values: [rub(2500000), rub(2100000 + i * 20000)],
+                  ),
+              ],
+          colors: [d.income, d.expense],
+          selectedIndex: selected,
+        );
+
+    testWidgets('линия и кружки цвета тёмной палитры, не светлой', (
+      tester,
+    ) async {
+      final rp = await pumpChart(
+        tester,
+        LineChartView(
+          values: series6,
+          labels: labels6,
+          partialLast: false,
+          showEndValues: false,
+          showAxis: false,
+        ),
+        brightness: dark,
+      );
+      expect(
+        rp,
+        paints..path(
+          color: d.line,
+          style: PaintingStyle.stroke,
+          strokeWidth: d.lineWidth,
+        ),
+      );
+      final pattern = paints;
+      for (var i = 0; i < 5; i++) {
+        pattern.circle(radius: 3, color: d.line);
+      }
+      pattern.circle(radius: 5, color: d.line);
+      expect(rp, pattern);
+      expect(d.line, isNot(ChartPalette.light.line));
+    });
+
+    testWidgets('неполный месяц: середина точки цвета карточки, а не белая', (
+      tester,
+    ) async {
+      final rp = await pumpChart(
+        tester,
+        LineChartView(
+          values: series6,
+          labels: labels6,
+          partialLast: true,
+          showEndValues: false,
+          showAxis: false,
+        ),
+        brightness: dark,
+      );
+      final pattern = paints;
+      for (var i = 0; i < 5; i++) {
+        pattern.circle(radius: 3, color: d.line);
+      }
+      pattern
+        ..circle(radius: 5, color: d.marker)
+        ..circle(
+          radius: 5,
+          color: d.line,
+          style: PaintingStyle.stroke,
+          strokeWidth: 2,
+        );
+      expect(rp, pattern);
+      expect(
+        d.marker,
+        AppPalette.dark.card,
+        reason: 'середина точки — цвет карточки',
+      );
+    });
+
+    testWidgets('сетка, нулевая линия и подписи осей: цвета тёмной палитры', (
+      tester,
+    ) async {
+      final rp = await pumpChart(
+        tester,
+        LineChartView(
+          values: series6,
+          labels: labels6,
+          partialLast: false,
+          showEndValues: false,
+          showAxis: true,
+        ),
+        brightness: dark,
+      );
+      expect(rp, paints..line(color: d.grid));
+      expect(rp, isNot(paints..line(color: ChartPalette.light.grid)));
+    });
+
+    testWidgets(
+      'столбцы: доходы и расходы тёмных цветов, выбранная группа залита тёмной подложкой',
+      (tester) async {
+        final rp = await pumpChart(
+          tester,
+          darkBars(selected: 2),
+          brightness: dark,
+        );
+        expect(rp, paintsExactlyCountTimes(#drawRRect, 13));
+        expect(
+          rp,
+          paints
+            ..rrect(color: d.selection)
+            ..rrect(color: d.income)
+            ..rrect(color: d.expense),
+        );
+      },
+    );
+
+    testWidgets(
+      'неполный столбец: заливка цвета карточки, контур цветом ряда',
+      (tester) async {
+        final groups = [
+          for (var i = 0; i < 5; i++)
+            BarGroup(label: 'М$i', values: [rub(10), rub(5)]),
+          const BarGroup(label: 'Сен', values: [10000, 5000], partial: true),
+        ];
+        final rp = await pumpChart(
+          tester,
+          darkBars(groups: groups),
+          brightness: dark,
+        );
+        final pattern = paints;
+        for (var i = 0; i < 5; i++) {
+          pattern
+            ..rrect(color: d.income)
+            ..rrect(color: d.expense);
+        }
+        pattern
+          ..rrect(color: d.marker)
+          ..rrect(color: d.income, style: PaintingStyle.stroke, strokeWidth: 2)
+          ..rrect(color: d.marker)
+          ..rrect(
+            color: d.expense,
+            style: PaintingStyle.stroke,
+            strokeWidth: 2,
+          );
+        expect(rp, pattern);
+      },
+    );
   });
 }

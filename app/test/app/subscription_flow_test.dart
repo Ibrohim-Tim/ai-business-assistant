@@ -10,6 +10,9 @@ import 'package:app/features/deadlines/data/deadlines_api.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/clock_fixture.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
@@ -210,6 +213,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       overview: OverviewApi(client),
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
+      clock: testClock,
     ),
   );
   await auth.start();

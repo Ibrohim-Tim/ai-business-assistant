@@ -41,9 +41,11 @@ class InsightLook {
   final Color foreground;
 
   /// Цвет значка в блоке остальных флагов: только им и отмечена строка.
-  static const alertForeground = AppColors.alertText;
+  static Color alertForeground(ColorScheme scheme) =>
+      AppPalette.of(scheme.brightness).alertText;
 
   factory InsightLook.of(InsightCard card, ColorScheme scheme) {
+    final palette = AppPalette.of(scheme.brightness);
     final variantBadge = switch (card.variant) {
       InsightVariant.alert => const InsightBadge(
         Icons.warning_amber_rounded,
@@ -65,22 +67,22 @@ class InsightLook {
     return switch (card.variant) {
       InsightVariant.alert => InsightLook(
         badges: badges,
-        background: AppColors.alertBackground,
-        border: AppColors.alertBorder,
-        foreground: AppColors.alertText,
+        background: palette.alertBackground,
+        border: palette.alertBorder,
+        foreground: palette.alertText,
       ),
       InsightVariant.calm => InsightLook(
         badges: badges,
-        background: AppColors.calmBackground,
-        border: AppColors.calmBorder,
-        foreground: AppColors.calmText,
+        background: palette.calmBackground,
+        border: palette.calmBorder,
+        foreground: palette.calmText,
       ),
       // Нейтральная справка: белая карточка с обычной рамкой, ярлык серо-синим (макет «Данных ещё нет»).
       InsightVariant.info => InsightLook(
         badges: badges,
         background: scheme.surface,
         border: scheme.outlineVariant,
-        foreground: AppColors.noteText,
+        foreground: palette.noteText,
       ),
     };
   }
@@ -105,6 +107,7 @@ class InsightCardView extends StatelessWidget {
           key: const Key('insight-card'),
           onOpen: onOpen,
           decoration: cardDecoration(
+            context,
             color: look.background,
             borderColor: look.border,
           ),
@@ -179,6 +182,7 @@ class _Others extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
         decoration: cardDecoration(
+          context,
           color: theme.colorScheme.surface,
           borderColor: theme.colorScheme.outlineVariant,
         ),
@@ -241,7 +245,11 @@ class _OtherTile extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, size: 20, color: InsightLook.alertForeground),
+            child: Icon(
+              icon,
+              size: 20,
+              color: InsightLook.alertForeground(theme.colorScheme),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(

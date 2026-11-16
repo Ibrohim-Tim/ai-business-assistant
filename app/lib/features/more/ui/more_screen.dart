@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/money_loader.dart';
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -10,9 +11,10 @@ import '../../auth/data/auth_api.dart';
 import '../../subscription/data/subscription_models.dart';
 import '../../subscription/ui/subscription_messages.dart';
 import '../../subscription/ui/support_contact.dart';
+import 'logout_dialog.dart';
 
 const String moreTitle = 'Ещё';
-const String logoutLabel = 'Выйти';
+const String logoutLabel = logoutConfirmLabel;
 
 /// Экран «Ещё»: организация, сфера и подписка из `GET /v1/me` (статус, дата следующей оплаты, номер для СБП и сумма,
 /// контакт поддержки: что пришло, то и показывается, пустых строк нет) и «Выйти». «Финансов» здесь пока нет: ждут
@@ -27,7 +29,17 @@ class MoreScreen extends StatefulWidget {
 class _MoreScreenState extends State<MoreScreen> {
   bool _loggingOut = false;
 
+  /// Диалог подтверждения уже открыт или открывается: второй тап по «Выйти» второй диалог не открывает.
+  bool _confirming = false;
+
+  /// «Выйти»: сначала подтверждение. Выход выполняется только после «Выйти» в диалоге, ровно один раз; «Отмена», тап вне
+  /// диалога и «назад» его не запускают. Пока выход идёт (ответ сервера может занять время), в строке индикатор.
   Future<void> _logout() async {
+    if (_loggingOut || _confirming) return;
+    _confirming = true;
+    final confirmed = await confirmLogout(context);
+    _confirming = false;
+    if (!confirmed || !mounted) return;
     setState(() => _loggingOut = true);
     await context.read<AuthCubit>().logout();
     if (mounted) setState(() => _loggingOut = false);
@@ -61,12 +73,13 @@ class _MoreScreenState extends State<MoreScreen> {
             ),
             const SizedBox(height: cardGap),
             Container(
-              decoration: cardDecoration(),
+              decoration: cardDecoration(context),
               clipBehavior: Clip.antiAlias,
               child: _ActionRow(
                 key: const Key('logout'),
                 icon: Icons.logout_rounded,
                 label: logoutLabel,
+                busy: _loggingOut,
                 onTap: _loggingOut ? null : _logout,
               ),
             ),
@@ -97,11 +110,11 @@ class _OrganizationCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: cardDecoration(),
+      decoration: cardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _identity(theme, name, industry),
+          _identity(context, theme, name, industry),
           if (subscription != null) ...[
             const SizedBox(height: 16),
             const Divider(height: 1, thickness: 1),
@@ -113,21 +126,26 @@ class _OrganizationCard extends StatelessWidget {
     );
   }
 
-  Widget _identity(ThemeData theme, String name, String industry) {
+  Widget _identity(
+    BuildContext context,
+    ThemeData theme,
+    String name,
+    String industry,
+  ) {
     return Row(
       children: [
         ExcludeSemantics(
           child: Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(
-              color: AppColors.accentTint,
+            decoration: BoxDecoration(
+              color: context.palette.accentTint,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.person_outline_rounded,
               size: 24,
-              color: AppColors.accent,
+              color: context.palette.accent,
             ),
           ),
         ),
@@ -246,18 +264,18 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final (background, foreground, icon) = switch (status) {
       SubscriptionStatus.active => (
-        AppColors.calmBackground,
-        AppColors.calmText,
+        context.palette.calmBackground,
+        context.palette.calmText,
         Icons.check_circle_outline_rounded,
       ),
       SubscriptionStatus.expired => (
-        AppColors.warnBackground,
-        AppColors.warnText,
+        context.palette.warnBackground,
+        context.palette.warnText,
         Icons.error_outline_rounded,
       ),
       SubscriptionStatus.none || SubscriptionStatus.unknown => (
-        AppColors.note,
-        AppColors.noteText,
+        context.palette.note,
+        context.palette.noteText,
         Icons.help_outline_rounded,
       ),
     };
@@ -298,11 +316,15 @@ class _ActionRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.busy = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+
+  /// Действие идёт: вместо стрелки индикатор [MoneyLoader].
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -335,11 +357,14 @@ class _ActionRow extends StatelessWidget {
                     child: ButtonLabel(label, alignment: Alignment.centerLeft),
                   ),
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 24,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                if (busy)
+                  const MoneyLoader.inButton()
+                else
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 24,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
               ],
             ),
           ),

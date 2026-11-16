@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/device/device_label.dart';
+import '../core/time/app_clock.dart';
 import '../features/auth/bloc/auth_cubit.dart';
 import '../features/charts/data/charts_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
@@ -21,6 +23,7 @@ class AssistantApp extends StatefulWidget {
     required this.overview,
     required this.deadlines,
     required this.charts,
+    required this.clock,
     this.readLabel = readDeviceLabel,
     this.releaseCover = releasePrivacyCover,
   });
@@ -35,6 +38,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы «Графиков»; Cubit каждой карточки создаются на маршруте `/charts`.
   final ChartsApi charts;
+
+  /// Часы приложения: «сегодня» по Москве для плашки «Данные могли устареть». Тесты подставляют свои.
+  final AppClock clock;
 
   /// Название устройства для активации; подменяется в тестах.
   final Future<String> Function() readLabel;
@@ -98,12 +104,22 @@ class _AssistantAppState extends State<AssistantApp>
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider<AuthCubit>.value(
-      value: widget.auth,
-      child: MaterialApp.router(
-        title: 'Ассистент',
-        theme: buildAppTheme(),
-        routerConfig: _router,
+    return RepositoryProvider<AppClock>.value(
+      value: widget.clock,
+      child: BlocProvider<AuthCubit>.value(
+        value: widget.auth,
+        child: MaterialApp.router(
+          title: 'Ассистент',
+          theme: buildAppTheme(),
+          darkTheme: buildAppTheme(Brightness.dark),
+          // Тему выбирает система телефона, переключателя в приложении нет.
+          themeMode: ThemeMode.system,
+          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: systemUiStyleFor(Theme.of(context).brightness),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          routerConfig: _router,
+        ),
       ),
     );
   }

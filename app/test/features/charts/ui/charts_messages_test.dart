@@ -3,6 +3,7 @@ import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/features/charts/ui/chart_cards.dart';
 import 'package:app/features/charts/ui/chart_colors.dart';
 import 'package:app/features/charts/ui/charts_messages.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/charts_fixture.dart';
@@ -11,6 +12,12 @@ import '../../../support/charts_fixture.dart';
 // фактов. Строки под графиками и озвучка приходят с сервера и в приложении не пишутся.
 
 const String nb = ' ';
+
+/// Строки легенды в светлой палитре.
+List<({String name, int amount, Color color})> _legendRows(
+  ExpensesChart chart, {
+  int limit = 4,
+}) => expenseLegendRows(chart, palette: ChartPalette.light, limit: limit);
 
 void main() {
   test('слова макета 1 и 5', () {
@@ -128,7 +135,7 @@ void main() {
     );
 
     test('пять статей и свёртка: четыре названия, остальное одной строкой с суммой', () {
-      final rows = expenseLegendRows(sampleExpenses());
+      final rows = _legendRows(sampleExpenses());
       expect(
         [for (final r in rows) r.name],
         [
@@ -143,14 +150,14 @@ void main() {
       expect(rows.first.amount, 108000000);
     });
     test('четыре статьи без свёртки — без строки «Остальные статьи»', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([item('А', 4), item('Б', 3), item('В', 2), item('Г', 1)]),
       );
       expect(rows.length, 4);
       expect(rows.map((r) => r.name), ['А', 'Б', 'В', 'Г']);
     });
     test('пять статей: пятая сворачивается в «Остальные статьи»', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([
           item('А', 5),
           item('Б', 4),
@@ -164,7 +171,7 @@ void main() {
       expect(rows.last.amount, 1);
     });
     test('свёртка сервера складывается с пятой статьёй и дальше', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([
           item('А', 5),
           item('Б', 4),
@@ -177,7 +184,7 @@ void main() {
       expect(rows.last.amount, 10 + 7);
     });
     test('свёртка сервера среди первых статей уходит в «Остальные статьи», следующие остаются своими строками', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([
           item('А', 5),
           item('Прочее сервера', 4, other: true),
@@ -189,13 +196,13 @@ void main() {
       expect(rows.last.color, ChartColors.otherCategory);
     });
     test('нулевые и отрицательные статьи в легенде не показываются', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([item('А', 5), item('Б', 0), item('В', -3)]),
       );
       expect(rows.map((r) => r.name), ['А']);
     });
     test('другой предел показывает больше названий', () {
-      final rows = expenseLegendRows(
+      final rows = _legendRows(
         chart([
           item('А', 5),
           item('Б', 4),
@@ -209,7 +216,7 @@ void main() {
       expect(rows.last.name, 'Д');
     });
     test('цвета легенды по порядку статей, у свёртки серый', () {
-      final rows = expenseLegendRows(sampleExpenses());
+      final rows = _legendRows(sampleExpenses());
       expect(rows[0].color == rows[1].color, isFalse);
       expect(rows.last.color.toARGB32(), 0xFFD9D6CA);
     });

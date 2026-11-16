@@ -126,8 +126,9 @@ void main() {
       }
     });
 
-    test('контраст небольшой: полоса не плотнее 0,6', () {
-      expect(skeletonHighlightAlpha, 0.6);
+    test('контраст небольшой: полоса не плотнее 0,6 на светлой теме и 0,1 на тёмной', () {
+      expect(AppPalette.light.skeletonHighlightAlpha, 0.6);
+      expect(AppPalette.dark.skeletonHighlightAlpha, 0.1);
     });
   });
 
@@ -391,7 +392,10 @@ void main() {
         final white = testTheme.colorScheme.surface;
         expect(
           (center.r - gray.r).abs(),
-          lessThan((white.r - gray.r).abs() * skeletonHighlightAlpha + 0.01),
+          lessThan(
+            (white.r - gray.r).abs() * AppPalette.light.skeletonHighlightAlpha +
+                0.01,
+          ),
         );
         // в конце прохода полоса за правым краем
         await tester.pump(ms(690));
@@ -403,36 +407,39 @@ void main() {
     );
 
     testWidgets(
-      'цвета из темы: другой серый и другая поверхность меняют и блок, и полосу',
+      'цвета из темы: серый блок берётся из схемы темы, полоса из палитры темы (светлая и тёмная)',
       (tester) async {
         animationsOn();
-        final custom = testTheme.copyWith(
-          colorScheme: testTheme.colorScheme.copyWith(
-            surface: const Color(0xFF102030),
-            surfaceContainerHighest: const Color(0xFF304050),
-          ),
-        );
-        await tester.pumpWidget(
-          host(
-            const Skeleton(child: SkeletonBar(height: 20)),
-            width: 200,
-            theme: custom,
-          ),
-        );
-        await tester.pump(ms(10));
-        await tester.pump(ms(700));
-        expect(
-          (await pixel(tester, 2, 10)).toARGB32(),
-          const Color(0xFF304050).toARGB32(),
-        );
-        final painter =
-            paintOf(tester).foregroundPainter! as SkeletonShimmerPainter;
-        expect(
-          painter.highlight.toARGB32(),
-          const Color(0xFF102030)
-              .withValues(alpha: skeletonHighlightAlpha)
-              .toARGB32(),
-        );
+        for (final brightness in Brightness.values) {
+          final palette = AppPalette.of(brightness);
+          final custom = buildAppTheme(brightness).copyWith(
+            colorScheme: buildAppTheme(brightness).colorScheme
+                .copyWith(surfaceContainerHighest: const Color(0xFF304050)),
+          );
+          await tester.pumpWidget(
+            host(
+              const Skeleton(child: SkeletonBar(height: 20)),
+              width: 200,
+              theme: custom,
+            ),
+          );
+          await tester.pump(ms(10));
+          await tester.pump(ms(700));
+          expect(
+            (await pixel(tester, 2, 10)).toARGB32(),
+            const Color(0xFF304050).toARGB32(),
+            reason: 'блок, $brightness',
+          );
+          final painter =
+              paintOf(tester).foregroundPainter! as SkeletonShimmerPainter;
+          expect(
+            painter.highlight.toARGB32(),
+            palette.skeletonHighlight
+                .withValues(alpha: palette.skeletonHighlightAlpha)
+                .toARGB32(),
+            reason: 'полоса, $brightness',
+          );
+        }
       },
     );
 

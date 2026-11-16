@@ -21,11 +21,14 @@ import 'package:app/features/charts/ui/charts_messages.dart'
         receivablesCardTitle;
 import 'package:app/features/deadlines/ui/deadlines_messages.dart'
     show deadlinesSubtitle;
+import 'package:app/features/more/ui/logout_dialog.dart'
+    show logoutDialogText, logoutDialogTitle;
 import 'package:app/features/more/ui/more_screen.dart' show logoutLabel;
 import 'package:app/features/overview/ui/insight_view.dart' show othersHeading;
 import 'package:app/features/subscription/ui/subscription_messages.dart'
     show checkPaymentLabel, expiredTitle;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -275,6 +278,8 @@ void main() {
             ('карточка «Главное сегодня»', 'insight-card'),
             ('карточка «Остаток денег»', 'balance-card'),
           ]) {
+            // карточка вверху ленивого списка: после прокрутки вниз её нет в дереве, поэтому сначала к началу
+            if (key == 'insight-card') await e.scrollTop();
             final card = find.byKey(Key(key));
             if (key == 'balance-card') {
               await tester.scrollUntilVisible(
@@ -413,7 +418,10 @@ void main() {
         }
 
         void auditChartColors(String screen) {
-          final problems = chartColorProblems();
+          final problems = chartColorProblems(
+            brightness: Theme.of(tester.element(find.byType(Scaffold).first))
+                .brightness,
+          );
           if (problems.isEmpty) {
             progress(
               'OK $screen: контраст линий и столбцов к фону карточки не меньше 3:1, подписей осей 4,5:1 (расчётом из цветов)',
@@ -535,6 +543,24 @@ void main() {
             'Ещё',
           ]);
           await auditScreen('«Сроки», масштаб $scale');
+          // Плашка устаревших данных (демо-данные имеют фиксированную дату, поэтому обычно она есть): один блок для VoiceOver
+          // с началом «Данные на» и пояснением, значок в семантике не читается отдельно
+          final label = await e.staleNoticeSemanticsLabel();
+          if (label != null) {
+            if (label.startsWith('Данные на ') &&
+                label.contains('Они могли устареть')) {
+              progress(
+                'OK «Сроки»: плашка устаревших данных читается одним блоком',
+              );
+            } else {
+              failures.add(
+                '«Сроки»: плашка устаревших данных читается не одним блоком: «$label»',
+              );
+              progress('FAIL «Сроки»: плашка читается как «$label»');
+            }
+          } else {
+            progress('OK «Сроки»: данные свежие, плашки нет');
+          }
           await tester.tap(find.byKey(const Key('nav-Ещё')));
           await e.settle();
           await e.scrollMoreTop();
@@ -549,6 +575,36 @@ void main() {
           await e.revealLogout();
           expect(find.text(logoutLabel), findsOneWidget);
           await auditScreen('«Ещё», масштаб $scale, низ');
+          // Подтверждение выхода: диалог объявлен диалогом, заголовок первым, кнопки подписаны, области нажатия и контраст
+          // проверяются теми же правилами; «Отмена» закрывает его, выхода нет
+          await tester.tap(find.byKey(const Key('logout')));
+          await e.pumpUntil(find.byKey(const Key('logout-dialog')));
+          await e.settle();
+          await auditScreen('Диалог выхода, масштаб $scale', navBar: false);
+          final dialogData = tester
+              .getSemantics(find.byKey(const Key('logout-dialog')))
+              .getSemanticsData();
+          final titleData = tester
+              .getSemantics(find.text(logoutDialogTitle))
+              .getSemanticsData();
+          if (dialogData.role == SemanticsRole.alertDialog &&
+              titleData.flagsCollection.isHeader &&
+              find.text(logoutDialogText).evaluate().isNotEmpty) {
+            progress(
+              'OK диалог выхода: роль диалога, заголовок помечен как заголовок',
+            );
+          } else {
+            failures.add('диалог выхода не объявлен диалогом с заголовком');
+            progress(
+              'FAIL диалог выхода: роль ${dialogData.role}, заголовок header=${titleData.flagsCollection.isHeader}',
+            );
+          }
+          await e.shot(
+            'a11y_logout_dialog_${scale.toString().replaceAll('.', '_')}',
+          );
+          await tester.tap(find.byKey(const Key('logout-cancel')));
+          await e.settle();
+          expect(find.byKey(const Key('logout-dialog')), findsNothing);
           await e.scrollMoreTop();
           await tester.tap(find.byKey(const Key('nav-Обзор')));
           await e.settle();

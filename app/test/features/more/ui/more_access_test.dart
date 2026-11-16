@@ -10,6 +10,7 @@ import '../../../app/shell_test.dart' show nav, openTab, pumpShell;
 import '../../../support/auth_fixture.dart';
 import '../../../support/roboto.dart';
 import '../../subscription/ui/expired_screen_test.dart' show longContact;
+import '../../../support/logout_helpers.dart';
 
 // «Ещё» стала длинной (блок подписки, «Оплата по СБП», «Поддержка»), а список ленивый: при крупном шрифте «Выйти» лежит
 // ниже первого экрана и не построена, пока до неё не докрутили. Здесь «Выйти» проверяется в настоящей оболочке с нижней
@@ -95,6 +96,7 @@ void main() {
 
               // зона нажатия работает: тап по краю строки доходит до выхода
               await tester.tapAt(Offset(row.right - 4, row.center.dy));
+              await confirmLogoutDialog(tester);
               await tester.pumpAndSettle();
               verify(() => f.api.logout()).called(1);
             },

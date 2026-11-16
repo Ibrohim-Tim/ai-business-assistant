@@ -5,16 +5,19 @@ import '../../../app/capped_scale.dart';
 import '../../../app/skeleton_layouts.dart';
 import '../../../app/pull_to_refresh.dart';
 import '../../../app/section_problem.dart';
+import '../../../app/stale_data_notice.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
+import '../../../core/time/data_staleness.dart' show staleDataAfterDays;
 import '../bloc/deadlines_cubit.dart';
 import '../bloc/deadlines_state.dart';
 import '../data/deadlines_models.dart';
 import 'deadlines_messages.dart';
 
 /// Экран «Сроки»: сроки отчётности и налогов по хронологии, ближайший выделен. Загрузка, пусто и ошибка с «Повторить» —
-/// состояния одной секции; последний удачный ответ остаётся на экране, если обновление не удалось.
+/// состояния одной секции; последний удачный ответ остаётся на экране, если обновление не удалось. Если дата данных старше
+/// [staleDataAfterDays] суток по Москве, над списком плашка «Данные могли устареть» ([StaleDataNotice]).
 class DeadlinesScreen extends StatelessWidget {
   const DeadlinesScreen({super.key});
 
@@ -50,6 +53,8 @@ class DeadlinesScreen extends StatelessWidget {
     final onRetry = context.read<DeadlinesCubit>().load;
     if (report != null) {
       return [
+        // Плашка над списком: дата данных старше порога (или её нет/свежая: тогда ничего). Остаётся и когда обновить не удалось.
+        StaleDataNotice(asOf: report.asOf, bottomGap: cardGap),
         if (report.isEmpty)
           const _MessageCard(text: noDeadlinesText)
         else
@@ -120,7 +125,7 @@ class _Box extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(16),
-    decoration: cardDecoration(),
+    decoration: cardDecoration(context),
     child: child,
   );
 }
@@ -153,8 +158,13 @@ class _DeadlineCard extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         decoration: cardDecoration(
-          color: item.isNearest ? AppColors.accentTint : AppColors.card,
-          borderColor: item.isNearest ? AppColors.accent : AppColors.cardBorder,
+          context,
+          color: item.isNearest
+              ? context.palette.accentTint
+              : context.palette.card,
+          borderColor: item.isNearest
+              ? context.palette.accent
+              : context.palette.cardBorder,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,7 +215,7 @@ class _DeadlineCard extends StatelessWidget {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontSize: 14,
                   height: 20 / 14,
-                  color: AppColors.noteText,
+                  color: context.palette.noteText,
                 ),
               ),
             ),
@@ -223,7 +233,7 @@ class _NearestBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: AppColors.accent,
+      color: context.palette.accentFill,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(
@@ -232,7 +242,7 @@ class _NearestBadge extends StatelessWidget {
         fontSize: 12,
         height: 16 / 12,
         fontWeight: FontWeight.w600,
-        color: Colors.white,
+        color: context.palette.onAccent,
       ),
     ),
   );

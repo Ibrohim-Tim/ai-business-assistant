@@ -7,6 +7,7 @@ import 'app/session_client.dart';
 import 'core/config/api_config.dart';
 import 'core/storage/install_marker.dart';
 import 'core/storage/token_store.dart';
+import 'core/time/app_clock.dart';
 import 'features/auth/bloc/auth_cubit.dart';
 import 'features/auth/data/auth_api.dart';
 import 'features/auth/data/biometrics.dart';
@@ -21,7 +22,8 @@ void main() {
 
 /// Собирает зависимости и запускает приложение. Параметр [clock] нужен только сквозным тестам на симуляторе
 /// (`integration_test/`): они сдвигают часы, пока приложение в фоне, и так проверяют повторную блокировку без реального
-/// ожидания. Без параметра используются системные часы, поведение приложения то же, что у прежнего `main`.
+/// ожидания. Без параметра используются системные часы, поведение приложения то же, что у прежнего `main`. Одни и те же часы
+/// получают сессия и экраны (плашка «Данные могли устареть» считает «сегодня» по ним).
 /// Возвращает сессию; `null`, если адрес сервера настроен неверно (тогда показан экран ошибки настройки).
 AuthCubit? startApp({DateTime Function()? clock}) {
   final ApiConfig config;
@@ -32,6 +34,7 @@ AuthCubit? startApp({DateTime Function()? clock}) {
     return null;
   }
 
+  final now = clock ?? systemNow;
   late final AuthCubit auth;
   final client = buildSessionClient(
     baseUrl: config.baseUrl,
@@ -43,7 +46,7 @@ AuthCubit? startApp({DateTime Function()? clock}) {
     marker: PreferencesInstallMarker(),
     biometrics: LocalAuthBiometrics(),
     api: AuthApi(client),
-    clock: clock,
+    clock: now,
   );
 
   runApp(
@@ -52,6 +55,7 @@ AuthCubit? startApp({DateTime Function()? clock}) {
       overview: OverviewApi(client),
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
+      clock: AppClock(now),
     ),
   );
   auth.start();

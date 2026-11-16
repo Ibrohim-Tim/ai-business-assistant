@@ -8,8 +8,11 @@ import '../../../app/pull_to_refresh.dart';
 import '../../../app/router.dart' show homeBalancePath;
 import '../../../app/section_problem.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
+import '../../../app/stale_data_notice.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
+import '../../../core/time/app_clock.dart';
+import '../../../core/time/data_staleness.dart';
 import '../bloc/overview_cubit.dart';
 import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
@@ -101,22 +104,36 @@ class _Body extends StatelessWidget {
   }
 }
 
+/// Дата данных устарела относительно сегодняшнего дня по Москве (часы приложения).
+bool _isStale(BuildContext context, CalendarDate date) =>
+    isDataStale(date, context.read<AppClock>().moscowToday());
+
+/// Одна строка свежести под заголовком. Если данные устарели, на её месте плашка «Данные на … Они могли устареть»
+/// ([StaleDataNotice]): дата в ней та же, второй «Данные на …» рядом нет.
 class _Freshness extends StatelessWidget {
   const _Freshness(this.date);
 
   final CalendarDate date;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: CappedScale(
-      child: Text(
-        freshnessText(formatLongDate(date)),
-        key: const Key('freshness'),
-        style: Theme.of(context).subtitle,
+  Widget build(BuildContext context) {
+    if (_isStale(context, date)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: StaleDataNotice(asOf: date),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: CappedScale(
+        child: Text(
+          freshnessText(formatLongDate(date)),
+          key: const Key('freshness'),
+          style: Theme.of(context).subtitle,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _InsightSection extends StatelessWidget {
@@ -239,10 +256,12 @@ class _Loaded extends StatelessWidget {
         if (date != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              freshnessText(formatLongDate(date!)),
-              style: Theme.of(context).subtitle,
-            ),
+            child: _isStale(context, date!)
+                ? StaleDataNotice(asOf: date)
+                : Text(
+                    freshnessText(formatLongDate(date!)),
+                    style: Theme.of(context).subtitle,
+                  ),
           ),
         if (failure != null)
           SectionProblem(
@@ -300,6 +319,7 @@ class _Box extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: cardDecoration(
+        context,
         color: theme.colorScheme.surface,
         borderColor: theme.colorScheme.outlineVariant,
       ),

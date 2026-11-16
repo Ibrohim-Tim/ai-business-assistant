@@ -1,4 +1,4 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
 
@@ -54,4 +54,113 @@ abstract final class ChartColors {
   static Color category(int index, {required bool other}) => other
       ? otherCategory
       : categories[index < categories.length ? index : categories.length - 1];
+}
+
+/// Палитра графиков одной темы. Светлая — это [ChartColors]; тёмная подобрана под карточку `#13262C`: линии и столбцы светлее, чем на
+/// светлой теме, у статей и корзин долга порядок яркости обратный (крупная статья и самый старый долг ярче всех), а рамка
+/// [outline] светлая. Тот же закон: каждая линия и столбец не темнее 3:1 на карточке (проверяет тест), у слабых сегментов тонкая
+/// рамка, смысл не держится на одном цвете.
+@immutable
+class ChartPalette {
+  const ChartPalette({
+    required this.line,
+    required this.income,
+    required this.expense,
+    required this.outline,
+    required this.axisText,
+    required this.selection,
+    required this.grid,
+    required this.marker,
+    required this.categories,
+    required this.otherCategory,
+    required this.aging,
+    required this.payment,
+    required this.lineWidth,
+    required this.segmentGap,
+  });
+
+  final Color line;
+  final Color income;
+  final Color expense;
+  final Color outline;
+  final Color axisText;
+  final Color selection;
+  final Color grid;
+
+  /// Заливка пустой середины точки неполного месяца и неполного столбца: цвет карточки, на которой лежит график.
+  final Color marker;
+  final List<Color> categories;
+  final Color otherCategory;
+  final Map<String, Color> aging;
+  final Color payment;
+
+  /// Толщина линии остатка и прибыли: на тёмной теме на 0,5 pt толще.
+  final double lineWidth;
+
+  /// Зазор между сегментами составной полосы цветом карточки: на светлой теме нет (сегменты различает рамка и цвет), на тёмной 2 pt.
+  final double segmentGap;
+
+  static const ChartPalette light = ChartPalette(
+    line: ChartColors.line,
+    income: ChartColors.income,
+    expense: ChartColors.expense,
+    outline: ChartColors.outline,
+    axisText: ChartColors.axisText,
+    selection: ChartColors.selection,
+    grid: ChartColors.grid,
+    marker: AppColors.card,
+    categories: ChartColors.categories,
+    otherCategory: ChartColors.otherCategory,
+    aging: ChartColors.aging,
+    payment: ChartColors.payment,
+    lineWidth: 2.5,
+    segmentGap: 0,
+  );
+
+  static const ChartPalette dark = ChartPalette(
+    line: Color(0xFF5BB7C9),
+    income: Color(0xFF5FD0B0),
+    expense: Color(0xFFEC7F3A),
+    outline: Color(0xFFAEBCC2),
+    axisText: Color(0xFFAEBCC2),
+    selection: Color(0xFF1F3C46),
+    grid: Color(0xFF355660),
+    marker: Color(0xFF182F36),
+    // Статьи расходов: разные оттенки, а не один ряд (бирюзовый, янтарный, коралловый, лавандовый, зелёный, серо-голубой); номер статьи даёт
+    // цвет и на светлой теме, там тот же порядок номеров.
+    categories: [
+      Color(0xFF5BB7C9),
+      Color(0xFFF2B544),
+      Color(0xFFF2826B),
+      Color(0xFFB39DDB),
+      Color(0xFF7BCB8F),
+      Color(0xFF8FA8C0),
+    ],
+    otherCategory: Color(0xFF7C8B91),
+    // Возраст долга: «не просрочено» нейтральное серо-голубое, просрочка в тёплой гамме и чем старше, тем краснее.
+    aging: {
+      'current': Color(0xFF6C98A5),
+      'overdue_1_30': Color(0xFFF2B544),
+      'overdue_31_60': Color(0xFFF2826B),
+      'overdue_60_plus': Color(0xFFFF5A36),
+      'no_due_date': Color(0xFF8FA8C0),
+      'unknown': Color(0xFF7C8B91),
+    },
+    payment: Color(0xFF5BB7C9),
+    lineWidth: 3.0,
+    segmentGap: 2,
+  );
+
+  static ChartPalette of(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+
+  /// Цвет статьи по номеру (с запасом: дальше последнего берётся последний оттенок).
+  Color category(int index, {required bool other}) => other
+      ? otherCategory
+      : categories[index < categories.length ? index : categories.length - 1];
+}
+
+/// Палитра графиков текущей темы.
+extension ChartPaletteOnContext on BuildContext {
+  ChartPalette get chartColors => ChartPalette.of(Theme.of(this).brightness);
 }

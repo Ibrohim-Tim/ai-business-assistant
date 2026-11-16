@@ -162,7 +162,7 @@ class _StepsCard extends StatelessWidget {
     return Container(
       key: const Key('expired-steps'),
       padding: const EdgeInsets.all(16),
-      decoration: cardDecoration(),
+      decoration: cardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -177,18 +177,18 @@ class _StepsCard extends StatelessWidget {
                       width: 28,
                       height: 28,
                       alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: AppColors.accent,
+                      decoration: BoxDecoration(
+                        color: context.palette.accentFill,
                         shape: BoxShape.circle,
                       ),
                       // Цифра в круге не растёт с шрифтом: круг фиксированный, цифра декоративна (шаг прочтёт текст).
                       child: Text(
                         '${i + 1}',
                         textScaler: TextScaler.noScaling,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                          color: context.palette.onAccent,
                         ),
                       ),
                     ),

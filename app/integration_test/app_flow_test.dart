@@ -14,10 +14,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/app/shell.dart' show AppNavBar;
-import 'package:app/app/theme.dart' show AppColors;
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/compact_money.dart' show axisIsTruncated;
 import 'package:app/core/format/money.dart';
+import 'package:app/core/time/app_clock.dart';
+import 'package:app/core/time/data_staleness.dart' show isDataStale;
+import 'package:app/app/stale_data_notice.dart' show staleDataText;
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
 import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
@@ -26,6 +28,8 @@ import 'package:app/features/charts/ui/chart_widgets.dart'
 import 'package:app/features/charts/ui/chart_layout.dart' show lineTicks;
 import 'package:app/features/charts/ui/charts_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart';
+import 'package:app/features/more/ui/logout_dialog.dart'
+    show logoutDialogText, logoutDialogTitle;
 import 'package:app/features/more/ui/more_screen.dart'
     show logoutLabel, moreTitle;
 import 'package:app/features/overview/ui/insight_view.dart';
@@ -268,7 +272,16 @@ void main() {
           // свежести проверяются на остановках прокрутки (ниже), остаток ещё и с ожиданием загрузки внизу.
           final balanceText = formatKopecks(balance['balance_kopecks'] as int);
           final asOf = CalendarDate.tryParse(insight['as_of'] as String)!;
-          final freshText = freshnessText(formatLongDate(asOf));
+          // Демо-данные имеют фиксированную дату, поэтому для настоящей сегодняшней даты они «устарели» (старше трёх суток): на
+          // «Обзоре» вместо «Данные на …» плашка с тем же началом. Ожидание считается по тому же правилу и тем же часам, так что
+          // слой проходит при любой сегодняшней дате позже даты демо-данных (и в первые трое суток, пока данные свежие).
+          final overviewStale = isDataStale(
+            asOf,
+            const AppClock.system().moscowToday(),
+          );
+          final freshText = overviewStale
+              ? staleDataText(asOf)
+              : freshnessText(formatLongDate(asOf));
           var balanceSeen = false;
           var freshSeen = false;
           layoutChecks();
@@ -343,7 +356,23 @@ void main() {
             isTrue,
             reason: 'остаток против эталона (после прокрутки до него)',
           );
-          expect(freshSeen, isTrue, reason: 'подпись «Данные на …» на экране');
+          expect(
+            freshSeen,
+            isTrue,
+            reason: overviewStale
+                ? 'плашка «Данные на … Они могли устареть» на экране'
+                : 'подпись «Данные на …» на экране',
+          );
+          // плашка стоит вверху ленивого списка: проверка только после возврата к началу (после прокрутки вниз она не построена)
+          await e.expectStaleNotice(
+            stale: overviewStale,
+            screen: 'Обзор',
+            checkFreshnessGone: true,
+            several: true,
+          );
+          if (!overviewStale) await e.expectFreshnessLabel(screen: 'Обзор');
+          // дальше проверки низа списка: возвращаемся вниз
+          await jumpTo(position().maxScrollExtent);
           layoutChecks();
           // последняя карточка списка — остаток (после неё только кнопка «Выйти»): она целиком в видимой области
           final balanceCard = find.byKey(const Key('balance-card'));
@@ -413,7 +442,7 @@ void main() {
             );
             expect(
               icon.color,
-              InsightLook.alertForeground,
+              InsightLook.alertForeground(scheme),
               reason: 'значок строки ${i + 1} цветной',
             );
           }
@@ -497,10 +526,7 @@ void main() {
           reason: '«Войти» доступна с кодом',
         );
         await e.tapLogin();
-        await pumpUntilAny([
-          find.byKey(const Key('insight-card')),
-          find.text(noPasscodeText),
-        ]);
+        await e.pumpUntilCard(alt: [find.text(noPasscodeText)]);
         if (find.text(noPasscodeText).evaluate().isNotEmpty) {
           fail(
             'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
@@ -1638,11 +1664,11 @@ void main() {
           }
           expect(
             navStyle('Обзор').color,
-            AppColors.accent,
+            paletteOf(tester).accent,
             reason: 'выбрана «Обзор»',
           );
-          expect(navStyle('Сроки').color, isNot(AppColors.accent));
-          expect(navStyle('Графики').color, isNot(AppColors.accent));
+          expect(navStyle('Сроки').color, isNot(paletteOf(tester).accent));
+          expect(navStyle('Графики').color, isNot(paletteOf(tester).accent));
 
           // ---- «Обзор» → подробности → назад (до «Графиков»: проверяет ленивое создание общих Cubit)
           await walkOverviewOpen(label);
@@ -1652,7 +1678,7 @@ void main() {
           await pumpUntil(find.text(deadlinesSubtitle));
           expect(
             navStyle('Сроки').color,
-            AppColors.accent,
+            paletteOf(tester).accent,
             reason: 'выбрана «Сроки»',
           );
           final items = (deadlines['items'] as List)
@@ -1664,7 +1690,10 @@ void main() {
             reason: 'эталон: сроков нет, проверять нечего',
           );
           if (items.isNotEmpty) {
-            await pumpUntil(find.text(items.first['title'] as String));
+            // первая карточка срока на максимальном шрифте может быть за краем первого экрана: ждём её с показом
+            await e.pumpUntilShown([
+              find.text(items.first['title'] as String),
+            ], what: 'первый срок');
           }
           for (final item in items) {
             final title = item['title'] as String;
@@ -1708,6 +1737,24 @@ void main() {
               reason: 'слово «Ближайший» только у ближайшего срока',
             );
           }
+          // Плашка устаревших данных над списком: та же граница (старше трёх суток по Москве), что на «Обзоре»
+          final deadlinesStale = isDataStale(
+            CalendarDate.tryParse(asOf),
+            const AppClock.system().moscowToday(),
+          );
+          await e.expectStaleNotice(
+            stale: deadlinesStale,
+            screen: 'Сроки',
+            text: deadlinesStale
+                ? staleDataText(CalendarDate.tryParse(asOf)!)
+                : null,
+          );
+          if (deadlinesStale) {
+            // первая карточка срока на максимальном шрифте может быть за краем первого экрана: сначала показ, потом сравнение
+            final firstTitle = find.text(items.first['title'] as String);
+            await e.expectNoticeAbove(firstTitle, name: 'первый срок');
+          }
+          await e.scrollTop();
           expect(
             find.text(retryLabel),
             findsNothing,
@@ -1728,7 +1775,7 @@ void main() {
           await openTab('Графики');
           expect(
             navStyle('Графики').color,
-            AppColors.accent,
+            paletteOf(tester).accent,
             reason: 'выбрана «Графики»',
           );
           await walkCharts(label);
@@ -1801,7 +1848,7 @@ void main() {
           await openTab('Ещё');
           expect(
             navStyle('Ещё').color,
-            AppColors.accent,
+            paletteOf(tester).accent,
             reason: 'выбрана «Ещё»',
           );
           expect(find.text(moreTitle), findsWidgets);
@@ -1828,8 +1875,7 @@ void main() {
 
           // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
           await openTab('Обзор');
-          expect(
-            find.byKey(const Key('insight-card')),
+          await e.expectOverviewCard(
             findsOneWidget,
             reason: 'данные «Обзора» после возврата',
           );
@@ -1849,9 +1895,59 @@ void main() {
         }
         await setScale(_scaleMode == 'max' ? null : 1.0);
 
-        // ---- 5. выход: экран кода
+        // ---- 5. выход: подтверждение, потом экран кода
         e.stage('5 выход');
         await jumpTo(0);
+        {
+          // «Выйти» открывает диалог; пока не подтвердили, сессия жива
+          await e.openLogoutDialog();
+          expect(find.text(logoutDialogTitle), findsOneWidget);
+          expect(find.text(logoutDialogText), findsOneWidget);
+          for (final key in const ['logout-cancel', 'logout-confirm']) {
+            expect(
+              tester.getSize(find.byKey(Key(key))).height,
+              greaterThanOrEqualTo(48),
+              reason: 'кнопка диалога «$key» не меньше 48 pt',
+            );
+          }
+          expectNothingClipped(tester, width);
+          await shot('05a_logout_dialog');
+
+          // «Отмена»: диалог закрыт, экран «Ещё» и сессия на месте, выхода не было
+          await tester.tap(find.byKey(const Key('logout-cancel')));
+          await e.settle();
+          expect(find.byKey(const Key('logout-dialog')), findsNothing);
+          expect(
+            find.text(codeTitle),
+            findsNothing,
+            reason: 'после «Отмены» экрана кода нет',
+          );
+          expect(
+            find.byKey(const Key('company-name')),
+            findsOneWidget,
+            reason: 'экран «Ещё» остаётся',
+          );
+          expect(find.byKey(const Key('logout')), findsOneWidget);
+
+          // тап вне диалога равен «Отмене»
+          await tester.tap(find.byKey(const Key('logout')));
+          await e.pumpUntil(find.byKey(const Key('logout-dialog')));
+          await tester.tapAt(const Offset(4, 4));
+          await e.settle();
+          expect(find.byKey(const Key('logout-dialog')), findsNothing);
+          expect(
+            find.text(codeTitle),
+            findsNothing,
+            reason: 'закрытие вне диалога не выходит',
+          );
+
+          // сессия жива: «Обзор» по-прежнему с данными, без запроса кода
+          await openTab('Обзор');
+          await e.expectOverviewCard(
+            findsOneWidget,
+            reason: 'после отменённого выхода данные «Обзора» на месте',
+          );
+        }
         await e.logoutIfLoggedIn();
         expect(
           find.byKey(const Key('insight-card')),

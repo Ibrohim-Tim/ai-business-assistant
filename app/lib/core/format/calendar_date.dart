@@ -73,6 +73,11 @@ const List<String> _monthsGenitive = [
 String formatLongDate(CalendarDate date) =>
     '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}$_nbsp${date.year}';
 
+/// «29 сентября 2026» с переносом только перед годом: неразрывный пробел внутри «29 сентября», перед годом обычный. На крупном
+/// шрифте строка переносится перед годом, а не рвёт дату посреди слова (та же мысль, что у `LongDateBreakable` сервера).
+String formatLongDateBreakable(CalendarDate date) =>
+    '${formatDayMonth(date)} ${date.year}';
+
 /// «6 октября»: день и месяц, неразрывный пробел между ними (год не показывается).
 String formatDayMonth(CalendarDate date) =>
     '${date.day}$_nbsp${_monthsGenitive[date.month - 1]}';

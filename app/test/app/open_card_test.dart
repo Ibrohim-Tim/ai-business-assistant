@@ -22,6 +22,13 @@ Future<void> pumpCard(WidgetTester tester, Widget card) => tester.pumpWidget(
   ),
 );
 
+/// Карточка светлой темы без контекста: тест проверяет область нажатия и шеврон, а не цвета темы.
+BoxDecoration _card() => BoxDecoration(
+  color: AppColors.card,
+  borderRadius: BorderRadius.circular(cardRadius),
+  border: Border.all(color: AppColors.cardBorder),
+);
+
 void main() {
   setUpAll(loadRoboto);
 
@@ -32,7 +39,7 @@ void main() {
       await pumpCard(
         tester,
         OpenCard(
-          decoration: cardDecoration(),
+          decoration: _card(),
           padding: EdgeInsets.zero,
           onOpen: () {},
           child: const SizedBox(height: 4),
@@ -48,7 +55,7 @@ void main() {
       await pumpCard(
         tester,
         OpenCard(
-          decoration: cardDecoration(),
+          decoration: _card(),
           onOpen: () {},
           child: const Text('Текст'),
         ),
@@ -67,7 +74,7 @@ void main() {
         await pumpCard(
           tester,
           OpenCard(
-            decoration: cardDecoration(),
+            decoration: _card(),
             onOpen: () => opened++,
             child: const Text('Текст'),
           ),
@@ -76,7 +83,7 @@ void main() {
         expect(opened, 1);
         await pumpCard(
           tester,
-          OpenCard(decoration: cardDecoration(), child: const Text('Текст')),
+          OpenCard(decoration: _card(), child: const Text('Текст')),
         );
         expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
         expect(find.byType(InkWell), findsNothing);

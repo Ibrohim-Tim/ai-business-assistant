@@ -123,7 +123,7 @@ class LineChartView extends StatelessWidget {
             size: size,
             values: values,
             textScaler: scaler,
-            labelStyle: style.copyWith(color: ChartColors.axisText),
+            labelStyle: style.copyWith(color: context.chartColors.axisText),
             showAxis: showAxis,
             zeroBased: zeroBased,
           ).geometry.plot,
@@ -153,6 +153,7 @@ class LineChartView extends StatelessWidget {
                     partialLast: partialLast,
                     textScaler: scaler,
                     labelStyle: style,
+                    palette: context.chartColors,
                     showEndValues: showEndValues,
                     showAxis: showAxis,
                     zeroBased: zeroBased,
@@ -203,7 +204,7 @@ class BarChartView extends StatelessWidget {
             size: size,
             groups: [for (final g in groups) g.values],
             textScaler: scaler,
-            labelStyle: style.copyWith(color: ChartColors.axisText),
+            labelStyle: style.copyWith(color: context.chartColors.axisText),
             showAxis: showAxis,
           ).geometry.plot,
           count: groups.length,
@@ -231,6 +232,7 @@ class BarChartView extends StatelessWidget {
                     colors: colors,
                     textScaler: scaler,
                     labelStyle: style,
+                    palette: context.chartColors,
                     showValues: showValues,
                     showAxis: showAxis,
                     selectedIndex: selectedIndex,
@@ -431,28 +433,39 @@ class SegmentedBar extends StatelessWidget {
   final List<BarSegment> segments;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      height: 16,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: ChartColors.outline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        children: [
-          for (final s in segments)
-            Expanded(
-              flex: s.flex < 1 ? 1 : s.flex,
-              child: ColoredBox(
-                color: s.color,
-                child: const SizedBox(height: double.infinity),
+  Widget build(BuildContext context) {
+    final palette = context.chartColors;
+    return ExcludeSemantics(
+      child: Container(
+        height: 16,
+        decoration: BoxDecoration(
+          // Под зазорами цвет карточки: сегменты на тёмной теме разделены полосой 2 pt, а не только оттенком.
+          color: palette.marker,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: palette.outline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            for (var i = 0; i < segments.length; i++) ...[
+              if (i > 0 && palette.segmentGap > 0)
+                SizedBox(
+                  key: ValueKey('segment-gap-$i'),
+                  width: palette.segmentGap,
+                ),
+              Expanded(
+                flex: segments[i].flex < 1 ? 1 : segments[i].flex,
+                child: ColoredBox(
+                  color: segments[i].color,
+                  child: const SizedBox(height: double.infinity),
+                ),
               ),
-            ),
-        ],
+            ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Строка легенды: цветной квадрат с рамкой, название и сумма. В одну строку, если помещается (название слева, сумма справа);
@@ -494,7 +507,7 @@ class LegendRow extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: BorderRadius.circular(3),
-                      border: Border.all(color: ChartColors.outline),
+                      border: Border.all(color: context.chartColors.outline),
                     ),
                   ),
                 ),
@@ -594,10 +607,10 @@ class ChartCardFrame extends StatelessWidget {
             children: [
               Expanded(child: text),
               const SizedBox(width: 8),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 24,
-                color: AppColors.accent,
+                color: context.palette.accent,
               ),
             ],
           ),
@@ -612,7 +625,7 @@ class ChartCardFrame extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: cardDecoration(),
+      decoration: cardDecoration(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

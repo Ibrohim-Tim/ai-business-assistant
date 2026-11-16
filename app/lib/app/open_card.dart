@@ -57,11 +57,11 @@ class OpenCard extends StatelessWidget {
                     children: [
                       Expanded(child: child),
                       const SizedBox(width: 8),
-                      const ExcludeSemantics(
+                      ExcludeSemantics(
                         child: Icon(
                           Icons.chevron_right_rounded,
                           size: 24,
-                          color: AppColors.accent,
+                          color: context.palette.accent,
                         ),
                       ),
                     ],

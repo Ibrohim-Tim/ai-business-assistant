@@ -28,8 +28,8 @@ class LockScreen extends StatelessWidget {
         final lock = state is AuthLocked ? state : const AuthLocked();
         return StateView(
           icon: Icons.lock_outline,
-          iconColor: AppColors.accent,
-          iconBackground: AppColors.accentTint,
+          iconColor: context.palette.accent,
+          iconBackground: context.palette.accentTint,
           content: [
             Semantics(
               container: true,

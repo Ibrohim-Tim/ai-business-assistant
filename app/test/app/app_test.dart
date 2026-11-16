@@ -4,6 +4,7 @@ import 'package:app/app/money_loader.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/config_error_screen.dart';
 import 'package:app/app/router.dart';
+import 'package:app/app/theme.dart';
 import 'package:app/core/config/api_config.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -11,6 +12,9 @@ import 'package:app/features/auth/bloc/auth_state.dart';
 import 'package:app/features/auth/data/biometrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/clock_fixture.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -18,6 +22,7 @@ import '../support/auth_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/charts_fixture.dart';
 import '../support/overview_fixture.dart';
+import '../support/logout_helpers.dart';
 
 Future<AuthCubit> pumpApp(
   WidgetTester tester,
@@ -32,6 +37,7 @@ Future<AuthCubit> pumpApp(
       overview: OverviewFixture().api,
       deadlines: DeadlinesFixture().api,
       charts: ChartsFixture().api,
+      clock: testClock,
     ),
   );
   if (start) {
@@ -189,6 +195,7 @@ void main() {
           overview: OverviewFixture().api,
           deadlines: DeadlinesFixture().api,
           charts: ChartsFixture().api,
+          clock: testClock,
         ),
       );
       unawaited(cubit.start());
@@ -289,7 +296,7 @@ void main() {
         await pumpApp(tester, f);
 
         await openMore(tester);
-        await tester.tap(logoutButton);
+        await tapLogoutAndConfirm(tester, logoutButton);
         await tester.pumpAndSettle();
 
         expect(codeScreen, findsOneWidget);
@@ -307,7 +314,7 @@ void main() {
       await pumpApp(tester, f);
 
       await openMore(tester);
-      await tester.tap(logoutButton);
+      await tapLogoutAndConfirm(tester, logoutButton);
       await tester.pumpAndSettle();
 
       expect(codeScreen, findsOneWidget);
@@ -325,6 +332,21 @@ void main() {
 
         expect(find.text('Приложение не настроено'), findsOneWidget);
         expect(find.text(ConfigErrorApp.message(problem)), findsOneWidget);
+      });
+    }
+
+    for (final b in Brightness.values) {
+      testWidgets('экран ошибки настройки следует теме системы (${b.name})', (
+        tester,
+      ) async {
+        tester.platformDispatcher.platformBrightnessTestValue = b;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        await tester.pumpWidget(
+          const ConfigErrorApp(problem: ApiConfigProblem.invalid),
+        );
+        final theme = Theme.of(tester.element(find.byType(Scaffold)));
+        expect(theme.brightness, b);
+        expect(theme.scaffoldBackgroundColor, AppPalette.of(b).background);
       });
     }
 

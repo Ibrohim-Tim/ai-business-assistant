@@ -6,7 +6,7 @@
 // `chartSemanticsId`, а здесь для каждой карточки проверяется, что узел есть, один, с подписью и без детей.
 
 import 'package:app/app/shell.dart' show AppNavBar;
-import 'package:app/app/theme.dart' show AppColors;
+import 'package:app/app/theme.dart' show AppPalette;
 import 'package:app/core/state/section.dart';
 import 'package:app/features/charts/bloc/chart_cubit.dart';
 import 'package:app/features/charts/data/charts_models.dart';
@@ -33,17 +33,19 @@ const double chartGraphicMinContrast = 3.0;
 /// Текст (подписи осей, тексты внутри карточек): не светлее 4,5:1.
 const double chartTextMinContrast = 4.5;
 
-/// Контраст цветов графиков с фоном карточки, расчётом. Пустой список — всё в порядке.
-List<String> chartColorProblems() {
+/// Контраст цветов графиков с фоном карточки, расчётом, в палитре темы [brightness] (светлая и тёмная проходы слоя 5). Пустой
+/// список — всё в порядке.
+List<String> chartColorProblems({Brightness brightness = Brightness.light}) {
   final problems = <String>[];
-  const background = AppColors.card;
+  final palette = ChartPalette.of(brightness);
+  final background = AppPalette.of(brightness).card;
   final graphics = <String, Color>{
-    'линия остатка и прибыли': ChartColors.line,
-    'доходы': ChartColors.income,
-    'расходы': ChartColors.expense,
-    'столбцы платежей': ChartColors.payment,
+    'линия остатка и прибыли': palette.line,
+    'доходы': palette.income,
+    'расходы': palette.expense,
+    'столбцы платежей': palette.payment,
     'контур (неполный месяц, неизвестная сумма, рамка сегментов)':
-        ChartColors.outline,
+        palette.outline,
   };
   for (final e in graphics.entries) {
     final ratio = wcagContrast(e.value, background);
@@ -53,7 +55,7 @@ List<String> chartColorProblems() {
       );
     }
   }
-  final axis = wcagContrast(ChartColors.axisText, background);
+  final axis = wcagContrast(palette.axisText, background);
   if (axis < chartTextMinContrast) {
     problems.add(
       'подписи осей: ${axis.toStringAsFixed(2)}:1, нужно не меньше 4.5:1',
@@ -170,7 +172,10 @@ List<String> checkChartCard(
       problems.add('«$title»: у текста ${i + 1} цвет не задан непрозрачным');
       continue;
     }
-    final ratio = wcagContrast(color, AppColors.card);
+    final ratio = wcagContrast(
+      color,
+      AppPalette.of(Theme.of(element).brightness).card,
+    );
     if (ratio < chartTextMinContrast) {
       problems.add(
         '«$title»: текст ${i + 1}: ${ratio.toStringAsFixed(2)}:1, нужно не меньше 4.5:1',
@@ -1110,10 +1115,13 @@ class DetailReader {
           )
           .evaluate()
           .isNotEmpty;
+      final palette = AppPalette.of(
+        Theme.of(tester.element(find.byType(ChartDetailPage))).brightness,
+      );
       final worst = onFilledButton
-          ? wcagContrast(color, AppColors.accent)
+          ? wcagContrast(color, palette.accentFill)
           : [
-              wcagContrast(color, AppColors.card),
+              wcagContrast(color, palette.card),
               wcagContrast(color, page),
             ].reduce((a, b) => a < b ? a : b);
       if (worst < chartTextMinContrast) {
@@ -1177,7 +1185,8 @@ Offset chartPointPosition(WidgetTester tester, Finder scope, int index) {
   final size = tester.getSize(area);
   final context = tester.element(area);
   final scaler = MediaQuery.textScalerOf(context);
-  final style = chartAxisStyle(context).copyWith(color: ChartColors.axisText);
+  final style = chartAxisStyle(context)
+      .copyWith(color: ChartPalette.of(Theme.of(context).brightness).axisText);
   final origin = tester.getTopLeft(area);
   final line = find.descendant(of: scope, matching: find.byType(LineChartView));
   if (line.evaluate().isNotEmpty) {

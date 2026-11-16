@@ -174,7 +174,7 @@ class _PlainCard extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(screenPadding),
-    decoration: cardDecoration(),
+    decoration: cardDecoration(context),
     child: child,
   );
 }
