@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -273,5 +274,215 @@ func TestНезависимыйРасчётПечатаетЗначения(t *t
 	t.Logf("кредиторка %s, просрочено %s, на 7 дней %s, кредиторов %d; сроков впереди %d", format.Rubles(m.payTotal), format.Rubles(m.payOver), format.Rubles(m.payWeek), len(m.payCreditors), m.deadlinesAhead)
 	if len(m.recDebtors) == 0 || len(m.payCreditors) == 0 || m.recTotal <= 0 || m.payTotal <= 0 {
 		t.Errorf("в демо-данных нет дебиторки или кредиторки")
+	}
+}
+
+// ---- расходы, выручка, прибыль и запас хода (этап 3б)
+
+// independentSpend — суммы за этот и прошлый месяц и запас хода, посчитанные по строкам генератора.
+type independentSpend struct {
+	asOf                     time.Time
+	expThis, expPrevSlice    int64
+	expLast                  int64
+	incomeThis, incomeLast   int64
+	incomePrevSlice          int64
+	catsThis                 []debtorSum // статьи расходов этого месяца: сумма по убыванию, затем имя
+	runwayDays               int
+	runwayDaily              int64
+	profitThis, profitPrevSl int64
+}
+
+func independentSpendOf(ds demodata.Dataset) independentSpend {
+	m := independent(ds)
+	s := independentSpend{asOf: m.asOf}
+	first := time.Date(m.asOf.Year(), m.asOf.Month(), 1, 0, 0, 0, 0, time.UTC)
+	prevFirst := first.AddDate(0, -1, 0)
+	prevSliceTo := prevFirst.AddDate(0, 0, m.asOf.Day()-1) // срез прошлого месяца той же длины
+	lastTo := first.AddDate(0, 0, -1)
+	in := func(d, from, to time.Time) bool {
+		d = utcDay(d)
+		return !d.Before(from) && !d.After(to)
+	}
+	cats := map[string]int64{}
+	for _, e := range ds.Expenses {
+		switch {
+		case in(e.Date, first, m.asOf):
+			s.expThis += e.AmountKopecks
+			cats[e.Category] += e.AmountKopecks
+		}
+		if in(e.Date, prevFirst, prevSliceTo) {
+			s.expPrevSlice += e.AmountKopecks
+		}
+		if in(e.Date, prevFirst, lastTo) {
+			s.expLast += e.AmountKopecks
+		}
+	}
+	for _, i := range ds.Incomes {
+		if in(i.Date, first, m.asOf) {
+			s.incomeThis += i.AmountKopecks
+		}
+		if in(i.Date, prevFirst, lastTo) {
+			s.incomeLast += i.AmountKopecks
+		}
+		if in(i.Date, prevFirst, prevSliceTo) {
+			s.incomePrevSlice += i.AmountKopecks
+		}
+	}
+	s.catsThis = sumsByName(cats)
+	s.profitThis = s.incomeThis - s.expThis
+	s.profitPrevSl = s.incomePrevSlice - s.expPrevSlice
+
+	// запас хода: три завершённых месяца подряд перед текущим
+	var expense int64
+	totalDays := 0
+	for k := 1; k <= 3; k++ {
+		from := first.AddDate(0, -k, 0)
+		to := from.AddDate(0, 1, -1)
+		totalDays += int(to.Sub(from).Hours()/24) + 1
+		for _, e := range ds.Expenses {
+			if in(e.Date, from, to) {
+				expense += e.AmountKopecks
+			}
+		}
+	}
+	if expense > 0 {
+		s.runwayDaily = expense / int64(totalDays)
+		s.runwayDays = int(m.balance * int64(totalDays) / expense)
+	}
+	return s
+}
+
+func TestНезависимыйРасчётРасходовПохожНаДемо(t *testing.T) {
+	s := independentSpendOf(demodata.Generate())
+	t.Logf("расходы сентября %s, прошлого месяца %s, среза августа %s; выручка сентября %s; прибыль сентября %s, среза августа %s; запас хода %d дней, %s в день",
+		format.Rubles(s.expThis), format.Rubles(s.expLast), format.Rubles(s.expPrevSlice), format.Rubles(s.incomeThis),
+		format.Rubles(s.profitThis), format.Rubles(s.profitPrevSl), s.runwayDays, format.Rubles(s.runwayDaily))
+	// ТЗ (сквозной прогон 2026-10-31): прибыль сентября 258 тыс. ₽ и августа 343 тыс. ₽, запас хода ≈ 21 день
+	if p := s.profitThis; p < 200_000_00 || p > 300_000_00 {
+		t.Errorf("прибыль сентября %s вне ожидаемых 200–300 тыс. ₽", format.Rubles(p))
+	}
+	if s.runwayDays < 15 || s.runwayDays > 30 {
+		t.Errorf("запас хода %d дней вне ожидаемых 15–30", s.runwayDays)
+	}
+	if len(s.catsThis) < 3 {
+		t.Errorf("статей расходов сентября %d", len(s.catsThis))
+	}
+}
+
+func TestБДРасходыПрибыльЗапасХодаПротивНезависимогоРасчёта(t *testing.T) {
+	db, id, ds := seedDemoClient(t)
+	s := independentSpendOf(ds)
+	asm := NewAssembler(&reports.Service{DB: db})
+	today := s.asOf.AddDate(0, 0, 1)
+	do := func(i Intent, period string) Answer {
+		a, err := asm.Answer(context.Background(), id, Result{Status: StatusRouted, Intent: i, Period: period}, today)
+		if err != nil || a.Status != AnswerOK || a.AsOf == nil || !a.AsOf.Equal(s.asOf) {
+			t.Fatalf("%s: %+v, %v", i, a, err)
+		}
+		return a
+	}
+
+	a := do(ExpensesTotal, PeriodThisMonth)
+	if a.Headline.Value != format.Rubles(s.expThis) || a.Headline.Label != "Расходы с 1 по 29 сентября" {
+		t.Errorf("расходы за месяц: %+v, ждали %s", a.Headline, format.Rubles(s.expThis))
+	}
+	for i := 0; i < summaryCategories && i < len(s.catsThis); i++ {
+		if a.Items[i].Name != s.catsThis[i].name || a.Items[i].Amount != format.Rubles(s.catsThis[i].amount) {
+			t.Errorf("статья %d: %+v, ждали %+v", i, a.Items[i], s.catsThis[i])
+		}
+	}
+	if a := do(ExpensesTotal, PeriodLastMonth); a.Headline.Value != format.Rubles(s.expLast) || a.Headline.Label != "Расходы за август 2026" {
+		t.Errorf("расходы за прошлый месяц: %+v, ждали %s", a.Headline, format.Rubles(s.expLast))
+	}
+	if a := do(ExpensesTop, PeriodThisMonth); len(a.Items) != min(topCategories, len(s.catsThis)) {
+		t.Errorf("статей на что уходят деньги: %d", len(a.Items))
+	}
+
+	// изменение расходов: сумма прошлого периода и слово по независимому проценту (далеко от порога)
+	a = do(ExpensesChange, PeriodThisMonth)
+	if want := "В предыдущем периоде (с 1 по 29 августа): " + format.Rubles(s.expPrevSlice) + "."; a.Notes[0] != want {
+		t.Errorf("прошлый период: %q, ждали %q", a.Notes[0], want)
+	}
+	if s.expPrevSlice > 0 {
+		bps := (s.expThis - s.expPrevSlice) * 10000 / s.expPrevSlice
+		verb := "Расходы существенно не изменились"
+		switch {
+		case bps > expensesNoChangeBps+50:
+			verb = "Расходы выросли на"
+		case bps < -(expensesNoChangeBps + 50):
+			verb = "Расходы снизились на"
+		case bps > expensesNoChangeBps-50 || bps < -(expensesNoChangeBps-50):
+			verb = "" // у самого порога округление может сдвинуть слово: не проверяем
+		}
+		if verb != "" && !strings.HasPrefix(a.Notes[1], verb) {
+			t.Errorf("изменение %d б.п.: %q, ждали начало %q", bps, a.Notes[1], verb)
+		}
+	}
+
+	if a := do(IncomeTotal, PeriodThisMonth); a.Headline.Value != format.Rubles(s.incomeThis) {
+		t.Errorf("выручка: %q, ждали %s", a.Headline.Value, format.Rubles(s.incomeThis))
+	}
+	a = do(ProfitTotal, PeriodThisMonth)
+	wantLabel, wantValue := "Прибыль", s.profitThis
+	if s.profitThis < 0 {
+		wantLabel, wantValue = "Убыток", -s.profitThis
+	}
+	if !strings.HasPrefix(a.Headline.Label, wantLabel) || a.Headline.Value != format.Rubles(wantValue) {
+		t.Errorf("прибыль: %+v, ждали %s %s", a.Headline, wantLabel, format.Rubles(wantValue))
+	}
+	a = do(ProfitChange, PeriodThisMonth)
+	if want := "В предыдущем периоде (с 1 по 29 августа): прибыль " + format.Rubles(s.profitPrevSl) + "."; s.profitPrevSl >= 0 && a.Notes[2] != want {
+		t.Errorf("прибыль прошлого периода: %q, ждали %q", a.Notes[2], want)
+	}
+
+	a = do(BalanceRunway, "")
+	if a.Headline == nil || a.Headline.Value != format.Days(s.runwayDays) {
+		t.Errorf("запас хода: %+v, ждали %s", a.Headline, format.Days(s.runwayDays))
+	}
+	if want := "Остаток " + format.Rubles(independent(ds).balance) + ", средние расходы за три последних месяца " + format.Rubles(s.runwayDaily) + " в день."; a.Notes[0] != want {
+		t.Errorf("основание запаса хода: %q, ждали %q", a.Notes[0], want)
+	}
+
+	if a := do(Overview, ""); a.Message == "" {
+		t.Errorf("«как дела» без текста")
+	}
+}
+
+// Пустой клиент и чужие данные для расходов, прибыли и запаса хода.
+func TestБДПустойКлиентИИзоляцияРасходов(t *testing.T) {
+	db, demoID, ds := seedDemoClient(t)
+	s := independentSpendOf(ds)
+	other := testutil.CreateClient(t, db, "Другая компания", "Торговля")
+	asm := NewAssembler(&reports.Service{DB: db})
+	today := s.asOf.AddDate(0, 0, 1)
+	for _, in := range []Intent{ExpensesTotal, ExpensesChange, ExpensesTop, IncomeTotal, ProfitTotal, ProfitChange, BalanceRunway, Overview} {
+		r := Result{Status: StatusRouted, Intent: in}
+		if infoOf(in).HasPeriod {
+			r.Period = PeriodThisMonth
+		}
+		a, err := asm.Answer(context.Background(), other.ID, r, today)
+		if err != nil || a.Status != AnswerNoData || a.Headline != nil || len(a.Items) != 0 {
+			t.Errorf("%s: пустой клиент: %+v, %v", in, a, err)
+		}
+	}
+	// у другого клиента один снимок и один расход: его ответ только про него
+	if err := db.Create(&models.BalanceSnapshot{ClientID: other.ID, Date: s.asOf, BalanceKopecks: 500_000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Expense{ClientID: other.ID, Category: "Единственная статья", AmountKopecks: 123_400, Date: s.asOf}).Error; err != nil {
+		t.Fatal(err)
+	}
+	a, err := asm.Answer(context.Background(), other.ID, Result{Status: StatusRouted, Intent: ExpensesTotal, Period: PeriodThisMonth}, today)
+	if err != nil || a.Headline == nil || a.Headline.Value != format.Rubles(123_400) || len(a.Items) != 1 || a.Items[0].Name != "Единственная статья" {
+		t.Errorf("расходы другого клиента: %+v, %v", a, err)
+	}
+	d, err := asm.Answer(context.Background(), demoID, Result{Status: StatusRouted, Intent: ExpensesTotal, Period: PeriodThisMonth}, today)
+	if err != nil || d.Headline.Value != format.Rubles(s.expThis) {
+		t.Errorf("расходы демо-клиента изменились: %+v, %v", d, err)
+	}
+	for _, it := range d.Items {
+		if it.Name == "Единственная статья" {
+			t.Errorf("демо-клиент увидел чужую статью")
+		}
 	}
 }

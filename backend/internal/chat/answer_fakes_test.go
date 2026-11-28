@@ -24,6 +24,8 @@ type fakeReports struct {
 	exp  map[string]reports.ExpensesReport // по ключу периода роутера; нет ключа — ErrInvalidPeriod
 	prof map[string]reports.ProfitReport
 	err  error
+	// lenient: неизвестный период даёт пустой отчёт, а не ErrInvalidPeriod (так читает отчёты Evaluate для карточки «Обзора»)
+	lenient bool
 	// чужой клиент: отчёты другого клиента отдаются только ему
 	other     uuid.UUID
 	otherBal  reports.BalanceReport
@@ -66,6 +68,9 @@ func (f *fakeReports) Expenses(_ context.Context, id uuid.UUID, period string) (
 	if rep, ok := f.exp[period]; ok {
 		return rep, nil
 	}
+	if f.lenient {
+		return reports.ExpensesReport{Categories: []reports.ExpenseCategory{}}, nil
+	}
 	return reports.ExpensesReport{}, reports.ErrInvalidPeriod
 }
 
@@ -75,6 +80,9 @@ func (f *fakeReports) Profit(_ context.Context, id uuid.UUID, period string) (re
 	}
 	if rep, ok := f.prof[period]; ok {
 		return rep, nil
+	}
+	if f.lenient {
+		return reports.ProfitReport{Months: []reports.ProfitMonth{}}, nil
 	}
 	return reports.ProfitReport{}, reports.ErrInvalidPeriod
 }
@@ -156,4 +164,76 @@ func demoReports() *fakeReports {
 			},
 		},
 	}
+}
+
+func view(key string, fy int, fm time.Month, fd int, ty int, tm time.Month, td int, partial bool) reports.PeriodView {
+	return reports.PeriodView{Key: key, From: *rd(fy, fm, fd), To: *rd(ty, tm, td), Partial: partial}
+}
+
+func cat(name string, amount, prev int64, shareBps int, changeBps *int) reports.ExpenseCategory {
+	return reports.ExpenseCategory{
+		Category: name, AmountKopecks: amount, ShareBps: shareBps, PreviousAmountKopecks: prev,
+		ChangeKopecks: amount - prev, ChangeBps: changeBps,
+	}
+}
+
+// spendReports — demoReports плюс расходы и прибыль за этот месяц (с 1 по 29 сентября), прошлый месяц и июль.
+//
+// Расходы этого месяца 200 000 ₽ против 160 000 ₽ за срез прошлого месяца (с 1 по 29 августа): рост на 40 000 ₽ (+25%).
+// Доходы 450 000 ₽, прибыль 250 000 ₽ против 240 000 ₽ (+4%). Месяцы для запаса хода: июнь, июль, август по 90–93 тыс. ₽.
+func spendReports() *fakeReports {
+	f := demoReports()
+	asOf := rd(2026, time.September, 29)
+	sep := view("2026-09", 2026, 9, 1, 2026, 9, 29, true)
+	augSlice := view("2026-08", 2026, 8, 1, 2026, 8, 29, false)
+	aug := view("2026-08", 2026, 8, 1, 2026, 8, 31, false)
+	jul := view("2026-07", 2026, 7, 1, 2026, 7, 31, false)
+	dataFrom := rd(2024, time.December, 1)
+	f.exp = map[string]reports.ExpensesReport{
+		PeriodThisMonth: {
+			AsOf: asOf, Period: &sep, TotalKopecks: i64(20_000_000), DataFrom: dataFrom,
+			Categories: []reports.ExpenseCategory{
+				cat("Аренда", 8_000_000, 8_000_000, 4000, ip(0)),
+				cat("Зарплата", 7_000_000, 4_500_000, 3500, ip(5555)),
+				cat("Материалы", 3_000_000, 1_000_000, 1500, ip(20000)),
+				cat("Реклама", 1_200_000, 1_500_000, 600, ip(-2000)),
+				cat("Транспорт", 500_000, 500_000, 250, ip(0)),
+				cat("Прочее", 300_000, 0, 150, nil),
+				cat("Командировки", 0, 500_000, 0, ip(-10000)),
+			},
+			Comparison: &reports.ExpensesComparison{Period: augSlice, TotalKopecks: 16_000_000, ChangeKopecks: 4_000_000, ChangeBps: ip(2500)},
+		},
+		PeriodLastMonth: {
+			AsOf: asOf, Period: &aug, TotalKopecks: i64(18_000_000), DataFrom: dataFrom,
+			Categories: []reports.ExpenseCategory{cat("Аренда", 8_000_000, 8_000_000, 4444, ip(0)), cat("Зарплата", 10_000_000, 9_000_000, 5556, ip(1111))},
+			Comparison: &reports.ExpensesComparison{Period: jul, TotalKopecks: 17_000_000, ChangeKopecks: 1_000_000, ChangeBps: ip(588)},
+		},
+		"2026-07": {
+			AsOf: asOf, Period: &jul, TotalKopecks: i64(17_000_000), DataFrom: dataFrom,
+			Categories: []reports.ExpenseCategory{cat("Аренда", 8_000_000, 8_000_000, 4706, ip(0))},
+		},
+	}
+	months := []reports.ProfitMonth{
+		{Key: "2026-04", IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_000_000), ProfitKopecks: i64(21_000_000)},
+		{Key: "2026-05", IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_000_000), ProfitKopecks: i64(21_000_000)},
+		{Key: "2026-06", IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_000_000), ProfitKopecks: i64(21_000_000)},
+		{Key: "2026-07", IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_300_000), ProfitKopecks: i64(20_700_000)},
+		{Key: "2026-08", IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_300_000), ProfitKopecks: i64(20_700_000)},
+		{Key: "2026-09", Partial: true, IncomeKopecks: i64(45_000_000), ExpenseKopecks: i64(20_000_000), ProfitKopecks: i64(25_000_000)},
+	}
+	f.prof = map[string]reports.ProfitReport{
+		PeriodThisMonth: {
+			AsOf: asOf, Period: &sep, IncomeKopecks: i64(45_000_000), ExpenseKopecks: i64(20_000_000), ProfitKopecks: i64(25_000_000),
+			MarginBps: ip(5556), DataFrom: dataFrom, Months: months,
+			Comparison: &reports.ProfitComparison{
+				Period: augSlice, IncomeKopecks: 40_000_000, ExpenseKopecks: 16_000_000, ProfitKopecks: 24_000_000,
+				ProfitChangeKopecks: 1_000_000, ProfitChangeBps: ip(417),
+			},
+		},
+		PeriodLastMonth: {
+			AsOf: asOf, Period: &aug, IncomeKopecks: i64(30_000_000), ExpenseKopecks: i64(9_300_000), ProfitKopecks: i64(20_700_000),
+			MarginBps: ip(6900), DataFrom: dataFrom, Months: months[:5],
+		},
+	}
+	return f
 }

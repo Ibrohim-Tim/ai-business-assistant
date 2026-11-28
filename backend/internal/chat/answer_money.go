@@ -6,16 +6,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"assistant-backend/internal/format"
 	"assistant-backend/internal/reports"
 )
 
 // Ответы по деньгам на счетах, долгам и срокам: остаток, дебиторка, кредиторка, сроки.
-
-// buildSpending — интенты расходов, выручки, прибыли, запаса хода и обзора собираются на этапе 3б.
-func (a *Assembler) buildSpending(ctx context.Context, b *builder, clientID uuid.UUID, r Result) (Answer, error) {
-	return Answer{}, ErrNotRouted
-}
 
 func (a *Assembler) balance(ctx context.Context, b *builder, clientID uuid.UUID, r Result) (Answer, error) {
 	rep, err := a.Reports.Balance(ctx, clientID)
@@ -153,7 +147,7 @@ func (a *Assembler) receivables(ctx context.Context, b *builder, clientID uuid.U
 		}
 	}
 	if undated > 0 {
-		ans.Notes = append(ans.Notes, "У "+b.num(undated)+" "+format.Plural(int64(undated), "долга", "долгов", "долгов")+" нет срока оплаты, просрочку по ним посчитать нельзя.")
+		ans.Notes = append(ans.Notes, "Долгов без срока оплаты: "+b.num(undated)+", просрочку по ним посчитать нельзя.")
 	}
 	for i, d := range list {
 		if i == maxItems {
@@ -240,7 +234,7 @@ func (a *Assembler) payables(ctx context.Context, b *builder, clientID uuid.UUID
 		}
 	}
 	if undated > 0 && r.Intent == PayablesTotal {
-		ans.Notes = append(ans.Notes, "У "+b.num(undated)+" "+format.Plural(int64(undated), "долга", "долгов", "долгов")+" нет срока оплаты.")
+		ans.Notes = append(ans.Notes, "Долгов без срока оплаты: "+b.num(undated)+".")
 	}
 	for i, d := range list {
 		if i == maxItems {
