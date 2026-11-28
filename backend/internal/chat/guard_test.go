@@ -18,6 +18,14 @@ var allowedImports = map[string]bool{
 	"errors": true, "regexp": true, "sort": true, "strconv": true, "strings": true, "time": true, "unicode": true, "unicode/utf8": true,
 }
 
+// Файлы сборки ответов (answer*.go) читают отчёты и форматируют числа, поэтому им разрешены ещё пакеты отчётов, форматов и
+// правил, контекст и идентификатор клиента. Роутер и каталог (всё остальное) остаются чистыми. Ни тем ни другим нельзя в базу,
+// в сеть, в журнал и на экран.
+var allowedAnswerImports = map[string]bool{
+	"context": true, "github.com/google/uuid": true,
+	"assistant-backend/internal/format": true, "assistant-backend/internal/insights": true, "assistant-backend/internal/reports": true,
+}
+
 func TestПакетЧистый(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
@@ -35,7 +43,7 @@ func TestПакетЧистый(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if !allowedImports[path] {
+			if !allowedImports[path] && !(strings.HasPrefix(file, "answer") && allowedAnswerImports[path]) {
 				t.Errorf("%s: недопустимый импорт %q (пакет не пишет в журнал и не ходит наружу)", file, path)
 			}
 		}
@@ -118,6 +126,23 @@ func TestКлючиЗакрытыеИЧитаемые(t *testing.T) {
 		for _, r := range k {
 			if !(r >= 'a' && r <= 'z' || r == '_') {
 				t.Errorf("ключ %q: недопустимый знак %q", k, r)
+			}
+		}
+	}
+}
+
+// Невидимые и похожие на ASCII знаки в исходниках задаются эскейпами: неразрывный пробел и настоящий минус (CLAUDE.md, скилл
+// pre-commit-check). Буквальный знак в строке не отличить глазами от обычного пробела и дефиса.
+func TestВИсходникахНетБуквальныхНеразрывныхПробеловИМинуса(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, file := range files {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for n, line := range strings.Split(string(body), "\n") {
+			if strings.ContainsRune(line, '\u00a0') || strings.ContainsRune(line, '\u2212') {
+				t.Errorf("%s:%d: буквальный неразрывный пробел или минус, нужен эскейп", file, n+1)
 			}
 		}
 	}
