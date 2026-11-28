@@ -248,6 +248,13 @@ func CreateToken(t *testing.T, db *gorm.DB, clientID uuid.UUID, expiresAt time.T
 // открытый код (с дефисами). В базе только хэш нормализованного кода, как у cmd/issuecode.
 func CreateActivationCode(t *testing.T, db *gorm.DB, clientID uuid.UUID, label string, expiresAt time.Time) string {
 	t.Helper()
+	return CreateActivationCodeWithName(t, db, clientID, label, "", expiresAt)
+}
+
+// CreateActivationCodeWithName — то же, что CreateActivationCode, но с именем человека для приветствия (firstName уже
+// нормализован; пустое — имя не указано). Имена в тестах только выдуманные.
+func CreateActivationCodeWithName(t *testing.T, db *gorm.DB, clientID uuid.UUID, label, firstName string, expiresAt time.Time) string {
+	t.Helper()
 	plain, err := security.GenerateActivationCode()
 	if err != nil {
 		t.Fatalf("генерация кода активации: %v", err)
@@ -256,6 +263,7 @@ func CreateActivationCode(t *testing.T, db *gorm.DB, clientID uuid.UUID, label s
 		ClientID:  clientID,
 		CodeHash:  security.Hash(security.NormalizeActivationCode(plain), Pepper),
 		Label:     label,
+		FirstName: firstName,
 		ExpiresAt: expiresAt,
 	}
 	if err := db.Create(&code).Error; err != nil {

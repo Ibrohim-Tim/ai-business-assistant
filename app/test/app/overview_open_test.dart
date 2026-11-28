@@ -18,6 +18,7 @@ import '../support/charts_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 import '../support/wcag.dart';
+import '../support/pin_ui.dart';
 import 'shell_test.dart' show maxIosScale, nav, openTab, pumpShell;
 
 // «Обзор» нажимаемый (решение владельца 2026-11-14): карточка «Главное сегодня» ведёт по правилу флага, «Остаток денег» — на
@@ -613,14 +614,14 @@ void main() {
         f.faceIdReturns([UnlockResult.cancelled, UnlockResult.success]);
         await h.auth.onAppResumed();
         await tester.pumpAndSettle();
-        expect(find.text('Приложение заблокировано'), findsOneWidget);
+        expect(find.text('Введите код'), findsOneWidget);
         expect(
           before.isClosed,
           isTrue,
           reason: 'данные прежней сессии уничтожены',
         );
         expect(detailTitle, findsNothing);
-        await tester.tap(find.text('Повторить'));
+        await tester.tap(faceIdKey);
         await tester.pumpAndSettle();
         expect(location(tester), '/home');
         clearInteractions(charts.api);
@@ -666,7 +667,11 @@ void main() {
             speechText: other.speechText,
           ),
         );
-        await h.auth.activate(code: 'AAAA-BBBB-CCCC', deviceLabel: 'тест');
+        await activateFully(
+          h.auth,
+          code: 'AAAA-BBBB-CCCC',
+          deviceLabel: 'тест',
+        );
         await tester.pumpAndSettle();
         expect(find.byType(AppNavBar), findsOneWidget);
         await tester.tap(balanceCard);

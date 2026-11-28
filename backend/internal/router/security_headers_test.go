@@ -42,7 +42,7 @@ var allRoutes = []string{
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
 	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit",
 	"GET /v1/charts/series",
-	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask",
+	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "GET /v1/assistant/highlights",
 }
 
 // Запрос, который доходит до обработчика маршрута (путь с параметрами и тело).

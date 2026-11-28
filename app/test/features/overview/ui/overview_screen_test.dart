@@ -8,6 +8,8 @@ import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/features/overview/bloc/overview_cubit.dart';
 import 'package:app/features/overview/bloc/overview_state.dart';
+import 'package:app/core/format/calendar_date.dart';
+import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/insight_view.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
@@ -50,6 +52,7 @@ Future<Screen> pumpScreen(
   double textScale = 1.0,
   bool load = true,
   AppClock? clock,
+  String? companyName,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -76,7 +79,7 @@ Future<Screen> pumpScreen(
                 .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-          home: const OverviewScreen(),
+          home: OverviewScreen(companyName: companyName),
         ),
       ),
     ),
@@ -113,7 +116,8 @@ void main() {
       (tester) async {
         await onIos(() async {
           final f = OverviewFixture();
-          await pumpScreen(tester, f, size: const Size(390, 300));
+          // 380 pt: карточка компании наверху занимает место, а в окне должен остаться и баланс, и запас для прокрутки
+          await pumpScreen(tester, f, size: const Size(390, 380));
           await scrollDownAndBackWithoutLoading(tester, apis: [f.api]);
           expect(find.text(amount), findsOneWidget);
         });
@@ -1149,6 +1153,69 @@ void main() {
       expect(tester.takeException(), isNull);
       expectNothingClipped(tester, 320);
     });
+  });
+
+  group('карточка компании на экране: ничего не обрезается и не вылезает за край', () {
+    final longName =
+        'ООО «Торгово-промышленная компания Северо-Западный ресурс» ${'У' * 20}';
+    final tiles = [
+      const HighlightTile(
+        id: 'runway',
+        value: '21\u00a0день',
+        caption:
+            'хватит денег при нынешних расходах и платежах на месяц вперёд',
+        tone: HighlightTone.attention,
+        target: HighlightTarget.balance,
+      ),
+      const HighlightTile(
+        id: 'overdue_receivables',
+        value: '920\u00a0тыс.\u00a0₽',
+        caption: 'просрочено, 3\u00a0должника',
+        tone: HighlightTone.alert,
+        target: HighlightTarget.receivables,
+      ),
+      const HighlightTile(
+        id: 'balance',
+        value: '\u2212123\u00a0456\u00a0789\u00a0012\u00a0₽',
+        caption: 'на счёте',
+        target: HighlightTarget.balance,
+        trend: HighlightTrend(
+          direction: HighlightDirection.down,
+          text: '\u22128% за 30\u00a0дн., это заметно меньше прошлого месяца',
+        ),
+      ),
+      const HighlightTile(
+        id: 'income_7d',
+        value: '620\u00a0тыс.\u00a0₽',
+        caption: 'поступило за 7\u00a0дней',
+        target: HighlightTarget.profit,
+      ),
+    ];
+
+    for (final width in const [320.0, 375.0, 390.0]) {
+      for (final scale in const [1.0, 2.0, 3.1176]) {
+        testWidgets('${width.toInt()} pt, масштаб текста $scale', (
+          tester,
+        ) async {
+          await pumpScreen(
+            tester,
+            OverviewFixture(
+              highlightsValue: Highlights(
+                asOf: CalendarDate(2026, 9, 29),
+                tiles: tiles,
+              ),
+            ),
+            companyName: longName,
+            size: Size(width, 10000),
+            textScale: scale,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const Key('hero-tile-runway')), findsOneWidget);
+          expect(find.byKey(const Key('hero-date')), findsOneWidget);
+          expectNothingClipped(tester, width);
+        });
+      }
+    }
   });
 }
 

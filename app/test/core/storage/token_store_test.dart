@@ -17,9 +17,14 @@ void main() {
   });
 
   group('параметры Keychain', () {
-    test('passcode (только с код-паролем, только это устройство) и без синхронизации с iCloud', () {
+    test('после первой разблокировки, только это устройство, без синхронизации с iCloud и без код-пароля', () {
       final map = SecureTokenStore.iosOptions.toMap();
-      expect(map['accessibility'], 'passcode');
+      expect(map['accessibility'], 'first_unlock_this_device');
+      expect(
+        map['accessibility'],
+        isNot('passcode'),
+        reason: 'телефон без код-пароля должен работать (8А)',
+      );
       expect(map['synchronizable'], 'false');
       expect(
         map.containsKey('groupId'),

@@ -2,10 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-// HTTP по локальной сети разрешён только в debug-сборке iOS: исключение App Transport Security (NSAllowsLocalNetworking) и
-// строка про доступ к локальной сети лежат в Runner/Info-Debug.plist, который берёт ТОЛЬКО конфигурация Debug цели Runner;
-// Release и Profile берут Runner/Info.plist без исключений. Проверка статическая (по исходникам проекта): готовую сборку она не
-// открывает, поэтому итоговый Info.plist собранного release-приложения проверяется вручную (`plutil -p`), см. app/README.md.
+// HTTP по локальной сети разрешён только в сборках для разработки (debug и profile): исключение App Transport Security
+// (NSAllowsLocalNetworking) и строка про доступ к локальной сети лежат в Runner/Info-Debug.plist, который берут ТОЛЬКО конфигурации
+// Debug и Profile цели Runner (profile нужен, чтобы смотреть плавность на телефоне: `run_on_phone.sh --profile`); Release берёт
+// Runner/Info.plist без исключений. Проверка статическая (по исходникам проекта): готовую сборку она не открывает, поэтому итоговый
+// Info.plist собранного release-приложения проверяется вручную (`plutil -p`), см. app/README.md.
 
 const List<String> exceptionKeys = [
   'NSAppTransportSecurity',
@@ -68,44 +69,58 @@ void main() {
     expect(plists.keys.toSet(), {'Debug', 'Release', 'Profile'});
   });
 
-  test('Debug берёт Info-Debug.plist, Release и Profile — Info.plist', () {
+  test('Debug и Profile берут Info-Debug.plist, Release — Info.plist', () {
     expect(plists['Debug'], 'Runner/Info-Debug.plist');
+    expect(plists['Profile'], 'Runner/Info-Debug.plist');
     expect(plists['Release'], 'Runner/Info.plist');
-    expect(plists['Profile'], 'Runner/Info.plist');
   });
 
-  test('release и profile: исключений App Transport Security и строки про локальную сеть нет', () {
-    for (final name in ['Release', 'Profile']) {
-      expect(exceptionsIn(read(name)), isEmpty, reason: name);
-    }
+  test('release: исключений App Transport Security и строки про локальную сеть нет', () {
+    expect(exceptionsIn(read('Release')), isEmpty);
+    expect(plists['Release'], isNot(contains('Debug')));
   });
 
-  test('debug: разрешена только локальная сеть (без NSAllowsArbitraryLoads) и есть строка про доступ', () {
-    final debug = read('Debug');
-    expect(
-      RegExp(
-        r'<key>NSAppTransportSecurity</key>\s*<dict>\s*<key>NSAllowsLocalNetworking</key>\s*<true/>\s*</dict>',
-      ).hasMatch(debug),
-      isTrue,
+  for (final name in ['Debug', 'Profile']) {
+    test(
+      '$name: разрешена только локальная сеть (без NSAllowsArbitraryLoads) и есть строка про доступ',
+      () {
+        final text = read(name);
+        expect(
+          RegExp(
+            r'<key>NSAppTransportSecurity</key>\s*<dict>\s*<key>NSAllowsLocalNetworking</key>\s*<true/>\s*</dict>',
+          ).hasMatch(text),
+          isTrue,
+        );
+        expect(
+          RegExp(
+            r'<key>NSLocalNetworkUsageDescription</key>\s*<string>[^<]{10,}</string>',
+          ).hasMatch(text),
+          isTrue,
+        );
+        for (final key in [
+          'NSAllowsArbitraryLoads',
+          'NSAllowsArbitraryLoadsInWebContent',
+          'NSAllowsArbitraryLoadsForMedia',
+          'NSExceptionDomains',
+        ]) {
+          expect(
+            text.contains('<key>$key</key>'),
+            isFalse,
+            reason: '$name $key',
+          );
+        }
+      },
     );
-    expect(
-      RegExp(
-        r'<key>NSLocalNetworkUsageDescription</key>\s*<string>[^<]{10,}</string>',
-      ).hasMatch(debug),
-      isTrue,
-    );
-    for (final key in [
-      'NSAllowsArbitraryLoads',
-      'NSAllowsArbitraryLoadsInWebContent',
-      'NSAllowsArbitraryLoadsForMedia',
-      'NSExceptionDomains',
-    ]) {
-      expect(debug.contains('<key>$key</key>'), isFalse, reason: key);
-    }
-  });
+  }
 
   test('два файла различаются только этими двумя ключами (остальное не разъехалось)', () {
     expect(debugBlocks(read('Debug')), read('Release'));
+    expect(debugBlocks(read('Profile')), read('Release'));
+    expect(
+      read('Profile'),
+      read('Debug'),
+      reason: 'Profile и Debug берут один и тот же файл',
+    );
   });
 
   test('исключений нет ни в настройках сборки проекта, ни в xcconfig', () {
@@ -156,6 +171,18 @@ void main() {
         expect(mapped['Debug'], 'Runner/Info-Debug.plist');
       },
     );
+
+    test('разбор проекта: если Profile вернуть на Info.plist, это видно (исключения пропадают)', () {
+      final mapped = runnerPlists(
+        pbxproj.replaceFirst(
+          'INFOPLIST_FILE = Runner/Info-Debug.plist;',
+          'INFOPLIST_FILE = Runner/Info.plist;',
+        ),
+      );
+      // первое вхождение Info-Debug.plist в проекте — конфигурация Profile (она стоит раньше Debug)
+      expect(mapped['Profile'], 'Runner/Info.plist');
+      expect(mapped['Debug'], 'Runner/Info-Debug.plist');
+    });
 
     test('вырезание блоков debug действительно убирает оба ключа', () {
       expect(exceptionsIn(debugBlocks(read('Debug'))), isEmpty);

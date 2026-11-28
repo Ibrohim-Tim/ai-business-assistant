@@ -21,8 +21,18 @@ import 'package:app/core/time/app_clock.dart';
 import 'package:app/core/time/data_staleness.dart' show isDataStale;
 import 'package:app/app/stale_data_notice.dart' show staleDataText;
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
-import 'package:app/features/auth/ui/code_field_scale.dart' show codeFieldHint;
-import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
+import 'package:app/features/auth/domain/pin_attempts.dart'
+    show pinAttemptsHint;
+import 'package:app/features/auth/ui/code_cells.dart'
+    show CodeCell, codeCellChars, codeCellMinWidth;
+import 'package:app/features/auth/ui/auth_messages.dart'
+    show
+        noticeText,
+        pinConfirmTitle,
+        pinCreateTitle,
+        pinMismatchText,
+        pinTooSimpleText,
+        pinWrongText;
 import 'package:app/features/charts/ui/chart_widgets.dart'
     show BarChartView, LineChartView, SegmentedBar, ValueRows;
 import 'package:app/features/charts/ui/chart_layout.dart' show lineTicks;
@@ -174,6 +184,17 @@ void main() {
           await assertNotBlank(name, png);
         }
 
+        /// Снимок без паузы перед ним: кадры схлопывания приветствия идут по реальному времени, 300 мс паузы сдвинули бы их на 20%.
+        Future<void> shotNow(String name) async {
+          expect(
+            codeVisibleOnScreen(),
+            isFalse,
+            reason: 'на снимке «$name» виден код активации',
+          );
+          final png = await binding.takeScreenshot(name);
+          await assertNotBlank(name, png);
+        }
+
         // Снимок-эталон не должен показывать мигающий курсор: после ввода и стирания кода (шаг с `01a_*` предыдущего
         // масштаба) поле остаётся в фокусе, а курсор мигает по реальному времени и делает снимок нестабильным.
         // На симуляторе после unfocus() голый tester.enterText текст не вводил (поле оставалось пустым), поэтому весь ввод
@@ -228,6 +249,41 @@ void main() {
 
         Finder tile(int i) => find.byKey(Key('other-$i'));
 
+        /// Карточка компании наверху «Обзора»: название из /me в шапке, от двух до четырёх плиток (демо-клиент: «на счёте» среди них).
+        /// Сфера клиента на «Обзоре» не показывается (она на «Ещё»).
+        void expectHeroCard() {
+          expect(
+            find.byKey(const Key('hero-card')),
+            findsOneWidget,
+            reason: 'карточка компании наверху «Обзора»',
+          );
+          expect(
+            find.text(me['name'] as String),
+            findsOneWidget,
+            reason: 'название компании из /me в шапке карточки',
+          );
+          final tiles = find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith('hero-tile-'),
+          );
+          final count = tiles.evaluate().length;
+          expect(
+            count >= 2 && count <= 4,
+            isTrue,
+            reason: 'плиток в карточке от двух до четырёх, сейчас $count',
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('hero-tile-balance')),
+              matching: find.text('на счёте'),
+            ),
+            findsOneWidget,
+            reason:
+                'плитка «на счёте» (демо-клиент) с подписью сервера как есть',
+          );
+        }
+
         void layoutChecks() {
           expect(tester.takeException(), isNull);
           expectNothingClipped(tester, width);
@@ -242,6 +298,15 @@ void main() {
           ]);
         }
 
+        /// Текст блока «Главное сегодня» (главный текст, оговорки) на «Обзоре» против эталона. Он стоит ниже карточки компании и плашки
+        /// устаревших данных, а список ленивый: на крупном шрифте (2.0, максимальный) он за краем первого экрана и в дереве не построен,
+        /// поэтому до него докручивают (`revealInList`), проверяют и возвращают список наверх: дальше идут проверки верха.
+        Future<void> expectOverviewText(String text, String reason) async {
+          await e.revealInList(find.text(text), name: reason);
+          expect(find.text(text), findsOneWidget, reason: reason);
+          await e.scrollTop();
+        }
+
         /// Проход по «Обзору» сверху вниз: тексты и вид против эталона, раскладка на каждой остановке, снимки.
         Future<void> walkOverview(String label) async {
           await jumpTo(0);
@@ -251,22 +316,13 @@ void main() {
             findsOneWidget,
             reason: 'заголовок «Обзор»',
           );
-          expect(
-            find.text(me['name'] as String),
-            findsNothing,
-            reason: 'имени клиента на «Обзоре» нет (оно на «Ещё»)',
-          );
-          expect(
-            find.text(main),
-            findsOneWidget,
-            reason: 'главный текст карточки против эталона',
+          expectHeroCard();
+          await expectOverviewText(
+            main,
+            'главный текст карточки против эталона',
           );
           for (final n in notes) {
-            expect(
-              find.text(n),
-              findsOneWidget,
-              reason: 'оговорка карточки против эталона',
-            );
+            await expectOverviewText(n, 'оговорка карточки против эталона');
           }
           // Остаток в списке стоит ПОСЛЕ блока «Также отмечено», а список ленивый: на верхнем экране его нет. Он и подпись
           // свежести проверяются на остановках прокрутки (ниже), остаток ещё и с ожиданием загрузки внизу.
@@ -469,8 +525,23 @@ void main() {
         for (final (scale, label) in labels) {
           await setScale(scale);
           await tester.ensureVisible(find.text(_codeTitle));
-          // подсказка поля целиком, в одну строку, без многоточия (на любом масштабе)
-          expectOneLineNotTruncated(codeFieldHint);
+          // 12 ячеек кода тремя группами в одном ряду, ни одна не уже 16 pt и ряд не вылезает за экран (на любом масштабе)
+          expect(find.byType(CodeCell), findsNWidgets(12));
+          final firstCell = tester.getRect(
+            find.byKey(const ValueKey('code-cell-0')),
+          );
+          final lastCell = tester.getRect(
+            find.byKey(const ValueKey('code-cell-11')),
+          );
+          expect(firstCell.width, greaterThanOrEqualTo(codeCellMinWidth));
+          expect(firstCell.left, greaterThanOrEqualTo(0));
+          expect(
+            lastCell.right,
+            lessThanOrEqualTo(
+              tester.view.physicalSize.width / tester.view.devicePixelRatio,
+            ),
+          );
+          expect(firstCell.top, lastCell.top, reason: 'ячейки в одном ряду');
           await unfocusCodeField(label);
           await shot('01_code_empty_$label');
           // Кнопка «Войти»: экран ввода кода прокручивается; снимок после прокрутки к кнопке (для просмотра).
@@ -499,6 +570,13 @@ void main() {
             reason:
                 'набранный код не помещается в поле целиком при масштабе $label (прокрутка внутри поля)',
           );
+          // все 12 символов в ячейках (поле под ними невидимое, но его текст не должен прокручиваться: проверено выше)
+          expect(
+            codeCellChars(
+              tester.widget<TextField>(find.byType(TextField)).controller!.text,
+            ),
+            hasLength(12),
+          );
           await tester.ensureVisible(find.byType(TextField));
           await e.pump(const Duration(milliseconds: 300));
           await shot('01a_code_fake_typed_$label');
@@ -525,15 +603,55 @@ void main() {
           isNotNull,
           reason: '«Войти» доступна с кодом',
         );
+        // Первый вход (8В): создание кода, повтор, предложение Face ID, приветствие с именем из кода («Алексей», run_all.sh выдаёт код
+        // с --first-name), «Обзор». Экраны кода и предложения снимаются без движения (от прогона к прогону они одинаковы: `10_*`,
+        // `11_*`, `12_*` это эталоны слоя 4, остальные только для просмотра); приветствие идёт настоящей шкалой (анимации включаются
+        // на него): снимки на 0,8 с, 1,8 с и 3 с, схлопывание на 25, 60 и 97%. Face ID в сквозных слоях заменён отказом («Не сейчас»),
+        // дальше вход клавиатурой кода (Face ID проверяет слой 3).
+        final firstLabel = labels.first.$2;
         await e.tapLogin();
-        await e.pumpUntilCard(alt: [find.text(noPasscodeText)]);
-        if (find.text(noPasscodeText).evaluate().isNotEmpty) {
-          fail(
-            'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
-            'включите и запустите заново',
+        await e.awaitCreatePin();
+        await shot('10_create_pin_$firstLabel');
+        await e.tapPin('12345');
+        await e.pumpUntil(find.text(pinTooSimpleText));
+        await shot('10a_create_pin_too_simple_$firstLabel');
+        await e.tapPin(demoPin);
+        await e.pumpUntil(find.text(pinConfirmTitle));
+        await shot('11_confirm_pin_$firstLabel');
+        await e.tapPin(demoOtherPin);
+        await e.pumpUntil(find.text(pinMismatchText));
+        await shot('11a_confirm_pin_mismatch_$firstLabel');
+        await e.pumpUntil(find.text(pinCreateTitle));
+        await e.tapPin(demoPin);
+        await e.pumpUntil(find.text(pinConfirmTitle));
+        await e.tapPin(demoPin);
+        try {
+          await e.answerFaceIdOffer(
+            enable: false,
+            required: true,
+            at: () async {
+              await shot('12_faceid_offer_$firstLabel');
+              await e.motionOn();
+            },
           );
+          await e.finishFirstGreeting(
+            moments: {
+              0.8: () => shot('02a_greeting_0.8s_$firstLabel'),
+              1.8: () => shot('02b_greeting_1.8s_$firstLabel'),
+              3.0: () => shot('02c_greeting_3.0s_$firstLabel'),
+            },
+            // фон сжимается в карточку «Обзора»: кадры на 25%, 60% и перед самым концом (накладка уходит на 100%)
+            collapseMoments: {
+              0.25: () => shotNow('02d_welcome_collapse_25_$firstLabel'),
+              0.6: () => shotNow('02e_welcome_collapse_60_$firstLabel'),
+              0.97: () => shotNow('02f_welcome_collapse_100_$firstLabel'),
+            },
+          );
+        } finally {
+          await e.motionOff();
         }
-        await pumpUntil(find.text(main));
+        await e.pumpUntilCard();
+        await expectOverviewText(main, 'главный текст после входа');
         await e.settle();
 
         // ---- 3. «Обзор» на каждом масштабе
@@ -554,10 +672,9 @@ void main() {
         );
         await e.settle();
         expect(tester.takeException(), isNull);
-        expect(
-          find.text(main),
-          findsOneWidget,
-          reason: 'после обновления главный текст на месте',
+        await expectOverviewText(
+          main,
+          'после обновления главный текст на месте',
         );
         expect(
           find.text(retryLabel),
@@ -1570,6 +1687,19 @@ void main() {
           final before = await chartRequestCounts(e.requestCount);
           await jumpTo(0);
           final insightCard = find.byKey(const Key('insight-card'));
+          // «Главное сегодня» стоит ниже карточки компании и плашки: на крупном шрифте (2.0, максимальный) за краем первого экрана и не
+          // построена. Докрутка до неё и вывод на экран (нажатие идёт по её полю), положение запоминается для проверки после «назад».
+          await e.revealInList(
+            insightCard,
+            name: 'карточка «Главное сегодня» на «Обзоре»',
+          );
+          await Scrollable.ensureVisible(
+            tester.element(insightCard),
+            alignment: 0.3,
+            duration: Duration.zero,
+          );
+          await e.settle();
+          final atInsightCard = position().pixels;
           final chevron = find.descendant(
             of: insightCard,
             matching: find.byIcon(Icons.chevron_right_rounded),
@@ -1598,8 +1728,8 @@ void main() {
             );
             expect(
               position().pixels,
-              0,
-              reason: 'после «назад» «Обзор» наверху, как и был',
+              atInsightCard,
+              reason: 'прокрутка «Обзора» после «назад» сохранилась',
             );
           }
           // «Остаток денег»: докрутка (в списке он после блока «Также отмечено»), нажатие, возврат на то же место
@@ -1626,6 +1756,14 @@ void main() {
             position().pixels,
             scrolled,
             reason: 'прокрутка «Обзора» после «назад» сохранилась',
+          );
+          await jumpTo(0);
+          // плитка «на счёте» карточки компании ведёт на те же «Деньги на счёте»; повторный заход запросов не даёт
+          await openFromOverview(
+            find.byKey(const Key('hero-tile-balance')),
+            'balance',
+            label,
+            '02h_overview_hero_to_balance',
           );
           await jumpTo(0);
 
@@ -1879,7 +2017,10 @@ void main() {
             findsOneWidget,
             reason: 'данные «Обзора» после возврата',
           );
-          expect(find.text(main), findsOneWidget);
+          await expectOverviewText(
+            main,
+            'главный текст после возврата на «Обзор»',
+          );
           // 3) после ухода с «Графиков» новых запросов нет: сравнение со снимком ПОСЛЕ обхода деталей (в нём уже есть «прошлый месяц»)
           expectChartCounts(
             detailCounts,
@@ -1983,8 +2124,74 @@ void main() {
             reason: 'после отказа поле очищено',
           );
           await shot('06_code_invalid_a1.0');
+
+          // ---- 7. первый вход на масштабе текста 2.0 (на максимальном размере он уже снят в шаге 2): новый код активации, создание
+          // кода, «Не сейчас», приветствие с кадрами на 0,8 с, 1,8 с и 3 с
+          e.stage('7 первый вход, масштаб 2.0');
+          await setScale(2.0);
+          await e.typeCode(await e.newCode('welcome2'));
+          await e.motionOn();
+          try {
+            await e.tapLogin();
+            await e.createPin(demoPin);
+            await e.answerFaceIdOffer(enable: false);
+            await e.finishFirstGreeting(
+              moments: {
+                0.8: () => shot('07a_greeting_0.8s_b2.0'),
+                1.8: () => shot('07b_greeting_1.8s_b2.0'),
+                3.0: () => shot('07c_greeting_3.0s_b2.0'),
+              },
+            );
+          } finally {
+            await e.motionOff();
+          }
+          await e.pumpUntilCard();
+          await e.settle();
+          await setScale(1.0);
+
+          // ---- 7a. приветствие как экран блокировки (8В): перезапуск приложения (токен в Keychain, код создан, Face ID не включён):
+          // приветствие с клавиатурой кода и без данных «Обзора»; неверный код (подпись «Неверный код», «Осталось 4 попытки» под
+          // точками), потом «Забыли код?»: подтверждение, «Отмена» оставляет всё на месте, подтверждение стирает данные и ведёт на
+          // ввод кода активации, а токен отзывается и на сервере (журнал сервера). Правильный код здесь не вводится: он загрузил бы
+          // «Обзор» ещё раз и сдвинул ожидаемое число запросов слоя (это проверяют слои 2 и 3).
+          e.stage('7a блокировка: клавиатура, неверный код, «Забыли код?»');
+          await e.restartApp(app.main);
+          await e.pumpUntil(e.lockKeyboard, seconds: 40);
+          expect(
+            find.byKey(const Key('insight-card')),
+            findsNothing,
+            reason: 'на экране блокировки данных «Обзора» нет',
+          );
+          e.expectGreetingName(demoFirstName);
+          await shot('13_lock_keyboard_a1.0');
+          await e.tapPin(demoWrongPin);
+          await e.pumpUntil(find.text(pinWrongText));
+          expect(
+            find.text(pinAttemptsHint(1, paused: false)!),
+            findsOneWidget,
+            reason: 'после первого неверного кода: «Осталось 4 попытки»',
+          );
+          await shot('14_pin_wrong_1_a1.0');
+          // подпись и подсказка уходят сами (подпись через 2 с, подсказка через ≈ 3,3 с), клавиатура снова принимает ввод
+          await e.pumpFor(5);
+          expect(find.text(pinWrongText), findsNothing);
+          expect(find.text(pinAttemptsHint(1, paused: false)!), findsNothing);
+          expect(e.lockKeyboard, findsOneWidget);
+
+          final logoutsBefore = await e.requestCount('logout');
+          await e.openForgotDialog();
+          await shot('15_pin_forgot_confirm_a1.0');
+          await e.cancelForgotDialog();
+          await e.openForgotDialog();
+          await e.confirmForgotDialog();
+          await e.waitForRequest('logout', after: logoutsBefore);
+          expect(
+            await e.lastStatus('logout'),
+            '204',
+            reason: 'токен отозван на сервере после «Забыли код?»',
+          );
         }
       },
     );
-  }, timeout: const Timeout(Duration(minutes: 10)));
+  }, timeout: const Timeout(Duration(minutes: 14)));
 }

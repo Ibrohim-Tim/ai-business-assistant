@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:app/app/brand/niysa_paths.dart';
 import 'package:app/app/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Экран запуска iOS не мигает светлым в тёмной теме: фон LaunchScreen и фон окна Flutter до первого кадра (Main.storyboard) берутся
-// из одного именованного цвета LaunchBackground (Assets.xcassets), у которого есть светлое и тёмное значения. Тёмное совпадает с
-// фоном тёмной темы приложения (AppPalette.dark.background), светлое — фон светлой темы #F6F5F0. Интерфейс не принудительно светлый.
+// Экран запуска iOS бирюзовый бренда (BrandColors.teal, #12606F) в светлой и в тёмной теме телефона: фон LaunchScreen и фон окна
+// Flutter до первого кадра (Main.storyboard) берутся из одного именованного цвета LaunchBackground (Assets.xcassets), у которого
+// остались два значения (светлое и тёмное), оба бирюзовые. По центру надпись Niysa из набора LaunchImage (220 pt, 1x/2x/3x).
+// Интерфейс не принудительно светлый: после заставки приложение идёт по теме телефона.
 
 const String _colorset =
     'ios/Runner/Assets.xcassets/LaunchBackground.colorset/Contents.json';
@@ -56,27 +59,16 @@ void main() {
       expect(() => byAppearance('dark'), returnsNormally);
     });
 
-    test('тёмное значение — фон тёмной темы приложения #091418', () {
-      final (r, g, b) = _rgb(byAppearance('dark'));
-      final p = AppPalette.dark.background;
-      expect(r, closeTo(p.r, 1 / 255 / 2));
-      expect(g, closeTo(p.g, 1 / 255 / 2));
-      expect(b, closeTo(p.b, 1 / 255 / 2));
-      expect(p.toARGB32(), 0xFF091418);
+    test('светлое и тёмное значения — бирюзовый бренда #12606F', () {
+      final teal = BrandColors.teal;
+      expect(teal.toARGB32(), 0xFF12606F);
+      for (final entry in [byAppearance(null), byAppearance('dark')]) {
+        final (r, g, b) = _rgb(entry);
+        expect(r, closeTo(teal.r, 1 / 255 / 2));
+        expect(g, closeTo(teal.g, 1 / 255 / 2));
+        expect(b, closeTo(teal.b, 1 / 255 / 2));
+      }
     });
-
-    test(
-      'светлое значение — фон светлой темы приложения #F6F5F0, не белый',
-      () {
-        final (r, g, b) = _rgb(byAppearance(null));
-        final p = AppPalette.light.background;
-        expect(r, closeTo(p.r, 1 / 255 / 2));
-        expect(g, closeTo(p.g, 1 / 255 / 2));
-        expect(b, closeTo(p.b, 1 / 255 / 2));
-        expect(p.toARGB32(), 0xFFF6F5F0);
-        expect((r, g, b), isNot((1.0, 1.0, 1.0)));
-      },
-    );
 
     test('цвет непрозрачный в обеих темах', () {
       for (final c in colors) {
@@ -101,15 +93,15 @@ void main() {
           reason: 'цвет объявлен в ресурсах',
         );
         expect(xml, contains('<capability name="Named colors"'));
-        // запасное значение цвета в самом storyboard (его Xcode берёт, пока каталог не собран) — фон светлой темы приложения #F6F5F0
+        // запасное значение цвета в самом storyboard (его Xcode берёт, пока каталог не собран) — тот же бирюзовый бренда
         final m = RegExp(
           r'<namedColor name="LaunchBackground">\s*<color red="([\d.]+)" green="([\d.]+)" blue="([\d.]+)"',
         ).firstMatch(xml)!;
-        final light = AppPalette.light.background;
-        expect(double.parse(m.group(1)!), closeTo(light.r, 1 / 255 / 2));
-        expect(double.parse(m.group(2)!), closeTo(light.g, 1 / 255 / 2));
-        expect(double.parse(m.group(3)!), closeTo(light.b, 1 / 255 / 2));
-        // белый фон вида, заданный числами, остаться не должен (он мигал бы в тёмной теме)
+        final teal = BrandColors.teal;
+        expect(double.parse(m.group(1)!), closeTo(teal.r, 1 / 255 / 2));
+        expect(double.parse(m.group(2)!), closeTo(teal.g, 1 / 255 / 2));
+        expect(double.parse(m.group(3)!), closeTo(teal.b, 1 / 255 / 2));
+        // белый фон вида, заданный числами, остаться не должен (он мигал бы вместо бирюзового)
         expect(
           RegExp(r'<color key="backgroundColor"[^>]*(red="1"|white="1")')
               .hasMatch(xml),
@@ -118,6 +110,57 @@ void main() {
         );
       });
     }
+  });
+
+  group('надпись на экране запуска: набор LaunchImage', () {
+    const dir = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+
+    /// Ширина и высота PNG из заголовка (IHDR).
+    (int, int) pngSize(String path) {
+      final b = File(path).readAsBytesSync();
+      final d = ByteData.sublistView(b);
+      return (d.getUint32(16), d.getUint32(20));
+    }
+
+    test('три масштаба: ширина 220, 440 и 660 px, пропорции надписи', () {
+      final sizes = {
+        '$dir/LaunchImage.png': 220,
+        '$dir/LaunchImage@2x.png': 440,
+        '$dir/LaunchImage@3x.png': 660,
+      };
+      sizes.forEach((path, width) {
+        final (w, h) = pngSize(path);
+        expect(w, width, reason: path);
+        expect(h / w, closeTo(niysaWordmarkHeight / niysaWordmarkWidth, 0.01));
+      });
+    });
+
+    test('Contents.json перечисляет 1x, 2x и 3x с теми же файлами', () {
+      final images =
+          (json.decode(File('$dir/Contents.json').readAsStringSync())
+                  as Map<String, dynamic>)['images']
+              as List;
+      expect(
+        {for (final i in images) (i as Map)['scale']: i['filename']},
+        {
+          '1x': 'LaunchImage.png',
+          '2x': 'LaunchImage@2x.png',
+          '3x': 'LaunchImage@3x.png',
+        },
+      );
+    });
+
+    test('LaunchScreen.storyboard: размер 220 x 82 pt и вывод по центру', () {
+      final xml = File(_launch).readAsStringSync();
+      expect(
+        xml,
+        contains('<image name="LaunchImage" width="220" height="82"/>'),
+      );
+      expect(xml, contains('firstAttribute="centerX"'));
+      expect(xml, contains('firstAttribute="centerY"'));
+      final (w, h) = pngSize('$dir/LaunchImage.png');
+      expect((w, h), (220, 82));
+    });
   });
 
   group('тёмный интерфейс не отключён', () {

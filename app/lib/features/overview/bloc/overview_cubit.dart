@@ -6,7 +6,7 @@ import '../../../core/network/api_error.dart';
 import '../data/overview_api.dart';
 import 'overview_state.dart';
 
-/// Экран «Обзор»: карточка и баланс грузятся одновременно и независимо друг от друга.
+/// Экран «Обзор»: карточка, баланс и плитки карточки компании грузятся одновременно и независимо друг от друга.
 ///
 /// - [load] и [refresh] запускают один и тот же цикл (первая загрузка и «Повторить» / pull-to-refresh);
 ///   пока цикл идёт, повторный вызов новых запросов не создаёт и возвращает то же ожидание;
@@ -34,11 +34,14 @@ class OverviewCubit extends Cubit<OverviewState> {
       state.copyWith(
         insight: state.insight.started(),
         balance: state.balance.started(),
+        highlights: state.highlights.started(),
       ),
     );
-    final run = Future.wait<void>([_loadInsight(), _loadBalance()])
-        .then<void>((_) {})
-        .whenComplete(() => _running = null);
+    final run = Future.wait<void>([
+      _loadInsight(),
+      _loadBalance(),
+      _loadHighlights(),
+    ]).then<void>((_) {}).whenComplete(() => _running = null);
     _running = run;
     return run;
   }
@@ -68,6 +71,24 @@ class OverviewCubit extends Cubit<OverviewState> {
       _emit(
         state.copyWith(
           balance: state.balance.failed(classifyFailure(e, hasQuota: false)),
+        ),
+      );
+    }
+  }
+
+  /// Плитки: у них нет квоты (`429` считается обычным отказом сервера), сбой не трогает остальные секции.
+  Future<void> _loadHighlights() async {
+    try {
+      final highlights = await _api.highlights();
+      _emit(state.copyWith(highlights: state.highlights.loaded(highlights)));
+    } on ApiAccessClosed {
+      _emit(state.copyWith(highlights: state.highlights.stopped()));
+    } on Object catch (e) {
+      _emit(
+        state.copyWith(
+          highlights: state.highlights.failed(
+            classifyFailure(e, hasQuota: false),
+          ),
         ),
       );
     }

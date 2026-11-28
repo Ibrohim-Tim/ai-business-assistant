@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/app/app.dart';
+import 'package:app/features/auth/ui/intro/intro_layer.dart' show introLayerKey;
 import 'package:app/core/format/money.dart';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -25,10 +26,11 @@ import '../../../support/charts_fixture.dart';
 import '../../../support/capture_output.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/logout_helpers.dart';
+import '../../../support/pin_ui.dart';
 
 final amount = formatKopecks(150012345);
 final codeScreen = find.text('Введите код активации');
-final lockScreen = find.text('Приложение заблокировано');
+final lockScreen = find.byKey(introLayerKey);
 final retry = find.text('Повторить');
 
 /// Главный экран внутри всего приложения: роутер, `AuthCubit`, Cubit «Обзора» на маршруте `/home`.
@@ -36,7 +38,7 @@ Future<AuthCubit> pumpHome(
   WidgetTester tester,
   AuthFixture f,
   OverviewApi overview, {
-  Future<void> Function()? releaseCover,
+  Future<void> Function()? confirmScreen,
 }) async {
   final auth = f.cubit();
   addTearDown(auth.close);
@@ -47,7 +49,7 @@ Future<AuthCubit> pumpHome(
       deadlines: DeadlinesFixture().api,
       charts: ChartsFixture().api,
       clock: testClock,
-      releaseCover: releaseCover ?? () async {},
+      confirmScreen: confirmScreen ?? () async {},
     ),
   );
   await auth.start();
@@ -78,17 +80,6 @@ Future<void> background(
   }
   await tester.pumpAndSettle();
 }
-
-const _toBackground = [
-  AppLifecycleState.inactive,
-  AppLifecycleState.hidden,
-  AppLifecycleState.paused,
-];
-const _fromBackground = [
-  AppLifecycleState.hidden,
-  AppLifecycleState.inactive,
-  AppLifecycleState.resumed,
-];
 
 void lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
   for (final s in states) {
@@ -158,7 +149,7 @@ void main() {
         expect(lockScreen, findsOneWidget);
         expectNoOverview('Первая карточка.');
 
-        await tester.tap(retry);
+        await tester.tap(faceIdKey);
         await tester.pumpAndSettle();
 
         expect(find.text('Вторая карточка.'), findsOneWidget);
@@ -276,7 +267,7 @@ void main() {
 
         // успех: только теперь строится «Обзор» и уходят запросы
         f.faceIdReturns([UnlockResult.success]);
-        await tester.tap(retry);
+        await tester.tap(faceIdKey);
         await tester.pumpAndSettle();
         expect(lockScreen, findsNothing);
         expect(find.text(amount), findsOneWidget);
@@ -300,88 +291,6 @@ void main() {
       expectNoOverview(sampleMain);
     });
   });
-
-  group(
-    'нативная крышка снимается только после кадра с решением о блокировке',
-    () {
-      late List<CoverRelease> releases;
-
-      Future<void> release() async => releases.add(
-        CoverRelease(
-          overviewVisible: find.text(amount).evaluate().isNotEmpty,
-          cardVisible: find.text(sampleMain).evaluate().isNotEmpty,
-          lockVisible: lockScreen.evaluate().isNotEmpty,
-        ),
-      );
-
-      setUp(() => releases = []);
-
-      Future<void> pump(WidgetTester tester, OverviewFixture o) async {
-        await pumpHome(tester, f, o.api, releaseCover: release);
-        expect(find.text(amount), findsOneWidget);
-      }
-
-      testWidgets(
-        'больше 5 минут: к вызову на экране блокировка, данных «Обзора» нет',
-        (tester) async {
-          await pump(tester, OverviewFixture());
-          f.faceIdReturns([UnlockResult.cancelled]);
-
-          lifecycle(tester, _toBackground);
-          f.now = f.now.add(const Duration(minutes: 5, seconds: 15));
-          lifecycle(tester, _fromBackground);
-          expect(
-            releases,
-            isEmpty,
-            reason: 'до первого кадра крышку снимать нельзя',
-          );
-
-          await tester.pumpAndSettle();
-
-          expect(releases, hasLength(1));
-          expect(releases.single.lockVisible, isTrue);
-          expect(releases.single.overviewVisible, isFalse);
-          expect(releases.single.cardVisible, isFalse);
-        },
-      );
-
-      testWidgets(
-        'меньше 5 минут: крышка снимается, данные на месте, блокировки нет',
-        (tester) async {
-          await pump(tester, OverviewFixture());
-
-          lifecycle(tester, _toBackground);
-          f.now = f.now.add(const Duration(minutes: 1));
-          lifecycle(tester, _fromBackground);
-          expect(releases, isEmpty);
-
-          await tester.pumpAndSettle();
-
-          expect(releases, hasLength(1));
-          expect(releases.single.lockVisible, isFalse);
-          expect(releases.single.overviewVisible, isTrue);
-          expect(releases.single.cardVisible, isTrue);
-        },
-      );
-
-      testWidgets('снова неактивно до конца кадров: крышка остаётся', (
-        tester,
-      ) async {
-        await pump(tester, OverviewFixture());
-
-        lifecycle(tester, _toBackground);
-        lifecycle(tester, _fromBackground);
-        lifecycle(tester, [AppLifecycleState.inactive]);
-        await tester.pumpAndSettle();
-
-        expect(releases, isEmpty);
-
-        lifecycle(tester, [AppLifecycleState.resumed]);
-        await tester.pumpAndSettle();
-        expect(releases, hasLength(1));
-      });
-    },
-  );
 
   group('401 через настоящий ApiClient', () {
     testWidgets(

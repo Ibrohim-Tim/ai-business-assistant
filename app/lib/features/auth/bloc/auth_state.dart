@@ -12,6 +12,15 @@ enum AuthNotice {
 
   /// Вышли, но стереть токен на этом устройстве не удалось.
   signedOutTokenNotWiped,
+
+  /// Десять неверных вводов кода подряд: данные на телефоне стёрты.
+  pinAttemptsExhausted,
+}
+
+/// Подсказка на экране создания кода.
+enum PinNotice {
+  /// Код при подтверждении не совпал с придуманным: ввод нового кода начат заново.
+  mismatch,
 }
 
 /// Почему нельзя продолжить без повтора.
@@ -39,18 +48,59 @@ final class AuthNeedsCode extends AuthState {
   List<Object?> get props => [notice];
 }
 
-/// Токен сохранён, но не в памяти: нужен Face ID (или код-пароль устройства).
+/// Токен сохранён, но не в памяти: нужен свой код входа (или Face ID, если он включён). Этот же экран — «пауза после неверных
+/// вводов»: клавиатура отключена до [pausedUntil].
 final class AuthLocked extends AuthState {
-  const AuthLocked({this.busy = false, this.unavailable = false});
+  const AuthLocked({
+    this.busy = false,
+    this.faceId = false,
+    this.failures = 0,
+    this.pausedUntil,
+  });
 
   /// Идёт запрос Face ID.
   final bool busy;
 
-  /// Ни Face ID, ни код-пароль на устройстве недоступны.
-  final bool unavailable;
+  /// Face ID включён: на экране есть кнопка «Face ID» и запрос стартует сам.
+  final bool faceId;
+
+  /// Неверных вводов подряд (после пятого и до десятого экран предупреждает о стирании).
+  final int failures;
+
+  /// Пауза после неверных вводов до этого момента (по часам приложения); `null` — паузы нет.
+  final DateTime? pausedUntil;
 
   @override
-  List<Object?> get props => [busy, unavailable];
+  List<Object?> get props => [busy, faceId, failures, pausedUntil];
+}
+
+/// Первый вход: после активации нужно придумать код (5 цифр). Сам код в состояние не попадает.
+final class AuthCreatingPin extends AuthState {
+  const AuthCreatingPin({this.notice});
+
+  final PinNotice? notice;
+
+  @override
+  List<Object?> get props => [notice];
+}
+
+/// Первый вход: придуманный код повторяют. Первый ввод хранится только в памяти Cubit, не в состоянии.
+final class AuthConfirmingPin extends AuthState {
+  const AuthConfirmingPin();
+}
+
+/// Первый вход: предложение включить Face ID (есть биометрия и код уже создан).
+final class AuthOfferingFaceId extends AuthState {
+  const AuthOfferingFaceId({this.busy = false, this.failed = false});
+
+  /// Идёт пробный запрос Face ID.
+  final bool busy;
+
+  /// Пробный запрос не прошёл (или отменён): Face ID остаётся выключенным.
+  final bool failed;
+
+  @override
+  List<Object?> get props => [busy, failed];
 }
 
 /// Токен в памяти, загружается профиль.

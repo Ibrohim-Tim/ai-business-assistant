@@ -116,7 +116,7 @@ class ActivationCode(unittest.TestCase):
         allowed = {
             'ISSUED_CODE=""; CLIENT_ID=""',
             'ISSUED_CODE=""; CLIENT_ID=""',
-            'ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {',
+            'ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" ${NAME_ARGS[@]+"${NAME_ARGS[@]}"} --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {',
             'ISSUED_CODE=""',
             'if [ -z "$CLIENT_ID" ] || [ -z "$ISSUED_CODE" ]; then',
             "printf '%s' \"$ISSUED_CODE\" | pbcopy",
@@ -145,6 +145,27 @@ class ActivationCode(unittest.TestCase):
 
     def test_prompt_text_is_as_agreed(self):
         self.assertIn("код в буфере, вставь на телефоне", text())
+
+    def test_clipboard_is_filled_right_before_flutter_run(self):
+        # код кладётся в буфер прямо перед `flutter run` (его долгая сборка идёт уже после), а не на шаге до сборки
+        lines = [l.strip() for l in code_lines(text()) if l.strip()]
+        pb = [i for i, l in enumerate(lines) if l == "printf '%s' \"$ISSUED_CODE\" | pbcopy"]
+        self.assertEqual(len(pb), 1)
+        run = [i for i, l in enumerate(lines) if "flutter run -d \"$PHONE_ID\" \"--$RUN_MODE\" \"--dart-define=API_BASE_URL" in l]
+        self.assertEqual(len(run), 1)
+        self.assertLess(pb[0], run[0])
+        # между копированием и запуском только вывод строк и сброс переменной: никаких команд, которые могут занять время
+        for l in lines[pb[0] + 1:run[0]]:
+            self.assertTrue(
+                l.startswith("log ") or l in ("CODE_ISSUED=1", 'ISSUED_CODE=""'),
+                "между pbcopy и flutter run не должно быть: %s" % l,
+            )
+        # копирование стоит после шага 5 (после всех подготовительных шагов, включая подписку)
+        step5 = [i for i, l in enumerate(lines) if l.startswith('log "5. Сборка и запуск')]
+        sub = [i for i, l in enumerate(lines) if '"$T/subscription" set' in l]
+        self.assertEqual(len(step5), 1)
+        self.assertGreater(pb[0], step5[0])
+        self.assertGreater(pb[0], sub[0])
 
 
 class Server(unittest.TestCase):
@@ -185,7 +206,7 @@ class Server(unittest.TestCase):
             # свой запуск: адрес сервера этого запуска или (предпросмотр индикатора) id телефона плюс точка входа предпросмотра
             self.assertTrue(
                 'API_BASE_URL=http://$LAN_IP:$PORT' in m.group(0)
-                or '-d $PHONE_ID --debug -t tool/loader_preview.dart' in m.group(0),
+                or '-d $PHONE_ID --$RUN_MODE -t tool/loader_preview.dart' in m.group(0),
                 m.group(0),
             )
         self.assertNotRegex(body, r"killall|pkill\s+-f\s+(flutter|dart|server)\b")
@@ -211,8 +232,12 @@ class Server(unittest.TestCase):
 class App(unittest.TestCase):
     def test_debug_run_with_the_backend_address_through_dart_define(self):
         src = text()
-        self.assertIn('flutter run -d "$PHONE_ID" --debug "--dart-define=API_BASE_URL=$APP_URL"', src)
-        self.assertNotRegex("\n".join(code_lines(src)), r"--release|--profile|build ipa|build ios")
+        self.assertIn('flutter run -d "$PHONE_ID" "--$RUN_MODE" "--dart-define=API_BASE_URL=$APP_URL"', src)
+        self.assertIn("RUN_MODE=debug", src)      # по умолчанию debug, как раньше
+        code = "\n".join(code_lines(src))
+        self.assertNotRegex(code, r"--release|build ipa|build ios")
+        # --profile встречается только в разборе аргументов
+        self.assertEqual([l.strip() for l in code.splitlines() if "--profile" in l], ["--profile) RUN_MODE=profile ;;"])
 
     def test_lan_address_must_be_private(self):
         self.assertIn('private_ip "$LAN_IP" ||', text())
@@ -390,14 +415,19 @@ class Functions(unittest.TestCase):
             code, _ = bash("looks_like_code '%s'" % value)
             self.assertEqual(code, want, value)
 
-    def test_active_demo_tokens_counts_only_active_rows_of_the_demo_client(self):
-        sample = ("1 ООО «Тёплый Дом» (демо) директор 2026-11-01 активен\n"
-                  "2 ООО «Тёплый Дом» (демо) директор 2026-11-01 отозван\n"
-                  "3 ООО «Тёплый Дом» (демо) бухгалтер 2026-11-02 активен\n"
-                  "4 Другой клиент директор 2026-11-02 активен\n")
+    def test_active_demo_tokens_counts_only_active_rows_in_the_real_table_format(self):
+        # Формат `tokens list --client <id>` (8Г): шапка без столбца КЛИЕНТ, строки начинаются с UUID токена, статус последний; перед
+        # таблицей строка «Работаю на: …». Имени клиента в строках нет: фильтр по имени (старый) давал бы 0 на любых данных.
+        sample = ("Работаю на: localhost:5432/assistant (роль assistant)\n"
+                  "ID                                    РОЛЬ       УСТРОЙСТВО  СОЗДАН (UTC)      ПОСЛЕДНЕЕ ИСПОЛЬЗОВАНИЕ (UTC, точность до суток)  СРОК ДО (UTC)     СТАТУС\n"
+                  "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e11  директор   iPhone      2026-11-28 17:21  2026-11-28                                       2027-02-26 17:21  активен\n"
+                  "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e12  директор   e2e-host    2026-11-28 17:20  2026-11-28                                       2027-02-26 17:20  отозван\n"
+                  "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e13  бухгалтер  -           2026-11-27 09:00  -                                                2027-02-25 09:00  активен\n"
+                  "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e14  директор   -           2026-08-01 09:00  -                                                2026-11-01 09:00  истёк\n")
         code, out = bash("printf '%%s' '%s' | active_demo_tokens" % sample)
         self.assertEqual(out.strip(), "2")
         self.assertEqual(bash("printf '' | active_demo_tokens")[1].strip(), "0")
+        self.assertEqual(bash("printf 'Токенов нет.\\n' | active_demo_tokens")[1].strip(), "0")
 
     def test_pid_alive_and_stop_server_without_a_server(self):
         code, _ = bash("pid_alive 999999")
@@ -440,7 +470,7 @@ class LoaderPreviewMode(unittest.TestCase):
         for word in ("docker", "pbcopy", "issuecode", "seeddemo", "$T/server", "API_BASE_URL", "go build", "curl", "tokens"):
             self.assertNotIn(word, body, word)
         self.assertIn("-t tool/loader_preview.dart", body)
-        self.assertIn('-d "$PHONE_ID" --debug', body)
+        self.assertIn('-d "$PHONE_ID" "--$RUN_MODE"', body)
 
     def test_server_side_checks_are_skipped_in_preview(self):
         src = text()
@@ -514,6 +544,14 @@ class LoaderPreviewMode(unittest.TestCase):
         self.assertNotIn("код в буфере", r.stdout)
         self.assertNotIn("сервер", r.stdout.split("Завершение")[0].replace("без сервера", ""))
         self.assertIn("процессов запуска предпросмотра не осталось", r.stdout)
+
+    def test_preview_in_profile_mode_runs_flutter_with_profile(self):
+        r, calls = self._run("--loader-preview", "--profile")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        runs = [l for l in calls.splitlines() if l.startswith("RUN ")]
+        self.assertEqual(runs, ["RUN " + self.PREVIEW_ARGS.replace("--debug", "--profile")])
+        self.assertNotIn("FORBIDDEN", calls)
+        self.assertIn("profile-сборка", r.stdout)
 
     def test_preview_with_check_only_does_not_start_flutter_run(self):
         r, calls = self._run("--loader-preview", "--check")
@@ -942,6 +980,237 @@ class ResponseDelay(unittest.TestCase):
         self.assertNotIn("8081", out.split("адрес сервера для приложения")[1].splitlines()[0])
         self.assertNotIn("GO ", calls)                             # --check ничего не собирает и не запускает
         self.assertNotIn("PBCOPY", calls)
+
+
+class ProfileMode(unittest.TestCase):
+    """Флаг --profile: тот же скрипт, но `flutter run --profile` вместо debug (плавность смотрят в profile). HTTP по локальной сети
+    в profile требует исключения App Transport Security: Profile должен брать тот же плист, что и Debug (project.pbxproj)."""
+
+    PBX = os.path.abspath(os.path.join(HERE, "..", "..", "ios", "Runner.xcodeproj", "project.pbxproj"))
+
+    def test_flag_is_parsed_and_the_default_is_debug(self):
+        src = text()
+        self.assertRegex(src, r"--profile\) RUN_MODE=profile ;;")
+        self.assertIn("RUN_MODE=debug", src)
+
+    def test_both_flutter_runs_take_the_mode_from_the_variable(self):
+        runs = [l for l in code_lines(text()) if "flutter run -d" in l]
+        self.assertEqual(len(runs), 2, runs)
+        for l in runs:
+            self.assertIn('"--$RUN_MODE"', l)
+            self.assertNotRegex(l, r"--debug|--profile|--release")
+
+    def test_release_is_never_built_and_nothing_destructive_was_added(self):
+        code = "\n".join(code_lines(text()))
+        for bad in ("--release", "build ipa", "build ios", "flutter build"):
+            self.assertNotIn(bad, code, bad)
+        src = "\n".join(l for l in code_lines(text()) if not re.search(r'\b(die|log)\s+"', l))
+        for bad in ("down", "prune", "volume rm", "volume prune", "--volumes", "system prune"):
+            self.assertNotIn(bad, src, bad)
+
+    def test_config_plist_reads_the_plist_of_each_runner_configuration(self):
+        for name, want in (("Debug", "Runner/Info-Debug.plist"), ("Profile", "Runner/Info-Debug.plist"),
+                           ("Release", "Runner/Info.plist")):
+            code, out = bash('PBX="%s"; config_plist %s' % (self.PBX, name))
+            self.assertEqual((code, out.strip()), (0, want), name)
+
+    def _with_pbx(self, replace_profile_with=None):
+        """Копия project.pbxproj; у Profile при желании другой плист."""
+        import tempfile
+        with open(self.PBX, encoding="utf-8") as f:
+            pbx = f.read()
+        if replace_profile_with:
+            start = pbx.index("249021D4217E4FDB00AE95B9 /* Profile */ = {")
+            end = pbx.index("name = Profile;", start)
+            block = pbx[start:end].replace("INFOPLIST_FILE = Runner/Info-Debug.plist;", "INFOPLIST_FILE = %s;" % replace_profile_with)
+            pbx = pbx[:start] + block + pbx[end:]
+        tmp = tempfile.mkdtemp(prefix="pbx_test.")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = os.path.join(tmp, "project.pbxproj")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(pbx)
+        return path
+
+    def test_profile_check_passes_with_the_real_project(self):
+        code, out = bash('PBX="%s"; profile_ats_ok; echo "rc=$?"' % self.PBX)
+        self.assertIn("rc=0", out)
+
+    def test_profile_check_fails_when_profile_loses_the_exception(self):
+        path = self._with_pbx("Runner/Info.plist")
+        code, out = bash('PBX="%s"; profile_ats_ok; echo "rc=$? P=$PROFILE_PLIST D=$DEBUG_PLIST"' % path)
+        self.assertIn("rc=1", out)
+        self.assertIn("P=Runner/Info.plist D=Runner/Info-Debug.plist", out)
+
+    def test_profile_mode_stops_with_an_explanation_when_the_check_fails(self):
+        src = text()
+        i = src.index('if [ "$RUN_MODE" = "profile" ]; then')
+        block = src[i:src.index("fi\n", i)]
+        self.assertIn("profile_ats_ok", block)
+        self.assertIn("|| die", block)
+
+    def test_check_mode_works_with_profile(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        helper = ResponseDelay("runTest")
+        helper.addCleanup = self.addCleanup
+        helper.skipTest = self.skipTest
+        r, calls, _ = helper._run(["--check", "--profile"], extra_tools=True)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out)
+        self.assertIn("profile: конфигурация Profile берёт Runner/Info-Debug.plist", out)
+        self.assertIn("проверки пройдены, ничего не запускалось", out)
+        self.assertNotIn("RUN ", calls)
+        self.assertNotIn("GO ", calls)
+        self.assertNotIn("PBCOPY", calls)
+        # без --profile строки про profile нет
+        r2, _, _ = helper._run(["--check"], extra_tools=True)
+        self.assertNotIn("profile: конфигурация", r2.stdout + r2.stderr)
+
+
+class DemoFirstName(unittest.TestCase):
+    """Необязательное имя для приветствия: DEMO_FIRST_NAME в demo_client.env → issuecode --first-name <имя>. Значение проверяется до
+    сервера, передаётся одним аргументом без раскрытия оболочкой и нигде не печатается. Имена выдуманные."""
+
+    NAME = "Алексей"
+
+    def sandbox(self, env_lines):
+        import tempfile
+        root = tempfile.mkdtemp(prefix="first_name_test_")
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "repo", "backend"))
+        tmp = os.path.join(root, "t")
+        os.makedirs(tmp)
+        fake = os.path.join(tmp, "issuecode")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write('#!/bin/bash\nprintf \'%s\\n\' "$@" > "$(dirname "$0")/args.txt"\n'
+                    + 'echo "client_id:  %s"\nprintf %%s "ABCD-2345-WXYZ" >&3\n' % SYNTHETIC_CLIENT_ID)
+        os.chmod(fake, 0o700)
+        envfile = os.path.join(root, "demo_client.env")
+        with open(envfile, "w", encoding="utf-8") as f:
+            f.write("DEMO_CLIENT_ID=%s\n" % SYNTHETIC_CLIENT_ID)
+            for line in env_lines:
+                f.write(line + "\n")
+        return root, tmp, envfile
+
+    def run_snippet(self, root, tmp, envfile):
+        snippet = 'load_demo_first_name "%s"; rc=$?; echo "load=$rc"; [ "$rc" = 0 ] || exit 0; issue_demo_code; echo "issue=$?"' % envfile
+        return subprocess.run(
+            ["bash", "-c", 'source "%s" || exit 99; T="%s"; REPO="%s/repo"; DEMO_CLIENT_ID="%s"; ROLE_LABEL="директор"; cd "%s"; %s'
+             % (SCRIPT, tmp, root, SYNTHETIC_CLIENT_ID, root, snippet)],
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def args(self, tmp):
+        with open(os.path.join(tmp, "args.txt"), encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_the_flag_is_passed_when_the_variable_is_set(self):
+        root, tmp, envfile = self.sandbox(["DEMO_FIRST_NAME=" + self.NAME])
+        r = self.run_snippet(root, tmp, envfile)
+        self.assertIn("load=0", r.stdout)
+        self.assertIn("issue=0", r.stdout)
+        args = self.args(tmp)
+        self.assertEqual(args[args.index("--first-name") + 1], self.NAME)
+        self.assertEqual(args.count("--first-name"), 1)
+
+    def test_the_flag_is_not_passed_without_the_variable(self):
+        for lines in ([], ["# DEMO_FIRST_NAME=Имя"], ["DEMO_FIRST_NAME="], ["DEMO_FIRST_NAME=   "]):
+            root, tmp, envfile = self.sandbox(lines)
+            r = self.run_snippet(root, tmp, envfile)
+            self.assertIn("load=0", r.stdout, lines)
+            self.assertIn("issue=0", r.stdout, lines)
+            self.assertNotIn("--first-name", self.args(tmp), lines)
+
+    def test_the_name_is_one_argument_even_with_spaces_and_quotes(self):
+        for raw, want in (("Анна   Мария", "Анна Мария"), ("\"О'Нил\"", "О'Нил"), ("'иван'", "Иван"), ("  алексей ", "Алексей")):
+            root, tmp, envfile = self.sandbox(["DEMO_FIRST_NAME=" + raw])
+            r = self.run_snippet(root, tmp, envfile)
+            self.assertIn("issue=0", r.stdout, raw)
+            args = self.args(tmp)
+            self.assertEqual(args[args.index("--first-name") + 1], want, raw)
+            self.assertEqual(len([a for a in args if a == "--first-name"]), 1)
+
+    def test_the_value_never_appears_in_the_output_of_the_script_functions(self):
+        root, tmp, envfile = self.sandbox(["DEMO_FIRST_NAME=" + self.NAME])
+        r = self.run_snippet(root, tmp, envfile)
+        self.assertNotIn(self.NAME, r.stdout + r.stderr)
+        run_log = os.path.join(tmp, "run.log")
+        if os.path.exists(run_log):
+            with open(run_log, encoding="utf-8") as f:
+                self.assertNotIn(self.NAME, f.read())
+
+    def test_a_bad_name_stops_with_a_message_without_the_value(self):
+        for bad in ("Иван1", "<Секретное>", "Иван; touch PWNED", "Иван$(touch PWNED)", "Иван`touch PWNED`", "Ив\u200bан", "я" * 41,
+                    "Иван\"; touch PWNED; echo \"", "../../etc/passwd"):
+            root, tmp, envfile = self.sandbox(["DEMO_FIRST_NAME=" + bad])
+            r = self.run_snippet(root, tmp, envfile)
+            self.assertIn("load=6", r.stdout, bad)
+            self.assertNotIn("issue=0", r.stdout, bad)
+            self.assertIn("DEMO_FIRST_NAME", r.stderr)
+            self.assertNotIn(bad, r.stdout + r.stderr)
+            self.assertNotIn("Секретное", r.stdout + r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(root, "PWNED")), "оболочка раскрыла значение: " + bad)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "args.txt")), "issuecode запускался с плохим именем")
+
+    def test_the_check_runs_before_anything_is_started(self):
+        src = text()
+        main = src[src.index('if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi'):]
+        check = main.index("load_demo_first_name")
+        # до каталога журналов, обработчиков выхода, сборки и сервера
+        for later in ("mktemp -d", "trap cleanup EXIT", "go build", '"$T/server"', "docker info"):
+            self.assertLess(check, main.index(later), later)
+        self.assertIn("|| exit $?", main[check:check + 120])
+
+    def test_check_mode_stops_with_code_6_on_a_bad_name_before_any_tool(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        helper = ResponseDelay("runTest")
+        tmp = tempfile.mkdtemp(prefix="first_name_check_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env, calls = helper._env(tmp, True)
+        with open(env["DEMO_CLIENT_FILE"], "a", encoding="utf-8") as f:
+            f.write("DEMO_FIRST_NAME=Секретное1\n")
+        r = subprocess.run(["bash", SCRIPT, "--check"], capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 6, r.stdout + r.stderr)
+        self.assertNotIn("Секретное", r.stdout + r.stderr)
+        recorded = open(calls, encoding="utf-8").read() if os.path.exists(calls) else ""
+        for tool in ("GO ", "DOCKER", "FLUTTER", "RUN ", "PBCOPY", "LSOF"):
+            self.assertNotIn(tool, recorded, tool)
+
+    def test_check_mode_with_a_good_name_passes_and_prints_no_name(self):
+        import tempfile
+        repo = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+        if not os.path.exists(os.path.join(repo, "backend", ".env")):
+            self.skipTest("нет backend/.env")
+        helper = ResponseDelay("runTest")
+        tmp = tempfile.mkdtemp(prefix="first_name_check_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env, calls = helper._env(tmp, True)
+        with open(env["DEMO_CLIENT_FILE"], "a", encoding="utf-8") as f:
+            f.write("DEMO_FIRST_NAME=" + self.NAME + "\n")
+        r = subprocess.run(["bash", SCRIPT, "--check"], capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn(self.NAME, r.stdout + r.stderr)
+
+    def test_logs_are_scanned_for_the_name_without_showing_it(self):
+        src = text()
+        self.assertIn('grep -qF -- "$DEMO_FIRST_NAME" "$f"', src)
+        i = src.index('grep -qF -- "$DEMO_FIRST_NAME"')
+        near = src[i:i + 300]
+        self.assertIn("значение не показывается", near)
+        self.assertNotRegex(near, r"log [^\n]*\$DEMO_FIRST_NAME")
+
+    def test_the_name_is_never_logged_printed_or_expanded_in_the_script_text(self):
+        # переменная DEMO_FIRST_NAME и массив NAME_ARGS встречаются только там, где это задумано
+        code = "\n".join(code_lines(text()))
+        for m in re.finditer(r"[^\n]*\$\{?DEMO_FIRST_NAME[^\n]*", code):
+            line = m.group(0)
+            self.assertNotRegex(line, r"\b(echo|printf|log|tee)\b[^|]*\$\{?DEMO_FIRST_NAME", line)
+        self.assertNotRegex(code, r"set -[a-z]*x")
 
 
 if __name__ == "__main__":

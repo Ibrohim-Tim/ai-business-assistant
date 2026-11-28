@@ -1,3 +1,6 @@
+import 'brand/brand_motion.dart' show cascadeNavRise;
+import 'brand/hero_stage.dart' show CascadeItem;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -85,12 +88,16 @@ class AppShell extends StatelessWidget {
     child: Scaffold(
       body: navigationShell,
       bottomNavigationBar: showNavBar
-          ? AppNavBar(
-              destinations: destinations,
-              currentIndex: navigationShell.currentIndex,
-              onSelect: (index) => navigationShell.goBranch(
-                index,
-                initialLocation: index == navigationShell.currentIndex,
+          ? CascadeItem(
+              index: 4,
+              rise: cascadeNavRise,
+              child: AppNavBar(
+                destinations: destinations,
+                currentIndex: navigationShell.currentIndex,
+                onSelect: (index) => navigationShell.goBranch(
+                  index,
+                  initialLocation: index == navigationShell.currentIndex,
+                ),
               ),
             )
           : null,

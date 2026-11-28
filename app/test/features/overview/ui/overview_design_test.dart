@@ -667,7 +667,8 @@ void main() {
         );
         expect(find.bySemanticsLabel(RegExp('снижение')), findsOneWidget);
         await pumpScreen(tester, OverviewFixture(), load: false);
-        expect(find.bySemanticsLabel('Загрузка'), findsNWidgets(2));
+        // три заглушки: карточка, баланс и плитки карточки компании
+        expect(find.bySemanticsLabel('Загрузка'), findsNWidgets(3));
         handle.dispose();
       },
     );

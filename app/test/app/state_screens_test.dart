@@ -1,16 +1,11 @@
-import 'package:app/app/money_loader.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/bloc/auth_state.dart';
 import 'package:app/features/auth/ui/auth_messages.dart';
-import 'package:app/features/auth/ui/code_screen.dart';
-import 'package:app/features/auth/ui/lock_screen.dart';
 import 'package:app/features/auth/ui/retry_screen.dart';
-import 'package:app/features/auth/ui/state_view.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -45,7 +40,7 @@ Future<MockAuthCubit> pumpState(
   addTearDown(tester.platformDispatcher.clearAllTestValues);
   final cubit = MockAuthCubit();
   whenListen(cubit, const Stream<AuthState>.empty(), initialState: state);
-  when(cubit.unlock).thenAnswer((_) async {});
+  when(cubit.unlockWithFaceId).thenAnswer((_) async {});
   when(cubit.retry).thenAnswer((_) async {});
   await tester.pumpWidget(
     BlocProvider<AuthCubit>.value(
@@ -86,44 +81,6 @@ Future<void> expectFitsAndTappable(
 void main() {
   setUpAll(loadRoboto);
 
-  group('блокировка: раскладка', () {
-    final states = <String, AuthLocked>{
-      'обычная': const AuthLocked(),
-      'нет ни Face ID, ни код-пароля': const AuthLocked(unavailable: true),
-      'идёт проверка': const AuthLocked(busy: true),
-    };
-    for (final width in widths) {
-      for (final scale in scales) {
-        states.forEach((name, state) {
-          testWidgets('$name, ширина $width, масштаб $scale', (tester) async {
-            await pumpState(
-              tester,
-              state,
-              const LockScreen(),
-              width: width,
-              scale: scale,
-              height: 640,
-            );
-            await expectFitsAndTappable(
-              tester,
-              width,
-              button: find.widgetWithText(FilledButton, 'Повторить'),
-            );
-            expect(find.text('Приложение заблокировано'), findsOneWidget);
-            expect(
-              find.text('На телефоне недоступны ни Face ID, ни код-пароль.'),
-              state.unavailable ? findsOneWidget : findsNothing,
-            );
-            expect(
-              find.byType(MoneyLoader),
-              state.busy ? findsOneWidget : findsNothing,
-            );
-          });
-        });
-      }
-    }
-  });
-
   group('нет связи: раскладка', () {
     for (final width in widths) {
       for (final scale in scales) {
@@ -152,18 +109,6 @@ void main() {
   });
 
   group('кнопки действуют как раньше', () {
-    testWidgets('«Повторить» на блокировке вызывает unlock', (tester) async {
-      final cubit = await pumpState(
-        tester,
-        const AuthLocked(),
-        const LockScreen(),
-        width: 390,
-        scale: 1,
-      );
-      await tester.tap(find.text('Повторить'));
-      verify(cubit.unlock).called(1);
-    });
-
     testWidgets('«Повторить» без связи вызывает retry', (tester) async {
       final cubit = await pumpState(
         tester,
@@ -178,31 +123,6 @@ void main() {
   });
 
   group('вид по макету', () {
-    testWidgets('кнопка 52 pt и радиус 14, значок в круге 72', (tester) async {
-      await pumpState(
-        tester,
-        const AuthLocked(),
-        const LockScreen(),
-        width: 390,
-        scale: 1,
-      );
-      expect(tester.getSize(find.byType(FilledButton)).height, 52);
-      final circle = find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            w.decoration is BoxDecoration &&
-            (w.decoration! as BoxDecoration).shape == BoxShape.circle,
-      );
-      expect(tester.getSize(circle), const Size(72, 72));
-      expect(
-        (tester.widget<Container>(circle).decoration! as BoxDecoration).color,
-        AppColors.accentTint,
-      );
-      final title = tester.widget<Text>(find.text('Приложение заблокировано'));
-      expect(title.style!.fontSize, 24);
-      expect(title.style!.fontWeight, FontWeight.w700);
-    });
-
     testWidgets(
       'значок «нет связи» нейтральный (плашка), блокировки — акцентный',
       (tester) async {
@@ -236,58 +156,10 @@ void main() {
     );
   });
 
-  group('экран кода: вид по макету', () {
-    testWidgets('поле высотой 56, кнопка 52, значок 56, заголовок 26 жирным', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await pumpScreen(tester, AuthFixture(stored: null));
-      expect(tester.getSize(find.byType(TextField)).height, closeTo(56, 1));
-      expect(tester.getSize(find.byType(FilledButton)).height, 52);
-      expect(tester.getSize(find.byType(AppLogoTile)), const Size(56, 56));
-      // значок слева на поле экрана, как заголовок
-      expect(tester.getTopLeft(find.byType(AppLogoTile)).dx, 16);
-      final title = tester.widget<Text>(find.text('Введите код активации'));
-      expect(title.style!.fontSize, 26);
-      expect(title.style!.fontWeight, FontWeight.w700);
-      // заголовок слева, не по центру
-      expect(tester.getTopLeft(find.text('Введите код активации')).dx, 16);
-      // без ошибки рамка поля обычная
-      final decoration = tester
-          .widget<TextField>(find.byType(TextField))
-          .decoration!;
-      expect(decoration.enabledBorder, isNull);
-      expect(decoration.focusedBorder, isNull);
-    });
-
-    testWidgets('пояснение после выхода показано акцентным цветом слева', (
-      tester,
-    ) async {
-      final f = AuthFixture();
-      final cubit = f.cubit();
-      addTearDown(cubit.close);
-      await cubit.start();
-      cubit.sessionExpired();
-      await tester.pumpWidget(
-        BlocProvider<AuthCubit>.value(
-          value: cubit,
-          child: MaterialApp(theme: buildAppTheme(), home: const CodeScreen()),
-        ),
-      );
-      await tester.pump();
-      final notice = tester.widget<Text>(
-        find.text('Сессия закончилась, введите новый код'),
-      );
-      expect(notice.style!.color, AppColors.accent);
-      expect(notice.textAlign, isNull);
-    });
-  });
+  // Вид экрана кода (с 2026-11-17 фирменный: градиент, надпись и карточка) проверяет `code_screen_brand_test.dart`.
 
   group('главная кнопка закреплена внизу, текст прокручивается над ней', () {
     final cases = <String, (AuthState, Widget)>{
-      'блокировка': (const AuthLocked(unavailable: true), const LockScreen()),
       'нет связи': (
         const AuthUnavailable(UnavailableReason.storage),
         const RetryScreen(),
@@ -389,28 +261,6 @@ void main() {
         },
       );
     });
-
-    testWidgets(
-      'блокировка в ожидании: на месте кнопки индикатор той же высоты',
-      (tester) async {
-        await pumpState(
-          tester,
-          const AuthLocked(busy: true),
-          const LockScreen(),
-          width: 402,
-          scale: 1.0,
-          height: 874,
-        );
-        expect(find.byType(FilledButton), findsNothing);
-        final indicator = tester.getRect(find.byType(MoneyLoader));
-        expect(
-          indicator.size,
-          const Size.square(72),
-        ); // блокировка: индикатор крупный, как заставка
-        expect(indicator.bottom, lessThanOrEqualTo(874 - 16));
-        expect(indicator.center.dy, greaterThan(874 - 16 - 52));
-      },
-    );
   });
 
   group('экран кода: метка поля для чтения с экрана и строка под кнопкой', () {
@@ -425,7 +275,7 @@ void main() {
         expect(find.text('Код активации'), findsNothing);
         expect(find.textContaining('Код активации'), findsNothing);
         final note = find.text(
-          'Дальше на этом телефоне вход будет по Face ID или код-паролю',
+          'Дальше вы придумаете код для входа в приложение на этом телефоне',
         );
         expect(note, findsOneWidget);
         expect(
@@ -436,7 +286,7 @@ void main() {
         );
         final noteStyle = tester.widget<Text>(note).style!;
         expect(noteStyle.fontSize, 13);
-        expect(noteStyle.color, AppColors.textSecondary);
+        expect(noteStyle.color, BrandColors.loginMuted);
         // под заголовком и пояснением идёт сразу поле: между пояснением и полем один отступ 24, подписи нет
         final hint = tester.getRect(
           find.textContaining('Код выдаёт поддержка'),
@@ -463,48 +313,7 @@ void main() {
       },
     );
 
-    // Замер B1.1 (Roboto, без вырезов и панелей: у настоящего телефона верхняя и нижняя вставки сдвигают всё ниже).
-    // Ниже видимой части: поле и/или «Войти» не помещаются целиком в высоту экрана. Ничего не чинится, список ждёт решения.
-    //   320×568, 2,0: поле 496–550 видно, «Войти» 566–618 ниже края 568
-    //   320×568, 3,12: поле 783–837 и «Войти» 853–922 ниже края 568
-    //   360×640, 3,12: поле 654–712 и «Войти» 728–797 ниже края 640
-    //   375×667, 3,12: поле 654–714 и «Войти» 730–799 ниже края 667
-    // 360×640 и 375×667 при 1,0 и 2,0, а также 402×874 при всех трёх масштабах: поле и «Войти» помещаются.
-    const belowFold = {
-      '320×568|2.0',
-      '320×568|3.12',
-      '360×640|3.12',
-      '375×667|3.12',
-    };
-    for (final size in const [
-      Size(320, 568),
-      Size(360, 640),
-      Size(375, 667),
-      Size(402, 874),
-    ]) {
-      for (final scale in const [1.0, 2.0, maxIosScale]) {
-        final id =
-            '${size.width.toInt()}×${size.height.toInt()}|${scale == maxIosScale ? '3.12' : scale}';
-        testWidgets('поле и «Войти» на первом экране: $id', (tester) async {
-          tester.view.physicalSize = size;
-          tester.view.devicePixelRatio = 1;
-          tester.platformDispatcher.textScaleFactorTestValue = scale;
-          addTearDown(tester.view.reset);
-          addTearDown(tester.platformDispatcher.clearAllTestValues);
-          await pumpScreen(tester, AuthFixture(stored: null));
-          final field = tester.getRect(find.byType(TextField));
-          final button = tester.getRect(find.byType(FilledButton));
-          final visible =
-              field.bottom <= size.height && button.bottom <= size.height;
-          expect(
-            visible,
-            !belowFold.contains(id),
-            reason:
-                'поле ${field.top}..${field.bottom}, кнопка ${button.top}..${button.bottom} из ${size.height}',
-          );
-        });
-      }
-    }
+    // Помещаются ли поле и «Войти» на первом экране и достижимы ли прокруткой, проверяет `code_screen_brand_test.dart`.
   });
 
   group('экран кода: ошибка и пояснение при любом масштабе', () {
@@ -544,13 +353,13 @@ void main() {
           final errorIcon = tester.widget<Icon>(
             find.byIcon(Icons.warning_amber_rounded),
           );
-          expect(errorIcon.color, AppColors.error);
+          expect(errorIcon.color, BrandColors.loginError);
           expect(
             tester
                 .widget<Text>(find.textContaining('Код не подошёл'))
                 .style!
                 .color,
-            AppColors.error,
+            BrandColors.loginError,
           );
           // Поле очищено, кнопка неактивна, красная рамка у поля.
           expect(
@@ -561,35 +370,23 @@ void main() {
             tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
             isNull,
           );
-          final decoration = tester
-              .widget<TextField>(find.byType(TextField))
-              .decoration!;
-          expect(
-            (decoration.enabledBorder! as OutlineInputBorder).borderSide.color,
-            AppColors.error,
-          );
-          // Красная рамка толще обычной (2 против 1,5): ошибка видна и без цвета.
-          expect(
-            (decoration.enabledBorder! as OutlineInputBorder).borderSide.width,
-            2,
-          );
-          expect(
-            (decoration.focusedBorder! as OutlineInputBorder).borderSide.width,
-            2,
-          );
-          // Подсказка в поле по-прежнему в одну строку без многоточия.
-          expectOneLineNotTruncated('XXXX-XXXX-XXXX');
-          final hint =
+          // Рамки всех 12 ячеек коралловые (ячейки целиком в ряд, даже на узком экране без обрезки).
+          for (var i = 0; i < 12; i++) {
+            final box = tester.widget<Container>(
               find
-                      .descendant(
-                        of: find.text('XXXX-XXXX-XXXX'),
-                        matching: find.byType(RichText),
-                      )
-                      .evaluate()
-                      .first
-                      .renderObject!
-                  as RenderParagraph;
-          expect(hint.didExceedMaxLines, isFalse);
+                  .descendant(
+                    of: find.byKey(ValueKey('code-cell-$i')),
+                    matching: find.byType(Container),
+                  )
+                  .first,
+            );
+            final border = (box.decoration! as BoxDecoration).border! as Border;
+            expect(
+              border.top.color,
+              BrandColors.loginError,
+              reason: 'ячейка $i',
+            );
+          }
         });
       }
     }
@@ -597,25 +394,6 @@ void main() {
 
   group('доступность', () {
     for (final scale in const [1.0, 2.0]) {
-      testWidgets(
-        'блокировка: метки, области нажатия, контраст, масштаб $scale',
-        (tester) async {
-          final handle = tester.ensureSemantics();
-          await pumpState(
-            tester,
-            const AuthLocked(unavailable: true),
-            const LockScreen(),
-            width: 390,
-            scale: scale,
-          );
-          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(textContrastGuideline));
-          handle.dispose();
-        },
-      );
-
       testWidgets(
         'нет связи: метки, области нажатия, контраст, масштаб $scale',
         (tester) async {
@@ -650,42 +428,6 @@ void main() {
         },
       );
     }
-
-    testWidgets(
-      'значок и плитка приложения украшение: в дереве семантики их нет, заголовки помечены',
-      (tester) async {
-        final handle = tester.ensureSemantics();
-        await pumpState(
-          tester,
-          const AuthLocked(),
-          const LockScreen(),
-          width: 390,
-          scale: 1,
-        );
-        expect(
-          tester.getSemantics(find.text('Приложение заблокировано')),
-          matchesSemantics(
-            label: 'Приложение заблокировано',
-            isHeader: true,
-            textDirection: TextDirection.ltr,
-          ),
-        );
-        expect(find.bySemanticsLabel(RegExp('lock|Lock')), findsNothing);
-        handle.dispose();
-
-        final handle2 = tester.ensureSemantics();
-        await pumpScreen(tester, AuthFixture(stored: null));
-        expect(
-          tester.getSemantics(find.text('Введите код активации')),
-          matchesSemantics(
-            label: 'Введите код активации',
-            isHeader: true,
-            textDirection: TextDirection.ltr,
-          ),
-        );
-        handle2.dispose();
-      },
-    );
 
     testWidgets('ошибка под полем озвучивается сама (liveRegion)', (
       tester,

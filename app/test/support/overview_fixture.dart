@@ -1,4 +1,5 @@
 import 'package:app/core/format/calendar_date.dart';
+import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:mocktail/mocktail.dart';
@@ -44,9 +45,14 @@ BalanceSummary balance({
 
 /// Фальшивый `OverviewApi` с разумными умолчаниями: оба запроса удаются. Счётчики запросов — в `verify`.
 class OverviewFixture {
-  OverviewFixture({InsightCard? insight, BalanceSummary? balanceValue}) {
+  OverviewFixture({
+    InsightCard? insight,
+    BalanceSummary? balanceValue,
+    Highlights? highlightsValue,
+  }) {
     insightReturns(insight ?? card());
     balanceReturns(balanceValue ?? balance());
+    highlightsReturns(highlightsValue ?? Highlights.none);
   }
 
   final MockOverviewApi api = MockOverviewApi();
@@ -57,6 +63,12 @@ class OverviewFixture {
   void balanceReturns(BalanceSummary value) =>
       when(api.balance).thenAnswer((_) async => value);
 
+  void highlightsReturns(Highlights value) =>
+      when(api.highlights).thenAnswer((_) async => value);
+
+  void highlightsThrows(Object error) =>
+      when(api.highlights).thenAnswer((_) async => throw error);
+
   void insightThrows(Object error) =>
       when(api.dailyInsight).thenAnswer((_) async => throw error);
 
@@ -65,4 +77,5 @@ class OverviewFixture {
 
   int get insightCalls => verify(api.dailyInsight).callCount;
   int get balanceCalls => verify(api.balance).callCount;
+  int get highlightsCalls => verify(api.highlights).callCount;
 }

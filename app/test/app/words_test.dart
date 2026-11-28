@@ -3,7 +3,6 @@ import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/bloc/auth_state.dart';
 import 'package:app/features/auth/ui/code_screen.dart';
-import 'package:app/features/auth/ui/lock_screen.dart';
 import 'package:app/features/auth/ui/retry_screen.dart';
 import 'package:app/features/deadlines/data/deadlines_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
@@ -146,54 +145,6 @@ void main() {
 
   // Предел заголовка блокировки подобран по измерению, а не взят с запасом: самое длинное слово влезает в колонку при пределе
   // 1,8 и не влезало бы уже при 1,9 (шаг подбора 0,1).
-  testWidgets(
-    'заголовок блокировки: предел 1,8 — наибольший из подходящих на 360 pt с отступами 16',
-    (tester) async {
-      await pumpAuthState(
-        tester,
-        const AuthLocked(),
-        const LockScreen(),
-        width: 360,
-        scale: 1.0,
-      );
-      final paragraph =
-          find
-                  .descendant(
-                    of: find.text('Приложение заблокировано'),
-                    matching: find.byType(RichText),
-                  )
-                  .evaluate()
-                  .first
-                  .renderObject!
-              as RenderParagraph;
-      final column = paragraph.constraints.maxWidth;
-      expect(column, 360 - 2 * 16, reason: 'боковые отступы 16');
-      double width(String word, double scale) {
-        final painter = TextPainter(
-          text: TextSpan(text: word, style: (paragraph.text as TextSpan).style),
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.linear(scale),
-        )..layout();
-        final w = painter.width;
-        painter.dispose();
-        return w;
-      }
-
-      for (final word in ['заблокировано', 'Приложение']) {
-        expect(
-          width(word, 1.8),
-          lessThanOrEqualTo(column),
-          reason: 'при пределе 1,8 «$word» влезает',
-        );
-      }
-      expect(
-        width('заблокировано', 1.9),
-        greaterThan(column),
-        reason: 'при 1,9 «заблокировано» уже не влезало бы',
-      );
-    },
-  );
-
   // Какие тексты ограничены масштабом 2,0, а какие идут по настройке пользователя: заголовки экранов и блоков, карточек и
   // шапка ограничены; основной текст, пояснения, ярлыки и кнопки нет (спецификация записана здесь отдельно от кода).
   group('предел масштаба: заголовки до 2,0, остальное по настройке', () {
@@ -235,8 +186,9 @@ void main() {
         expectScales(
           {
             'Введите код активации': capped,
+            // пояснение в карточке входа ограничено так же, как заголовок: в узкой карточке слова иначе рвались бы
             'Код выдаёт поддержка. Он действует 24 часа и подходит один раз.':
-                scale,
+                capped,
             'Войти': scale,
           },
           scale,
@@ -244,24 +196,7 @@ void main() {
         );
       });
 
-      testWidgets('блокировка и нет связи, масштаб $scale', (tester) async {
-        await pumpAuthState(
-          tester,
-          const AuthLocked(unavailable: true),
-          const LockScreen(),
-          width: 402,
-          scale: scale,
-        );
-        expectScales(
-          {
-            // заголовок блокировки ограничен сильнее прочих: «заблокировано» иначе не влезает в колонку 360 pt
-            'Приложение заблокировано': scale < 1.8 ? scale : 1.8,
-            'На телефоне недоступны ни Face ID, ни код-пароль.': scale,
-            'Повторить': scale,
-          },
-          scale,
-          where: 'блокировка',
-        );
+      testWidgets('нет связи, масштаб $scale', (tester) async {
         await pumpAuthState(
           tester,
           const AuthUnavailable(UnavailableReason.network),
@@ -386,30 +321,11 @@ void main() {
         final f = AuthFixture();
         final cubit = f.cubit();
         addTearDown(cubit.close);
-        await cubit.start();
+        await cubit.startUnlocked();
         cubit.sessionExpired();
         await pumpScreenWith(tester, cubit);
         expectNoBrokenWords(tester, 'код с пояснением|$key');
       });
-
-      for (final unavailable in [false, true]) {
-        testWidgets(
-          'блокировка${unavailable ? ' без Face ID и код-пароля' : ''}, $where',
-          (tester) async {
-            await pumpAuthState(
-              tester,
-              AuthLocked(unavailable: unavailable),
-              const LockScreen(),
-              width: width,
-              scale: scale,
-            );
-            expectNoBrokenWords(
-              tester,
-              'блокировка${unavailable ? ' без Face ID' : ''}|$key',
-            );
-          },
-        );
-      }
 
       for (final reason in UnavailableReason.values) {
         testWidgets('нет связи: ${reason.name}, $where', (tester) async {

@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:app/core/device/device_label.dart';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/core/storage/token_store.dart';
+import 'package:app/core/storage/pin_store.dart';
+import 'package:app/features/auth/bloc/auth_state.dart';
+
 import 'package:app/features/overview/bloc/overview_cubit.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../support/auth_fixture.dart';
 import '../support/capture_output.dart';
 
 class _ThrowingStorage extends Mock implements FlutterSecureStorage {}
@@ -208,11 +212,16 @@ void main() {
       'followRedirects = true': RegExp(r'followRedirects\s*=\s*true'),
     };
 
+    // Единственное исключение: диагностический журнал заставки `[COVER]` (`lib/app/cover_log.dart`, только за флагом COVER_LOG;
+    // охрана `test/app/brand_screens_guard_test.dart` держит, что печать только там).
+    const printExemption = 'lib/app/cover_log.dart';
     for (final entry in forbidden.entries) {
       test('в lib/ нет ${entry.key}', () {
         final hits = [
           for (final f in files)
-            if (entry.value.hasMatch(code(f))) f.path,
+            if (entry.value.hasMatch(code(f)) &&
+                !(entry.key == 'debugPrint(' && f.path == printExemption))
+              f.path,
         ];
         expect(hits, isEmpty);
       });
@@ -364,53 +373,52 @@ void main() {
 
       // Поле кода при крупном шрифте: в слое 1 «код помещается целиком» — падающая проверка (а не строка INFO), на самом
       // широком коде (знак `W`); подсказка проверяется на одну строку без многоточия.
-      test(
-        'слой 1 проверяет, что код и подсказка помещаются в поле целиком',
-        () {
-          final flow = e2e.firstWhere(
-            (f) => f.path.endsWith('app_flow_test.dart'),
-          );
-          final text = code(flow);
-          expect(text, contains("const fakeCode = 'WWWW-WWWW-WWWW';"));
-          final typeAt = text.indexOf('await e.typeCode(fakeCode);');
-          final scrollAt = text.indexOf('.renderEditable');
-          final expectMatch = RegExp(r'expect\(\s*scrollExtent,\s*0,')
-              .firstMatch(text);
-          expect(
-            typeAt,
-            greaterThanOrEqualTo(0),
-            reason: 'код вводится через typeCode',
-          );
-          expect(
-            scrollAt,
-            greaterThan(typeAt),
-            reason: 'прокрутка читается после ввода',
-          );
-          expect(
-            expectMatch,
-            isNotNull,
-            reason: 'нет падающей проверки прокрутки == 0',
-          );
-          expect(expectMatch!.start, greaterThan(scrollAt));
-          expect(
-            RegExp(r'\.renderEditable\s*\.maxScrollExtent').hasMatch(text),
-            isTrue,
-            reason: 'прокрутка поля читается у renderEditable.maxScrollExtent',
-          );
-          final hintAt = text.indexOf(
-            'expectOneLineNotTruncated(codeFieldHint);',
-          );
-          final unfocusAt = text.indexOf('await unfocusCodeField(label);');
-          expect(
-            hintAt,
-            greaterThanOrEqualTo(0),
-            reason: 'подсказка не проверяется',
-          );
-          expect(hintAt, lessThan(unfocusAt));
-          final runAll = File('integration_test/run_all.sh').readAsStringSync();
-          expect(runAll, isNot(contains('INFO поле кода.*НЕ помещается')));
-        },
-      );
+      test('слой 1 проверяет, что код помещается в поле целиком и 12 ячеек стоят в ряд', () {
+        final flow = e2e.firstWhere(
+          (f) => f.path.endsWith('app_flow_test.dart'),
+        );
+        final text = code(flow);
+        expect(text, contains("const fakeCode = 'WWWW-WWWW-WWWW';"));
+        final typeAt = text.indexOf('await e.typeCode(fakeCode);');
+        final scrollAt = text.indexOf('.renderEditable');
+        final expectMatch = RegExp(r'expect\(\s*scrollExtent,\s*0,')
+            .firstMatch(text);
+        expect(
+          typeAt,
+          greaterThanOrEqualTo(0),
+          reason: 'код вводится через typeCode',
+        );
+        expect(
+          scrollAt,
+          greaterThan(typeAt),
+          reason: 'прокрутка читается после ввода',
+        );
+        expect(
+          expectMatch,
+          isNotNull,
+          reason: 'нет падающей проверки прокрутки == 0',
+        );
+        expect(expectMatch!.start, greaterThan(scrollAt));
+        expect(
+          RegExp(r'\.renderEditable\s*\.maxScrollExtent').hasMatch(text),
+          isTrue,
+          reason: 'прокрутка поля читается у renderEditable.maxScrollExtent',
+        );
+        // вместо подсказки поля проверяется ряд из 12 ячеек: все на экране, не уже 16 pt, в одном ряду
+        final cellsAt = text.indexOf(
+          'find.byType(CodeCell), findsNWidgets(12)',
+        );
+        final unfocusAt = text.indexOf('await unfocusCodeField(label);');
+        expect(
+          cellsAt,
+          greaterThanOrEqualTo(0),
+          reason: 'ячейки кода не проверяются',
+        );
+        expect(cellsAt, lessThan(unfocusAt));
+        expect(text, contains('codeCellMinWidth'));
+        final runAll = File('integration_test/run_all.sh').readAsStringSync();
+        expect(runAll, isNot(contains('INFO поле кода.*НЕ помещается')));
+      });
 
       // Ввод в поле кода идёт только через E2e.typeCode: он сначала нажимает на поле, вводит, проверяет длину и повторяет с WARN.
       // Голый tester.enterText после снятия фокуса (перед снимком 01_code_empty_*) на симуляторе текст не вводил: поле
@@ -439,7 +447,7 @@ void main() {
         expect(typeCode, isNotNull);
         final body = typeCode!.group(0)!;
         expect(body, contains('tester.enterText('));
-        final tap = body.indexOf('tester.tap(field)');
+        final tap = body.indexOf('tester.tap(field');
         expect(
           tap,
           greaterThanOrEqualTo(0),
@@ -642,4 +650,76 @@ void main() {
       expect(RegExp(r'followRedirects\s*=\s*false').hasMatch(source), isTrue);
     });
   });
+
+  // Свой код входа (8А): ни код, ни его хеш, ни соль не попадают в вывод, в состояния и в тексты ошибок хранилища.
+  test(
+    'код входа, хеш и соль не попадают в вывод, состояния и ошибки',
+    () async {
+      const pin = '48215';
+      final seen = <String>[];
+      final output = await captureOutput(() async {
+        final f = AuthFixture(stored: null, withPin: false);
+        when(() => f.biometrics.canUseFaceId()).thenAnswer((_) async => true);
+        final cubit = f.cubit();
+        final sub = cubit.stream.listen(
+          (s) => seen.addAll(['$s', '${s.props}']),
+        );
+        await cubit.start();
+        await cubit.activate(code: code, deviceLabel: 'iOS');
+        cubit.submitNewPin('12345');
+        cubit.submitNewPin(pin);
+        await cubit.confirmPin('73190');
+        cubit.submitNewPin(pin);
+        await cubit.confirmPin(pin);
+        await cubit.skipFaceId();
+        final record = f.pins.record!;
+        seen.addAll([record.toString(), '${f.pins.calls}']);
+        // неверные вводы и стирание
+        cubit.onAppPaused();
+        f.now = f.now.add(const Duration(minutes: 6));
+        cubit.onAppReturning();
+        for (var i = 0; i < 12; i++) {
+          await cubit.submitPin('26047');
+          f.now = f.now.add(const Duration(seconds: 31));
+          cubit.pauseElapsed();
+        }
+        await sub.cancel();
+        await cubit.close();
+
+        final storage = _ThrowingStorage();
+        final failure = PlatformException(
+          code: 'k',
+          message: '$serverText $pin',
+        );
+        when(() => storage.read(key: any(named: 'key'))).thenThrow(failure);
+        when(
+          () => storage.write(
+            key: any(named: 'key'),
+            value: any(named: 'value'),
+          ),
+        ).thenThrow(failure);
+        when(() => storage.delete(key: any(named: 'key'))).thenThrow(failure);
+        final store = SecurePinStore(storage: storage);
+        await expectLater(
+          store.readRecord(),
+          throwsA(isA<PinStoreException>()),
+        );
+        await expectLater(
+          store.writeFailures(3),
+          throwsA(isA<PinStoreException>()),
+        );
+        await expectLater(store.deleteAll(), throwsA(isA<PinStoreException>()));
+      });
+      expect(output, isEmpty, reason: 'в вывод попало: $output');
+      for (final text in seen) {
+        expect(text, isNot(contains(pin)));
+        expect(text, isNot(contains('pbkdf2')));
+      }
+      expect(
+        const PinStoreException(PinStoreOperation.read).toString(),
+        isNot(contains(pin)),
+      );
+      expect(const AuthConfirmingPin().toString(), isNot(contains(pin)));
+    },
+  );
 }

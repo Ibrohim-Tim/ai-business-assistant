@@ -10,16 +10,16 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  test('вызывает метод release на канале нативной крышки', () async {
+  test('вызывает метод screenShown на канале нативной крышки', () async {
     final calls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       return null;
     });
 
-    await releasePrivacyCover();
+    await confirmCoverScreenShown();
 
-    expect(calls, ['release']);
+    expect(calls, ['screenShown']);
   });
 
   test('ошибка платформы не пробрасывается', () async {
@@ -27,10 +27,40 @@ void main() {
       throw PlatformException(code: 'boom');
     });
 
-    await releasePrivacyCover();
+    await confirmCoverScreenShown();
   });
 
   test('на платформе без канала ничего не происходит', () async {
-    await releasePrivacyCover();
+    // общая настройка тестов ставит заглушку канала; здесь канала нет совсем
+    messenger.setMockMethodCallHandler(channel, null);
+    await confirmCoverScreenShown();
   });
+
+  for (final value in [true, false]) {
+    test('setSensitive($value): метод и булево значение на канале', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      await publishCoverSensitive(value);
+
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'setSensitive');
+      expect(calls.single.arguments, value);
+    });
+  }
+
+  test(
+    'setSensitive: ошибка платформы и нет канала не пробрасываются',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'boom');
+      });
+      await publishCoverSensitive(true);
+      messenger.setMockMethodCallHandler(channel, null);
+      await publishCoverSensitive(false);
+    },
+  );
 }

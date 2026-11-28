@@ -60,10 +60,13 @@ class ApiClient {
     Map<String, String>? query,
   }) => _send('GET', path, query: query);
 
+  /// [bearer] — токен для этого одного запроса вместо текущего (отзыв токена, которого в памяти сессии уже нет); `401` на него
+  /// [onUnauthorized] не вызывает: токен не текущий.
   Future<Map<String, dynamic>> postJson(
     String path, {
     Map<String, Object?>? body,
-  }) => _send('POST', path, body: body);
+    String? bearer,
+  }) => _send('POST', path, body: body, bearer: bearer);
 
   void close() => _http.close();
 
@@ -72,6 +75,7 @@ class ApiClient {
     String path, {
     Map<String, String>? query,
     Map<String, Object?>? body,
+    String? bearer,
   }) async {
     if (!path.startsWith('/')) {
       throw ArgumentError.value(path, 'path', 'должен начинаться с /');
@@ -80,7 +84,7 @@ class ApiClient {
 
     String? token;
     if (!isActivation) {
-      token = _readToken();
+      token = bearer ?? _readToken();
       if (token == null || token.isEmpty) {
         throw const ApiUnauthorized();
       }

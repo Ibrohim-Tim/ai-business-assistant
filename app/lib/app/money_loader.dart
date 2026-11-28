@@ -301,6 +301,14 @@ final List<_Glyph> _glyphs = [
   ]),
 ];
 
+/// Контуры знака [glyph] (0…4: ₽, диаграмма, «AI», календарь, щит) в квадрате 24 × 24, каждая часть по одному разу (буквы «AI» в
+/// одной толщине): для других виджетов, которые рисуют те же знаки своей линией (фон `DriftingIconsBackground`). Объекты общие,
+/// менять их нельзя.
+List<Path> moneyLoaderGlyphPaths(int glyph) => [
+  for (final i in _glyphs[glyph]._shown(_testSide))
+    _glyphs[glyph].parts[i].path,
+];
+
 /// Число контуров у знака по порядку набора на крупном размере (₽ — 2, диаграмма — 4: оси и три столбика, «AI» в квадрате — 4,
 /// календарь — 3, щит — 2); нужно тестам.
 List<int> get moneyLoaderContourCounts => [

@@ -1,7 +1,12 @@
 // Слой 2: сценарии ошибок против живого бэкенда. Сервер останавливают и запускают, токены приложения отзывают,
-// лимиты вызывают реально (запускатель выполняет команды из белого списка, см. support/e2e_support.dart).
+// лимиты вызывают реально (запускатель выполняет команды из белого списка, см. support/e2e_support.dart). С 8В: ошибки своего кода
+// на приветствии (E9 пять неверных и пауза, E10 десять неверных и стирание), «Забыли код?» без сети (E11), закрытие посреди создания
+// кода (E12).
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
-import 'package:app/features/auth/ui/auth_messages.dart' show noticeText;
+import 'package:app/features/auth/domain/pin_attempts.dart'
+    show pinAttemptsHint;
+import 'package:app/features/auth/ui/auth_messages.dart'
+    show noticeText, pinCreateTitle;
 import 'package:app/features/overview/bloc/overview_state.dart'
     show SectionFailure;
 import 'package:app/features/overview/ui/overview_messages.dart';
@@ -243,9 +248,152 @@ void main() {
                 }
               },
             ),
+            Scenario(
+              'E9 неверный код на приветствии: «Неверный код» и «Осталось N попыток», пауза 30 с после пятого, потом ввод снова открыт',
+              login: true,
+              () async {
+                await e.restartApp(startApp);
+                await e.pumpUntil(e.lockKeyboard, seconds: 40);
+                for (var failures = 1; failures <= 4; failures++) {
+                  await e.enterWrongPin(demoWrongPin, failures: failures);
+                  expect(
+                    find.text(pinAttemptsHint(failures, paused: false)!),
+                    findsOneWidget,
+                    reason: 'подсказка после $failures-го неверного кода',
+                  );
+                  if (failures == 1) await e.shot('26_errors_pin_wrong_1');
+                  expect(
+                    card,
+                    findsNothing,
+                    reason: 'неверный код «Обзор» не открывает',
+                  );
+                  await e.pumpFor(
+                    1,
+                  ); // точки очищаются за ≈ 0,55 с, ввод снова принимается
+                }
+                // пятый: подсказки нет, вместо подписи «Подождите N с», клавиши закрыты (цифры не вводятся)
+                await e.enterWrongPin(demoWrongPin, failures: 5);
+                await e.shot('27_errors_pin_paused');
+                await e.pumpFor(1);
+                await tester.tap(e.digitKey('1'), warnIfMissed: false);
+                await e.pump(const Duration(milliseconds: 200));
+                expect(
+                  e.filledDots(),
+                  0,
+                  reason: 'во время паузы цифры не принимаются',
+                );
+                // пауза 30 с идёт по часам приложения: ждём её конец
+                await e.pumpUntilGone(e.pauseLabel, seconds: 45);
+                await e.enterWrongPin(demoWrongPin, failures: 6);
+                expect(
+                  find.text(pinAttemptsHint(6, paused: false)!),
+                  findsOneWidget,
+                  reason: 'после паузы: «Осталось 4 попытки до сброса входа»',
+                );
+                await e.shot('28_errors_pin_after_pause');
+              },
+            ),
+            Scenario(
+              'E10 десять неверных кодов: данные на телефоне стёрты, токен отозван на сервере, нужен код активации',
+              login: true,
+              () async {
+                await e.restartApp(startApp);
+                await e.pumpUntil(e.lockKeyboard, seconds: 40);
+                final logoutsBefore = await e.requestCount('logout');
+                for (var failures = 1; failures <= 4; failures++) {
+                  await e.enterWrongPin(demoWrongPin, failures: failures);
+                  await e.pumpFor(1);
+                }
+                await e.enterWrongPin(demoWrongPin, failures: 5);
+                await e.pumpUntilGone(e.pauseLabel, seconds: 45);
+                for (var failures = 6; failures <= 9; failures++) {
+                  await e.enterWrongPin(demoWrongPin, failures: failures);
+                  expect(
+                    find.text(pinAttemptsHint(failures, paused: false)!),
+                    findsOneWidget,
+                    reason: 'подсказка после $failures-го неверного кода',
+                  );
+                  await e.pumpFor(1);
+                }
+                await e.tapPin(demoWrongPin); // десятый
+                await e.pumpUntil(find.text(codeTitle), seconds: 30);
+                expect(
+                  find.text(noticeText(AuthNotice.pinAttemptsExhausted)),
+                  findsOneWidget,
+                  reason:
+                      'пояснение: слишком много неверных вводов, данные стёрты',
+                );
+                await e.shot('29_errors_pin_wiped');
+                await e.waitForRequest('logout', after: logoutsBefore);
+                expect(
+                  await e.lastStatus('logout'),
+                  '204',
+                  reason: 'токен отозван на сервере',
+                );
+                // данные стёрты на телефоне: перезапуск ведёт на ввод кода активации, а не на приветствие
+                await e.restartApp(startApp);
+                await e.pumpUntil(find.text(codeTitle), seconds: 20);
+                expect(e.lockScreen, findsNothing);
+              },
+            ),
+            Scenario(
+              'E11 «Забыли код?» без связи с сервером: данные на телефоне всё равно стёрты',
+              login: true,
+              () async {
+                await e.restartApp(startApp);
+                await e.pumpUntil(e.lockKeyboard, seconds: 40);
+                await e.stopServer('E11');
+                await e.openForgotDialog();
+                await e.confirmForgotDialog();
+                expect(
+                  find.text(noticeText(AuthNotice.signedOutTokenNotWiped)),
+                  findsNothing,
+                  reason: 'без сети отзыв не удался, но стирание выполнено без пояснения об ошибке',
+                );
+                await e.startServer('E11');
+                await e.restartApp(startApp);
+                await e.pumpUntil(find.text(codeTitle), seconds: 20);
+                expect(
+                  e.lockScreen,
+                  findsNothing,
+                  reason: 'после «Забыли код?» приветствия с кодом нет',
+                );
+              },
+            ),
+            Scenario('E12 приложение закрыто посреди создания кода: после запуска сразу «Придумайте код», новый код активации не нужен', () async {
+              await e.submitCode(await e.newCode('c4'));
+              await e.awaitCreatePin();
+              final activations = await e.requestCount('activate');
+              await e.restartApp(startApp);
+              await e.pumpUntilAny([
+                find.text(pinCreateTitle),
+                find.text(codeTitle),
+              ], seconds: 30);
+              expect(
+                find.text(pinCreateTitle),
+                findsOneWidget,
+                reason: 'токен есть, кода нет: создание кода, а не ввод потраченного кода активации',
+              );
+              expect(find.text(codeTitle), findsNothing);
+              await e.shot('2a_errors_resume_create_pin');
+              await e.createPin(demoPin);
+              await e.answerFaceIdOffer(enable: false);
+              await e.finishFirstGreeting();
+              await e.pumpUntilCard();
+              expect(
+                card,
+                findsOneWidget,
+                reason: 'после создания кода «Обзор» открыт',
+              );
+              expect(
+                await e.requestCount('activate'),
+                activations,
+                reason: 'код активации повторно не отправлялся',
+              );
+            }),
           ],
         );
       },
     );
-  }, timeout: const Timeout(Duration(minutes: 14)));
+  }, timeout: const Timeout(Duration(minutes: 20)));
 }

@@ -85,6 +85,31 @@ class TextSample {
       '(текст ${color.toARGB32().toRadixString(16)} на ${background.toARGB32().toRadixString(16)})';
 }
 
+/// Лежит ли [element] внутри карточки компании наверху «Обзора»: она всегда фирменная (градиент входа, белый текст, мятный и
+/// коралловый для изменений, янтарная и коралловая полоски) и от темы не зависит, поэтому цвета из палитры темы к ней не
+/// применяются; её пары текст/фон держит `hero_card_contrast_test`, а здесь текст на градиенте проверяется по самому светлому месту.
+bool inHeroCard(Element element) {
+  var found = false;
+  element.visitAncestorElements((a) {
+    if (a.widget.key == const Key('hero-card')) {
+      found = true;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+/// Самый светлый цвет градиента (худшее место для светлого текста) или `null`, если у заливки градиента нет.
+Color? lightestGradientStop(Decoration d) {
+  if (d is! BoxDecoration) return null;
+  final g = d.gradient;
+  if (g == null || g.colors.isEmpty) return null;
+  return g.colors.reduce(
+    (a, b) => a.computeLuminance() >= b.computeLuminance() ? a : b,
+  );
+}
+
 /// Заливка, на которой лежит [element]: ближайшие предки с цветом до первой непрозрачной заливки, прозрачные накладываются.
 Color backgroundBehind(Element element, Color fallback) {
   final layers = <Color>[];
@@ -93,7 +118,7 @@ Color backgroundBehind(Element element, Color fallback) {
     Color? c;
     if (w is DecoratedBox && w.position == DecorationPosition.background) {
       final d = w.decoration;
-      if (d is BoxDecoration) c = d.color;
+      if (d is BoxDecoration) c = d.color ?? lightestGradientStop(d);
     } else if (w is ColoredBox) {
       c = w.color;
     } else if (w is Material && w.type != MaterialType.transparency) {
@@ -165,6 +190,7 @@ Set<int> paintedSurfaces(WidgetTester tester) {
           )
           .evaluate()) {
     final w = e.widget;
+    if (inHeroCard(e)) continue;
     if (w is DecoratedBox) {
       final d = w.decoration;
       if (d is BoxDecoration) {
@@ -184,6 +210,7 @@ Set<int> paintedSurfaces(WidgetTester tester) {
 Set<int> paintedForeground(WidgetTester tester) {
   final colors = <int>{};
   for (final e in find.byType(RichText).evaluate()) {
+    if (inHeroCard(e)) continue;
     void visit(InlineSpan span, TextStyle? inherited) {
       final style = span.style == null
           ? inherited

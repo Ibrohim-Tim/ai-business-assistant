@@ -2,6 +2,7 @@ package activation_test
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/activation"
+	appdb "assistant-backend/internal/db"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/security"
 	"assistant-backend/internal/testutil"
@@ -516,5 +518,91 @@ func TestExchangeDeviceLimitHoldsAboveTheLimit(t *testing.T) {
 	}
 	if n := count(t, db, "SELECT count(*) FROM auth_tokens WHERE client_id = ?", c.ID); n != int64(activation.MaxActiveTokensPerClient+1) {
 		t.Errorf("токенов %d, ожидалось %d", n, activation.MaxActiveTokensPerClient+1)
+	}
+}
+
+// Обмен возвращает имя погашенного кода (пустое, если не указано); в токен оно не записывается.
+func TestExchangeReturnsTheFirstNameOfTheRedeemedCode(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент", "")
+	named := testutil.CreateActivationCodeWithName(t, db, c.ID, "директор", "Алексей", time.Now().Add(24*time.Hour))
+	plain := testutil.CreateActivationCode(t, db, c.ID, "бухгалтер", time.Now().Add(24*time.Hour))
+
+	res, err := exchange(db, input(named))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FirstName != "Алексей" || res.Label != "директор" {
+		t.Errorf("результат: %+v", res)
+	}
+	res, err = exchange(db, input(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.FirstName != "" || res.Label != "бухгалтер" {
+		t.Errorf("без имени: %+v", res)
+	}
+	// у токенов нет ни колонки, ни значения имени
+	if n := count(t, db, "SELECT count(*) FROM auth_tokens WHERE row_to_json(auth_tokens)::text LIKE '%Алексей%'"); n != 0 {
+		t.Errorf("имя в записи токена: %d", n)
+	}
+	// отказ имени не раскрывает: результат при ошибке пустой
+	if res, err := exchange(db, input(named)); !errors.Is(err, activation.ErrInvalidCode) || res.FirstName != "" {
+		t.Errorf("повторный обмен: %+v %v", res, err)
+	}
+}
+
+// Старая схема: таблица activation_codes без колонки first_name и с уже выданным кодом. Migrate (AutoMigrate) добавляет колонку
+// varchar(64) NOT NULL DEFAULT ”, существующая строка остаётся валидной (имя пустое) и обменивается как раньше; повторный
+// Migrate ничего не ломает.
+func TestMigrateAddsFirstNameToTheOldCodesTable(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент", "")
+	if err := db.Exec("ALTER TABLE activation_codes DROP COLUMN first_name").Error; err != nil {
+		t.Fatal(err)
+	}
+	plain, err := security.GenerateActivationCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := security.Hash(security.NormalizeActivationCode(plain), testutil.Pepper)
+	if err := db.Exec(`INSERT INTO activation_codes (id, created_at, updated_at, client_id, code_hash, label, expires_at)
+		VALUES (gen_random_uuid(), now(), now(), ?, ?, 'директор', now() + interval '1 hour')`, c.ID, hash).Error; err != nil {
+		t.Fatalf("старая строка кода: %v", err)
+	}
+	if n := count(t, db, "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'activation_codes' AND column_name = 'first_name'"); n != 0 {
+		t.Fatalf("исходная схема уже с колонкой: %d", n)
+	}
+
+	for i := 0; i < 2; i++ {
+		if err := appdb.Migrate(db); err != nil {
+			t.Fatalf("Migrate #%d: %v", i+1, err)
+		}
+	}
+	var col struct {
+		DataType, IsNullable, ColumnDefault string
+		MaxLen                              int
+	}
+	if err := db.Raw(`SELECT data_type, is_nullable, column_default, character_maximum_length AS max_len
+		FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'activation_codes' AND column_name = 'first_name'`).Scan(&col).Error; err != nil {
+		t.Fatal(err)
+	}
+	if col.DataType != "character varying" || col.MaxLen != 64 || col.IsNullable != "NO" || !strings.Contains(col.ColumnDefault, "''") {
+		t.Errorf("колонка first_name: %+v", col)
+	}
+	if got := scalar[string](t, db, "SELECT first_name FROM activation_codes WHERE code_hash = ?", hash); got != "" {
+		t.Errorf("у старой строки имя %q, ожидалась пустая строка", got)
+	}
+	// по имени в базе ограничений нет: ни одного CHECK, который упоминает first_name
+	if n := count(t, db, `SELECT count(*) FROM pg_constraint c WHERE c.contype = 'c' AND pg_get_constraintdef(c.oid) LIKE '%first_name%'`); n != 0 {
+		t.Errorf("CHECK по имени в базе: %d", n)
+	}
+	res, err := exchange(db, input(plain))
+	if err != nil {
+		t.Fatalf("обмен старой строки: %v", err)
+	}
+	if res.FirstName != "" || res.Label != "директор" {
+		t.Errorf("результат: %+v", res)
 	}
 }

@@ -79,6 +79,10 @@ class Server {
       ..['/v1/reports/balance'] = (status: 200, body: balanceJson(150000000))
       ..['/v1/reports/deadlines'] = (status: 200, body: deadlinesJson)
       ..['/v1/assistant/daily-insight'] = (status: 200, body: insightJson)
+      ..['/v1/assistant/highlights'] = (
+        status: 200,
+        body: <String, Object?>{'tiles': <Object>[], 'as_of': null},
+      )
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
       routes['$chartsPath?metric=$m'] = (status: 200, body: cj.chartJsonFor(m));
@@ -243,6 +247,7 @@ Future<void> pullToRefresh(WidgetTester tester) async {
 final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   '/v1/reports/balance': (tester) async {},
   '/v1/assistant/daily-insight': (tester) async {},
+  '/v1/assistant/highlights': (tester) async {},
   '/v1/reports/deadlines': (tester) => openTab(tester, 'Сроки'),
   '/v1/charts/series': (tester) => openTab(tester, 'Графики'),
 };

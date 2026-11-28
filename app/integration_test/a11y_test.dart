@@ -6,6 +6,23 @@
 // слои 1 и 4. Каждое правило проверяется отдельно, чтобы в итоге были видны все замечания, а не только первое.
 import 'dart:ui' show Tristate;
 
+import 'package:app/app/brand/brand_gradient.dart';
+import 'package:app/app/theme.dart' show BrandColors;
+import 'package:app/features/auth/domain/pin_attempts.dart'
+    show pinAttemptsHint;
+import 'package:app/features/auth/ui/auth_messages.dart'
+    show
+        faceIdOfferEnable,
+        faceIdOfferLater,
+        faceIdOfferTitle,
+        pinConfirmTitle,
+        pinForgotCancel,
+        pinForgotConfirm,
+        pinForgotLabel,
+        pinWrongText;
+import 'package:app/features/auth/ui/pin_pad.dart'
+    show pinDotsLabel, pinKeyLabel;
+
 import 'package:app/features/charts/ui/charts_messages.dart'
     show
         backToChartsLabel,
@@ -36,6 +53,7 @@ import 'support/chart_checks.dart';
 import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
 import 'support/nav_contrast.dart';
+import '../test/support/wcag.dart' show wcagContrast;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -444,12 +462,283 @@ void main() {
         await e.settle();
 
         final code = await e.newCode('a1');
-        await e.login(code);
+
+        // ---- Экраны своего кода (8В): создание, повтор, предложение Face ID, приветствие с клавиатурой кода, ошибка, пауза.
+        // Клавиатура: у каждой цифры одна кнопка с подписью-цифрой и областью не меньше 44 pt, точки читаются одной подписью «введено N из 5»
+        // с live-region, «Забыли код?» — кнопка. Контраст текстов по градиенту пикселями общим правилом `textContrastExceptNavTabs`
+        // (в `auditScreen`) и точный расчёт коралла неверного кода по цветам и положению (не ниже 3,4:1 у подписи и подсказки, 3:1 у
+        // точек: порог решён в 8К, см. `test/features/auth/ui/intro_error_contrast_test.dart`).
+        Future<void> auditPinPad(String screen) async {
+          final problems = <String>[];
+          for (final digit in '0123456789'.split('')) {
+            final key = e.digitKey(digit);
+            if (key.evaluate().length != 1) {
+              problems.add('цифра $digit: клавиш ${key.evaluate().length}');
+              continue;
+            }
+            final label = find.bySemanticsLabel(pinKeyLabel(digit));
+            if (label.evaluate().length != 1) {
+              problems.add(
+                'цифра $digit: узлов с подписью «${pinKeyLabel(digit)}» ${label.evaluate().length}',
+              );
+            } else if (!tester
+                .getSemantics(label)
+                .getSemanticsData()
+                .flagsCollection
+                .isButton) {
+              problems.add('цифра $digit: узел не кнопка');
+            }
+            final size = tester.getSize(
+              find.ancestor(of: key, matching: find.byType(SizedBox)).first,
+            );
+            if (size.shortestSide < 44) {
+              problems.add(
+                'цифра $digit: клавиша ${size.width.toStringAsFixed(0)} × ${size.height.toStringAsFixed(0)} pt, меньше 44',
+              );
+            }
+          }
+          final dots = find.bySemanticsLabel(pinDotsLabel(0));
+          if (dots.evaluate().length != 1) {
+            problems.add(
+              'точек кода: узлов с подписью «${pinDotsLabel(0)}» ${dots.evaluate().length}',
+            );
+          } else if (!tester
+              .getSemantics(dots)
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion) {
+            problems.add('подпись точек не live-region');
+          }
+          if (problems.isEmpty) {
+            progress(
+              'OK $screen: десять клавиш (кнопки с подписью-цифрой, не меньше 44 pt) и точки с live-region',
+            );
+          } else {
+            failures.add('$screen: клавиатура кода');
+            for (final problem in problems) {
+              progress('FAIL $screen: $problem');
+            }
+          }
+          await auditScreen(screen, navBar: false);
+        }
+
+        /// «Забыли код?»: одна кнопка с подписью, область нажатия не меньше 44 pt.
+        void auditForgotKey(String screen) {
+          final node = find.bySemanticsLabel(pinForgotLabel);
+          if (node.evaluate().length != 1) {
+            failures.add('$screen: «Забыли код?»');
+            progress(
+              'FAIL $screen: узлов «$pinForgotLabel» ${node.evaluate().length}, ожидался один',
+            );
+            return;
+          }
+          final data = tester.getSemantics(node);
+          final isButton = data.getSemanticsData().flagsCollection.isButton;
+          if (isButton && data.rect.height >= 44) {
+            progress(
+              'OK $screen: «$pinForgotLabel» — кнопка, область ${data.rect.height.toStringAsFixed(0)} pt',
+            );
+          } else {
+            failures.add('$screen: «Забыли код?»');
+            progress(
+              'FAIL $screen: «$pinForgotLabel»: кнопка $isButton, высота ${data.rect.height.toStringAsFixed(0)} pt',
+            );
+          }
+        }
+
+        /// Контраст коралла неверного кода по фактическому положению подписи, подсказки и точек: фон там — градиент бренда по высоте.
+        void auditCoral(String screen, {required bool hint}) {
+          final height =
+              tester.view.physicalSize.height / tester.view.devicePixelRatio;
+          double contrastOf(Finder f) {
+            final y = tester.getRect(f).center.dy / height;
+            return wcagContrast(
+              BrandColors.errorCoral,
+              brandGradientColorAt(brandGradient, y),
+            );
+          }
+
+          final problems = <String>[];
+          final title = contrastOf(find.byKey(const ValueKey('pin-title')));
+          if (title < 3.4) {
+            problems.add(
+              'подпись «$pinWrongText» ${title.toStringAsFixed(2)}:1 < 3,4',
+            );
+          }
+          if (hint) {
+            final h = contrastOf(find.byKey(const ValueKey('pin-hint')));
+            if (h < 3.4) {
+              problems.add('подсказка ${h.toStringAsFixed(2)}:1 < 3,4');
+            }
+          }
+          final dots = contrastOf(find.byKey(const ValueKey('pin-dots-shake')));
+          if (dots < 3.0) {
+            problems.add('точки ${dots.toStringAsFixed(2)}:1 < 3');
+          }
+          if (problems.isEmpty) {
+            progress(
+              'OK $screen: коралл неверного кода (расчётом по положению): подпись ${title.toStringAsFixed(2)}:1, точки ${dots.toStringAsFixed(2)}:1',
+            );
+          } else {
+            failures.add('$screen: контраст коралла');
+            for (final problem in problems) {
+              progress('FAIL $screen: $problem');
+            }
+          }
+        }
+
+        await e.submitCode(code);
+        await e.awaitCreatePin();
+        await auditPinPad('создание кода');
+        await e.tapPin(demoPin);
+        await e.pumpUntil(find.text(pinConfirmTitle));
+        await auditPinPad('повтор кода');
+        await e.tapPin(demoPin);
+        await e.answerFaceIdOffer(
+          enable: false,
+          required: true,
+          at: () async {
+            const screen = '«Включить Face ID?»';
+            for (final label in [faceIdOfferEnable, faceIdOfferLater]) {
+              if (find.bySemanticsLabel(label).evaluate().isEmpty) {
+                failures.add('$screen: кнопка «$label»');
+                progress('FAIL $screen: нет узла с подписью «$label»');
+              }
+            }
+            expect(find.text(faceIdOfferTitle), findsOneWidget);
+            await auditScreen(screen, navBar: false);
+          },
+        );
+        await e.finishFirstGreeting();
+        await e.pumpUntilCard();
+        await e.settle();
+
+        // ---- Приветствие как экран блокировки: клавиатура кода, неверный код (подпись, подсказка, коралл), «Забыли код?» с
+        // подтверждением. Клавиатура на приветствии стоит, пока код не введён, поэтому проверки идут без спешки.
+        await e.restartApp(startApp);
+        await e.pumpUntil(e.lockKeyboard, seconds: 40);
+        await auditPinPad('приветствие с клавиатурой кода');
+        auditForgotKey('приветствие с клавиатурой кода');
+        await e.enterWrongPin(demoWrongPin, failures: 1);
+        {
+          const screen = 'неверный код (первый)';
+          final hint = pinAttemptsHint(1, paused: false)!;
+          final live = find.bySemanticsLabel(hint);
+          if (live.evaluate().length == 1 &&
+              tester
+                  .getSemantics(live)
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isLiveRegion) {
+            progress(
+              'OK $screen: подсказка «$hint» читается и объявляется (live-region)',
+            );
+          } else {
+            failures.add('$screen: подсказка');
+            progress(
+              'FAIL $screen: подсказка «$hint» не найдена как одна live-region',
+            );
+          }
+          auditCoral(screen, hint: true);
+          await e.shot('a11y_pin_wrong');
+        }
+        await e.pumpFor(4);
+        await e.openForgotDialog();
+        {
+          const screen = 'подтверждение «Забыли код?»';
+          for (final label in [pinForgotConfirm, pinForgotCancel]) {
+            final button = find.bySemanticsLabel(label);
+            if (button.evaluate().length != 1 ||
+                !tester
+                    .getSemantics(button)
+                    .getSemanticsData()
+                    .flagsCollection
+                    .isButton) {
+              failures.add('$screen: кнопка «$label»');
+              progress('FAIL $screen: «$label» не одна кнопка');
+            }
+          }
+          await audit(
+            screen,
+            'область нажатия не меньше 44 pt (iOS)',
+            iOSTapTargetGuideline,
+          );
+          await audit(
+            screen,
+            'подписи нажимаемых элементов',
+            labeledTapTargetGuideline,
+          );
+        }
+        await e.cancelForgotDialog();
+        await e.tapPin(demoPin);
+        await e.pumpUntilCard();
+        await e.settle();
+        // Карточка компании наверху «Обзора» (всегда фирменная, в светлой и тёмной теме одна и та же): подписи, области нажатия,
+        // контраст по пикселям (на градиенте), шапка одним узлом «название, данные на …», плитки по одному узлу с подписью, у
+        // нажимаемых роль кнопки. Точный расчёт контраста по цветам: `test/features/overview/ui/hero_card_contrast_test.dart`.
+        Future<void> auditHeroCard(String screen) async {
+          await audit(
+            screen,
+            'подписи нажимаемых элементов',
+            labeledTapTargetGuideline,
+          );
+          await audit(
+            screen,
+            'область нажатия не меньше 44 pt (iOS)',
+            iOSTapTargetGuideline,
+          );
+          await audit(screen, 'контраст текста', textContrastExceptNavTabs);
+          try {
+            final tiles = find.byWidgetPredicate(
+              (w) =>
+                  w.key is ValueKey<String> &&
+                  (w.key! as ValueKey<String>).value.startsWith('hero-tile-'),
+            );
+            expect(tiles.evaluate().length, greaterThanOrEqualTo(2));
+            // Узел плитки ищется по подписи, а не через `getSemantics(find.byWidget(плитка))`: у виджета плитки свой узел семантики
+            // не возвращается, `getSemantics` отдавал ближайший объемлющий узел с пустой подписью, и проверка падала при исправном
+            // приложении (8Д). Подпись плитки: значение, подпись и тренд сервера через запятую; значение к этому моменту итоговое.
+            for (final element in tiles.evaluate()) {
+              final id = (element.widget.key! as ValueKey<String>).value
+                  .substring('hero-tile-'.length);
+              final value = tester
+                  .widget<Text>(find.byKey(Key('hero-value-$id')))
+                  .data!;
+              final caption = tester
+                  .widget<Text>(find.byKey(Key('hero-caption-$id')))
+                  .data!;
+              final node = find.bySemanticsLabel(
+                RegExp('^${RegExp.escape(value)}, ${RegExp.escape(caption)}'),
+              );
+              expect(
+                node,
+                findsOneWidget,
+                reason: 'плитка «$id»: узел с подписью «значение, подпись»',
+              );
+              expect(
+                tester.getSemantics(node).getSemanticsData().label,
+                isNotEmpty,
+                reason: 'плитка без подписи',
+              );
+            }
+            final header = find.bySemanticsLabel(RegExp('данные на'));
+            expect(header, findsWidgets, reason: 'шапка карточки одним узлом');
+            progress(
+              'OK $screen: шапка и плитки (${tiles.evaluate().length}) читаются по одному узлу с подписью',
+            );
+          } on TestFailure catch (error) {
+            failures.add('$screen: семантика карточки');
+            final first = (error.message ?? '').split('\n').first;
+            progress('FAIL $screen: семантика карточки: $first');
+          }
+        }
+
         for (final scale in [1.0, 2.0]) {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           await e.settle();
           await e.scrollTop();
           await auditScreen('«Обзор», масштаб $scale, верх');
+          await auditHeroCard('«Обзор», карточка компании, масштаб $scale');
           await auditOverviewCards('«Обзор», масштаб $scale');
           await auditOverviewDetail(
             '«Обзор» → «Деньги на счёте», масштаб $scale',
@@ -638,6 +927,62 @@ void main() {
         }
         tester.platformDispatcher.textScaleFactorTestValue = 1.0;
         await e.settle();
+
+        // ---- Пауза после пяти неверных кодов: подпись «Подождите N с» с live-region, клавиши закрыты и помечены недоступными (не
+        // просто не нажимаются), коралл по положению. Выход из слоя — «Забыли код?» (стирание данных и отзыв токена), как у слоя 1.
+        await e.restartApp(startApp);
+        await e.pumpUntil(e.lockKeyboard, seconds: 40);
+        for (var failures = 1; failures <= 4; failures++) {
+          await e.enterWrongPin(demoWrongPin, failures: failures);
+          await e.pumpFor(1);
+        }
+        await e.enterWrongPin(demoWrongPin, failures: 5);
+        {
+          const screen = 'пауза после пяти неверных кодов';
+          // Подпись читается как обычный текст с текущим значением, но не live-region: отсчёт каждую секунду VoiceOver объявлял бы заново.
+          // Объявление одно, при начале паузы (SemanticsService, юнит-тест `test/app/pin_error_test.dart`, группа «пауза и чтение с
+          // экрана»); здесь проверяется только узел.
+          final wait = e.pauseLabel;
+          final node = find.bySemanticsLabel(RegExp(r'^Подождите \d+ с$'));
+          if (wait.evaluate().length == 1 &&
+              node.evaluate().length == 1 &&
+              !tester
+                  .getSemantics(node)
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isLiveRegion) {
+            progress(
+              'OK $screen: подпись паузы «Подождите N с» — узел с текущим значением, не live-region (объявляется один раз при начале паузы)',
+            );
+          } else {
+            failures.add('$screen: подпись паузы');
+            progress(
+              'FAIL $screen: подпись «Подождите N с»: текстов ${wait.evaluate().length}, узлов ${node.evaluate().length}, '
+              'live-region ${node.evaluate().length == 1 && tester.getSemantics(node).getSemanticsData().flagsCollection.isLiveRegion}',
+            );
+          }
+          final closed = [
+            for (final digit in '0123456789'.split(''))
+              tester
+                      .getSemantics(find.bySemanticsLabel(pinKeyLabel(digit)))
+                      .getSemanticsData()
+                      .flagsCollection
+                      .isEnabled ==
+                  Tristate.isFalse,
+          ];
+          if (closed.every((c) => c)) {
+            progress('OK $screen: все десять клавиш помечены недоступными');
+          } else {
+            failures.add('$screen: клавиши не помечены недоступными');
+            progress(
+              'FAIL $screen: недоступны только ${closed.where((c) => c).length} клавиш из 10',
+            );
+          }
+          auditCoral(screen, hint: false);
+          await e.shot('a11y_pin_paused');
+        }
+        await e.openForgotDialog();
+        await e.confirmForgotDialog();
         await e.logoutIfLoggedIn();
         semantics.dispose();
 
@@ -648,5 +993,5 @@ void main() {
         );
       },
     );
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: const Timeout(Duration(minutes: 12)));
 }

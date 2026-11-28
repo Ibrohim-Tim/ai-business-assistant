@@ -11,6 +11,7 @@ import 'package:mocktail/mocktail.dart';
 import '../support/auth_fixture.dart';
 import '../support/charts_fixture.dart';
 import '../support/roboto.dart';
+import '../support/pin_ui.dart';
 import 'shell_test.dart' show maxIosScale, nav, openTab, pumpShell;
 
 // Детали вкладки «Графики» (макеты 2–5): переходы из карточек и назад, панель вкладок скрыта, положение списка сохраняется,
@@ -490,10 +491,10 @@ void main() {
         f.faceIdReturns([UnlockResult.cancelled, UnlockResult.success]);
         await h.auth.onAppResumed();
         await tester.pumpAndSettle();
-        expect(find.text('Приложение заблокировано'), findsOneWidget);
+        expect(find.text('Введите код'), findsOneWidget);
         expect(find.byKey(const Key('detail-title')), findsNothing);
         expect(find.byType(AppNavBar), findsNothing);
-        await tester.tap(find.text('Повторить'));
+        await tester.tap(faceIdKey);
         await tester.pumpAndSettle();
         expect(find.byType(AppNavBar), findsOneWidget);
         expect(find.text('Главное сегодня'), findsOneWidget);

@@ -2,7 +2,7 @@
     <!-- Резервное копирование выключено: токен входа не должен попадать в облачные копии и переноситься на другое
          устройство. Правила исключают всё и для старых (fullBackupContent), и для новых (dataExtractionRules) версий. -->
     <application
-        android:label="Ассистент"
+        android:label="Niysa"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"

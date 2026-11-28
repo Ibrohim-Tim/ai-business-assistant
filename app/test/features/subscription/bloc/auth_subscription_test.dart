@@ -17,7 +17,7 @@ import '../../../support/auth_fixture.dart';
 Future<AuthCubit> started(AuthFixture f) async {
   final c = f.cubit();
   addTearDown(c.close);
-  await c.start();
+  await c.startUnlocked();
   return c;
 }
 
@@ -74,7 +74,8 @@ void main() {
         final profile = profileWith(SubscriptionStatus.expired);
         f.meReturns(profile);
         final c = await started(f);
-        final outcome = await c.activate(
+        final outcome = await activateFully(
+          c,
           code: 'ABCD-EFGH-JKLM',
           deviceLabel: 'x',
         );
@@ -90,6 +91,7 @@ void main() {
       c.onAppPaused();
       f.now = f.now.add(const Duration(minutes: 6));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       expect(
         c.state,
         AuthSubscriptionInactive(profileWith(SubscriptionStatus.expired)),
@@ -367,7 +369,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await c.logout();
       expect(
-        await c.activate(code: 'ABCD-EFGH-JKLM', deviceLabel: 'x'),
+        await activateFully(c, code: 'ABCD-EFGH-JKLM', deviceLabel: 'x'),
         ActivationOutcome.success,
       );
       expect(c.token, newToken);
@@ -441,6 +443,7 @@ void main() {
         c.onAppPaused();
         f.now = f.now.add(const Duration(minutes: 1));
         await c.onAppResumed();
+        await c.unlockWithFaceId();
         verify(() => f.api.me()).called(1);
         expect(c.state, isA<AuthAuthenticated>());
       },
@@ -449,12 +452,14 @@ void main() {
     test('не оплачена: остаёмся без пометок', () async {
       c.onAppPaused();
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       expect(c.state, AuthSubscriptionInactive(expired));
     });
 
     test('без события «в фон» возврат тоже проверяет', () async {
       f.meReturns(profileWith(SubscriptionStatus.active));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       expect(c.state, isA<AuthAuthenticated>());
     });
 
@@ -463,6 +468,7 @@ void main() {
       c.onAppPaused();
       f.now = f.now.add(const Duration(minutes: 6));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       expect(c.state, isA<AuthLocked>());
       expect(c.token, isNull);
       verifyNever(() => f.api.me());
@@ -473,6 +479,7 @@ void main() {
       c.onAppPaused();
       f.now = f.now.add(const Duration(minutes: 6));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       verify(() => f.api.me()).called(1);
       expect(c.state, AuthSubscriptionInactive(expired));
     });
@@ -483,6 +490,7 @@ void main() {
       clearInteractions(f.api);
       ok.onAppPaused();
       await ok.onAppResumed();
+      await ok.unlockWithFaceId();
       verifyNever(() => f.api.me());
     });
   });

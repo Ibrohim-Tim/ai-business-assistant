@@ -3,7 +3,7 @@ import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/bloc/auth_state.dart';
-import 'package:app/features/auth/ui/lock_screen.dart';
+import 'package:app/features/auth/ui/pin_setup_screens.dart';
 import 'package:app/features/auth/ui/retry_screen.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -176,15 +176,18 @@ void main() {
         await check(tester, 'код', ['Войти']);
       });
 
-      testWidgets('блокировка: «Повторить», $where', (tester) async {
+      testWidgets('предложение Face ID: обе кнопки, $where', (tester) async {
         await pumpAuth(
           tester,
-          const AuthLocked(unavailable: true),
-          const LockScreen(),
+          const AuthOfferingFaceId(),
+          const FaceIdOfferScreen(),
           width,
           scale,
         );
-        await check(tester, 'блокировка', ['Повторить']);
+        await check(tester, 'предложение Face ID', [
+          'Включить Face ID',
+          'Не сейчас',
+        ]);
       });
 
       for (final reason in UnavailableReason.values) {

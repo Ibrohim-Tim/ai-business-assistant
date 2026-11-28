@@ -762,3 +762,40 @@ func TestListCodesShowsNewestFirst(t *testing.T) {
 		t.Errorf("порядок кодов клиента Б %v, ожидался %v", got, []uuid.UUID{bNew, bOld})
 	}
 }
+
+// Имя из кода (first_name) команды саппорта не выводят: ни полем строки, ни запросом, ни печатью списка и отзыва.
+func TestCodeListsAndRevocationNeverShowTheFirstName(t *testing.T) {
+	const name = "Секретоимя"
+	typ := reflect.TypeOf(accounts.CodeRow{})
+	for i := 0; i < typ.NumField(); i++ {
+		if strings.Contains(strings.ToLower(typ.Field(i).Name), "first") {
+			t.Errorf("CodeRow.%s: поле с именем человека", typ.Field(i).Name)
+		}
+	}
+	db := newDB(t)
+	c := client(t, db, "Клиент")
+	codeID := mkCode(t, db, c.ID, "директор", inOneHour, false, false)
+	if err := db.Exec("UPDATE activation_codes SET first_name = ? WHERE id = ?", name, codeID).Error; err != nil {
+		t.Fatal(err)
+	}
+	ldb, log := logged(db)
+	rows, err := accounts.ListCodes(ldb, nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("список кодов: %v %+v", err, rows)
+	}
+	var out bytes.Buffer
+	accounts.PrintCodes(&out, rows, true)
+	outcome, row, err := accounts.RevokeCode(ldb, codeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts.PrintCodeRevocation(&out, outcome, row)
+	if strings.Contains(out.String(), name) {
+		t.Errorf("имя в печати:\n%s", out.String())
+	}
+	for _, q := range log.all() {
+		if strings.Contains(strings.ToLower(q), "first_name") || strings.Contains(q, name) {
+			t.Errorf("запрос касается имени: %s", q)
+		}
+	}
+}

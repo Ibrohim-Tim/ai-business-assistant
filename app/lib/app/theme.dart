@@ -50,7 +50,93 @@ abstract final class AppColors {
   static const Color warnBackground = Color(0xFFFDF0DC);
 
   /// Жёлтый акцент бренда: в тёмной теме это цвет ярлыка и значка карточки «Требует внимания».
-  static const Color brandYellow = Color(0xFFF2B544);
+  static const Color brandYellow = BrandColors.yellow;
+}
+
+/// Цвета бренда (`docs/design/DESIGN.md`, «Бренд»): логотип, иконка, заставка. От темы не зависят: бирюзовый фон и жёлтая плашка
+/// одинаковы в светлой и тёмной. Это не акцент интерфейса (`AppPalette.accent` другой, подобран под контраст текста).
+abstract final class BrandColors {
+  static const Color teal = Color(0xFF12606F);
+  static const Color yellow = Color(0xFFF2B544);
+  static const Color white = Color(0xFFFFFFFF);
+
+  // Экран входа (всегда фирменный, в обеих темах одинаковый): градиент фона сверху вниз (0, 42% высоты, 100%), карточка,
+  // поле, кнопка, текст. Контрасты пар держит `test/features/auth/ui/code_screen_brand_contrast_test.dart`.
+  static const Color gradientTop = Color(0xFF13717F);
+  static const Color gradientMid = Color(0xFF0F5E6E);
+  static const Color gradientBottom = Color(0xFF08333D);
+
+  /// Заливка карточки входа (непрозрачность 78% задаёт экран) совпадает с низом градиента.
+  static const Color loginCard = gradientBottom;
+
+  /// Текст на жёлтой кнопке.
+  static const Color onYellow = Color(0xFF1B1405);
+
+  /// Текст в белом поле кода и подсказка в нём (на белом не ниже 4,5:1).
+  static const Color loginFieldText = Color(0xFF17212B);
+  static const Color loginHint = Color(0xFF5F6B7A);
+
+  /// Ошибка на карточке: коралловый светлее заданного #F2826B (на карточке над верхом градиента тот даёт 4,39:1, этот 4,64:1).
+  static const Color loginError = Color(0xFFF4887A);
+
+  /// Ячейки кода: символ на белом (15,1:1), рамка и заливка пустой ячейки (белая 50% и 10%): рамка с карточкой не ниже 3:1
+  /// (4,05:1 в худшем месте градиента, тест `code_screen_brand_contrast_test.dart`).
+  static const Color loginCellText = Color(0xFF0B2A33);
+
+  // Приветствие после активации (`WelcomeScreen`; всегда фирменное, от темы не зависит): шар с сиянием и северные пятна фона.
+  // Белый и жёлтый бренда берутся из [white] и [yellow], подпись из [loginLabel]. Контраст текста по пятнам держит
+  // `test/features/auth/ui/welcome_contrast_test.dart`.
+  static const Color welcomeOrbHighlight = Color(0xFFC6F4FA);
+  static const Color welcomeOrbCyan = Color(0xFF47C9DB);
+  static const Color welcomeOrbTeal = Color(0xFF12828F);
+  static const Color welcomeOrbDeep = Color(0xFF0A4A57);
+
+  /// Голубой пятен внутри шара и свечения вокруг него.
+  static const Color welcomeGlowCyan = Color(0xFF78EBF5);
+
+  /// Кольца, расходящиеся от шара.
+  static const Color welcomeRing = Color(0xFFA0F0F8);
+
+  /// Северные пятна фона: циан и мята (третье, янтарное, это [yellow]).
+  static const Color welcomeAuroraCyan = Color(0xFF33C9DC);
+  static const Color welcomeAuroraMint = Color(0xFF5BE0C8);
+
+  // Карточка компании наверху «Обзора» (`OverviewHeroCard`; всегда фирменная, от темы не зависит). Фон — градиент входа, плитки —
+  // тёмное стекло [heroTileFill] (белое стекло 14% на самом светлом месте градиента не дало 4,5:1 ни одному цвету, кроме белого:
+  // замер в `hero_card_contrast_test.dart`); белый и жёлтый из [white] и [yellow]. Контраст пар текст/фон там же.
+  static const Color heroTileFill = Color(0x59000000);
+  static const Color heroTrendUp = Color(0xFF8DF0C9);
+  static const Color heroTrendDown = Color(0xFFFFA89B);
+
+  /// Полоска тревоги у плитки (внимание рисуется [yellow]).
+  static const Color heroAlertStripe = Color(0xFFFF8A78);
+
+  /// Затемнение под подтверждением «Забыли код?» (чёрный 60%) и чёрный цвет тени карточки при расцвете.
+  static const Color scrim = Color(0x99000000);
+  static const Color shadowBlack = Color(0xFF000000);
+
+  /// Успех на экране кода: точки становятся зелёными (мятный, виден на тёмном бирюзовом).
+  static const Color successGreen = Color(0xFF4ADE80);
+
+  /// Свечения фона экрана приветствия: синее и оранжевое (мягкие круги на радиальном градиенте).
+  static const Color glowBlue = Color(0xFF2AA9E0);
+  static const Color glowOrange = Color(0xFFE9803A);
+  static const Color glowTeal = Color(0xFF1AA3A8);
+
+  /// Кромка формы при пружине (оранжевое свечение по краю); ореол тем же `glowOrange`.
+  static const Color edgeRim = Color(0xFFFFA046);
+
+  /// Неверный код: точки, подпись «Неверный код» и подсказка о попытках на экране приветствия.
+  static const Color errorCoral = Color(0xFFFF9C8F);
+
+  /// Полностью прозрачный (невидимое поле кода).
+  static const Color transparent = Color(0x00000000);
+  static const Color loginCellBorder = Color(0x80FFFFFF);
+  static const Color loginCellFill = Color(0x1AFFFFFF);
+
+  /// Подпись над полем, пояснение и сноска.
+  static const Color loginLabel = Color(0xFFE8EEF0);
+  static const Color loginMuted = Color(0xFFB8C9CF);
 }
 
 /// Палитра одной темы. Поля те же, что у [AppColors]; отдельные для тёмной темы: [accent] (текст, ссылки и значки светлее, чем

@@ -3,6 +3,9 @@ import 'package:app/core/storage/token_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/fake_first_name_store.dart';
+import '../../support/fake_pin_store.dart';
+
 class _Tokens implements TokenStore {
   _Tokens(this.events, {this.token, this.failDelete = false});
 
@@ -55,7 +58,12 @@ void main() {
         );
         final marker = _Marker(events);
 
-        final ran = await clearTokenOnFirstRun(tokens: tokens, marker: marker);
+        final ran = await clearTokenOnFirstRun(
+          tokens: tokens,
+          names: FakeFirstNameStore(),
+          pins: FakePinStore(),
+          marker: marker,
+        );
 
         expect(ran, isTrue);
         expect(events, ['isSet', 'delete', 'set']);
@@ -72,7 +80,12 @@ void main() {
         final marker = _Marker(events);
 
         await expectLater(
-          clearTokenOnFirstRun(tokens: tokens, marker: marker),
+          clearTokenOnFirstRun(
+            tokens: tokens,
+            names: FakeFirstNameStore(),
+            pins: FakePinStore(),
+            marker: marker,
+          ),
           throwsA(isA<TokenStoreException>()),
         );
 
@@ -87,7 +100,12 @@ void main() {
       final tokens = _Tokens(events, token: 'valid-session-token');
       final marker = _Marker(events, value: true);
 
-      final ran = await clearTokenOnFirstRun(tokens: tokens, marker: marker);
+      final ran = await clearTokenOnFirstRun(
+        tokens: tokens,
+        names: FakeFirstNameStore(),
+        pins: FakePinStore(),
+        marker: marker,
+      );
 
       expect(ran, isFalse);
       expect(events, ['isSet']);
@@ -100,6 +118,8 @@ void main() {
       await expectLater(
         clearTokenOnFirstRun(
           tokens: _Tokens(events, failDelete: true),
+          names: FakeFirstNameStore(),
+          pins: FakePinStore(),
           marker: marker,
         ),
         throwsA(isA<TokenStoreException>()),
@@ -108,11 +128,128 @@ void main() {
 
       final ran = await clearTokenOnFirstRun(
         tokens: _Tokens(events),
+        names: FakeFirstNameStore(),
+        pins: FakePinStore(),
         marker: marker,
       );
 
       expect(ran, isTrue);
       expect(events, ['isSet', 'delete', 'set']);
+    });
+  });
+
+  group('clearTokenOnFirstRun: имя собственника', () {
+    test('первый запуск стирает и токен, и имя; имя после токена, признак последним', () async {
+      final events = <String>[];
+      final names = FakeFirstNameStore(value: 'Алексей');
+      final marker = _Marker(events);
+      await clearTokenOnFirstRun(
+        tokens: _Tokens(events, token: 't'),
+        names: names,
+        pins: FakePinStore(),
+        marker: marker,
+      );
+      expect(names.value, isNull);
+      expect(names.calls, ['delete']);
+      expect(events, ['isSet', 'delete', 'set']);
+    });
+
+    test('повторный запуск имя не трогает', () async {
+      final names = FakeFirstNameStore(value: 'Алексей');
+      final ran = await clearTokenOnFirstRun(
+        tokens: _Tokens([], token: 't'),
+        names: names,
+        pins: FakePinStore(),
+        marker: _Marker([], value: true),
+      );
+      expect(ran, isFalse);
+      expect(names.value, 'Алексей');
+      expect(names.calls, isEmpty);
+    });
+
+    test('сбой стирания имени проверку не останавливает: признак ставится, токен стёрт', () async {
+      final events = <String>[];
+      final names = FakeFirstNameStore(value: 'Алексей')..failDelete = true;
+      final tokens = _Tokens(events, token: 't');
+      final marker = _Marker(events);
+      final ran = await clearTokenOnFirstRun(
+        tokens: tokens,
+        names: names,
+        pins: FakePinStore(),
+        marker: marker,
+      );
+      expect(ran, isTrue);
+      expect(tokens.token, isNull);
+      expect(marker.value, isTrue);
+    });
+
+    test('токен стереть не удалось: признак не ставится, имя стирается, код остаётся (8В: без токена код не трогают)', () async {
+      final events = <String>[];
+      final names = FakeFirstNameStore(value: 'Алексей');
+      final pins = FakePinStore(failures: 3, faceId: true);
+      final marker = _Marker(events);
+      await expectLater(
+        clearTokenOnFirstRun(
+          tokens: _Tokens(events, token: 't', failDelete: true),
+          names: names,
+          pins: pins,
+          marker: marker,
+        ),
+        throwsA(isA<TokenStoreException>()),
+      );
+      expect(names.value, isNull);
+      expect(pins.isEmpty, isFalse);
+      expect(marker.value, isFalse);
+    });
+  });
+
+  group('clearTokenOnFirstRun: код входа', () {
+    test(
+      'первый запуск стирает запись кода, счётчик, паузу и Face ID',
+      () async {
+        final pins = FakePinStore(
+          failures: 4,
+          pauseUntil: DateTime.utc(2026, 11, 3),
+          faceId: true,
+        );
+        final ran = await clearTokenOnFirstRun(
+          tokens: _Tokens([], token: 't'),
+          names: FakeFirstNameStore(),
+          pins: pins,
+          marker: _Marker([]),
+        );
+        expect(ran, isTrue);
+        expect(pins.isEmpty, isTrue);
+        expect(pins.calls, ['deleteAll']);
+      },
+    );
+
+    test('повторный запуск код не трогает', () async {
+      final pins = FakePinStore(failures: 4, faceId: true);
+      await clearTokenOnFirstRun(
+        tokens: _Tokens([], token: 't'),
+        names: FakeFirstNameStore(),
+        pins: pins,
+        marker: _Marker([], value: true),
+      );
+      expect(pins.failures, 4);
+      expect(pins.faceId, isTrue);
+      expect(pins.calls, isEmpty);
+    });
+
+    test('сбой стирания кода проверку не останавливает: токен стёрт, признак стоит', () async {
+      final pins = FakePinStore(faceId: true)..failDelete = true;
+      final tokens = _Tokens([], token: 't');
+      final marker = _Marker([]);
+      final ran = await clearTokenOnFirstRun(
+        tokens: tokens,
+        names: FakeFirstNameStore(),
+        pins: pins,
+        marker: marker,
+      );
+      expect(ran, isTrue);
+      expect(tokens.token, isNull);
+      expect(marker.value, isTrue);
     });
   });
 

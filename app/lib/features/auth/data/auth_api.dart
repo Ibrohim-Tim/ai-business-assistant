@@ -3,18 +3,24 @@ import 'package:equatable/equatable.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../subscription/data/subscription_models.dart';
+import '../domain/welcome.dart';
 
-/// Ответ `POST /v1/auth/activate`. Токен показывается сервером один раз; в `toString` его нет.
+/// Ответ `POST /v1/auth/activate`. Токен показывается сервером один раз; в `toString` его нет, как и имени.
 class ActivatedSession {
   const ActivatedSession({
     required this.token,
     required this.clientId,
     required this.expiresAt,
+    this.firstName,
   });
 
   final String token;
   final String clientId;
   final DateTime expiresAt;
+
+  /// Имя для приветствия из кода активации (`first_name`, необязательное): уже без пробелов по краям и не длиннее
+  /// [maxFirstNameRunes] рун, пусто (`null`), если сервер его не прислал или прислал неподходящее значение (`parseFirstName`).
+  final String? firstName;
 
   @override
   String toString() => 'ActivatedSession(clientId: $clientId)';
@@ -87,12 +93,19 @@ class AuthApi {
       token: token,
       clientId: clientId,
       expiresAt: parsed,
+      firstName: parseFirstName(json['first_name']),
     );
   }
 
   /// Отзывает текущий токен на сервере (`204`).
   Future<void> logout() async {
     await _client.postJson('/v1/auth/logout');
+  }
+
+  /// Отзывает на сервере токен [token], которого уже нет в памяти сессии (после «Забыли код?» и стирания по неверным вводам): тот же
+  /// маршрут, токен в заголовке только этого запроса.
+  Future<void> revokeToken(String token) async {
+    await _client.postJson('/v1/auth/logout', bearer: token);
   }
 
   Future<ClientProfile> me() async {

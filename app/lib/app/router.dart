@@ -10,8 +10,10 @@ import '../features/auth/bloc/auth_cubit.dart';
 import '../features/auth/bloc/auth_state.dart';
 import '../features/auth/ui/code_screen.dart';
 import '../features/auth/ui/lock_screen.dart';
+import '../features/auth/ui/pin_setup_screens.dart';
 import '../features/auth/ui/retry_screen.dart';
 import '../features/auth/ui/splash_screen.dart';
+import '../features/auth/ui/intro/intro_gate.dart';
 import '../features/charts/bloc/chart_cubit.dart';
 import '../features/charts/data/charts_api.dart';
 import '../features/charts/data/charts_models.dart';
@@ -26,6 +28,7 @@ import '../features/subscription/ui/expired_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
 import '../features/overview/data/overview_api.dart';
 import '../features/overview/ui/overview_screen.dart';
+import 'brand_transitions.dart';
 import 'shell.dart';
 
 /// Вкладки основного экрана, в порядке [appDestinations]: «Обзор» (`/home`, он же маршрут по умолчанию после входа),
@@ -101,16 +104,56 @@ String pathFor(AuthState state) => switch (state) {
   AuthStarting() || AuthConnecting() => '/start',
   AuthNeedsCode() => '/code',
   AuthLocked() => '/lock',
+  AuthCreatingPin() => '/create-pin',
+  AuthConfirmingPin() => '/confirm-pin',
+  AuthOfferingFaceId() => '/face-id',
   AuthUnavailable() => '/unavailable',
   AuthAuthenticated() => '/home',
   AuthSubscriptionInactive() => '/expired',
 };
 
+/// Экраны первого входа: код активации, создание кода, повтор кода, предложение Face ID. Пока идёт вход, подключение сессии
+/// (загрузка профиля) остаётся на последнем из них, а не уступает место заставке.
+const List<String> loginFlowPaths = [
+  '/code',
+  '/create-pin',
+  '/confirm-pin',
+  '/face-id',
+];
+
 /// Уведомляет go_router о смене состояния сессии.
 class AuthRefresh extends ChangeNotifier {
-  AuthRefresh(Stream<AuthState> states) {
-    _subscription = states.listen((_) => notifyListeners());
+  AuthRefresh(Stream<AuthState> states, AuthState initial) : current = initial {
+    _inLoginFlow = _isLoginFlowState(initial);
+    _subscription = states.listen((state) {
+      // сначала запоминаем, откуда пришли: страницы маршрутов строятся уже после уведомления
+      cameFromLogin = _inLoginFlow;
+      // вход: экран кода и «подключение» сразу после него (профиль грузится, экран кода остаётся на месте)
+      _inLoginFlow =
+          _isLoginFlowState(state) || (state is AuthConnecting && _inLoginFlow);
+      current = state;
+      notifyListeners();
+    });
   }
+
+  static bool _isLoginFlowState(AuthState state) =>
+      state is AuthNeedsCode ||
+      state is AuthCreatingPin ||
+      state is AuthConfirmingPin ||
+      state is AuthOfferingFaceId;
+
+  /// Состояние сессии сейчас и до последней смены.
+  AuthState current;
+
+  /// Предыдущее состояние было входом (экран кода или загрузка профиля сразу после кода): «Обзор» открывается после активации
+  /// и проявляется за [entryToWelcomeFade] (поверх оболочки приветствие), а не за [splashToHomeTransition].
+  bool cameFromLogin = false;
+  bool _inLoginFlow = false;
+
+  /// Идёт вход: сессия подключается сразу после последнего экрана входа (код активации, создание и повтор своего кода,
+  /// предложение Face ID). Он остаётся на месте (с индикатором в кнопке), а не уступает место заставке: иначе была бы заставка
+  /// вместо кросс-фейда на «Обзор».
+  bool get connectingAfterCode => current is AuthConnecting && _inLoginFlow;
 
   late final StreamSubscription<AuthState> _subscription;
 
@@ -216,6 +259,12 @@ Widget _withChartCubits(ChartsApi chartsApi, Widget child) => MultiBlocProvider(
   child: child,
 );
 
+/// Название компании для карточки «Обзора»: из профиля вошедшего, иначе `null`.
+String? _companyName(AuthCubit auth) {
+  final state = auth.state;
+  return state is AuthAuthenticated ? state.profile.name : null;
+}
+
 /// Маршруты зависят только от состояния сессии: любой другой путь перенаправляется на допустимый.
 GoRouter buildRouter(
   AuthCubit auth, {
@@ -223,12 +272,30 @@ GoRouter buildRouter(
   required DeadlinesApi deadlinesApi,
   required ChartsApi chartsApi,
   Future<String> Function() readLabel = readDeviceLabel,
+  IntroGate? introGate,
+  SplashGate? splash,
 }) {
-  final refresh = AuthRefresh(auth.stream);
+  final refresh = AuthRefresh(auth.stream, auth.state);
+  // Готовность «Обзора» для слоя приветствия: Cubit «Обзора» сообщает о своей загрузке, слой её дожидается.
+  final gate = introGate ?? IntroGate();
   return GoRouter(
-    initialLocation: pathFor(auth.state),
-    refreshListenable: refresh,
+    initialLocation: splash != null && !splash.done
+        ? '/start'
+        : pathFor(auth.state),
+    refreshListenable: splash == null
+        ? refresh
+        : Listenable.merge([refresh, splash]),
     redirect: (context, state) {
+      // Холодный старт: заставка держится, пока не отыграет (не короче 700 мс), что бы ни решило состояние сессии.
+      if (splash != null && !splash.done) {
+        return state.matchedLocation == '/start' ? null : '/start';
+      }
+      // После последнего шага входа сессия подключается, а его экран остаётся (индикатор в кнопке): переход сразу на «Обзор», без
+      // заставки.
+      if (refresh.connectingAfterCode &&
+          loginFlowPaths.contains(state.matchedLocation)) {
+        return null;
+      }
       final allowed = pathFor(auth.state);
       // Вошедший может быть на любой вкладке; остальным допустим ровно один маршрут.
       if (auth.state is AuthAuthenticated) {
@@ -237,12 +304,54 @@ GoRouter buildRouter(
       return state.matchedLocation == allowed ? null : allowed;
     },
     routes: [
-      GoRoute(path: '/start', builder: (_, _) => const SplashScreen()),
+      GoRoute(
+        path: '/start',
+        builder: (_, _) => SplashScreen(gate: splash),
+      ),
+      // Вход: кросс-фейд (фон перетекает из бирюзового заставки в градиент), надпись летит общим элементом.
       GoRoute(
         path: '/code',
-        builder: (_, _) => CodeScreen(readLabel: readLabel),
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, splashToLoginTransition),
+          child: CodeScreen(readLabel: readLabel),
+        ),
       ),
-      GoRoute(path: '/lock', builder: (_, _) => const LockScreen()),
+      // Свой код входа: создание, повтор, предложение Face ID (первый вход) и ввод кода (блокировка). Обычное затухание между ними.
+      GoRoute(
+        path: '/create-pin',
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, pinFlowTransition),
+          child: const CreatePinScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/confirm-pin',
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, pinFlowTransition),
+          child: const ConfirmPinScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/face-id',
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, pinFlowTransition),
+          child: const FaceIdOfferScreen(),
+        ),
+      ),
+      // Экран кода при блокировке рисует слой приветствия (`IntroLayer`) поверх навигатора; маршрут только держит место и появляется
+      // сразу, без затухания (иначе поверх уходящего «Обзора» были бы видны его данные: условие 7И).
+      GoRoute(
+        path: '/lock',
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: Duration.zero,
+          child: const LockScreen(),
+        ),
+      ),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
       // «Оплата истекла» вне оболочки вкладок: без нижней панели, а Cubit вкладок закрываются вместе с оболочкой.
       GoRoute(path: '/expired', builder: (_, _) => const ExpiredScreen()),
@@ -251,11 +360,21 @@ GoRouter buildRouter(
       // блокировке или выходе роутер уводит из оболочки, все Cubit закрываются и данные пропадают, после разблокировки
       // загружаются заново. Ветка строится при первом открытии вкладки: «Сроки» грузятся, когда их впервые открыли.
       StatefulShellRoute.indexedStack(
-        builder: (_, state, shell) => _withChartCubits(
-          chartsApi,
-          AppShell(
-            navigationShell: shell,
-            showNavBar: !isDetailPath(state.uri.path),
+        // Единая точка входа в приложение после входа и после заставки: кросс-фейд без сдвига. После активации поверх оболочки
+        // лежит приветствие с именем (`WelcomeHost`): оболочка строится под ним, «Обзор» грузит данные, пока оно идёт. Приветствие
+        // (полное после активации, короткое после разблокировки) показывается один раз: Cubit отдаёт его одним вызовом и сам решает, когда оно есть.
+        pageBuilder: (context, state, shell) => fadePage(
+          state: state,
+          // под слоем приветствия переход не виден (слой непрозрачен), без него обычный кросс-фейд
+          duration: refresh.cameFromLogin || auth.hasWelcome
+              ? Duration.zero
+              : motionDuration(context, splashToHomeTransition),
+          child: _withChartCubits(
+            chartsApi,
+            AppShell(
+              navigationShell: shell,
+              showNavBar: !isDetailPath(state.uri.path),
+            ),
           ),
         ),
         branches: [
@@ -264,8 +383,15 @@ GoRouter buildRouter(
               GoRoute(
                 path: homePathRoot,
                 builder: (_, _) => BlocProvider(
-                  create: (_) => OverviewCubit(api: overviewApi)..load(),
-                  child: const OverviewScreen(),
+                  create: (_) {
+                    final cubit = OverviewCubit(api: overviewApi)..load();
+                    gate.watch(cubit);
+                    return cubit;
+                  },
+                  child: OverviewScreen(
+                    companyName: _companyName(auth),
+                    stage: gate.stage,
+                  ),
                 ),
                 routes: _detailRoutes(chartsApi),
               ),

@@ -19,27 +19,24 @@ void main() {
     when(
       () => auth.authenticate(
         localizedReason: any(named: 'localizedReason'),
-        biometricOnly: false,
+        biometricOnly: true,
       ),
     ).thenAnswer((_) => answer());
   }
 
-  test(
-    'успех: Face ID или код-пароль подтверждены, biometricOnly выключен',
-    () async {
-      stubAuthenticate(() async => true);
-      expect(
-        await biometrics.authenticate(reason: 'Подтвердите'),
-        UnlockResult.success,
-      );
-      verify(
-        () => auth.authenticate(
-          localizedReason: 'Подтвердите',
-          biometricOnly: false,
-        ),
-      ).called(1);
-    },
-  );
+  test('успех: Face ID подтверждён, biometricOnly включён (код-пароль телефона не пускает)', () async {
+    stubAuthenticate(() async => true);
+    expect(
+      await biometrics.authenticate(reason: 'Подтвердите'),
+      UnlockResult.success,
+    );
+    verify(
+      () => auth.authenticate(
+        localizedReason: 'Подтвердите',
+        biometricOnly: true,
+      ),
+    ).called(1);
+  });
 
   test('false (не подтвердили) — отмена, а не ошибка', () async {
     stubAuthenticate(() async => false);
@@ -52,8 +49,11 @@ void main() {
       LocalAuthExceptionCode.systemCanceled,
       LocalAuthExceptionCode.timeout,
       LocalAuthExceptionCode.authInProgress,
-      LocalAuthExceptionCode.temporaryLockout,
       LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable,
+    ];
+    final lockedOut = [
+      LocalAuthExceptionCode.temporaryLockout,
+      LocalAuthExceptionCode.biometricLockout,
     ];
     final unavailable = [
       LocalAuthExceptionCode.noCredentialsSet,
@@ -73,6 +73,17 @@ void main() {
       });
     }
 
+    for (final code in lockedOut) {
+      test('${code.name}: «слишком много попыток»', () async {
+        stubAuthenticate(() async => throw LocalAuthException(code: code));
+        expect(
+          await biometrics.authenticate(reason: 'x'),
+          UnlockResult.lockedOut,
+        );
+        expect(unlockResultFor(code), UnlockResult.lockedOut);
+      });
+    }
+
     for (final code in unavailable) {
       test('${code.name}: проверка недоступна', () async {
         stubAuthenticate(() async => throw LocalAuthException(code: code));
@@ -88,6 +99,8 @@ void main() {
       for (final code in LocalAuthExceptionCode.values) {
         final expected = unavailable.contains(code)
             ? UnlockResult.unavailable
+            : lockedOut.contains(code)
+            ? UnlockResult.lockedOut
             : UnlockResult.cancelled;
         expect(unlockResultFor(code), expected, reason: code.name);
       }
@@ -99,10 +112,38 @@ void main() {
     expect(await biometrics.authenticate(reason: 'x'), UnlockResult.cancelled);
   });
 
-  test('isDeviceSupported передаётся как есть', () async {
-    when(() => auth.isDeviceSupported()).thenAnswer((_) async => false);
-    expect(await biometrics.isDeviceSupported(), isFalse);
-    when(() => auth.isDeviceSupported()).thenAnswer((_) async => true);
-    expect(await biometrics.isDeviceSupported(), isTrue);
+  group('canUseFaceId', () {
+    test('поддерживается и биометрия настроена: да', () async {
+      when(() => auth.isDeviceSupported()).thenAnswer((_) async => true);
+      when(() => auth.getAvailableBiometrics())
+          .thenAnswer((_) async => [BiometricType.face]);
+      expect(await biometrics.canUseFaceId(), isTrue);
+    });
+
+    test(
+      'поддерживается, но биометрия не настроена (только пароль): нет',
+      () async {
+        when(() => auth.isDeviceSupported()).thenAnswer((_) async => true);
+        when(() => auth.getAvailableBiometrics()).thenAnswer((_) async => []);
+        expect(await biometrics.canUseFaceId(), isFalse);
+      },
+    );
+
+    test('устройство не поддерживается: нет, без опроса биометрии', () async {
+      when(() => auth.isDeviceSupported()).thenAnswer((_) async => false);
+      expect(await biometrics.canUseFaceId(), isFalse);
+      verifyNever(() => auth.getAvailableBiometrics());
+    });
+
+    test('сбой платформы: нет, а не ошибка', () async {
+      when(() => auth.isDeviceSupported()).thenAnswer((_) async => true);
+      when(() => auth.getAvailableBiometrics())
+          .thenThrow(PlatformException(code: 'x'));
+      expect(await biometrics.canUseFaceId(), isFalse);
+      when(() => auth.getAvailableBiometrics()).thenThrow(
+        const LocalAuthException(code: LocalAuthExceptionCode.uiUnavailable),
+      );
+      expect(await biometrics.canUseFaceId(), isFalse);
+    });
   });
 }

@@ -26,14 +26,17 @@ void main() {
         () async {
           final f = OverviewFixture()
             ..insightThrows(error)
-            ..balanceThrows(error);
+            ..balanceThrows(error)
+            ..highlightsThrows(error);
           final cubit = OverviewCubit(api: f.api);
           addTearDown(cubit.close);
           await cubit.load();
           expect(cubit.state.insight.isIdle, isTrue);
           expect(cubit.state.balance.isIdle, isTrue);
+          expect(cubit.state.highlights.isIdle, isTrue);
           expect(cubit.state.insight.failure, isNull);
           expect(cubit.state.balance.failure, isNull);
+          expect(cubit.state.highlights.failure, isNull);
         },
       );
 
@@ -47,8 +50,12 @@ void main() {
           final shown = cubit.state;
           f
             ..insightThrows(error)
-            ..balanceThrows(error);
+            ..balanceThrows(error)
+            ..highlightsThrows(error);
           await cubit.refresh();
+          expect(cubit.state.highlights.data, shown.highlights.data);
+          expect(cubit.state.highlights.failure, isNull);
+          expect(cubit.state.highlights.loading, isFalse);
           expect(cubit.state.insight.data, shown.insight.data);
           expect(cubit.state.balance.data, shown.balance.data);
           expect(cubit.state.insight.failure, isNull);
@@ -170,4 +177,5 @@ const Set<String> protectedDataPaths = {
   '/v1/reports/balance',
   '/v1/reports/deadlines',
   '/v1/assistant/daily-insight',
+  '/v1/assistant/highlights',
 };

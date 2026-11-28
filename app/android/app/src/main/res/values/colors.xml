@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Бирюзовый бренда: фон адаптивной иконки и заставки. Пишет app/tools/make_app_icons.py. -->
+    <color name="brand_teal">#12606F</color>
+</resources>

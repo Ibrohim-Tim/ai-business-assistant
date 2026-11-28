@@ -5,12 +5,15 @@ import 'app/app.dart';
 import 'app/config_error_screen.dart';
 import 'app/session_client.dart';
 import 'core/config/api_config.dart';
+import 'core/storage/first_name_store.dart';
 import 'core/storage/install_marker.dart';
+import 'core/storage/pin_store.dart';
 import 'core/storage/token_store.dart';
 import 'core/time/app_clock.dart';
 import 'features/auth/bloc/auth_cubit.dart';
 import 'features/auth/data/auth_api.dart';
 import 'features/auth/data/biometrics.dart';
+import 'features/auth/domain/pin_hasher.dart';
 import 'features/charts/data/charts_api.dart';
 import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
@@ -43,7 +46,10 @@ AuthCubit? startApp({DateTime Function()? clock}) {
   );
   auth = AuthCubit(
     tokens: SecureTokenStore(),
+    names: SecureFirstNameStore(),
     marker: PreferencesInstallMarker(),
+    pins: SecurePinStore(),
+    hasher: Pbkdf2PinHasher(),
     biometrics: LocalAuthBiometrics(),
     api: AuthApi(client),
     clock: now,

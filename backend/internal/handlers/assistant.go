@@ -25,6 +25,8 @@ type AssistantHandler struct {
 	// Narrator держит кэш формулировок модели. Ключ кэша состоит из смысла флага и
 	// шаблона и ничего клиентского не содержит, поэтому кэш один на всех клиентов.
 	Narrator *insights.Narrator
+	// HighlightSource — источник плиток (GET /v1/assistant/highlights): отчёты и поступления за окно. Модель не нужна.
+	HighlightSource insights.HighlightReports
 	// ModelDeadline — сколько этот маршрут ждёт модель. Короче клиентского таймаута
 	// (там верхняя граница для остальных маршрутов): по истечении берётся шаблон.
 	ModelDeadline time.Duration

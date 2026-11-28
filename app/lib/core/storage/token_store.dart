@@ -21,20 +21,22 @@ class TokenStoreException implements Exception {
   String toString() => 'TokenStoreException(${operation.name})';
 }
 
-/// Токен в iOS Keychain: режим `passcode` (`WhenPasscodeSetThisDeviceOnly`): только на этом устройстве, только
-/// пока на телефоне установлен код-пароль (без него запись отклоняется, а при снятии код-пароля запись
-/// стирается), в резервные копии и на другие устройства не переносится; без синхронизации с iCloud Keychain.
-/// Проверено на iOS-симуляторе 2026-11-03: запись, чтение и удаление работают.
+/// Токен в iOS Keychain: режим `first_unlock_this_device` (`AfterFirstUnlockThisDeviceOnly`): только на этом устройстве, доступен
+/// после первой разблокировки телефона после перезагрузки, в резервные копии и на другие устройства не переносится; без
+/// синхронизации с iCloud Keychain. Код-пароль телефона не требуется (с 8А вход защищён своим кодом, `SecurePinStore`).
+/// Прежний режим `passcode` (`WhenPasscodeSetThisDeviceOnly`) заменён: плагин читает и стирает записи по всем режимам, а токен
+/// старой установки без записи кода при запуске стирается (`AuthCubit.start`).
 ///
-/// Понятное сообщение «Установите код-пароль» показывает вызывающий код: он проверяет
-/// `Biometrics.isDeviceSupported()` до обращения к серверу, чтобы не тратить код активации.
+/// Режим, в котором плагин на самом телефоне читает и стирает запись, прежней записанной в другом режиме, на симуляторе и
+/// телефоне не проверялся: в исходниках плагина `read` и `delete` перебирают все режимы, `write` при смене режима стирает старую
+/// запись и добавляет новую.
 class SecureTokenStore implements TokenStore {
   SecureTokenStore({
     this._storage = const FlutterSecureStorage(iOptions: iosOptions),
   });
 
   static const IOSOptions iosOptions = IOSOptions(
-    accessibility: KeychainAccessibility.passcode,
+    accessibility: KeychainAccessibility.first_unlock_this_device,
     synchronizable: false,
   );
 

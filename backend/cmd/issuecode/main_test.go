@@ -28,7 +28,7 @@ func TestIssueActivationCode(t *testing.T) {
 	c := testutil.CreateClient(t, db, "ООО «Тёплый Дом»", "")
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 
-	plain, expiresAt, err := issueActivationCode(db, c.ID, "директор", testutil.Pepper, now)
+	plain, expiresAt, err := issueActivationCode(db, c.ID, "директор", "", testutil.Pepper, now)
 	if err != nil {
 		t.Fatalf("issueActivationCode: %v", err)
 	}
@@ -69,18 +69,18 @@ func TestIssueDoesNotRevokeAnything(t *testing.T) {
 	now := time.Now()
 	testutil.CreateToken(t, db, c.ID, now.Add(time.Hour), false)
 
-	first, _, err := issueActivationCode(db, c.ID, "директор", testutil.Pepper, now)
+	first, _, err := issueActivationCode(db, c.ID, "директор", "", testutil.Pepper, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := issueActivationCode(db, c.ID, "бухгалтер", testutil.Pepper, now)
+	second, _, err := issueActivationCode(db, c.ID, "бухгалтер", "", testutil.Pepper, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first == second {
 		t.Fatal("два кода совпали")
 	}
-	if _, _, err := issueActivationCode(db, other.ID, "директор", testutil.Pepper, now); err != nil {
+	if _, _, err := issueActivationCode(db, other.ID, "директор", "", testutil.Pepper, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -224,6 +224,8 @@ func TestBinaryRejectsBeforeTouchingTheDatabase(t *testing.T) {
 		{"выбор по имени убран", []string{"--name", "Тест", "--label", "директор", "--code-fd", "3"}, "клиент выбирается только по --client"},
 		{"нет --code-fd", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор"}, "не указан --code-fd"},
 		{"--no-print-code без --code-fd", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор", "--no-print-code"}, "нигде бы не появился"},
+		{"некорректное имя", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор", "--code-fd", "3", "--first-name", "СекретноеИмя1"}, "некорректное имя"},
+		{"пустое имя при явном флаге", []string{"--client", "11111111-2222-3333-4444-555555555555", "--label", "директор", "--code-fd", "3", "--first-name", "  "}, "некорректное имя"},
 	}
 	for _, c := range cases {
 		cmd := exec.Command(bin, c.args...)
@@ -240,6 +242,9 @@ func TestBinaryRejectsBeforeTouchingTheDatabase(t *testing.T) {
 		}
 		if !strings.Contains(stderr.String(), c.want) {
 			t.Errorf("%s: не то сообщение: %q", c.name, stderr.String())
+		}
+		if strings.Contains(stderr.String(), "СекретноеИмя") || strings.Contains(stdout.String(), "СекретноеИмя") {
+			t.Errorf("%s: значение имени попало в вывод: %q", c.name, stderr.String())
 		}
 	}
 }

@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:app/app/money_loader.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/config_error_screen.dart';
 import 'package:app/app/router.dart';
@@ -23,6 +20,7 @@ import '../support/deadlines_fixture.dart';
 import '../support/charts_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/logout_helpers.dart';
+import '../support/pin_ui.dart';
 
 Future<AuthCubit> pumpApp(
   WidgetTester tester,
@@ -48,8 +46,8 @@ Future<AuthCubit> pumpApp(
 }
 
 final codeScreen = find.text('Введите код активации');
-final lockScreen = find.text('Приложение заблокировано');
-final retryButton = find.text('Повторить');
+final lockScreen = find.text('Введите код');
+final retryButton = faceIdKey; // клавиша «Face ID» на экране кода
 
 /// Главный экран: заголовок «Обзор» (название клиента на «Обзоре» не показывается).
 final homeName = find.byKey(const Key('overview-title'));
@@ -111,20 +109,25 @@ void main() {
       expect(codeScreen, findsOneWidget);
     });
 
-    testWidgets('токен и Face ID — «Обзор» без названия клиента, оно в «Ещё»', (
-      tester,
-    ) async {
-      await pumpApp(tester, f);
-      expect(homeName, findsOneWidget);
-      expect(find.text('ООО Ромашка'), findsNothing);
-      expect(find.text('Розница'), findsNothing);
-      // «Выйти» и название клиента не на «Обзоре», а на вкладке «Ещё»
-      expect(logoutButton, findsNothing);
-      await openMore(tester);
-      expect(find.text('ООО Ромашка'), findsOneWidget);
-      expect(find.text('Розница'), findsOneWidget);
-      expect(logoutButton, findsOneWidget);
-    });
+    testWidgets(
+      'токен и Face ID — «Обзор» с названием компании в карточке, сфера и «Выйти» в «Ещё»',
+      (tester) async {
+        await pumpApp(tester, f);
+        expect(homeName, findsOneWidget);
+        expect(
+          find.text('ООО Ромашка'),
+          findsOneWidget,
+          reason: 'название компании в шапке карточки наверху «Обзора»',
+        );
+        expect(find.text('Розница'), findsNothing);
+        // «Выйти» и сфера не на «Обзоре», а на вкладке «Ещё»
+        expect(logoutButton, findsNothing);
+        await openMore(tester);
+        expect(find.text('ООО Ромашка'), findsOneWidget);
+        expect(find.text('Розница'), findsOneWidget);
+        expect(logoutButton, findsOneWidget);
+      },
+    );
 
     testWidgets('переход на /home без входа возвращает на экран кода', (
       tester,
@@ -181,46 +184,16 @@ void main() {
       },
     );
 
-    testWidgets('пока идёт запрос Face ID, вместо кнопки индикатор', (
-      tester,
-    ) async {
-      final gate = Completer<UnlockResult>();
-      when(() => f.biometrics.authenticate(reason: any(named: 'reason')))
-          .thenAnswer((_) => gate.future);
-      final cubit = f.cubit();
-      addTearDown(cubit.close);
-      await tester.pumpWidget(
-        AssistantApp(
-          auth: cubit,
-          overview: OverviewFixture().api,
-          deadlines: DeadlinesFixture().api,
-          charts: ChartsFixture().api,
-          clock: testClock,
-        ),
-      );
-      unawaited(cubit.start());
-      await tester.pump();
-      await tester.pump();
-
-      expect(lockScreen, findsOneWidget);
-      expect(retryButton, findsNothing);
-      expect(find.byType(MoneyLoader), findsOneWidget);
-
-      gate.complete(UnlockResult.cancelled);
-      await tester.pumpAndSettle();
-      expect(retryButton, findsOneWidget);
-    });
-
-    testWidgets('Face ID недоступен: пояснение на экране блокировки', (
-      tester,
-    ) async {
-      f.faceIdReturns([UnlockResult.unavailable]);
-      await pumpApp(tester, f);
-      expect(
-        find.textContaining('недоступны ни Face ID, ни код-пароль'),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      'Face ID недоступен: клавиатура остаётся, про код-пароль ни слова',
+      (tester) async {
+        f.faceIdReturns([UnlockResult.unavailable]);
+        await pumpApp(tester, f);
+        expect(lockScreen, findsOneWidget);
+        expect(find.textContaining('код-пароль'), findsNothing);
+        expect(digitKey('0'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'возврат из фона дольше 5 минут: блокировка, главный экран не виден',
@@ -263,7 +236,7 @@ void main() {
       await pumpApp(tester, f);
 
       expect(find.textContaining('Нет связи с сервером'), findsOneWidget);
-      await tester.tap(retryButton);
+      await tester.tap(find.text('Повторить'));
       await tester.pumpAndSettle();
 
       expect(homeName, findsOneWidget);

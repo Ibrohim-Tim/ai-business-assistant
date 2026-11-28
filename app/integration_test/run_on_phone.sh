@@ -1,6 +1,9 @@
 #!/bin/bash
-# Просмотр приложения на настоящем iPhone: debug-сборка на телефон против локального сервера на этом Маке (демо-клиент).
+# Просмотр приложения на настоящем iPhone: debug-сборка (или profile, флаг --profile) на телефон против локального сервера на этом Маке
+# (демо-клиент).
 # Запуск: bash app/integration_test/run_on_phone.sh   (только проверки без запуска: --check; другой телефон: PHONE_ID=<id>)
+# Плавность и скорость смотрят в profile: bash app/integration_test/run_on_phone.sh --profile   (debug на телефоне заметно медленнее;
+#  --profile сочетается с --check и --loader-preview; release скрипт не собирает)
 # Предпросмотр индикатора загрузки: bash app/integration_test/run_on_phone.sh --loader-preview   (см. ниже, «Режим --loader-preview»)
 #
 # Что делает:
@@ -16,10 +19,13 @@
 #     Значение вне 1–10000 или не число: скрипт останавливается до старта чего-либо (код 2). В режиме --loader-preview не используется.
 #  3. Данные: только демо-клиент. seeddemo без --reset: если данных нет, запишет; если есть, ничего не изменит. Подписка демо-клиента
 #     выставляется на 30 дней вперёд (одна колонка одной строки, как в run_all.sh).
-#  4. Код активации: issuecode --no-print-code --code-fd 3; код идёт только в память скрипта и сразу в буфер обмена (pbcopy). На экран,
+#  4. Код активации: issuecode --no-print-code --code-fd 3 (и --first-name <имя>, если в demo_client.env задано необязательное
+#     DEMO_FIRST_NAME: имя проверяется до запуска сервера и нигде не печатается, приложение покажет «<Имя>, добро пожаловать»); код идёт только в память скрипта и в буфер обмена (pbcopy) попадает прямо перед `flutter run`, после подготовки. На экран,
 #     в журналы, файлы и историю команд он не попадает. После выхода из буфера он стирается, если там всё ещё код (по виду).
-#  5. Приложение: `flutter run --debug` на телефон, адрес сервера через --dart-define=API_BASE_URL. Исключение App Transport Security
-#     (HTTP по локальной сети) есть только в debug-конфигурации (ios/Runner/Info-Debug.plist), в release его нет.
+#  5. Приложение: `flutter run --debug` (с --profile: `--profile`) на телефон, адрес сервера через --dart-define=API_BASE_URL. Исключение
+#     App Transport Security (HTTP по локальной сети) есть в конфигурациях Debug и Profile (обе берут ios/Runner/Info-Debug.plist), в
+#     Release его нет. С --profile скрипт до всего остального проверяет по project.pbxproj, что Profile берёт этот файл.
+#     DEMO_COVER_LOG=1 (необязательно): добавляет --dart-define=COVER_LOG=true, диагностический журнал [COVER] (см. app/README.md).
 #  6. Журналы в $TMPDIR (каталог 700, файлы 600), в конце прогон через secretscan --file.
 #  7. После выхода: сервер остановлен, порт закрыт, процессы запуска не висят, контейнер базы и том на месте.
 # Режим --loader-preview: показать на телефоне индикатор MoneyLoader (app/tool/loader_preview.dart, отдельная точка входа). БЕЗ бэкенда,
@@ -46,13 +52,17 @@ ROLE_LABEL="директор"
 # id демо-клиента берётся ТОЛЬКО из этого файла (шаблон: demo_client.env.example); клиент по имени или «первый попавшийся» не выбирается
 DEMO_CLIENT_FILE="${DEMO_CLIENT_FILE:-$HERE/demo_client.env}"   # переменную окружения задают только тесты скриптов
 DEMO_CLIENT_ID=""
+DEMO_FIRST_NAME=""                       # необязательное имя демо-пользователя из demo_client.env (DEMO_FIRST_NAME); нигде не печатается
+NAME_ARGS=()                             # --first-name <имя> для issuecode, если имя задано; пусто — флаг не передаётся
 MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
 CHECK_ONLY=0
 LOADER_PREVIEW=0                         # 1 — режим --loader-preview: ни сервера, ни базы, ни кода активации
+RUN_MODE=debug                           # режим сборки приложения на телефон: debug, а по флагу profile; release скрипт не собирает
 for arg in "$@"; do
   case "$arg" in
     --check) CHECK_ONLY=1 ;;
     --loader-preview) LOADER_PREVIEW=1 ;;
+    --profile) RUN_MODE=profile ;;
   esac
 done
 
@@ -111,8 +121,9 @@ is_wireless_line() { printf '%s\n' "$1" | grep -qi 'wireless'; }
 # Код возврата 0, если в буфере обмена стоит код активации (по виду XXXX-XXXX-XXXX): тогда его стирают.
 looks_like_code() { printf '%s' "$1" | grep -Eq '^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$'; }
 
-# Количество строк «активен» у демо-клиента во входе `tokens list` (stdin).
-active_demo_tokens() { awk -v n="Тёплый Дом" 'index($0, n) && $NF == "активен" {c++} END {print c+0}'; }
+# Количество строк «активен» во входе `tokens list --client <id>` (stdin). В таблице одного клиента нет столбца с его именем (8Г: фильтр
+# по имени отбрасывал все строки, и предпроверка лимита ничего не считала), поэтому считаются строки, начинающиеся с UUID токена.
+active_demo_tokens() { awk '$1 ~ /^[0-9a-f]+(-[0-9a-f]+)+$/ && $NF == "активен" {c++} END {print c+0}'; }
 
 # Предпроверка пакетов без интернета. `flutter run` запускается с --no-pub: без него каждый запуск делает pub get и ходит на pub.dev
 # (проверка advisories), а без сети падает с «Failed host lookup: pub.dev» (код 69). Здесь pub get выполняется один раз и только из
@@ -157,7 +168,7 @@ show_masked() {
 # client_id (не секрет) в CLIENT_ID. При сбое причина (stderr команды через mask_secrets) идёт на экран и в журнал.
 issue_demo_code() {
   ISSUED_CODE=""; CLIENT_ID=""
-  ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {
+  ISSUED_CODE="$(backend_cmd "$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" ${NAME_ARGS[@]+"${NAME_ARGS[@]}"} --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>"$T/issue.err")" || {
     ISSUED_CODE=""
     log "    issuecode завершился с ошибкой; его сообщение (коды и токены скрыты):"
     show_masked "$T/issue.err"
@@ -176,6 +187,39 @@ issue_demo_code() {
     log "    issuecode вернул client_id, не совпадающий с DEMO_CLIENT_ID из demo_client.env: код не используется"
     return 1
   fi
+  return 0
+}
+
+# Файл Info.plist, который берёт конфигурация $1 цели Runner (по project.pbxproj): первая строка INFOPLIST_FILE блока этой конфигурации.
+config_plist() {
+  awk -v want="$1" '
+    /isa = XCBuildConfiguration/ { plist = "" }
+    /^\t+INFOPLIST_FILE = / { plist = $0; sub(/.*INFOPLIST_FILE = /, "", plist); sub(/;.*/, "", plist) }
+    $0 ~ "^\t\t\tname = " want ";$" { if (plist != "") { print plist; exit } }
+  ' "$PBX"
+}
+# 0, если конфигурация Profile цели Runner берёт тот же плист, что и Debug (в нём исключение App Transport Security для локальной сети);
+# значения кладёт в PROFILE_PLIST и DEBUG_PLIST. Release исключения не получает никогда: его плист здесь не смотрится, это держит
+# test/ios/info_plist_ats_test.dart.
+profile_ats_ok() {
+  PROFILE_PLIST="$(config_plist Profile)"
+  DEBUG_PLIST="$(config_plist Debug)"
+  [ -n "$PROFILE_PLIST" ] && [ "$PROFILE_PLIST" = "$DEBUG_PLIST" ]
+}
+
+# Читает необязательное имя для приветствия из файла $1 (demo_client.env, переменная DEMO_FIRST_NAME): проверяет его ДО запуска
+# сервера (tools/first_name.py) и кладёт в DEMO_FIRST_NAME и NAME_ARGS (--first-name и значение отдельными словами массива, поэтому
+# оболочка значение не раскрывает: кавычки, $() и пробелы остаются данными). Нет переменной — NAME_ARGS пуст, флаг не передаётся.
+# Имя нигде не печатается. Возврат 0 — готово (с именем или без), иначе код проверки (6 — имя не подходит, сообщение без значения).
+load_demo_first_name() {
+  local name rc
+  DEMO_FIRST_NAME=""; NAME_ARGS=()
+  name="$(python3 "$HERE/tools/first_name.py" get "$1")"; rc=$?
+  case "$rc" in
+    0) DEMO_FIRST_NAME="$name"; NAME_ARGS=(--first-name "$name") ;;
+    1) ;;
+    *) return "$rc" ;;
+  esac
   return 0
 }
 
@@ -242,13 +286,13 @@ cleanup() {
   if [ "$LOADER_PREVIEW" = "1" ]; then
     # предпросмотр индикатора: сервера, порта, базы и кода не было; остаётся только свой flutter run
     if [ -n "$PHONE_ID" ]; then
-      pkill -TERM -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" 2>/dev/null
+      pkill -TERM -f -- "-d $PHONE_ID --$RUN_MODE -t tool/loader_preview.dart" 2>/dev/null
       sleep 1
-      if pgrep -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" >/dev/null 2>&1; then
-        pkill -KILL -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" 2>/dev/null
+      if pgrep -f -- "-d $PHONE_ID --$RUN_MODE -t tool/loader_preview.dart" >/dev/null 2>&1; then
+        pkill -KILL -f -- "-d $PHONE_ID --$RUN_MODE -t tool/loader_preview.dart" 2>/dev/null
         sleep 1
       fi
-      if pgrep -f -- "-d $PHONE_ID --debug -t tool/loader_preview.dart" >/dev/null 2>&1; then log "    ВНИМАНИЕ: процесс flutter run предпросмотра всё ещё жив"; problems=1
+      if pgrep -f -- "-d $PHONE_ID --$RUN_MODE -t tool/loader_preview.dart" >/dev/null 2>&1; then log "    ВНИМАНИЕ: процесс flutter run предпросмотра всё ещё жив"; problems=1
       else log "    процессов запуска предпросмотра не осталось"; fi
     fi
   else
@@ -295,6 +339,14 @@ cleanup() {
         log "    ВНИМАНИЕ: журнал $(basename "$f"): secretscan нашёл совпадения или не отработал (отчёт со счётчиками без значений: $T/scan.out); журнал не публикуйте"; problems=1
       fi
     done
+    # имя демо-пользователя не должно оказаться ни в одном журнале (сам скрипт его не печатает); значение не показывается
+    if [ -n "$DEMO_FIRST_NAME" ]; then
+      for f in "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"; do
+        if [ -s "$f" ] && grep -qF -- "$DEMO_FIRST_NAME" "$f"; then
+          log "    ВНИМАНИЕ: в журнале $(basename "$f") найдено имя из demo_client.env (значение не показывается); журнал не публикуйте"; problems=1
+        fi
+      done
+    fi
     log "    журналы: $T (run.log, server.log, proxy.log, flutter.log)"
   fi
   [ "$problems" = "0" ] && log "Готово: всё остановлено, база на месте." || log "Остановка с замечаниями, см. выше."
@@ -324,6 +376,8 @@ if [ "$LOADER_PREVIEW" != "1" ]; then
   command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
   python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
   DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+  # необязательное имя для приветствия (DEMO_FIRST_NAME в demo_client.env): проверка до сервера, значение не печатается
+  load_demo_first_name "$DEMO_CLIENT_FILE" || exit $?
 fi
 
 trap cleanup EXIT
@@ -339,9 +393,9 @@ chmod 600 "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"
 cd "$REPO" || exit 1
 
 if [ "$LOADER_PREVIEW" = "1" ]; then
-  log "Предпросмотр индикатора загрузки на iPhone (debug-сборка, без сервера, базы и кода активации)"
+  log "Предпросмотр индикатора загрузки на iPhone ($RUN_MODE-сборка, без сервера, базы и кода активации)"
 else
-  log "Просмотр приложения на iPhone (демо-клиент, debug-сборка)"
+  log "Просмотр приложения на iPhone (демо-клиент, $RUN_MODE-сборка)"
 fi
 log ""
 log "0. Проверки до старта"
@@ -401,6 +455,13 @@ PBX="$REPO/app/ios/Runner.xcodeproj/project.pbxproj"
 BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$PBX" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
 TEAM_ID="$(grep -E 'DEVELOPMENT_TEAM = ' "$PBX" | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
 log "    проект iOS: Bundle ID $BUNDLE_ID, Team $TEAM_ID (из app/ios/Runner.xcodeproj; подпись и Apple ID настраиваются в Xcode)"
+if [ "$RUN_MODE" = "profile" ]; then
+  # HTTP по локальной сети в profile работает, только если Profile берёт тот же плист с исключением, что и Debug; иначе iOS режет http
+  # и сервер не ответит.
+  profile_ats_ok \
+    || die "в project.pbxproj конфигурация Profile берёт '$PROFILE_PLIST', а Debug '$DEBUG_PLIST': для просмотра в profile по http нужен один и тот же плист с исключением App Transport Security (Runner/Info-Debug.plist); см. app/README.md"
+  log "    profile: конфигурация Profile берёт $PROFILE_PLIST (с исключением App Transport Security для локальной сети, как Debug)"
+fi
 if ! security find-identity -v -p codesigning 2>/dev/null | grep -q 'Apple Development'; then
   log "    ВНИМАНИЕ: в связке ключей нет сертификата Apple Development: откройте app/ios/Runner.xcworkspace в Xcode → Runner → Signing & Capabilities, выберите свой Team (войдите в Apple ID в Xcode → Settings → Accounts); без этого сборка на телефон не пройдёт"
 fi
@@ -413,12 +474,12 @@ if [ "$LOADER_PREVIEW" = "1" ]; then
     exit 0
   fi
   log ""
-  log "1. Предпросмотр индикатора на $PHONE_NAME (debug; первая сборка занимает несколько минут)"
+  log "1. Предпросмотр индикатора на $PHONE_NAME ($RUN_MODE; первая сборка занимает несколько минут)"
   log "    на телефоне: Настройки → Основные → VPN и управление устройством → «Доверять разработчику» (при первой установке)."
   log "    экран: крупный индикатор, три размера из приложения (20, 32, 36 pt), статичный ₽ («Уменьшить движение»), пять кнопок (₽, диаграмма, AI, календарь, щит) замораживают знак, «Снова» запускает цикл."
   log "    остановить: q в этом окне или Ctrl+C."
   log ""
-  ( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug -t tool/loader_preview.dart --no-pub ) 2>&1 | tee -a "$T/flutter.log"
+  ( cd "$REPO/app" && flutter run -d "$PHONE_ID" "--$RUN_MODE" -t tool/loader_preview.dart --no-pub ) 2>&1 | tee -a "$T/flutter.log"
   frc=${PIPESTATUS[0]}
   log ""
   log "flutter run завершён (код $frc)"
@@ -427,7 +488,7 @@ fi
 
 if [ -z "$LAN_IP" ]; then LAN_IP="$(detect_lan_ip)"; fi
 [ -n "$LAN_IP" ] || die "не удалось определить адрес Мака в локальной сети: подключите Мак к Wi-Fi или кабелю, либо задайте LAN_IP=<адрес> вручную"
-private_ip "$LAN_IP" || die "адрес Мака $LAN_IP не из частной сети (10.x, 172.16–31.x, 192.168.x): приложение в debug-сборке не пошлёт HTTP на такой адрес; подключитесь к домашней или рабочей сети"
+private_ip "$LAN_IP" || die "адрес Мака $LAN_IP не из частной сети (10.x, 172.16–31.x, 192.168.x): приложение в debug- и profile-сборке не пошлёт HTTP на такой адрес; подключитесь к домашней или рабочей сети"
 APP_URL="http://$LAN_IP:$PORT"
 log "    адрес Мака в локальной сети: $LAN_IP, адрес сервера для приложения: $APP_URL"
 log "    телефон должен быть в той же сети Wi-Fi, что и Мак"
@@ -505,7 +566,8 @@ log "    сервер отвечает по $APP_URL (доступен из ло
 log ""
 log "4. Подписка демо-клиента и код активации"
 # Код приходит только через дескриптор 3 в переменную shell (issue_demo_code), оттуда в pbcopy; на экран, в журналы, файлы и аргументы
-# процессов он не попадает.
+# процессов он не попадает. В буфер он кладётся не здесь, а на шаге 5 прямо перед `flutter run` (после него идёт только долгая сборка
+# самого flutter run): так код не лежит в буфере всё время подготовки и меньше риск, что его затрёт что-то другое.
 issue_demo_code || die "не удалось выдать код активации (issuecode): причина выше"
 PAID_UNTIL="$(TZ=Europe/Moscow date -v+30d +%Y-%m-%d)"
 if backend_cmd "$T/subscription" set --client "$CLIENT_ID" --until "$PAID_UNTIL" > "$T/subscription.out" 2>&1; then
@@ -515,20 +577,30 @@ else
   log "    subscription set завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/subscription.out"
   die "не удалось выставить подписку демо-клиента (subscription set)"
 fi
+
+# ================================================================ 5. Приложение на телефон
+log ""
+log "5. Сборка и запуск на $PHONE_NAME ($RUN_MODE; первая сборка занимает несколько минут)"
+log "    на телефоне: Настройки → Основные → VPN и управление устройством → «Доверять разработчику» (при первой установке);"
+log "    при первом запросе «Найти устройства в локальной сети» нажмите «Разрешить»; затем вставьте код."
+log "    остановить: q в этом окне или Ctrl+C (сервер остановится сам)."
+log ""
+# Необязательная диагностика заставки на телефоне: DEMO_COVER_LOG=1 передаёт приложению --dart-define=COVER_LOG=true (журнал [COVER]:
+# смены состояния сессии, публикации «чувствительный экран», события сцены и нативной заставки, только типы и время, без имён и
+# кодов). Без переменной флага нет и журнала нет. flutter.log, как и раньше, в конце проходит secretscan.
+COVER_LOG_ARGS=()
+if [ "${DEMO_COVER_LOG:-0}" = "1" ]; then
+  COVER_LOG_ARGS=("--dart-define=COVER_LOG=true")
+  log "    DEMO_COVER_LOG=1: журнал [COVER] включён"
+fi
+# Буфер обмена: ПРЯМО перед flutter run, между этими строками и запуском нет ни одного долгого шага (только вывод строк).
 printf '%s' "$ISSUED_CODE" | pbcopy
 CODE_ISSUED=1
 ISSUED_CODE=""
 log "    код в буфере, вставь на телефоне (Universal Clipboard: оба устройства в одном Apple ID, Wi-Fi и Bluetooth включены) или введи сам"
 log "    код нигде не показан; если буфер перезаписан, остановите скрипт и запустите снова: выдастся новый код (старый действует 24 часа)"
-
-# ================================================================ 5. Приложение на телефон
 log ""
-log "5. Сборка и запуск на $PHONE_NAME (debug; первая сборка занимает несколько минут)"
-log "    на телефоне: Настройки → Основные → VPN и управление устройством → «Доверять разработчику» (при первой установке);"
-log "    при первом запросе «Найти устройства в локальной сети» нажмите «Разрешить»; затем вставьте код."
-log "    остановить: q в этом окне или Ctrl+C (сервер остановится сам)."
-log ""
-( cd "$REPO/app" && flutter run -d "$PHONE_ID" --debug "--dart-define=API_BASE_URL=$APP_URL" --no-pub ) 2>&1 | tee -a "$T/flutter.log"
+( cd "$REPO/app" && flutter run -d "$PHONE_ID" "--$RUN_MODE" "--dart-define=API_BASE_URL=$APP_URL" ${COVER_LOG_ARGS[@]+"${COVER_LOG_ARGS[@]}"} --no-pub ) 2>&1 | tee -a "$T/flutter.log"
 frc=${PIPESTATUS[0]}
 log ""
 log "flutter run завершён (код $frc)"

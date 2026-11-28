@@ -5,7 +5,15 @@ import 'package:go_router/go_router.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/skeleton_layouts.dart';
 import '../../../app/pull_to_refresh.dart';
-import '../../../app/router.dart' show homeBalancePath;
+import '../../../app/brand/hero_stage.dart';
+import '../../../app/router.dart'
+    show
+        homeBalancePath,
+        homeExpensesPath,
+        homePaymentsPath,
+        homeProfitPath,
+        homeReceivablesPath,
+        tabPaths;
 import '../../../app/section_problem.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
 import '../../../app/stale_data_notice.dart';
@@ -17,6 +25,8 @@ import '../bloc/overview_cubit.dart';
 import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
 import 'balance_view.dart';
+import '../data/highlights_models.dart';
+import 'hero_card.dart';
 import 'insight_target.dart';
 import 'insight_view.dart';
 import 'overview_messages.dart';
@@ -26,7 +36,13 @@ import 'overview_messages.dart';
 /// Cubit создаёт маршрут `/home` и закрывает вместе с ним, поэтому при блокировке данные уничтожаются, а после
 /// разблокировки загружаются заново. Имя клиента, сфера и «Выйти» на вкладке «Ещё».
 class OverviewScreen extends StatelessWidget {
-  const OverviewScreen({super.key});
+  const OverviewScreen({super.key, this.companyName, this.stage});
+
+  /// Название компании для шапки карточки наверху (`ClientProfile.name`); `null` — шапка без названия.
+  final String? companyName;
+
+  /// Сцена схлопывания приветствия в карточку (положение карточки, слот логотипа и заголовка, проявление содержимого).
+  final HeroStage? stage;
 
   @override
   Widget build(BuildContext context) {
@@ -35,8 +51,12 @@ class OverviewScreen extends StatelessWidget {
         child: PullToRefresh(
           onRefresh: () => context.read<OverviewCubit>().refresh(),
           child: BlocBuilder<OverviewCubit, OverviewState>(
-            builder: (context, state) =>
-                _Body(state: state, header: const _Header()),
+            builder: (context, state) => _Body(
+              state: state,
+              header: const _Header(),
+              companyName: companyName,
+              stage: stage,
+            ),
           ),
         ),
       ),
@@ -66,9 +86,16 @@ class _Header extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.state, required this.header});
+  const _Body({
+    required this.state,
+    required this.header,
+    required this.companyName,
+    required this.stage,
+  });
 
   final OverviewState state;
+  final String? companyName;
+  final HeroStage? stage;
 
   /// Заголовок лежит внутри прокрутки: при крупном шрифте он не вытесняет содержимое.
   final Widget header;
@@ -93,15 +120,54 @@ class _Body extends StatelessWidget {
         24 + (NavBarScope.visibleOf(context) ? 0 : navBarHeight),
       ),
       children: [
-        header,
-        if (sharedDate != null) _Freshness(sharedDate),
+        CascadeItem(index: 0, child: header),
         const SizedBox(height: cardGap),
-        _InsightSection(section: state.insight, showDate: sharedDate == null),
+        OverviewHeroCard(
+          key: const Key('hero-card'),
+          section: state.highlights,
+          companyName: companyName,
+          stage: stage,
+          onOpen: (target) => _openHighlight(context, target),
+        ),
+        if (sharedDate != null)
+          CascadeItem(index: 1, child: _Freshness(sharedDate)),
         const SizedBox(height: cardGap),
-        _BalanceSection(section: state.balance, showDate: sharedDate == null),
+        CascadeItem(
+          index: 2,
+          child: _InsightSection(
+            section: state.insight,
+            showDate: sharedDate == null,
+          ),
+        ),
+        const SizedBox(height: cardGap),
+        CascadeItem(
+          index: 3,
+          child: _BalanceSection(
+            section: state.balance,
+            showDate: sharedDate == null,
+          ),
+        ),
       ],
     );
   }
+}
+
+/// Куда ведёт плитка с целью [target]: путь подробностей под `/home/…` или вкладка «Сроки»; `null` — перехода нет (`payables`, пока
+/// для него нет экрана, и незнакомая цель). Плитки без перехода не нажимаются и в карточке (`heroDefaultOpenable`), это второй замок.
+String? highlightPath(HighlightTarget target) => switch (target) {
+  HighlightTarget.balance => homeBalancePath,
+  HighlightTarget.expenses => homeExpensesPath,
+  HighlightTarget.receivables => homeReceivablesPath,
+  HighlightTarget.payments => homePaymentsPath,
+  HighlightTarget.profit => homeProfitPath,
+  HighlightTarget.deadlines => tabPaths[2],
+  HighlightTarget.payables || HighlightTarget.unknown => null,
+};
+
+/// Нажатие по плитке карточки: переход по [highlightPath].
+void _openHighlight(BuildContext context, HighlightTarget target) {
+  final path = highlightPath(target);
+  if (path != null) context.go(path);
 }
 
 /// Дата данных устарела относительно сегодняшнего дня по Москве (часы приложения).

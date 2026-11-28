@@ -8,6 +8,11 @@ final Set<Key> headerClampedKeys = {
   const Key('company-industry'),
 };
 
+/// Ключ текста карточки компании («hero-…»): у неё предел строк задан намеренно.
+bool _isHeroKey(Key? key) =>
+    (key is ValueKey<String> && key.value.startsWith('hero-')) ||
+    (key is GlobalKey && key.toString().contains('hero-'));
+
 /// Тексты не обрезаются многоточием и не ограничены по строкам; все они по горизонтали внутри экрана.
 /// [skipLimits] — тексты, у которых само приложение или Material ставит `maxLines`/многоточие (подсказка поля ввода): для
 /// них ограничения не проверяются (их отсутствие обрезки проверяют отдельно по `didExceedMaxLines`), но по горизонтали они
@@ -29,6 +34,15 @@ void expectNothingClipped(
         text.overflow,
         TextOverflow.ellipsis,
         reason: 'overflow у «$shortWhat»',
+      );
+    } else if (_isHeroKey(text.key)) {
+      // Карточка компании наверху «Обзора»: название в одну строку, подпись и изменение плитки не больше двух строк с многоточием
+      // (так задумано, плитка не растёт без предела), значение плитки в одну строку под `FittedBox` (уменьшается, а не обрезается).
+      // строка с датой предела не имеет (она одна и при нужде переносится), у остальных не больше двух строк
+      expect(
+        text.maxLines == null || text.maxLines! <= 2,
+        isTrue,
+        reason: 'maxLines у «$shortWhat»: ${text.maxLines}',
       );
     } else if (!skipLimits.contains(what)) {
       expect(text.maxLines, isNull, reason: 'maxLines у «$shortWhat»');

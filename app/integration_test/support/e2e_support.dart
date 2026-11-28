@@ -12,14 +12,40 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:app/app/brand/collapse_timeline.dart' show CollapseMoments;
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/app/theme.dart' show AppPalette;
+import 'package:app/core/storage/first_name_store.dart'
+    show SecureFirstNameStore;
+import 'package:app/core/storage/pin_store.dart' show SecurePinStore;
+import 'package:app/core/storage/session_wipe.dart' show wipeSessionData;
 import 'package:app/core/storage/token_store.dart' show SecureTokenStore;
 import 'package:app/features/auth/bloc/auth_cubit.dart'
     show ActivationOutcome, AuthCubit;
+import 'package:app/features/auth/domain/pin_attempts.dart'
+    show pinAttemptsHint;
 import 'package:app/features/auth/ui/auth_messages.dart'
-    show activationErrorText;
+    show
+        activationErrorText,
+        faceIdOfferEnable,
+        faceIdOfferLater,
+        faceIdOfferTitle,
+        pinConfirmTitle,
+        pinCreateTitle,
+        pinForgotBody,
+        pinForgotCancel,
+        pinForgotConfirm,
+        pinForgotLabel,
+        pinWrongText;
+import 'package:app/features/auth/ui/intro/intro_layer.dart'
+    show
+        IntroLayer,
+        IntroLayerState,
+        IntroStage,
+        introKeyboardKey,
+        introLayerKey;
+import 'package:app/features/auth/ui/pin_pad.dart' show PinPad;
 import 'package:app/features/more/ui/more_screen.dart' show MoreScreen;
 import 'package:app/features/overview/ui/overview_messages.dart'
     show retryLabel;
@@ -35,11 +61,17 @@ export 'package:app/main.dart' show startApp;
 const ctrlDir = String.fromEnvironment('CTRL_DIR');
 
 const codeTitle = 'Введите код активации';
-const lockedTitle = 'Приложение заблокировано';
+
+/// Имя в приветствии после активации: `run_all.sh` выдаёт все демо-коды с `--first-name Алексей` (вымышленное имя).
+const demoFirstName = 'Алексей';
+
+/// Коды входа демо-клиента на симуляторе (выдуманные, не секрет: код живёт только в Keychain симулятора и стирается после слоя).
+/// Подходят под правила (не все одинаковые и не подряд); `demoWrongPin` для проверок неверного ввода.
+const demoPin = '48215';
+const demoOtherPin = '73190';
+const demoWrongPin = '26047';
+
 // Тексты ошибок активации берутся из исходников приложения, а не набираются литералами.
-final String noPasscodeText = activationErrorText(
-  ActivationOutcome.passcodeNotSet,
-)!;
 final String invalidCodeText = activationErrorText(
   ActivationOutcome.invalidCode,
 )!;
@@ -137,13 +169,15 @@ class Host {
 }
 
 /// Сценарий слоя. Имя начинается с номера («E4 …», «N5 …»): по нему итог запускателя показывает OK, FAIL или SKIP отдельно по
-/// каждому сценарию. [login] — перед сценарием войти новым кодом (сценарий не зависит от предыдущих); [skip] — причина, по
-/// которой сценарий не выполняется (записывается как SKIP); [inactiveOk] — приложению можно быть неактивным (фон, окно Face ID).
+/// каждому сценарию. [login] — перед сценарием войти новым кодом (сценарий не зависит от предыдущих; код создаётся и повторяется,
+/// Face ID по умолчанию отклоняется); [faceId] — вход с включённым Face ID (слой 3); [skip] — причина, по которой сценарий не
+/// выполняется (записывается как SKIP); [inactiveOk] — приложению можно быть неактивным (фон, окно Face ID).
 class Scenario {
   const Scenario(
     this.name,
     this.body, {
     this.login = false,
+    this.faceId = false,
     this.inactiveOk = false,
     this.skip,
   });
@@ -151,6 +185,7 @@ class Scenario {
   final String name;
   final Future<void> Function() body;
   final bool login;
+  final bool faceId;
   final bool inactiveOk;
   final String? skip;
 }
@@ -301,7 +336,8 @@ class E2e {
 
   String _screenName() {
     if (find.text(codeTitle).evaluate().isNotEmpty) return 'экран кода';
-    if (find.text(lockedTitle).evaluate().isNotEmpty) return 'блокировка';
+    if (find.text(pinCreateTitle).evaluate().isNotEmpty) return 'создание кода';
+    if (lockScreen.evaluate().isNotEmpty) return 'блокировка';
     if (find.byKey(const Key('insight-card')).evaluate().isNotEmpty ||
         find.byType(ListView).evaluate().isNotEmpty) {
       return 'Обзор';
@@ -324,15 +360,24 @@ class E2e {
     if (started is AuthCubit) _auth = started;
   }
 
+  /// Экран блокировки: приветствие со слоем `IntroLayer` и есть экран блокировки (Face ID сам или клавиатура кода). Данных «Обзора»
+  /// под ним нет. Слой виден, пока идёт приветствие, ввод кода и схлопывание в карточку.
+  Finder get lockScreen => find.byKey(introLayerKey);
+
+  /// Клавиатура кода на приветствии (при включённом Face ID выезжает после его провала или отмены).
+  Finder get lockKeyboard => find.byKey(introKeyboardKey);
+
   /// Запускает приложение ([launch], например `startApp` или `app.main`) и приводит его к известному состоянию «экран кода».
   /// Что показано в начале и состояние жизненного цикла со временем пишутся в INFO. Если приложение стартовало со старой
-  /// сессией (токен остаётся в связке ключей), оно выходит через интерфейс («Обзор») или токен сбрасывается и приложение
-  /// запускается заново (блокировка), чтобы тест не полагался на случай.
+  /// сессией (токен в связке ключей), оно выходит через интерфейс («Обзор») или данные входа стираются целиком (токен, код,
+  /// имя) и приложение запускается заново (блокировка; токен без кода — приложение закрыли посреди создания кода и оно ведёт на
+  /// создание кода), чтобы тест не полагался на случай.
   Future<void> startKnown(Object? Function() launch) async {
     await restartApp(launch);
     await pumpUntilAny([
       find.text(codeTitle),
-      find.text(lockedTitle),
+      find.text(pinCreateTitle),
+      lockScreen,
       find.byKey(const Key('insight-card')),
     ], seconds: 20);
     var screen = _screenName();
@@ -342,11 +387,11 @@ class E2e {
         'WARN старт: приложение уже вошло со старой сессией, выхожу через интерфейс',
       );
       await logoutIfLoggedIn();
-    } else if (screen == 'блокировка') {
+    } else if (screen == 'блокировка' || screen == 'создание кода') {
       progress(
-        'WARN старт: приложение заблокировано старой сессией, токен сбрасывается и приложение запускается заново',
+        'WARN старт: на экране «$screen» (старая сессия), данные входа стираются и приложение запускается заново',
       );
-      await SecureTokenStore().delete();
+      await wipeDevice();
       await restartApp(launch);
       await pumpUntil(find.text(codeTitle), seconds: 20);
     }
@@ -355,6 +400,14 @@ class E2e {
       fail('приложение не привели к экрану кода, показано «$screen»');
     }
   }
+
+  /// Стирает всё, что приложение хранит на телефоне для входа (токен, имя, код, счётчик, паузу, Face ID): тем же путём, что выход и
+  /// «Забыли код?» (`wipeSessionData`). Отзыв токенов на сервере делает запускатель.
+  Future<void> wipeDevice() => wipeSessionData(
+    tokens: SecureTokenStore(),
+    names: SecureFirstNameStore(),
+    pins: SecurePinStore(),
+  );
 
   /// Приложение должно стать resumed за [seconds] с после запуска; иначе падение со снимком симулятора (по часам реального
   /// времени, без кадров). Висящее системное окно держит приложение в inactive.
@@ -461,9 +514,10 @@ class E2e {
 
   /// Подтверждает Face ID командой «совпал» и ждёт [success]. Окно биометрии должно закрыться от этого события: так проверяется
   /// реальное поведение (симулятор принял включение Face ID и показал окно), а не состояние, которое выставили мы. Если
-  /// успеха нет, «совпал» шлётся повторно (до 3 раз, интервал 8 с) и только пока окно, судя по экрану, живо (блокировка с
-  /// индикатором ожидания). Приложение в состоянии inactive дольше 5 с после показа блокировки значит, что, возможно, висит
-  /// системное окно (например, вопрос о разрешении Face ID).
+  /// успеха нет, «совпал» шлётся повторно (до 3 раз, интервал 8 с) и только пока окно, судя по экрану, живо (приветствие на
+  /// месте, данных ещё нет). Приложение в состоянии inactive дольше 5 с после показа приветствия значит, что, возможно, висит
+  /// системное окно (например, вопрос о разрешении Face ID). После успеха приветствие само переходит в «Обзор» (эффект успеха,
+  /// схлопывание), отдельного пропуска нет.
   Future<void> unlockWithFaceId(
     Finder success, {
     required String where,
@@ -476,24 +530,40 @@ class E2e {
     Finder success, {
     required String where,
     required int seconds,
+  }) => _matchFaceId(
+    done: () => success.evaluate().isNotEmpty,
+    // окно Face ID ещё ждёт: приветствие на месте, «Обзора» нет
+    waiting: () =>
+        lockScreen.evaluate().isNotEmpty &&
+        find.byKey(const Key('insight-card')).evaluate().isEmpty,
+    where: where,
+    seconds: seconds,
+    failure: 'Face ID: после match приложение не открылось',
+  );
+
+  /// «Face ID совпал» через хост: ЕДИНСТВЕННОЕ место, откуда шлётся команда (охрана `no_secret_output_test`): повтор до трёх раз,
+  /// пока окно, судя по экрану, живо ([waiting]), и диагностика зависшего окна. [done] — признак успеха на экране.
+  Future<void> _matchFaceId({
+    required bool Function() done,
+    required bool Function() waiting,
+    required String where,
+    required int seconds,
+    required String failure,
   }) async {
-    final lockedSince = DateTime.now();
-    bool waiting() =>
-        find.text(lockedTitle).evaluate().isNotEmpty &&
-        find.byType(MoneyLoader).evaluate().isNotEmpty;
+    final startedAt = DateTime.now();
     for (var attempt = 1; attempt <= 3; attempt++) {
       progress(
         'INFO $where: Face ID, попытка $attempt: приложение ${WidgetsBinding.instance.lifecycleState?.name}, '
-        'блокировка с ожиданием окна=${waiting()}',
+        'окно ждёт=${waiting()}',
       );
       await host.call('faceid_match');
       final end = DateTime.now().add(
         Duration(seconds: attempt == 3 ? seconds : 8),
       );
-      while (success.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+      while (!done() && DateTime.now().isBefore(end)) {
         await pump(const Duration(milliseconds: 200));
       }
-      if (success.evaluate().isNotEmpty) {
+      if (done()) {
         progress(
           'INFO $where: match №$attempt закрыл окно Face ID, приложение разблокировано',
         );
@@ -504,10 +574,10 @@ class E2e {
     final state = WidgetsBinding.instance.lifecycleState;
     final hung =
         state == AppLifecycleState.inactive &&
-        DateTime.now().difference(lockedSince) > const Duration(seconds: 5);
+        DateTime.now().difference(startedAt) > const Duration(seconds: 5);
     fail(
-      'Face ID: после match экран не разблокировался, приложение ${state?.name}'
-      '${hung ? ' дольше 5 с после показа блокировки: возможно, висит системное окно (например, вопрос о разрешении Face ID; если он появился, несмотря на правку TCC.db, правка не подействовала, см. INFO grant_faceid)' : ''}',
+      '$failure, приложение ${state?.name}'
+      '${hung ? ' дольше 5 с после показа окна: возможно, висит системное окно (например, вопрос о разрешении Face ID; если он появился, несмотря на правку TCC.db, правка не подействовала, см. INFO grant_faceid)' : ''}',
     );
   }
 
@@ -715,7 +785,8 @@ class E2e {
     await tester.ensureVisible(field);
     for (var attempt = 1; attempt <= 3; attempt++) {
       final lengthBefore = fieldLength();
-      await tester.tap(field);
+      // поле невидимое под ячейками: нажатие приходит на ячейки и фокусирует его (warnIfMissed: сам TextField под ними не в цепочке)
+      await tester.tap(field, warnIfMissed: false);
       await pump(const Duration(milliseconds: 150));
       await tester.enterText(field, code);
       await pump(const Duration(milliseconds: 300));
@@ -781,16 +852,294 @@ class E2e {
     }
   }
 
-  /// Вход по коду до экрана «Обзор» (карточка загружена). Без включённого Face ID падает с понятной подсказкой.
-  Future<void> login(String code) async {
-    await submitCode(code);
-    await pumpUntilCard(alt: [find.text(noPasscodeText)]);
-    if (find.text(noPasscodeText).evaluate().isNotEmpty) {
+  // ---- Новый вход (8В): код активации → создать код → повторить → «Включить Face ID?» → приветствие → «Обзор»;
+  // дальше каждый вход — приветствие с Face ID или клавиатурой кода.
+
+  /// Клавиша-цифра клавиатуры своего кода (на экранах создания кода и на приветствии).
+  Finder digitKey(String digit) =>
+      find.descendant(of: find.byType(PinPad), matching: find.text(digit));
+
+  /// Нажимает цифры [pin] по клавишам (каждая со своим кадром). Паузы после последней нет: ответ родителя приходит позже.
+  Future<void> tapPin(String pin) async {
+    for (final digit in pin.split('')) {
+      await tester.tap(digitKey(digit));
+      await pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  // ---- «Забыли код?» на приветствии (общее для слоёв 1, 2 и 5; 8Д)
+
+  /// Диалог подтверждения «Забыли код?». Ищется по тексту пояснения: заголовок диалога («Забыли код?») совпадает с подписью самой
+  /// кнопки на клавиатуре (`pinForgotLabel`), поэтому по заголовку диалог не отличить: ожидание «появился заголовок» выполнялось
+  /// сразу, а проверка «заголовка нет» не проходила и после закрытия диалога (слой 1, шаг 7a упал на этом).
+  Finder get forgotDialog => find.text(pinForgotBody);
+
+  String _forgotState() =>
+      'диалог на экране=${forgotDialog.evaluate().isNotEmpty}, «Отмена»=${find.text(pinForgotCancel).evaluate().isNotEmpty}, '
+      '«Стереть данные»=${find.text(pinForgotConfirm).evaluate().isNotEmpty}, клавиатура кода=${lockKeyboard.evaluate().isNotEmpty}, '
+      'экран кода активации=${find.text(codeTitle).evaluate().isNotEmpty}';
+
+  /// Нажимает «Забыли код?» на клавиатуре приветствия и ждёт диалог (не заголовок, он совпадает с подписью кнопки).
+  Future<void> openForgotDialog() async {
+    expect(
+      forgotDialog,
+      findsNothing,
+      reason: 'диалог «Забыли код?» уже открыт: ${_forgotState()}',
+    );
+    await tester.tap(find.text(pinForgotLabel));
+    await pumpUntil(forgotDialog);
+    await pump(const Duration(milliseconds: 400));
+  }
+
+  /// «Отмена»: диалог закрывается, клавиатура на месте.
+  Future<void> cancelForgotDialog() async {
+    await tester.tap(find.text(pinForgotCancel));
+    await pumpUntilGone(forgotDialog, seconds: 5);
+    expect(
+      lockKeyboard,
+      findsOneWidget,
+      reason: 'после «Отмены» остаёмся на приветствии: ${_forgotState()}',
+    );
+  }
+
+  /// «Стереть данные»: диалог закрывается, данные стёрты, экран ввода кода активации. Падение называет состояние экрана (был ли
+  /// диалог, на месте ли клавиатура).
+  Future<void> confirmForgotDialog({int seconds = 20}) async {
+    final before = _forgotState();
+    expect(
+      forgotDialog,
+      findsOneWidget,
+      reason: 'диалога подтверждения нет перед «Стереть данные»: $before',
+    );
+    await tester.tap(find.text(pinForgotConfirm));
+    try {
+      await pumpUntil(find.text(codeTitle), seconds: seconds);
+    } on TestFailure {
       fail(
-        'вход невозможен: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → Enrolled), '
-        'включите и запустите заново',
+        'после «Стереть данные» не появился ввод кода активации за $seconds с; до нажатия: $before; сейчас: ${_forgotState()}',
       );
     }
+  }
+
+  /// После «Войти» с верным кодом ждёт «Придумайте код». Если вместо него пришёл отказ («Код не подошёл»), падает сразу с причиной, а
+  /// не после 25 с ожидания: при свежем коде это почти всегда лимит сервера (10 активных токенов у демо-клиента: любой отказ активации,
+  /// и лимит устройств тоже, это один и тот же `401`). 8Г: слой 5 так упал на первом же коде, потому что запускатель не отзывал токены.
+  Future<void> awaitCreatePin() async {
+    await pumpUntilAny([find.text(pinCreateTitle), find.text(invalidCodeText)]);
+    if (find.text(invalidCodeText).evaluate().isEmpty) return;
+    final status = await lastStatus('activate');
+    fail(
+      'код активации не принят («$invalidCodeText», последний ответ activate: $status): свежий код отвергает сервер, чаще всего у демо-клиента '
+      'исчерпан лимит активных токенов (10); посмотрите `tokens list --client <id>` и отзовите лишние',
+    );
+  }
+
+  /// Создание кода: «Придумайте код» → цифры → «Повторите код» → те же цифры. [at] вызывается на каждом экране до ввода (`create`,
+  /// `confirm`): так сценарий снимает экраны. Код записан в журнал только как «введён», сам не печатается (он выдуманный, но
+  /// привычка одна).
+  Future<void> createPin(
+    String pin, {
+    Future<void> Function(String step)? at,
+  }) async {
+    await awaitCreatePin();
+    await at?.call('create');
+    await tapPin(pin);
+    await pumpUntil(find.text(pinConfirmTitle));
+    await at?.call('confirm');
+    await tapPin(pin);
+  }
+
+  /// Предложение Face ID после повтора кода. Нет предложения: на симуляторе Face ID не включён (Device Hub, меню Device/Controls → Face ID →
+  /// Enrolled); с [required] это падение с подсказкой, иначе пропуск с записью INFO (слои, которым Face ID не нужен). [enable]:
+  /// включить (системное окно подтверждается командой хоста «совпал») или «Не сейчас» (Face ID в сквозных слоях заменяется
+  /// отказом от него, вход идёт клавиатурой кода). [at] вызывается, пока предложение на экране (снимок). Возвращает, было ли оно.
+  Future<bool> answerFaceIdOffer({
+    required bool enable,
+    bool required = false,
+    Future<void> Function()? at,
+  }) async {
+    final offer = find.text(faceIdOfferTitle);
+    await pumpUntilAny([
+      offer,
+      lockScreen,
+      find.byKey(const Key('insight-card')),
+    ], seconds: 30);
+    if (offer.evaluate().isEmpty) {
+      if (required || enable) {
+        fail(
+          'нет предложения «Включить Face ID?»: на симуляторе не включён Face ID (Device Hub, меню Device/Controls → Face ID → '
+          'Enrolled), включите и запустите заново',
+        );
+      }
+      progress(
+        'INFO нет предложения Face ID (на симуляторе Face ID не включён), вход продолжается без него',
+      );
+      return false;
+    }
+    await at?.call();
+    if (!enable) {
+      await tester.tap(find.text(faceIdOfferLater));
+      await pump(const Duration(milliseconds: 300));
+      return true;
+    }
+    await expectingInactive(() async {
+      await tester.tap(find.text(faceIdOfferEnable));
+      await pump(const Duration(milliseconds: 500));
+      await _matchFaceId(
+        done: () => offer.evaluate().isEmpty,
+        waiting: () => offer.evaluate().isNotEmpty,
+        where: 'включение Face ID',
+        seconds: 20,
+        failure: 'Face ID: после match предложение осталось на экране (включение не прошло)',
+      );
+    });
+    return true;
+  }
+
+  /// Имя на приветствии (читает дерево семантики: слова нарисованы поштучно, одним узлом с подписью «Доброе утро, Алексей»).
+  void expectGreetingName(String name) {
+    final handle = tester.ensureSemantics();
+    try {
+      expect(
+        find.bySemanticsLabel(RegExp(RegExp.escape(name))),
+        findsWidgets,
+        reason: 'на приветствии нет имени «$name»',
+      );
+    } finally {
+      handle.dispose();
+    }
+  }
+
+  /// Приветствие после первого входа: ждёт его на экране (без движения оно проходит между кадрами, тогда сразу возвращается),
+  /// проверяет имя из кода («Алексей»), в заданные секунды от показа ([moments]) и доли схлопывания в карточку ([collapseMoments]:
+  /// 0…1) выполняет действия (снимки, нужны включённые анимации, см. [motionOn]) и ждёт, пока слой уйдёт. Само приветствие
+  /// идёт без нажатий: после показа слов пауза [firstGreetingHold], потом схлопывание.
+  Future<void> finishFirstGreeting({
+    String? name = demoFirstName,
+    Map<double, Future<void> Function()> moments = const {},
+    Map<double, Future<void> Function()> collapseMoments = const {},
+  }) async {
+    await pumpUntilAny([
+      lockScreen,
+      find.byKey(const Key('insight-card')),
+    ], seconds: 30);
+    if (lockScreen.evaluate().isEmpty) return;
+    final shown = Stopwatch()..start();
+    if (name != null) expectGreetingName(name);
+    for (final entry in moments.entries) {
+      final end = DateTime.now().add(const Duration(seconds: 20));
+      while (lockScreen.evaluate().isNotEmpty &&
+          shown.elapsedMilliseconds / 1000 < entry.key) {
+        if (DateTime.now().isAfter(end)) {
+          fail('приветствие не дошло до ${entry.key} с за 20 с');
+        }
+        await pump(const Duration(milliseconds: 50));
+      }
+      if (lockScreen.evaluate().isNotEmpty) await entry.value();
+    }
+    for (final entry in collapseMoments.entries) {
+      final end = DateTime.now().add(const Duration(seconds: 30));
+      while (lockScreen.evaluate().isNotEmpty &&
+          _collapseProgress() < entry.key) {
+        if (DateTime.now().isAfter(end)) {
+          fail('схлопывание не дошло до ${entry.key} за 30 с');
+        }
+        await pump(const Duration(milliseconds: 20));
+      }
+      // момент, который кадры перескочили (слой уже ушёл), на итоговой карточке не выполняется
+      if (lockScreen.evaluate().isNotEmpty) await entry.value();
+    }
+    await pumpUntilGone(lockScreen, seconds: 40);
+  }
+
+  /// Доля схлопывания приветствия в карточку (0…1) по часам слоя; 0 до схлопывания и когда слоя нет.
+  double _collapseProgress() {
+    final layer = find.byType(IntroLayer);
+    if (layer.evaluate().isEmpty) return 0;
+    final state = tester.state<IntroLayerState>(layer);
+    if (state.stage != IntroStage.collapse) return 0;
+    return (state.collapseMs / CollapseMoments.end).clamp(0.0, 1.0);
+  }
+
+  /// Включает анимации приложения (на слоях они выключены, чтобы `pumpAndSettle` не ждал вечных анимаций): приветствие тогда идёт
+  /// настоящей шкалой (буквы, клавиатура, схлопывание), а не итоговой композицией без движения. Пока включены, пользоваться `settle`
+  /// нельзя (лента фона и часы приветствия идут). Обязательно в паре с [motionOff] (`try`/`finally`).
+  Future<void> motionOn() async {
+    moneyLoaderAnimationsEnabled = true;
+    await _nudgeMediaQuery();
+  }
+
+  /// Возвращает выключенные анимации слоя.
+  Future<void> motionOff() async {
+    moneyLoaderAnimationsEnabled = false;
+    await _nudgeMediaQuery();
+  }
+
+  /// Слой приветствия читает «есть ли движение» при смене `MediaQuery`, а не на каждом кадре: после смены настройки до него
+  /// она доходит только так. Лёгкий сдвиг масштаба текста и возврат (на экран он не влияет: на 0,01 больше, на 100 мс).
+  Future<void> _nudgeMediaQuery() async {
+    final dispatcher = tester.platformDispatcher;
+    final before = dispatcher.textScaleFactor;
+    dispatcher.textScaleFactorTestValue = before + 0.01;
+    await pump(const Duration(milliseconds: 100));
+    dispatcher.textScaleFactorTestValue = before;
+    await pump(const Duration(milliseconds: 100));
+  }
+
+  /// Вход по коду активации до экрана «Обзор» (карточка загружена): создание кода [pin] и повтор, предложение Face ID (без Face
+  /// ID: «Не сейчас»; с [faceId] включается, для слоя 3), приветствие с проверкой имени (`name: null` — не проверять).
+  Future<void> login(
+    String code, {
+    String? name = demoFirstName,
+    String pin = demoPin,
+    bool faceId = false,
+  }) async {
+    await submitCode(code);
+    await createPin(pin);
+    await answerFaceIdOffer(enable: faceId);
+    await finishFirstGreeting(name: name);
+    await pumpUntilCard();
+    await settle();
+  }
+
+  /// Сколько точек кода заполнено сейчас (по ключам `pin-dot-filled-*`).
+  int filledDots() => find
+      .byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey &&
+            (w.key! as ValueKey).value.toString().startsWith('pin-dot-filled'),
+      )
+      .evaluate()
+      .length;
+
+  /// Подпись паузы «Подождите N с» на приветствии (после пятого неверного кода ввод закрыт на 30 с).
+  Finder get pauseLabel => find.byWidgetPredicate(
+    (w) => w is Text && RegExp(r'^Подождите \d+ с$').hasMatch(w.data ?? ''),
+  );
+
+  /// Неверный код на клавиатуре приветствия: вводит [pin] и ждёт ответ приложения именно на эту попытку. [failures] — номер неверного
+  /// ввода подряд (1–4: подсказка «Осталось N попытки», 5: подпись паузы «Подождите N с», 6–9: «Осталось N попытки до сброса входа»);
+  /// без номера ждёт только подпись «Неверный код».
+  Future<void> enterWrongPin(String pin, {int? failures}) async {
+    await tapPin(pin);
+    final hint = failures == null
+        ? null
+        : pinAttemptsHint(failures, paused: false);
+    if (failures == 5) {
+      await pumpUntil(pauseLabel);
+    } else if (hint != null) {
+      await pumpUntil(find.text(hint));
+    } else {
+      await pumpUntil(find.text(pinWrongText));
+    }
+  }
+
+  /// Вход на приветствии кодом: ждёт клавиатуру (без Face ID она выезжает сама, с ним после его провала), вводит [pin] и ждёт
+  /// «Обзор».
+  Future<void> unlockWithPin(String pin, {int seconds = 40}) async {
+    await pumpUntil(lockKeyboard, seconds: seconds);
+    await tapPin(pin);
+    await pumpUntilCard(seconds: seconds);
     await settle();
   }
 
@@ -812,6 +1161,26 @@ class E2e {
     fail(
       'список не вернулся наверх за $scrollTopTries попыток (прокрутка ${position().pixels.toStringAsFixed(0)})',
     );
+  }
+
+  /// Докручивает ленивый список экрана (первый `Scrollable`) сверху вниз шагами по половине окна, пока [finder] не построен, и
+  /// возвращает, нашёлся ли он. Список ленивый: на крупном шрифте «Главное сегодня» и оговорки лежат ниже карточки компании и плашки
+  /// устаревших данных, за краем первого экрана, и `find` их не видит, пока до них не докрутили (слой 1 падал на `find.text(main)` при
+  /// масштабах 2.0 и максимальном). Начинает с начала списка; найденное остаётся на экране (проверки идут сразу после вызова,
+  /// возврат наверх — `scrollTop`). Не нашлось — список остаётся внизу. Для проверок «элемента нет» (`revealInList` в таком случае
+  /// падает, а здесь это ответ).
+  Future<bool> findInList(Finder finder) async {
+    await scrollTop();
+    if (finder.evaluate().isNotEmpty) return true;
+    final p = position();
+    for (var step = 0; step < 200; step++) {
+      final max = p.maxScrollExtent;
+      if (p.pixels >= max) return false;
+      p.jumpTo((p.pixels + p.viewportDimension * 0.5).clamp(0.0, max));
+      await settle();
+      if (finder.evaluate().isNotEmpty) return true;
+    }
+    return false;
   }
 
   /// Ждёт, пока в ленивом списке экрана появится любой из [targets]. Список ленивый: на крупном шрифте нужный элемент может оказаться
@@ -856,10 +1225,12 @@ class E2e {
     seconds: seconds,
   );
 
-  /// Проверка карточки «Главное сегодня» после того, как список вернули к началу.
+  /// Проверка карточки «Главное сегодня»: список докручивается до неё (на крупном шрифте она ниже первого экрана; для `findsNothing`
+  /// прокручивается весь список), после проверки возвращается к началу.
   Future<void> expectOverviewCard(Matcher matcher, {String? reason}) async {
-    await scrollTop();
+    await findInList(find.byKey(const Key('insight-card')));
     expect(find.byKey(const Key('insight-card')), matcher, reason: reason);
+    await scrollTop();
   }
 
   /// Плашка устаревших данных и подпись свежести стоят в НАЧАЛЕ ленивого списка («Обзор», «Сроки»). Любая проверка их ключей идёт
@@ -1042,7 +1413,7 @@ class E2e {
   /// Выполняет сценарии независимо друг от друга: перед каждым [prepare] (перезапуск сервера и приложения до известного
   /// состояния), при необходимости вход новым кодом; падение сценария пишется как FAIL и не отменяет остальные. Если не прошёл
   /// [setup] (общая подготовка слоя), остальные записываются как SKIP. После всех сценариев слой падает, если упал хотя бы
-  /// один. После сценария сессия сбрасывается (выход, при неудаче токен стирается), чтобы следующий начал с экрана кода.
+  /// один. После сценария сессия сбрасывается (выход, при неудаче данные входа стираются), чтобы следующий начал с экрана кода.
   Future<void> runScenarios(
     List<Scenario> scenarios, {
     required Future<void> Function() prepare,
@@ -1079,7 +1450,9 @@ class E2e {
       try {
         try {
           await prepare();
-          if (scenario.login) await login(await newCode('s$i'));
+          if (scenario.login) {
+            await login(await newCode('s$i'), faceId: scenario.faceId);
+          }
         } on Object catch (error) {
           _stopIfTripped();
           progress(
@@ -1114,7 +1487,7 @@ class E2e {
         'WARN после сценария выйти через интерфейс не удалось, токен стирается',
       );
     }
-    await SecureTokenStore().delete();
+    await wipeDevice();
   }
 
   /// Шаг сценария: при успехе в итог пишется OK, при падении FAIL и тест останавливается.
@@ -1130,12 +1503,25 @@ class E2e {
       } else {
         await body();
       }
-    } on Object {
-      progress('FAIL $name');
+    } on Object catch (error) {
+      progress('FAIL $name${_why(error)}');
       await diagnose(name);
       rethrow;
     }
     progress('OK $name');
+  }
+
+  /// Причина падения для строки FAIL: первая строка сообщения проверки или исключения (до 240 знаков). Раньше строка называла только
+  /// шаг, и по прогону 8В нельзя было понять, на чём упал E5 (отказ хоста, ожидание или проверка): причина терялась.
+  static String _why(Object error) {
+    final text = error is TestFailure
+        ? (error.message ?? '')
+        : '${error.runtimeType}: $error';
+    final line = text
+        .split('\n')
+        .firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
+    if (line.isEmpty) return '';
+    return ': ${line.length > 240 ? '${line.substring(0, 240)}…' : line}';
   }
 }
 

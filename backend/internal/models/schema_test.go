@@ -195,6 +195,17 @@ func TestNotNullColumns(t *testing.T) {
 		wantCode(t, exec(build("?", "NULL", "'роль'", "now()"), c.ID), pgNotNull)
 		wantCode(t, exec(build("?", "'h3'", "NULL", "now()"), c.ID), pgNotNull)
 		wantCode(t, exec(build("?", "'h4'", "'роль'", "NULL"), c.ID), pgNotNull)
+		// first_name: без значения пустая строка, NULL нельзя, длина 64 (в базе только предел столбца, проверка имени в коде)
+		var stored string
+		if err := db.Raw("SELECT first_name FROM activation_codes WHERE code_hash = 'h-ok'").Scan(&stored).Error; err != nil || stored != "" {
+			t.Errorf("first_name по умолчанию: %q %v", stored, err)
+		}
+		withName := "INSERT INTO activation_codes (id, client_id, code_hash, label, first_name, expires_at) VALUES (gen_random_uuid(), ?, ?, 'роль', %s, now())"
+		wantCode(t, exec(fmt.Sprintf(withName, "NULL"), c.ID, "h5"), pgNotNull)
+		wantCode(t, exec(fmt.Sprintf(withName, "'"+strings.Repeat("я", 65)+"'"), c.ID, "h6"), pgTooLong)
+		if err := exec(fmt.Sprintf(withName, "'"+strings.Repeat("я", 64)+"'"), c.ID, "h7"); err != nil {
+			t.Errorf("64 символа в first_name: %v", err)
+		}
 	})
 	t.Run("auth_tokens", func(t *testing.T) {
 		base := "INSERT INTO auth_tokens (id, client_id, token_hash, label, device_label, expires_at, absolute_expires_at) VALUES (gen_random_uuid(), ?, %s, %s, %s, %s, %s)"
@@ -350,8 +361,9 @@ func TestColumnDefinitions(t *testing.T) {
 	check("activation_codes", map[string]want{
 		"id": {false, uuidT, 0}, "created_at": {true, tsT, 0}, "updated_at": {true, tsT, 0},
 		"client_id": {false, uuidT, 0}, "code_hash": {false, varT, 64}, "label": {false, varT, 64},
+		"first_name": {false, varT, 64},
 		"expires_at": {false, tsT, 0}, "used_at": {true, tsT, 0}, "revoked_at": {true, tsT, 0},
-	}, nil)
+	}, map[string]string{"first_name": "''"})
 	check("auth_tokens", map[string]want{
 		"id": {false, uuidT, 0}, "created_at": {true, tsT, 0}, "updated_at": {true, tsT, 0},
 		"client_id": {false, uuidT, 0}, "token_hash": {false, varT, 64},

@@ -66,7 +66,7 @@ void main() {
     }
   });
 
-  test('предпросмотр запускается только скриптом run_on_phone.sh в режиме --loader-preview, в debug', () {
+  test('предпросмотр запускается только скриптом run_on_phone.sh в режиме --loader-preview, в debug (или в profile по флагу --profile), release никогда', () {
     final script = File('integration_test/run_on_phone.sh').readAsStringSync();
     final lines = script
         .split('\n')
@@ -77,13 +77,15 @@ void main() {
         );
     expect(lines, isNotEmpty);
     for (final l in lines) {
-      if (l.contains('flutter run')) {
-        expect(l, contains('--debug'));
+      if (l.contains('flutter run -d')) {
+        // режим берётся из RUN_MODE: debug по умолчанию, profile по флагу --profile; release скрипт не собирает
+        expect(l, contains('"--\$RUN_MODE"'));
         expect(l, isNot(contains('--release')));
-        expect(l, isNot(contains('--profile')));
       }
     }
+    expect(script, contains('RUN_MODE=debug'));
     expect(script, isNot(contains('build ipa')));
+    expect(script, isNot(contains('--release')));
     for (final f in _files('integration_test', ext: '.sh')) {
       if (f.path.endsWith('run_on_phone.sh')) continue;
       expect(f.readAsStringSync().contains(_entry), isFalse, reason: f.path);

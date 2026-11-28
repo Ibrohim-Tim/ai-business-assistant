@@ -5,6 +5,7 @@ import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/features/overview/bloc/overview_cubit.dart';
 import 'package:app/features/overview/bloc/overview_state.dart';
+import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -44,10 +45,54 @@ const balanceJson = {
 
 final balanceJson2 = {...balanceJson, 'balance_kopecks': 99900};
 
+/// Ответ плиток без плиток (меньше двух плиток сервер отдаёт как пустой список) и с двумя плитками.
+const highlightsEmptyJson = {'tiles': <Object>[], 'as_of': null};
+const highlightsJson = {
+  'tiles': [
+    {
+      'id': 'balance',
+      'value': '1 500 123 ₽',
+      'caption': 'на счёте',
+      'tone': 'neutral',
+      'target': 'balance',
+    },
+    {
+      'id': 'next_deadline',
+      'value': '12 дней',
+      'caption': 'до ближайшего платежа',
+      'tone': 'attention',
+      'target': 'deadlines',
+    },
+  ],
+  'as_of': '2026-09-29',
+};
+final highlightsJson2 = {
+  'tiles': [
+    {
+      'id': 'balance',
+      'value': '99 900 ₽',
+      'caption': 'на счёте',
+      'tone': 'neutral',
+      'target': 'balance',
+    },
+    {
+      'id': 'profit_month',
+      'value': '10 000 ₽',
+      'caption': 'прибыль за месяц',
+      'tone': 'neutral',
+      'target': 'profit',
+    },
+  ],
+  'as_of': '2026-09-29',
+};
+
 final insightCard = InsightCard.fromJson(Map.of(insightJson));
 final insightCard2 = InsightCard.fromJson(Map.of(insightJson2));
 final balance = BalanceSummary.fromJson(Map.of(balanceJson));
 final balance2 = BalanceSummary.fromJson(Map.of(balanceJson2));
+final noTiles = Highlights.fromJson(Map.of(highlightsEmptyJson));
+final tiles = Highlights.fromJson(Map.of(highlightsJson));
+final tiles2 = Highlights.fromJson(Map.of(highlightsJson2));
 
 /// Сервер на MockClient: ответы по маршрутам задаются функциями; счётчики запросов и сбросов сессии.
 class Backend {
@@ -63,6 +108,9 @@ class Backend {
             case balancePath:
               balanceCalls++;
               return balanceReply();
+            case highlightsPath:
+              highlightsCalls++;
+              return highlightsReply();
           }
           throw StateError('неожиданный маршрут ${request.url.path}');
         }),
@@ -77,9 +125,12 @@ class Backend {
       jsonResponse(200, insightJson);
   Future<http.Response> Function() balanceReply = () async =>
       jsonResponse(200, balanceJson);
+  Future<http.Response> Function() highlightsReply = () async =>
+      jsonResponse(200, highlightsEmptyJson);
 
   int insightCalls = 0;
   int balanceCalls = 0;
+  int highlightsCalls = 0;
   int unauthorized = 0;
   late final OverviewApi api;
 
@@ -98,6 +149,8 @@ Section<InsightCard> insightData(InsightCard c, {bool loading = false}) =>
     Section(data: c, loading: loading);
 Section<BalanceSummary> balanceData(BalanceSummary b, {bool loading = false}) =>
     Section(data: b, loading: loading);
+Section<Highlights> highlightsData(Highlights h, {bool loading = false}) =>
+    Section(data: h, loading: loading);
 
 class MockOverviewApi extends Mock implements OverviewApi {}
 
@@ -142,18 +195,28 @@ void main() {
         OverviewState(insight: i(false), balance: b(true)).isLoading,
         isTrue,
       );
+      expect(
+        OverviewState(
+          insight: i(false),
+          balance: b(false),
+          highlights: const Section<Highlights>.loading(),
+        ).isLoading,
+        isTrue,
+        reason: 'плитки тоже часть первой загрузки',
+      );
     });
   });
 
   group('начальное состояние', () {
     test(
-      'обе секции грузятся, данных и ошибок нет, запросов до load() нет',
+      'все три секции грузятся, данных и ошибок нет, запросов до load() нет',
       () {
         final b = Backend();
         final cubit = OverviewCubit(api: b.api);
         expect(cubit.state.insight, const Section<InsightCard>.loading());
         expect(cubit.state.balance, const Section<BalanceSummary>.loading());
-        expect(b.insightCalls + b.balanceCalls, 0);
+        expect(cubit.state.highlights, const Section<Highlights>.loading());
+        expect(b.insightCalls + b.balanceCalls + b.highlightsCalls, 0);
         cubit.close();
       },
     );
@@ -177,17 +240,25 @@ void main() {
       },
       expect: () => [
         OverviewState(
+          insight: const Section<InsightCard>.loading(),
+          balance: const Section<BalanceSummary>.loading(),
+          highlights: highlightsData(noTiles),
+        ),
+        OverviewState(
           insight: insightData(insightCard),
           balance: const Section<BalanceSummary>.loading(),
+          highlights: highlightsData(noTiles),
         ),
         OverviewState(
           insight: insightData(insightCard),
           balance: balanceData(balance),
+          highlights: highlightsData(noTiles),
         ),
       ],
       verify: (_) {
         expect(_current.insightCalls, 1);
         expect(_current.balanceCalls, 1);
+        expect(_current.highlightsCalls, 1);
       },
     );
 
@@ -211,11 +282,18 @@ void main() {
       expect: () => [
         OverviewState(
           insight: const Section<InsightCard>.loading(),
+          balance: const Section<BalanceSummary>.loading(),
+          highlights: highlightsData(noTiles),
+        ),
+        OverviewState(
+          insight: const Section<InsightCard>.loading(),
           balance: balanceData(balance),
+          highlights: highlightsData(noTiles),
         ),
         OverviewState(
           insight: insightData(insightCard),
           balance: balanceData(balance),
+          highlights: highlightsData(noTiles),
         ),
       ],
     );
@@ -233,6 +311,7 @@ void main() {
         await pumpEventQueue();
         expect(b.insightCalls, 1);
         expect(b.balanceCalls, 1);
+        expect(b.highlightsCalls, 1);
 
         b.insightGate.complete(jsonResponse(200, insightJson));
         b.balanceGate.complete(jsonResponse(200, balanceJson));
@@ -240,6 +319,11 @@ void main() {
 
         expect(b.insightCalls, 1);
         expect(b.balanceCalls, 1);
+        expect(
+          b.highlightsCalls,
+          1,
+          reason: 'плитки в том же цикле, не отдельным',
+        );
         expect(cubit.state.isLoading, isFalse);
         await cubit.close();
       },
@@ -252,6 +336,7 @@ void main() {
       await cubit.load();
       expect(b.insightCalls, 2);
       expect(b.balanceCalls, 2);
+      expect(b.highlightsCalls, 2);
       await cubit.close();
     });
 
@@ -526,11 +611,256 @@ void main() {
     });
   });
 
+  group('плитки карточки компании: третья независимая секция', () {
+    test('загрузка: плитки приходят вместе с остальными', () async {
+      final b = Backend()
+        ..highlightsReply = () async => jsonResponse(200, highlightsJson);
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights, highlightsData(tiles));
+      expect(cubit.state.highlights.data!.visibleTiles, hasLength(2));
+      expect(cubit.state.insight.data, insightCard);
+      expect(cubit.state.balance.data, balance);
+      await cubit.close();
+    });
+
+    test('сбой плиток (500) не трогает карточку и баланс', () async {
+      final b = Backend()
+        ..highlightsReply = (() async =>
+            jsonResponse(500, {'error': 'internal_error'}));
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.failure, SectionFailure.server);
+      expect(cubit.state.highlights.data, isNull);
+      expect(cubit.state.insight, insightData(insightCard));
+      expect(cubit.state.balance, balanceData(balance));
+      expect(
+        cubit.state.isLoading,
+        isFalse,
+        reason: 'ошибка тоже конец загрузки',
+      );
+      await cubit.close();
+    });
+
+    test('и наоборот: карточка и баланс упали, плитки на месте', () async {
+      final b = Backend()
+        ..highlightsReply = (() async => jsonResponse(200, highlightsJson))
+        ..insight = (() async => jsonResponse(500, {'error': 'internal_error'}))
+        ..balanceReply = (() async => throw http.ClientException('обрыв'));
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.insight.failure, SectionFailure.server);
+      expect(cubit.state.balance.failure, SectionFailure.network);
+      expect(cubit.state.highlights, highlightsData(tiles));
+      await cubit.close();
+    });
+
+    test('429 у плиток — обычный отказ сервера, квоты у них нет', () async {
+      final b = Backend()
+        ..highlightsReply = (() async =>
+            jsonResponse(429, {'error': 'rate_limited'}));
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.failure, SectionFailure.server);
+      await cubit.close();
+    });
+
+    test('нет связи и таймаут → network и timeout', () async {
+      var b = Backend()
+        ..highlightsReply = (() async => throw http.ClientException('обрыв'));
+      var cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.failure, SectionFailure.network);
+      await cubit.close();
+      b = Backend(requestTimeout: const Duration(milliseconds: 50))
+        ..highlightsReply = (() => Completer<http.Response>().future);
+      cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.failure, SectionFailure.timeout);
+      expect(cubit.state.insight.data, insightCard);
+      await cubit.close();
+    });
+
+    test(
+      '200 не JSON или без списка tiles → badResponse, остальные секции целы',
+      () async {
+        for (final reply in <Future<http.Response> Function()>[
+          () async => http.Response('<html>', 200),
+          () async => jsonResponse(200, {'as_of': '2026-09-29'}),
+          () async => jsonResponse(200, {'tiles': 'нет'}),
+        ]) {
+          final b = Backend()..highlightsReply = reply;
+          final cubit = OverviewCubit(api: b.api);
+          await cubit.load();
+          expect(cubit.state.highlights.failure, SectionFailure.badResponse);
+          expect(cubit.state.insight.data, insightCard);
+          expect(cubit.state.balance.data, balance);
+          await cubit.close();
+        }
+      },
+    );
+
+    test('401 у плиток: секция не грузится, ошибки нет, сессия сброшена один раз, остальные показываются', () async {
+      final b = Backend()
+        ..highlightsReply = (() async =>
+            jsonResponse(401, {'error': 'unauthorized'}));
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.isIdle, isTrue);
+      expect(cubit.state.highlights.failure, isNull);
+      expect(b.unauthorized, 1);
+      expect(cubit.state.insight.data, insightCard);
+      expect(cubit.state.balance.data, balance);
+      expect(cubit.state.isLoading, isFalse);
+      await cubit.close();
+    });
+
+    test('403 subscription_inactive и 503 subscription_unavailable: состояния не рисуют', () async {
+      for (final reply in <Future<http.Response> Function()>[
+        () async => jsonResponse(403, {'error': 'subscription_inactive'}),
+        () async => jsonResponse(503, {'error': 'subscription_unavailable'}),
+      ]) {
+        final b = Backend()..highlightsReply = reply;
+        final cubit = OverviewCubit(api: b.api);
+        await cubit.load();
+        expect(cubit.state.highlights.isIdle, isTrue);
+        expect(cubit.state.highlights.failure, isNull);
+        await cubit.close();
+      }
+    });
+
+    test('401 при обновлении не стирает показанные плитки', () async {
+      final b = Backend()
+        ..highlightsReply = () async => jsonResponse(200, highlightsJson);
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      b.highlightsReply = () async =>
+          jsonResponse(401, {'error': 'unauthorized'});
+      await cubit.refresh();
+      expect(cubit.state.highlights, highlightsData(tiles));
+      await cubit.close();
+    });
+
+    test(
+      'refresh: старые плитки остаются, пока идёт обновление; затем новые',
+      () async {
+        final b = Backend()
+          ..highlightsReply = () async => jsonResponse(200, highlightsJson);
+        final cubit = OverviewCubit(api: b.api);
+        await cubit.load();
+        final gate = Completer<http.Response>();
+        b.highlightsReply = () => gate.future;
+        final done = cubit.refresh();
+        await pumpEventQueue();
+        expect(cubit.state.highlights, highlightsData(tiles, loading: true));
+        gate.complete(jsonResponse(200, highlightsJson2));
+        await done;
+        expect(cubit.state.highlights, highlightsData(tiles2));
+        expect(b.highlightsCalls, 2);
+        await cubit.close();
+      },
+    );
+
+    test('обновление не удалось: плитки остаются, причина запомнена; удачное её снимает', () async {
+      final b = Backend()
+        ..highlightsReply = () async => jsonResponse(200, highlightsJson);
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      b.highlightsReply = () async => throw http.ClientException('нет сети');
+      await cubit.refresh();
+      expect(
+        cubit.state.highlights,
+        Section<Highlights>(data: tiles, failure: SectionFailure.network),
+      );
+      b.highlightsReply = () async => jsonResponse(200, highlightsJson2);
+      await cubit.refresh();
+      expect(cubit.state.highlights, highlightsData(tiles2));
+      await cubit.close();
+    });
+
+    test('«Повторить» после сбоя первой загрузки: плитки снова грузятся, ошибка очищена', () async {
+      final b = Backend()
+        ..highlightsReply = (() async =>
+            jsonResponse(500, {'error': 'internal_error'}));
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      expect(cubit.state.highlights.failure, SectionFailure.server);
+      final gate = Completer<http.Response>();
+      b.highlightsReply = () => gate.future;
+      final done = cubit.load();
+      await pumpEventQueue();
+      expect(cubit.state.highlights, const Section<Highlights>.loading());
+      gate.complete(jsonResponse(200, highlightsJson));
+      await done;
+      expect(cubit.state.highlights, highlightsData(tiles));
+      await cubit.close();
+    });
+
+    test(
+      'плитки приходят позже остальных: загрузка идёт, пока их нет',
+      () async {
+        final b = Backend();
+        final gate = Completer<http.Response>();
+        b.highlightsReply = () => gate.future;
+        final cubit = OverviewCubit(api: b.api);
+        final done = cubit.load();
+        await pumpEventQueue();
+        expect(cubit.state.insight.data, insightCard);
+        expect(cubit.state.balance.data, balance);
+        expect(
+          cubit.state.isLoading,
+          isTrue,
+          reason: 'приветствие ждёт все три секции',
+        );
+        gate.complete(jsonResponse(200, highlightsJson));
+        await done;
+        expect(cubit.state.isLoading, isFalse);
+        await cubit.close();
+      },
+    );
+
+    test('плитки не ждут карточку: карточка ещё грузится, плитки и баланс уже на месте', () async {
+      final b = Backend()..manual();
+      b.highlightsReply = () async => jsonResponse(200, highlightsJson);
+      final cubit = OverviewCubit(api: b.api);
+      final done = cubit.load();
+      await pumpEventQueue();
+      expect(cubit.state.highlights, highlightsData(tiles));
+      expect(
+        cubit.state.insight.loading,
+        isTrue,
+        reason: 'карточка ещё в пути',
+      );
+      b.insightGate.complete(jsonResponse(200, insightJson));
+      b.balanceGate.complete(jsonResponse(200, balanceJson));
+      await done;
+      await cubit.close();
+    });
+
+    test(
+      'непредвиденное исключение в плитках → unexpected, цикл не зависает',
+      () async {
+        final api = MockOverviewApi();
+        when(api.dailyInsight).thenAnswer((_) async => insightCard);
+        when(api.balance).thenAnswer((_) async => balance);
+        when(api.highlights).thenThrow(StateError('сбой'));
+        final cubit = OverviewCubit(api: api);
+        await cubit.load();
+        expect(cubit.state.highlights.failure, SectionFailure.unexpected);
+        expect(cubit.state.insight.data, insightCard);
+        expect(cubit.state.isLoading, isFalse);
+        await cubit.close();
+      },
+    );
+  });
+
   group('после close', () {
     test(
       'ответы, пришедшие после close, состояний не выпускают и ошибок не дают',
       () async {
         final b = Backend()..manual();
+        final highlightsGate = Completer<http.Response>();
+        b.highlightsReply = () => highlightsGate.future;
         final cubit = OverviewCubit(api: b.api);
         final emitted = <OverviewState>[];
         final sub = cubit.stream.listen(emitted.add);
@@ -541,6 +871,7 @@ void main() {
 
         b.insightGate.complete(jsonResponse(200, insightJson));
         b.balanceGate.complete(jsonResponse(500, {'error': 'internal_error'}));
+        highlightsGate.complete(jsonResponse(200, highlightsJson));
         await done;
         await sub.cancel();
 
@@ -569,7 +900,7 @@ void main() {
       await cubit.close();
       await cubit.load();
       await cubit.refresh();
-      expect(b.insightCalls + b.balanceCalls, 0);
+      expect(b.insightCalls + b.balanceCalls + b.highlightsCalls, 0);
     });
   });
 

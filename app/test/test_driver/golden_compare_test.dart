@@ -66,9 +66,21 @@ void main() {
         '01_code_empty_a1.0',
         '01_code_empty_b2.0',
         '01_code_empty_cmax',
+        '10_create_pin_a1.0',
+        '10_create_pin_cmax',
+        '11_confirm_pin_a1.0',
+        '11_confirm_pin_cmax',
+        '12_faceid_offer_a1.0',
+        '12_faceid_offer_cmax',
       ]) {
         expect(goldenNames.hasMatch(n), isTrue, reason: n);
       }
+      expect(
+        goldenCount,
+        9,
+        reason:
+            '3 экрана кода и 3 экрана первого входа на двух прогонах слоя 1',
+      );
       // «Обзор» меняется ежедневно (дата, «N дней просрочки»): в эталоны не входит.
       for (final n in [
         '02_overview_top_a1.0',
@@ -80,6 +92,15 @@ void main() {
         '06_code_invalid_a1.0',
         'native_03_x',
         '01_code_empty_a1x0',
+        // приветствие, клавиатура на нём, ошибка и пауза зависят от времени суток и часов, «Обзор» от даты: только для просмотра
+        '02a_greeting_0.8s_a1.0',
+        '13_lock_keyboard_a1.0',
+        '14_pin_wrong_1_a1.0',
+        '15_pin_forgot_confirm_a1.0',
+        '10a_create_pin_too_simple_a1.0',
+        '11a_confirm_pin_mismatch_a1.0',
+        '10_create_pin_b2.0',
+        '12_faceid_offer_x',
       ]) {
         expect(goldenNames.hasMatch(n), isFalse, reason: n);
       }

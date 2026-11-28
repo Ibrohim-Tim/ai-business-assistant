@@ -16,8 +16,8 @@ import 'package:mocktail/mocktail.dart';
 import '../../../support/auth_fixture.dart';
 
 const unlockedSequence = <AuthState>[
-  AuthLocked(),
-  AuthLocked(busy: true),
+  AuthLocked(faceId: true),
+  AuthLocked(busy: true, faceId: true),
   AuthConnecting(),
   AuthAuthenticated(testProfile),
 ];
@@ -33,7 +33,7 @@ void main() {
       'первый запуск: токен стирается, и только потом ставится признак',
       setUp: () => f = AuthFixture(stored: null, firstRun: true),
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [const AuthNeedsCode()],
       verify: (_) {
         verifyInOrder([
@@ -54,7 +54,7 @@ void main() {
         );
       },
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [const AuthUnavailable(UnavailableReason.storage)],
       verify: (c) {
         verifyNever(() => f.marker.set());
@@ -66,7 +66,7 @@ void main() {
     blocTest<AuthCubit, AuthState>(
       'не первый запуск: токен не стирается',
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       verify: (_) {
         verifyNever(() => f.tokens.delete());
         verifyNever(() => f.marker.set());
@@ -77,7 +77,7 @@ void main() {
       'токена нет: экран кода без пояснения',
       setUp: () => f = AuthFixture(stored: null),
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [const AuthNeedsCode()],
       verify: (_) => verifyNever(
         () => f.biometrics.authenticate(reason: any(named: 'reason')),
@@ -87,7 +87,7 @@ void main() {
     blocTest<AuthCubit, AuthState>(
       'токен есть: блокировка, Face ID, токен в памяти, /me, вход',
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => unlockedSequence,
       verify: (c) {
         expect(c.token, storedToken);
@@ -104,11 +104,11 @@ void main() {
       'пока Face ID не пройден, токена в памяти нет, /me не вызывается',
       setUp: () => f.faceIdReturns([UnlockResult.cancelled]),
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
-        const AuthLocked(),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
+        const AuthLocked(faceId: true),
       ],
       verify: (c) {
         expect(c.token, isNull);
@@ -118,19 +118,40 @@ void main() {
     );
 
     blocTest<AuthCubit, AuthState>(
+      '«слишком много попыток»: кнопка Face ID скрыта, повторный запрос системе не уходит',
+      setUp: () =>
+          f.faceIdReturns([UnlockResult.lockedOut, UnlockResult.success]),
+      build: () => f.cubit(),
+      act: (c) async {
+        await c.startUnlocked();
+        await c.unlockWithFaceId();
+      },
+      expect: () => [
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
+        const AuthLocked(),
+      ],
+      verify: (c) {
+        expect(c.token, isNull);
+        verify(() => f.biometrics.authenticate(reason: any(named: 'reason')))
+            .called(1);
+      },
+    );
+
+    blocTest<AuthCubit, AuthState>(
       'Face ID отменён: остаёмся на блокировке, «Повторить» разблокирует',
       setUp: () =>
           f.faceIdReturns([UnlockResult.cancelled, UnlockResult.success]),
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
-        await c.unlock();
+        await c.startUnlocked();
+        await c.unlockWithFaceId();
       },
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
-        const AuthLocked(),
-        const AuthLocked(busy: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
         const AuthConnecting(),
         const AuthAuthenticated(testProfile),
       ],
@@ -138,15 +159,16 @@ void main() {
     );
 
     blocTest<AuthCubit, AuthState>(
-      'ни Face ID, ни код-пароля на устройстве: блокировка с пометкой',
+      'Face ID недоступен на телефоне: остаётся экран кода, в счётчик это не идёт',
       setUp: () => f.faceIdReturns([UnlockResult.unavailable]),
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
-        const AuthLocked(unavailable: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
+        const AuthLocked(faceId: true),
       ],
+      verify: (_) => expect(f.pins.failures, 0),
     );
 
     blocTest<AuthCubit, AuthState>(
@@ -161,10 +183,10 @@ void main() {
       },
       build: () => f.cubit(),
       act: (c) {
-        unawaited(c.start());
+        unawaited(c.startUnlocked());
         return Future(() async {
-          await c.unlock();
-          await c.unlock();
+          await c.unlockWithFaceId();
+          await c.unlockWithFaceId();
         });
       },
       verify: (_) =>
@@ -176,10 +198,10 @@ void main() {
       '/me вернул 401: токен стёрт, экран кода «сессия закончилась»',
       setUp: () => f.meThrows(const ApiUnauthorized()),
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
         const AuthConnecting(),
         const AuthNeedsCode(notice: AuthNotice.sessionExpired),
       ],
@@ -200,15 +222,15 @@ void main() {
       },
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
+        await c.startUnlocked();
         expect(c.state, const AuthUnavailable(UnavailableReason.network));
         expect(c.token, storedToken);
         verifyNever(() => f.tokens.delete());
         await c.retry();
       },
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
         const AuthConnecting(),
         const AuthUnavailable(UnavailableReason.network),
         const AuthConnecting(),
@@ -222,7 +244,7 @@ void main() {
       build: () => f.cubit(),
       act: (c) async {
         f.meThrows(const ApiTimeout());
-        await c.start();
+        await c.startUnlocked();
         expect(c.state, const AuthUnavailable(UnavailableReason.network));
         f.meThrows(const ApiServerError(503));
         await c.retry();
@@ -247,9 +269,10 @@ void main() {
       },
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
+        await c.startUnlocked();
         expect(c.state, const AuthUnavailable(UnavailableReason.storage));
         await c.retry();
+        await c.unlockWithFaceId();
       },
       expect: () => [
         const AuthUnavailable(UnavailableReason.storage),
@@ -270,10 +293,10 @@ void main() {
         });
       },
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
         const AuthUnavailable(UnavailableReason.storage),
       ],
       verify: (c) => expect(c.token, isNull),
@@ -287,10 +310,10 @@ void main() {
             .thenAnswer((_) async => calls++ == 0 ? storedToken : null);
       },
       build: () => f.cubit(),
-      act: (c) => c.start(),
+      act: (c) => c.startUnlocked(),
       expect: () => [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
         const AuthNeedsCode(),
       ],
     );
@@ -303,7 +326,7 @@ void main() {
       final c = f.cubit();
       addTearDown(c.close);
       f.now = t0;
-      await c.start();
+      await c.startUnlocked();
       expect(c.state, const AuthAuthenticated(testProfile));
       return c;
     }
@@ -319,6 +342,7 @@ void main() {
         c.onAppPaused();
         f.now = t0.add(d);
         await c.onAppResumed();
+        await c.unlockWithFaceId();
         expect(c.state, const AuthAuthenticated(testProfile), reason: '$d');
         expect(c.token, storedToken);
       }
@@ -335,13 +359,14 @@ void main() {
       c.onAppPaused();
       f.now = t0.add(const Duration(minutes: 5, seconds: 1));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       await Future<void>.delayed(Duration.zero);
       await sub.cancel();
 
       expect(states, [
-        const AuthLocked(),
-        const AuthLocked(busy: true),
-        const AuthLocked(),
+        const AuthLocked(faceId: true),
+        const AuthLocked(busy: true, faceId: true),
+        const AuthLocked(faceId: true),
       ]);
       expect(c.token, isNull);
       verifyNever(() => f.tokens.delete());
@@ -352,6 +377,7 @@ void main() {
       c.onAppPaused();
       f.now = t0.add(const Duration(hours: 1));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
 
       expect(c.state, const AuthAuthenticated(testProfile));
       expect(c.token, storedToken);
@@ -363,13 +389,14 @@ void main() {
       f = AuthFixture(stored: null);
       final c = f.cubit();
       addTearDown(c.close);
-      await c.start();
+      await c.startUnlocked();
       final states = <AuthState>[];
       final sub = c.stream.listen(states.add);
 
       c.onAppPaused();
       f.now = t0.add(const Duration(hours: 2));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       await Future<void>.delayed(Duration.zero);
       await sub.cancel();
 
@@ -381,6 +408,7 @@ void main() {
       final c = await signedIn();
       f.now = t0.add(const Duration(hours: 5));
       await c.onAppResumed();
+      await c.unlockWithFaceId();
       expect(c.state, const AuthAuthenticated(testProfile));
     });
   });
@@ -407,7 +435,7 @@ void main() {
       cubit = f.cubit(realApi: AuthApi(client));
       addTearDown(cubit.close);
 
-      await cubit.start();
+      await cubit.startUnlocked();
       expect(cubit.state, isA<AuthAuthenticated>());
 
       final states = <AuthState>[];
@@ -440,26 +468,29 @@ void main() {
     const code = 'ABCD-EFGH-JKLM';
 
     blocTest<AuthCubit, AuthState>(
-      'успех: код-пароль проверен до запроса, токен сохранён до входа, затем /me',
-      setUp: () => f = AuthFixture(stored: null),
+      'успех: токен сохранён до входа, дальше создание кода, /me только после кода',
+      setUp: () => f = AuthFixture(stored: null, withPin: false),
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
+        await c.startUnlocked();
         final outcome = await c.activate(
           code: code,
           deviceLabel: 'iOS · iPhone',
         );
         expect(outcome, ActivationOutcome.success);
+        verifyNever(() => f.api.me());
+        await completePinSetup(c);
       },
       expect: () => [
         const AuthNeedsCode(),
+        const AuthCreatingPin(),
+        const AuthConfirmingPin(),
         const AuthConnecting(),
         const AuthAuthenticated(testProfile),
       ],
       verify: (c) {
         expect(c.token, newToken);
         verifyInOrder([
-          () => f.biometrics.isDeviceSupported(),
           () => f.api.activate(code: code, deviceLabel: 'iOS · iPhone'),
           () => f.tokens.write(newToken),
           () => f.api.me(),
@@ -468,54 +499,24 @@ void main() {
     );
 
     blocTest<AuthCubit, AuthState>(
-      'нет код-пароля: сообщение, запрос на сервер не уходит, код не тратится',
-      setUp: () {
-        f = AuthFixture(stored: null);
-        when(() => f.biometrics.isDeviceSupported())
-            .thenAnswer((_) async => false);
-      },
+      'телефон без код-пароля и без биометрии: активация проходит, телефон ни о чём не спрашивается',
+      setUp: () => f = AuthFixture(stored: null, withPin: false),
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
+        await c.startUnlocked();
         expect(
           await c.activate(code: code, deviceLabel: 'x'),
-          ActivationOutcome.passcodeNotSet,
+          ActivationOutcome.success,
         );
       },
-      expect: () => [const AuthNeedsCode()],
+      expect: () => [const AuthNeedsCode(), const AuthCreatingPin()],
       verify: (c) {
+        verifyNever(() => f.biometrics.canUseFaceId());
         verifyNever(
-          () => f.api.activate(
-            code: any(named: 'code'),
-            deviceLabel: any(named: 'deviceLabel'),
-          ),
+          () => f.biometrics.authenticate(reason: any(named: 'reason')),
         );
-        verifyNever(() => f.tokens.write(any()));
-        expect(c.token, isNull);
+        verify(() => f.tokens.write(newToken)).called(1);
       },
-    );
-
-    blocTest<AuthCubit, AuthState>(
-      'сбой проверки код-пароля: unexpected, запрос на сервер не уходит',
-      setUp: () {
-        f = AuthFixture(stored: null);
-        when(() => f.biometrics.isDeviceSupported())
-            .thenAnswer((_) async => throw Exception('platform'));
-      },
-      build: () => f.cubit(),
-      act: (c) async {
-        await c.start();
-        expect(
-          await c.activate(code: code, deviceLabel: 'x'),
-          ActivationOutcome.unexpected,
-        );
-      },
-      verify: (_) => verifyNever(
-        () => f.api.activate(
-          code: any(named: 'code'),
-          deviceLabel: any(named: 'deviceLabel'),
-        ),
-      ),
     );
 
     blocTest<AuthCubit, AuthState>(
@@ -529,7 +530,7 @@ void main() {
       },
       build: () => f.cubit(),
       act: (c) async {
-        await c.start();
+        await c.startUnlocked();
         expect(
           await c.activate(code: code, deviceLabel: 'x'),
           ActivationOutcome.storageFailed,
@@ -568,7 +569,7 @@ void main() {
         ).thenAnswer((_) async => throw entry.value.$1);
         final c = f.cubit();
         addTearDown(c.close);
-        await c.start();
+        await c.startUnlocked();
 
         expect(await c.activate(code: code, deviceLabel: 'x'), entry.value.$2);
 
@@ -596,7 +597,7 @@ void main() {
         tokenSeenByLogout = c.token;
         if (onLogout != null) await onLogout();
       });
-      await c.start();
+      await c.startUnlocked();
       return c;
     }
 
@@ -693,7 +694,7 @@ void main() {
       );
       cubit = f.cubit(realApi: AuthApi(client));
       addTearDown(cubit.close);
-      await cubit.start();
+      await cubit.startUnlocked();
       final states = <AuthState>[];
       final sub = cubit.stream.listen(states.add);
 
@@ -724,22 +725,10 @@ void main() {
       f = AuthFixture(stored: null);
       final ok = f.cubit();
       addTearDown(ok.close);
-      await ok.start();
+      await ok.startUnlocked();
       expect(
         await ok.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
         ActivationOutcome.success,
-      );
-      verifyNever(() => f.api.logout());
-
-      f = AuthFixture(stored: null);
-      when(() => f.biometrics.isDeviceSupported())
-          .thenAnswer((_) async => false);
-      final noPasscode = f.cubit();
-      addTearDown(noPasscode.close);
-      await noPasscode.start();
-      expect(
-        await noPasscode.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
-        ActivationOutcome.passcodeNotSet,
       );
       verifyNever(() => f.api.logout());
 
@@ -752,7 +741,7 @@ void main() {
       ).thenAnswer((_) async => throw const ApiUnauthorized());
       final invalid = f.cubit();
       addTearDown(invalid.close);
-      await invalid.start();
+      await invalid.startUnlocked();
       expect(
         await invalid.activate(code: 'ABCDEFGHJKLM', deviceLabel: 'x'),
         ActivationOutcome.invalidCode,
@@ -765,7 +754,7 @@ void main() {
     Future<AuthCubit> signedIn() async {
       final c = f.cubit();
       addTearDown(c.close);
-      await c.start();
+      await c.startUnlocked();
       clearInteractions(f.tokens);
       clearInteractions(f.api);
       return c;

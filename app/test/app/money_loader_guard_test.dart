@@ -88,14 +88,14 @@ void main() {
     expect(pull, contains('MoneyLoader.pull('));
   });
 
-  test('MoneyLoader только на заставке, блокировке, в кнопках и в кружке вытягивания; везде, где есть содержимое, серая заглушка с полосой', () {
+  test('MoneyLoader только в кнопках и в кружке вытягивания; везде, где есть содержимое, серая заглушка с полосой', () {
     String read(String p) => File(p).readAsStringSync();
     const loaderAllowed = {
       'lib/app/money_loader.dart',
       'lib/app/pull_to_refresh.dart',
-      'lib/features/auth/ui/splash_screen.dart',
-      'lib/features/auth/ui/lock_screen.dart',
       'lib/features/auth/ui/code_screen.dart',
+      // кнопка «Включить Face ID» пока идёт запрос и пока подключается сессия: индикатор в кнопке
+      'lib/features/auth/ui/pin_setup_screens.dart',
       'lib/features/subscription/ui/expired_screen.dart',
       // строка «Выйти» на «Ещё»: пока выход идёт, вместо стрелки индикатор в кнопке
       'lib/features/more/ui/more_screen.dart',
@@ -111,9 +111,10 @@ void main() {
     }
     // (файл, что должно быть)
     const expected = {
-      'lib/features/auth/ui/splash_screen.dart': 'MoneyLoader.screen()',
-      'lib/features/auth/ui/lock_screen.dart': 'MoneyLoader.screen()',
-      'lib/features/auth/ui/code_screen.dart': 'MoneyLoader.inButton()',
+      'lib/features/auth/ui/pin_setup_screens.dart':
+          'MoneyLoader.inButton(color: BrandColors.onYellow)',
+      'lib/features/auth/ui/code_screen.dart':
+          'MoneyLoader.inButton(color: BrandColors.onYellow)',
       'lib/features/subscription/ui/expired_screen.dart': 'MoneyLoader.slot()',
       'lib/features/more/ui/more_screen.dart': 'MoneyLoader.inButton()',
       'lib/features/overview/ui/overview_screen.dart': 'InsightCardSkeleton(',
@@ -237,6 +238,15 @@ void main() {
       final text = _code(f.readAsStringSync());
       if (f.path.endsWith('money_loader_test.dart') ||
           f.path.endsWith('skeleton_test.dart') ||
+          f.path.endsWith('drifting_icons_test.dart') ||
+          f.path.endsWith('code_screen_brand_test.dart') ||
+          f.path.endsWith('pin_screens_test.dart') ||
+          f.path.endsWith('splash_screen_test.dart') ||
+          f.path.endsWith('hero_card_test.dart') ||
+          f.path.endsWith('hero_refresh_test.dart') ||
+          f.path.endsWith('support/intro_harness.dart') ||
+          f.path.endsWith('brand_transitions_test.dart') ||
+          f.path.endsWith('support/welcome_harness.dart') ||
           f.path.endsWith('money_loader_guard_test.dart') ||
           f.path.endsWith('loader_preview_guard_test.dart')) {
         continue;
@@ -247,7 +257,12 @@ void main() {
         reason: f.path,
       );
     }
-    for (final name in ['money_loader_test.dart', 'skeleton_test.dart']) {
+    for (final name in [
+      'money_loader_test.dart',
+      'skeleton_test.dart',
+      'brand/drifting_icons_test.dart',
+      'brand_transitions_test.dart',
+    ]) {
       final own = File('test/app/$name').readAsStringSync();
       expect(
         own,
@@ -260,5 +275,10 @@ void main() {
         reason: name,
       );
     }
+    // общая обвязка тестов слоя приветствия включает анимации и возвращает настройку в `addTearDown`
+    final harness = File('test/support/intro_harness.dart').readAsStringSync();
+    expect(harness, contains('moneyLoaderAnimationsEnabled = true;'));
+    expect(harness, contains('moneyLoaderAnimationsEnabled = before'));
+    expect(harness, contains('addTearDown('));
   });
 }

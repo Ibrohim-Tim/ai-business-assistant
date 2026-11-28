@@ -4,9 +4,10 @@ import 'package:app/app/app.dart';
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/pull_to_refresh.dart';
 import 'package:app/app/theme.dart';
+import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
-import 'package:app/features/auth/data/biometrics.dart';
 import 'package:app/features/deadlines/data/deadlines_models.dart';
+import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/subscription/data/subscription_models.dart';
 import 'package:flutter/material.dart';
@@ -23,7 +24,6 @@ import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 import '../support/theme_audit.dart';
 import '../support/wcag.dart';
-import '../features/auth/ui/code_screen_test.dart' show submitValidCode;
 import 'chart_details_flow_test.dart' show openDetail;
 import 'debtors_flow_test.dart' show openReceivables, tapRow;
 import 'shell_test.dart' show openTab, pumpShell;
@@ -70,6 +70,10 @@ Future<void> _shell(
   if (tab != null) await openTab(tester, tab);
 }
 
+/// Экран «нет связи»: идёт по палитре темы, поэтому на нём проверяется следование за системной темой.
+Future<void> _themedApp(WidgetTester tester, Brightness start) =>
+    _app(tester, start, AuthFixture()..meThrows(const ApiNetworkError()));
+
 Future<void> _app(
   WidgetTester tester,
   Brightness start,
@@ -94,27 +98,8 @@ Future<void> _app(
 }
 
 final List<Scenario> scenarios = [
-  Scenario('вход: экран кода', (t, b) => _app(t, b, AuthFixture(stored: null))),
-  Scenario('вход: код не подошёл', (t, b) async {
-    final f = AuthFixture(stored: null);
-    when(
-      () => f.api.activate(
-        code: any(named: 'code'),
-        deviceLabel: any(named: 'deviceLabel'),
-      ),
-    ).thenAnswer((_) async => throw const ApiUnauthorized());
-    await _app(t, b, f);
-    await submitValidCode(t);
-    expect(find.textContaining('Код не подошёл'), findsOneWidget);
-  }),
-  Scenario('заставка', (t, b) async {
-    await _app(t, b, AuthFixture(), startSession: false);
-    expect(find.byType(Scaffold), findsWidgets);
-  }, hasText: false),
-  Scenario('блокировка', (t, b) {
-    final f = AuthFixture()..faceIdReturns([UnlockResult.cancelled]);
-    return _app(t, b, f);
-  }),
+  // Вход, заставка и экраны своего кода (создание, повтор, предложение Face ID, ввод) в этот список не входят: они всегда
+  // фирменные и от темы не зависят (`code_screen_brand_test.dart`, `splash_screen_test.dart`, `pin_screens_test.dart`).
   Scenario('нет связи', (t, b) {
     final f = AuthFixture()..meThrows(const ApiNetworkError());
     return _app(t, b, f);
@@ -150,8 +135,53 @@ final List<Scenario> scenarios = [
     final o = OverviewFixture();
     when(o.api.dailyInsight).thenAnswer((_) => Completer<InsightCard>().future);
     when(o.api.balance).thenAnswer((_) => Completer<BalanceSummary>().future);
+    when(o.api.highlights).thenAnswer((_) => Completer<Highlights>().future);
     return _shell(t, b, overview: o);
   }),
+  Scenario(
+    'обзор: карточка компании с плитками',
+    (t, b) => _shell(
+      t,
+      b,
+      overview: OverviewFixture(
+        highlightsValue: Highlights(
+          asOf: CalendarDate(2026, 11, 14),
+          tiles: const [
+            HighlightTile(
+              id: 'balance',
+              value: '1 200 000 ₽',
+              caption: 'на счёте',
+              target: HighlightTarget.balance,
+              trend: HighlightTrend(
+                direction: HighlightDirection.up,
+                text: '+8% за 30 дн.',
+              ),
+            ),
+            HighlightTile(
+              id: 'overdue_receivables',
+              value: '340 000 ₽',
+              caption: 'просрочено',
+              tone: HighlightTone.alert,
+              target: HighlightTarget.receivables,
+            ),
+            HighlightTile(
+              id: 'next_deadline',
+              value: '5 дней',
+              caption: 'до платежа',
+              tone: HighlightTone.attention,
+              target: HighlightTarget.deadlines,
+            ),
+            HighlightTile(
+              id: 'profit_month',
+              value: '410 000 ₽',
+              caption: 'прибыль за месяц',
+              target: HighlightTarget.profit,
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
   Scenario('обзор: ошибка секции', (t, b) {
     final o = OverviewFixture()..insightThrows(const ApiNetworkError());
     return _shell(t, b, overview: o);
@@ -254,7 +284,7 @@ void main() {
     testWidgets(
       'тема переключается вслед за системой, пока приложение открыто',
       (tester) async {
-        await _app(tester, Brightness.light, AuthFixture(stored: null));
+        await _themedApp(tester, Brightness.light);
         Brightness now() =>
             Theme.of(tester.element(find.byType(Scaffold).first)).brightness;
         expect(now(), Brightness.light);
@@ -299,28 +329,6 @@ void main() {
       await setSystemBrightness(tester, Brightness.dark);
       expect(outer(), systemUiStyleFor(Brightness.dark));
     });
-
-    for (final b in Brightness.values) {
-      testWidgets('клавиатура и поле ввода: ${b.name} тема', (tester) async {
-        await _app(tester, b, AuthFixture(stored: null));
-        final editable = tester.widget<EditableText>(find.byType(EditableText));
-        expect(
-          editable.keyboardAppearance,
-          b,
-          reason: 'клавиатура iOS следует за темой',
-        );
-        final p = AppPalette.of(b);
-        final field = tester.widget<TextField>(find.byType(TextField));
-        final theme = Theme.of(tester.element(find.byType(TextField)));
-        expect(
-          field.decoration?.fillColor ?? theme.inputDecorationTheme.fillColor,
-          p.card,
-        );
-        final border =
-            theme.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
-        expect(border.borderSide.color, p.fieldBorder);
-      });
-    }
   });
 
   group('диалог выхода и плашка в тёмной теме', () {

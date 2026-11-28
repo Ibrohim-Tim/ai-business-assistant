@@ -14,7 +14,7 @@
 #             «Сессия закончилась» после отзыва токена, повторный вход, лимиты 429 (карточка и активация)
 #   3 native  нативный слой: фон и возврат (simctl), «5 минут» через сдвиг часов приложения, блокировка, Face ID совпал и
 #             не совпал (notifyutil), перезапуск с Face ID, «Нет связи» при запуске
-#   4 golden  сравнение снимков экрана кода на трёх масштабах (экраны с данными в эталоны не входят) с эталонами в
+#   4 golden  сравнение снимков экрана кода на трёх масштабах и экранов первого входа без данных (создание и повтор кода, «Включить Face ID?»; приветствие и экраны с данными в эталоны не входят) с эталонами в
 #             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
 #   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано»), «Графики» (карточки:
 #             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки» и «Ещё» (средствами Flutter, не XCUITest);
@@ -29,7 +29,7 @@
 #   bash run_all.sh --update-goldens     принять снимки слоя 4 как эталоны, но только если слой 1 прошёл целиком (иначе эталоны не
 #                                        меняются, слой 4 = УПАЛ); без --layers идут все слои, для одного приёма достаточно
 #                                        `--layers 1,4 --update-goldens`
-#   bash run_all.sh --layer-timeout 20   предел на один прогон теста, минуты (по умолчанию 15)
+#   bash run_all.sh --layer-timeout 25   предел на один прогон теста, минуты (по умолчанию 20)
 #   bash run_all.sh --fresh-sim          перед прогоном остановить, СТЕРЕТЬ (erase) и заново запустить симулятор и снова включить Face ID;
 #                                        по умолчанию выключено, нужно при застрявших системных окнах (стирает данные симулятора, не базы)
 #
@@ -53,12 +53,13 @@ SIM_NAME_RE='iPhone 16 Pro \('
 BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$REPO/app/ios/Runner.xcodeproj/project.pbxproj" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
 case "$BUNDLE_ID" in ''|*[!A-Za-z0-9.-]*) echo "не удалось прочитать идентификатор приложения из app/ios/Runner.xcodeproj/project.pbxproj"; exit 1 ;; esac
 ROLE_LABEL="директор"
+FIRST_NAME="Алексей"                     # имя в коде активации демо-клиента (вымышленное): его ждёт сквозной тест приветствия
 # id демо-клиента берётся ТОЛЬКО из этого файла (шаблон: demo_client.env.example); клиент по имени или «первый попавшийся» не выбирается
 DEMO_CLIENT_FILE="${DEMO_CLIENT_FILE:-$HERE/demo_client.env}"   # переменную окружения задают только тесты скриптов
 BASE="http://127.0.0.1:8080"
 SCREENS_DIR="$HOME/Desktop/app_screens"
 MAX_FONT="accessibility-extra-extra-extra-large"   # наибольший размер Dynamic Type на iOS (AX5)
-LAYER1_EXPECTED=4        # слой 1: запросов карточки и баланса за оба прогона: два входа + два pull-to-refresh
+LAYER1_EXPECTED=5        # слой 1: запросов карточки и баланса за оба прогона: три входа (прогон A: шаг 2 и шаг 7 на масштабе 2.0, прогон B: шаг 2) + два pull-to-refresh (шаг 4 в обоих); пересчитано по тексту app_flow_test.dart в 8Г (было 4 до шага 7), прогоном не проверено
 LAYER1_DEADLINES=2       # слой 1: запросов «Сроков» за оба прогона: по одному на вход (вкладка грузится при первом открытии; возврат на вкладку не грузит заново)
 # Слой 1, «Графики» (/v1/charts/series, считается по метрикам: в журнале сервера путь с параметром `?metric=…`). Вкладка грузится при
 # первом открытии на вход: по одному запросу на каждую из пяти метрик; возврат на вкладку и переходы между вкладками не грузят заново.
@@ -90,7 +91,7 @@ ACTIVE_BEFORE_MAX=5      # больше активных токенов у де�
 LAYERS="1,2,3,4,5"
 UPDATE_GOLDENS=0
 FRESH_SIM=0
-LAYER_TIMEOUT_MIN=15
+LAYER_TIMEOUT_MIN=20   # слой 2 с 8В длиннее: пять новых сценариев (две паузы по 30 с реального времени)
 
 usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -100,7 +101,7 @@ while [ $# -gt 0 ]; do
     --only) LAYERS="${2:-}"; shift 2 ;;
     --update-goldens) UPDATE_GOLDENS=1; shift ;;
     --fresh-sim) FRESH_SIM=1; shift ;;
-    --layer-timeout) LAYER_TIMEOUT_MIN="${2:-15}"; shift 2 ;;
+    --layer-timeout) LAYER_TIMEOUT_MIN="${2:-20}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
   esac
@@ -172,6 +173,7 @@ BEFORE_TOKENS=""
 BEFORE_CODES=""
 BEFORE_TAKEN=0
 ORIG_CONTENT_SIZE=""
+GOLDEN_COUNT=9   # эталонов: 3 экрана кода + 3 экрана первого входа (10_, 11_, 12_) × 2 прогона слоя 1; то же число в test_driver/golden_compare.dart (goldenCount)
 GOLDEN_MODE_ARG="compare"
 GOLDEN_RUN_DIR="$HERE/goldens"
 # Принятие эталонов: прогоны пишут снимки во временный каталог, в integration_test/goldens они попадают только после успешного
@@ -189,7 +191,11 @@ set_result() {
 }
 ST1="не выбран"; RS1=""; ST2="не выбран"; RS2=""; ST3="не выбран"; RS3=""; ST4="не выбран"; RS4=""; ST5="не выбран"; RS5=""
 
-demo_filter() { awk -v n="Тёплый Дом" 'index($0, n) {print}'; }
+# Строки таблиц `tokens list --client` и `tokens codes --client`: у списка одного клиента нет столбца с именем клиента (его печатает
+# только список всех клиентов), поэтому фильтр по имени отбрасывал бы ВСЕ строки (так было до 8Г: снимок токенов пуст, отзыв своих
+# токенов и ожидание «лимит 10» не работали). Берутся строки, которые начинаются с UUID (шапка, «Работаю на:» и «… нет.» не в счёт);
+# клиент выбран самой командой по явному id.
+demo_filter() { awk '$1 ~ /^[0-9a-f]+(-[0-9a-f]+)+$/ {print}'; }
 ids_active()  { awk '$NF == "активен" {print $1}'; }
 ids_all()     { awk '{print $1}'; }
 active_demo_token_ids() { "$T/tokens" list --client "$DEMO_CLIENT_ID" 2>/dev/null | demo_filter | ids_active; }
@@ -257,7 +263,7 @@ count_charts_all() { grep -cF '"/v1/charts/series?' "$SERVER_LOG" | tr -d ' '; }
 issue_code_to() {
   local code printed
   # клиент выбирается только явным id (DEMO_CLIENT_ID), код приходит ТОЛЬКО через дескриптор 3, stdout команды уходит в файл без кода
-  code="$("$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>/dev/null)" || { rm -f "$T/issue.out"; return 1; }
+  code="$("$T/issuecode" --client "$DEMO_CLIENT_ID" --label "$ROLE_LABEL" --first-name "$FIRST_NAME" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>/dev/null)" || { rm -f "$T/issue.out"; return 1; }
   # client_id (не секрет): команда обязана подтвердить тот же id, по нему выставляется подписка, см. set_demo_subscription
   printed="$(awk '/^client_id:/ {print $2}' "$T/issue.out" | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1)"
   rm -f "$T/issue.out"
@@ -607,6 +613,7 @@ agent_exec() {
         insight)  pat='/v1/assistant/daily-insight' ;;
         balance)  pat='/v1/reports/balance' ;;
         me)       pat='/v1/me' ;;
+        logout)   pat='/v1/auth/logout' ;;   # отзыв токена («Выйти», «Забыли код?», стирание после десяти неверных вводов)
         charts)   echo "ok $(count_charts_all)"; return 0 ;;     # все запросы /v1/charts/series (путь в журнале идёт с параметрами)
         # по метрикам (диагностика расхождения числа запросов: в сообщении названия метрик и числа, без значений)
         charts_balance)     echo "ok $(count_chart_metric balance)"; return 0 ;;
@@ -625,6 +632,7 @@ agent_exec() {
         insight)  lpat='/v1/assistant/daily-insight' ;;
         balance)  lpat='/v1/reports/balance' ;;
         me)       lpat='/v1/me' ;;
+        logout)   lpat='/v1/auth/logout' ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       # из последней строки журнала по маршруту берётся только код ответа (второе поле gin между «|»), и только три цифры
@@ -943,7 +951,7 @@ cd "$REPO/backend" || exit 1
 take_snapshot || { echo "    не удалось снять снимок токенов и кодов (tokens завершился с ошибкой), остановка"; exit 1; }
 active_now="$(printf '%s\n' "$BEFORE_TOKENS" | wc -w | tr -d ' ')"
 echo "    активных токенов у демо-клиента до запуска: $active_now (допустимо не больше $ACTIVE_BEFORE_MAX: лимит сервера 10)"
-if [ "$active_now" -gt "$ACTIVE_BEFORE_MAX" ]; then echo "    слишком много активных токенов, отзовите лишние (tokens list / tokens revoke) и запустите заново"; exit 1; fi
+if [ "$active_now" -gt "$ACTIVE_BEFORE_MAX" ]; then echo "    слишком много активных токенов (до 8Г запускатель их не считал и не отзывал, за прошлые прогоны могло накопиться): cd backend && go run ./cmd/tokens list --client <id из demo_client.env>, затем tokens revoke <id токена> на лишние, и запустите заново"; exit 1; fi
 
 # ================================================================ 2. Сервер и эталон
 say "2. Сервер на 127.0.0.1:8080 без LLM и эталон"
@@ -1035,10 +1043,10 @@ if [ "$RUN1" = "1" ]; then
     echo "    запросов за прогоны: карточка $d_ins, баланс $d_bal (проверка «ровно ${LAYER1_EXPECTED} и ${LAYER1_EXPECTED}» не применима: прогон упал, не все шаги выполнены)"
   elif [ "$LEFT1" != "0" ]; then
     L1_WHY="после «Выйти» остались активные токены: $LEFT1 (токен не отозван)"
-    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: три входа и два обновления)"
   elif [ "$d_ins" != "$LAYER1_EXPECTED" ] || [ "$d_bal" != "$LAYER1_EXPECTED" ]; then
     L1_WHY="число запросов: карточка $d_ins, баланс $d_bal вместо $LAYER1_EXPECTED и $LAYER1_EXPECTED (обновление не сработало или лишние запросы)"
-    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: три входа и два обновления)"
   elif [ "$d_dl" != "$LAYER1_DEADLINES" ]; then
     L1_WHY="число запросов «Сроков»: $d_dl вместо $LAYER1_DEADLINES (вкладка грузится заново при возврате или не грузится)"
     echo "    запросов «Сроков» за оба прогона: $d_dl (ожидается ровно $LAYER1_DEADLINES: по одному на вход)"
@@ -1047,7 +1055,7 @@ if [ "$RUN1" = "1" ]; then
     echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT; не сошлось:$CH_BAD"
   else
     L1_PASS=1
-    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: два входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
+    echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: три входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
     echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), receivables_debtors по одному на каждое открытие непустой корзины ($LAYER1_DEBTORS_WALKS обхода); остальные детали запросов не дают"
   fi
   if [ "$WANT1" = "1" ]; then
@@ -1078,10 +1086,10 @@ if [ "$WANT4" = "1" ]; then
     if [ "$n_blank" != "0" ]; then
       set_result 4 "УПАЛ" "пустых снимков: $n_blank (белая заливка вместо экрана, приложение не рисовало кадры); эталоны не сравнивались и не записывались"
     elif [ "$UPDATE_GOLDENS" = "1" ]; then
-      if [ "$n_upd" = "3" ] && cp "$GOLDEN_RUN_DIR"/*.png "$HERE/goldens/" 2>/dev/null; then
+      if [ "$n_upd" = "$GOLDEN_COUNT" ] && cp "$GOLDEN_RUN_DIR"/*.png "$HERE/goldens/" 2>/dev/null; then
         set_result 4 "прошёл" "эталоны обновлены: $n_upd (integration_test/goldens), проверьте их глазами до коммита"
       else
-        set_result 4 "УПАЛ" "эталоны НЕ приняты: записано снимков $n_upd вместо 3 (или не удалось скопировать); integration_test/goldens не изменён"
+        set_result 4 "УПАЛ" "эталоны НЕ приняты: записано снимков $n_upd вместо $GOLDEN_COUNT (или не удалось скопировать; если нет «12_faceid_offer_*», на симуляторе не включён Face ID); integration_test/goldens не изменён"
       fi
     elif [ "$n_diff" != "0" ]; then
       set_result 4 "УПАЛ" "расхождений с эталоном: $n_diff (сравнение в $SCREENS_DIR/_golden_diff: expected, actual, diff)"

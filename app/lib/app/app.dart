@@ -8,9 +8,16 @@ import 'package:go_router/go_router.dart';
 import '../core/device/device_label.dart';
 import '../core/time/app_clock.dart';
 import '../features/auth/bloc/auth_cubit.dart';
+import '../features/auth/bloc/auth_state.dart';
+import '../features/auth/ui/intro/intro_gate.dart';
+import '../features/auth/ui/intro/intro_layer.dart';
+import '../features/auth/ui/splash_screen.dart' show SplashGate;
 import '../features/charts/data/charts_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
+import 'brand.dart';
+import 'brand/brand_motion.dart' show coverConfirmFrames;
+import 'cover_log.dart';
 import 'privacy_cover_channel.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -25,7 +32,8 @@ class AssistantApp extends StatefulWidget {
     required this.charts,
     required this.clock,
     this.readLabel = readDeviceLabel,
-    this.releaseCover = releasePrivacyCover,
+    this.confirmScreen = confirmCoverScreenShown,
+    this.setCoverSensitive = publishCoverSensitive,
   });
 
   final AuthCubit auth;
@@ -45,9 +53,13 @@ class AssistantApp extends StatefulWidget {
   /// Название устройства для активации; подменяется в тестах.
   final Future<String> Function() readLabel;
 
-  /// Снимает нативную крышку; подменяется в тестах. Вызывается только после кадра, в котором уже
-  /// отражено решение о блокировке.
-  final Future<void> Function() releaseCover;
+  /// Подтверждает нативной крышке, что кадр текущего экрана показан; подменяется в тестах. Уходит только при `resumed` и после двух
+  /// кадров от последней смены состояния, покрытия «Обзора» или возврата (см. [_AssistantAppState._confirmScreenAfterFrames]).
+  final Future<void> Function() confirmScreen;
+
+  /// Сообщает нативной крышке, виден ли чувствительный экран ([isSensitiveState]); подменяется в тестах. `true` уходит сразу при
+  /// смене состояния, `false` после кадра с новым экраном.
+  final Future<void> Function(bool sensitive) setCoverSensitive;
 
   @override
   State<AssistantApp> createState() => _AssistantAppState();
@@ -55,51 +67,164 @@ class AssistantApp extends StatefulWidget {
 
 class _AssistantAppState extends State<AssistantApp>
     with WidgetsBindingObserver {
+  /// Готовность «Обзора» и «слой приветствия закрывает»: приложение читает `covers` для решения о заставке-крышке.
+  final IntroGate _introGate = IntroGate();
+
+  /// Заставка холодного старта: роутер держит её, пока она не отыграет.
+  final SplashGate _splash = SplashGate();
+
   late final GoRouter _router = buildRouter(
     widget.auth,
     overviewApi: widget.overview,
     deadlinesApi: widget.deadlines,
     chartsApi: widget.charts,
     readLabel: widget.readLabel,
+    introGate: _introGate,
+    splash: _splash,
   );
+
+  late final StreamSubscription<AuthState> _states;
+  late AuthState _authState;
+
+  /// Что нативной стороне уже сообщено (на холодном старте у неё `false`) и что нужно сейчас.
+  bool _publishedSensitive = false;
+  bool _wantedSensitive = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _authState = widget.auth.state;
+    _states = widget.auth.stream.listen(_onAuthState);
+    unawaited(startCoverLogging());
+    coverLog.log('dart', 'state ${_authState.runtimeType}');
+    _introGate.covers.addListener(_onCoversChanged);
+    if (_authState is! AuthStarting) _splash.markReady();
+    _refreshSensitive();
   }
 
   @override
   void dispose() {
+    unawaited(_states.cancel());
+    _introGate.covers.removeListener(_onCoversChanged);
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }
 
+  /// Смена состояния сессии: крышке сообщается, чувствительный ли теперь экран. `true` сразу, до кадра (безопаснее: данные могут
+  /// появиться уже в нём). `false` только после кадра, в котором нарисован новый экран; если до кадра состояние снова стало
+  /// чувствительным, `false` не уходит. Крышку, поставленную уходом в фон, `false` не снимает (правило 8Г): её снимает подтверждение
+  /// кадра [_confirmScreenAfterFrames] вместе с активной сценой.
+  void _onAuthState(AuthState state) {
+    _authState = state;
+    coverLog.log('dart', 'state ${state.runtimeType}');
+    if (state is! AuthStarting) _splash.markReady();
+    _refreshSensitive();
+    _scheduleScreenConfirm();
+  }
+
+  void _onCoversChanged() {
+    _refreshSensitive();
+    _scheduleScreenConfirm();
+  }
+
+  /// Приветствие закрывает «Обзор»: оно уже ждёт в Cubit (состояние `AuthAuthenticated` приходит, когда накладка ещё не построена)
+  /// или лежит на экране (`covers`). Пока так, «Обзор» не чувствительный: накладка непрозрачная.
+  void _refreshSensitive() {
+    final sensitive = isSensitiveState(
+      _authState,
+      welcomeCovers: widget.auth.hasWelcome || _introGate.covers.value,
+    );
+    _wantedSensitive = sensitive;
+    if (sensitive) {
+      if (!_publishedSensitive) {
+        _publishedSensitive = true;
+        unawaited(_publishCoverSensitive(true));
+      }
+      return;
+    }
+    if (!_publishedSensitive) return;
+    // Первый кадр после смены рисует новый экран, второй гарантирует, что первый уже показан: колбэк кадра идёт после сборки и
+    // отрисовки, но до того, как кадр дошёл до дисплея, а нативное снятие мгновенное и успело бы раньше него.
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      if (!mounted || _wantedSensitive) return;
+      binding.addPostFrameCallback((_) {
+        if (!mounted || _wantedSensitive || !_publishedSensitive) return;
+        _publishedSensitive = false;
+        unawaited(_publishCoverSensitive(false));
+      });
+      binding.scheduleFrame();
+    });
+    binding.scheduleFrame();
+  }
+
+  Future<void> _publishCoverSensitive(bool sensitive) async {
+    coverLog.log('dart', 'setSensitive $sensitive');
+    try {
+      await widget.setCoverSensitive(sensitive);
+    } on Object {
+      // крышка не должна ломать приложение
+    }
+  }
+
+  /// Возврат из фона идёт `paused` → `hidden` → `inactive` → `resumed`. Решение о блокировке принимается на `inactive`: это самое
+  /// раннее событие возврата, состояние сессии (`AuthLocked`) меняется синхронно, до первого кадра, и «Обзор» с данными на экран
+  /// не попадает. Время ухода запоминается на `hidden` (на `paused` после него оно не сдвигается), а `onAppReturning` без него
+  /// ничего не делает: поэтому Face ID (только `inactive` → `resumed`, фона не было) и уход `resumed` → `inactive` блокировку не
+  /// запускают.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    coverLog.log('dart', 'lifecycle ${state.name}');
     switch (state) {
+      case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        _cancelScreenConfirm();
         widget.auth.onAppPaused();
+      case AppLifecycleState.inactive:
+        // Ожидающее подтверждение относилось к экрану до ухода (или Face ID, или возврат ещё не завершён): оно не годится.
+        _cancelScreenConfirm();
+        widget.auth.onAppReturning();
       case AppLifecycleState.resumed:
-        // Решение о блокировке принимается синхронно (состояние сессии меняется до первого `await`),
-        // но экран обновится только в следующем кадре. Нативная крышка остаётся, пока кадр не нарисован.
+        // Блокировка уже решена на `inactive`; здесь только Face ID и проверка оплаты. Нативная крышка остаётся, пока сцена
+        // не активна и Flutter не подтвердил кадр: подтверждение идёт через два кадра после `resumed`.
         unawaited(widget.auth.onAppResumed());
-        unawaited(_releaseCoverAfterFrames());
+        _scheduleScreenConfirm();
       default:
         break;
     }
   }
 
-  /// Снимает крышку после двух кадров: в первом роутер уже ведёт на экран блокировки (или остаётся на
-  /// «Обзоре», если блокировка не нужна), второй — запас на то, что кадр дошёл до экрана. Если за это время
-  /// приложение снова стало неактивным, крышка нужна дальше и не снимается.
-  Future<void> _releaseCoverAfterFrames() async {
+  /// Поколение ожидающего подтверждения: каждая смена экрана, `resumed` и уход в неактивное состояние обрывают прежнее ожидание.
+  int _confirmGeneration = 0;
+
+  void _cancelScreenConfirm() => _confirmGeneration++;
+
+  /// Запускает подтверждение «кадр текущего экрана показан» заново (прежнее ожидание обрывается).
+  void _scheduleScreenConfirm() {
+    unawaited(_confirmScreenAfterFrames());
+  }
+
+  /// Новый вызов канала `screenShown` уходит, когда выполнены оба условия: приложение активно (`resumed`: нативная сторона считает
+  /// сцену активной не позже) и после последнего события (смена состояния сессии, покрытие «Обзора», возврат) прошло не меньше
+  /// двух кадров через `endOfFrame`: в первом роутер уже ведёт на нужный экран, второй — запас на то, что кадр дошёл до экрана.
+  /// Любое новое событие или уход из `resumed` в ожидании начинает отсчёт заново или отменяет его. Нативная сторона снимает крышку,
+  /// только если сцена к тому же активна; публикация `setSensitive(false)` крышку, поставленную уходом в фон, не снимает.
+  Future<void> _confirmScreenAfterFrames() async {
+    final generation = ++_confirmGeneration;
     final binding = WidgetsBinding.instance;
-    await binding.endOfFrame;
-    await binding.endOfFrame;
-    if (!mounted || binding.lifecycleState != AppLifecycleState.resumed) return;
-    await widget.releaseCover();
+    for (var i = 0; i < coverConfirmFrames; i++) {
+      await binding.endOfFrame;
+      if (!mounted || generation != _confirmGeneration) return;
+    }
+    if (binding.lifecycleState != AppLifecycleState.resumed) return;
+    coverLog.log('dart', 'screenShown');
+    try {
+      await widget.confirmScreen();
+    } on Object {
+      // крышку снимет запасной тайм-аут нативной стороны
+    }
   }
 
   @override
@@ -109,14 +234,20 @@ class _AssistantAppState extends State<AssistantApp>
       child: BlocProvider<AuthCubit>.value(
         value: widget.auth,
         child: MaterialApp.router(
-          title: 'Ассистент',
+          title: appName,
           theme: buildAppTheme(),
           darkTheme: buildAppTheme(Brightness.dark),
           // Тему выбирает система телефона, переключателя в приложении нет.
           themeMode: ThemeMode.system,
           builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
             value: systemUiStyleFor(Theme.of(context).brightness),
-            child: child ?? const SizedBox.shrink(),
+            child: IntroLayer(
+              auth: widget.auth,
+              gate: _introGate,
+              sceneActive: defaultSceneActive,
+              splash: _splash,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           routerConfig: _router,
         ),

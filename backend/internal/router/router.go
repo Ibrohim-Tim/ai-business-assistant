@@ -110,9 +110,10 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 		panic(fmt.Sprintf("router: настройка LLM: %v", err))
 	}
 	assistantHandler := &handlers.AssistantHandler{
-		Reports:       &reports.Service{DB: db},
-		Narrator:      insights.NewNarrator(formulator),
-		ModelDeadline: AssistantModelDeadline,
+		Reports:         &reports.Service{DB: db},
+		HighlightSource: &reports.Service{DB: db},
+		Narrator:        insights.NewNarrator(formulator),
+		ModelDeadline:   AssistantModelDeadline,
 	}
 	// У каждого маршрута своя корзина квоты: исчерпанная у одного не блокирует другой.
 	// Квота считается по клиенту из токена и хранится в памяти процесса: сервер
@@ -122,6 +123,9 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantGroup := protected.Group("/assistant", requireSubscription)
 	assistantGroup.GET("/daily-insight", middleware.RateLimitPerClient(insightLimiter), assistantHandler.DailyInsight)
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
+	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
+	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
+	assistantGroup.GET("/highlights", assistantHandler.Highlights)
 
 	return r
 }

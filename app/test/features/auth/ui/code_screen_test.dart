@@ -6,6 +6,7 @@ import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/core/storage/token_store.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
+import 'package:app/features/auth/bloc/auth_state.dart';
 import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/features/auth/ui/code_screen.dart';
 import 'package:flutter/material.dart';
@@ -43,7 +44,7 @@ Future<AuthCubit> pumpScreen(
 }) async {
   final cubit = f.cubit();
   addTearDown(cubit.close);
-  await cubit.start();
+  await cubit.startUnlocked();
   await tester.pumpWidget(
     BlocProvider<AuthCubit>.value(
       value: cubit,
@@ -292,13 +293,6 @@ void main() {
             error: 'Сервер временно недоступен, код не потрачен, попробуйте ещё раз',
             cleared: false,
           ),
-          'passcodeNotSet': (
-            arrange: (f, throws) =>
-                when(() => f.biometrics.isDeviceSupported())
-                    .thenAnswer((_) async => false),
-            error: 'Установите код-пароль на телефоне и попробуйте снова',
-            cleared: false,
-          ),
           'storageFailed': (
             arrange: (f, throws) => when(() => f.tokens.write(any()))
                 .thenAnswer(
@@ -414,7 +408,7 @@ void main() {
           .thenAnswer((_) async => throw const ApiNetworkError());
       final cubit = f.cubit();
       addTearDown(cubit.close);
-      await cubit.start();
+      await cubit.startUnlocked();
       await cubit.logout();
       await tester.pumpWidget(
         BlocProvider<AuthCubit>.value(
@@ -443,7 +437,7 @@ void main() {
       );
       final cubit = f.cubit();
       addTearDown(cubit.close);
-      await cubit.start();
+      await cubit.startUnlocked();
       await cubit.logout();
       await tester.pumpWidget(
         BlocProvider<AuthCubit>.value(
@@ -479,7 +473,7 @@ void main() {
           readLabel: () async => deviceLabel,
         ),
       );
-      await cubit.start();
+      await cubit.startUnlocked();
       await tester.pumpAndSettle();
       expect(find.text('Введите код активации'), findsOneWidget);
 
@@ -487,6 +481,16 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('Введите код активации'), findsNothing);
+      expect(
+        cubit.state,
+        const AuthCreatingPin(),
+        reason: 'после кода активации идёт создание своего кода',
+      );
+      expect(find.text('Придумайте код'), findsOneWidget);
+      // дальше код и «Обзор»
+      await completePinSetup(cubit);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('overview-title')), findsOneWidget);
     });
   });

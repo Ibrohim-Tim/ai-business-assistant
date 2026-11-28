@@ -155,7 +155,7 @@ void main() {
         when(() => f.api.me()).thenAnswer((_) async => testProfile);
         final auth = f.cubit();
         addTearDown(auth.close);
-        await auth.start();
+        await auth.startUnlocked();
         tester.view.physicalSize = const Size(402, 874);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);

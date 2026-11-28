@@ -43,7 +43,7 @@ Future<Screen> pumpMore(
   when(() => f.api.me()).thenAnswer((_) async => profile);
   final auth = f.cubit();
   addTearDown(auth.close);
-  await auth.start();
+  await auth.startUnlocked();
   await tester.pumpWidget(
     BlocProvider<AuthCubit>.value(
       value: auth,

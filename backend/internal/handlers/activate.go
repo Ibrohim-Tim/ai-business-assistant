@@ -28,10 +28,14 @@ const maxActivateBodyBytes = 1024
 // AuthHandler.ActivateTimeout не задан.
 const defaultActivateTimeout = 5 * time.Second
 
+// activateResponse — тело успешной активации. first_name есть, только если саппорт указал имя при выдаче кода (пустое имя
+// в ответ не попадает вовсе); это единственное место, где имя отдаётся, и отдаётся оно один раз: код одноразовый, имя хранится
+// на коде, а не на токене.
 type activateResponse struct {
 	Token     string    `json:"token"`
 	ClientID  string    `json:"client_id"`
 	ExpiresAt time.Time `json:"expires_at"`
+	FirstName string    `json:"first_name,omitempty"`
 }
 
 // Activate — POST /v1/auth/activate. Обменивает одноразовый код активации на токен устройства.
@@ -40,7 +44,7 @@ type activateResponse struct {
 // отозван, лимит активных токенов, неверный формат); 400 invalid_request для неразобранного запроса; 413
 // request_too_large; 429 даёт лимитер неудач в роутере; 500 при сбое БД (код при этом не погашен).
 //
-// Код приходит только в теле. Он, токен, их хэши и тексты ошибок БД не попадают в журнал: GORM-логгер на
+// Код приходит только в теле. Он, токен, их хэши, имя из кода и тексты ошибок БД не попадают в журнал: GORM-логгер на
 // этом маршруте беззвучный, а ошибка БД записывается только кодом SQLSTATE.
 func (h *AuthHandler) Activate(c *gin.Context) {
 	if c.Request.ContentLength > maxActivateBodyBytes {
@@ -108,7 +112,7 @@ func (h *AuthHandler) Activate(c *gin.Context) {
 	switch {
 	case err == nil:
 		log.Printf("auth: активация: client_id=%s token_id=%s метка=%q", res.ClientID, res.TokenID, res.Label)
-		c.JSON(http.StatusOK, activateResponse{Token: plainToken, ClientID: res.ClientID.String(), ExpiresAt: res.ExpiresAt})
+		c.JSON(http.StatusOK, activateResponse{Token: plainToken, ClientID: res.ClientID.String(), ExpiresAt: res.ExpiresAt, FirstName: res.FirstName})
 	case errors.Is(err, activation.ErrInvalidCode):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_code"})
 	case errors.Is(err, activation.ErrDeviceLimit):

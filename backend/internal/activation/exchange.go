@@ -36,10 +36,14 @@ type Input struct {
 
 // Result — выданный токен. ClientID заполнен и вместе с ErrDeviceLimit (чтобы handler записал в журнал,
 // у какого клиента исчерпан лимит); остальные поля только при успехе.
+//
+// FirstName — имя из погашенного кода (пустое, если не указано): handler отдаёт его один раз в ответе на активацию. В токен оно не
+// записывается, в журнал не идёт.
 type Result struct {
 	ClientID  uuid.UUID
 	TokenID   uuid.UUID
 	Label     string
+	FirstName string
 	ExpiresAt time.Time
 }
 
@@ -87,16 +91,19 @@ func Exchange(tx *gorm.DB, in Input) (Result, error) {
 	}
 
 	// 4. Погашение: условное обновление (models.ActiveCodeSQL), срок кода сравнивается часами базы (граница строгая).
-	var labels []string
+	var redeemed []struct {
+		Label     string
+		FirstName string
+	}
 	if err := tx.Raw(`UPDATE activation_codes SET used_at = now(), updated_at = now()
 		WHERE code_hash = ? AND client_id = ? AND `+models.ActiveCodeSQL+`
-		RETURNING label`, in.CodeHash, clientID).Scan(&labels).Error; err != nil {
+		RETURNING label, first_name`, in.CodeHash, clientID).Scan(&redeemed).Error; err != nil {
 		return res, err
 	}
-	if len(labels) == 0 {
+	if len(redeemed) == 0 {
 		return res, ErrInvalidCode
 	}
-	res.Label = labels[0]
+	res.Label, res.FirstName = redeemed[0].Label, redeemed[0].FirstName
 
 	// 5. Токен: срок скользящий, но не позже потолка (CHECK в базе держит то же условие).
 	var created []struct {

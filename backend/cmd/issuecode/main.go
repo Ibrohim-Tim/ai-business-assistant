@@ -31,10 +31,13 @@ import (
 // activationCodeTTL — срок действия кода активации.
 const activationCodeTTL = 24 * time.Hour
 
-const usage = `Использование: issuecode --client <uuid клиента> --label <роль> --code-fd <N>
+const usage = `Использование: issuecode --client <uuid клиента> --label <роль> --code-fd <N> [--first-name <имя>]
 
   --client <uuid>    id клиента (обязательно); выбор по имени и создание клиента убраны
   --label <роль>     роль человека, которому выдаётся код, например «директор» (до 64 символов, без ФИО)
+  --first-name <имя> необязательно: имя человека для приветствия в приложении (только имя, без фамилии; 1–40 символов: буквы,
+                     пробел, дефис, апостроф). Без флага имя не указано. Имя хранится на коде, приложению отдаётся один раз при
+                     активации и нигде не печатается
   --code-fd <N>      номер открытого файлового дескриптора (3 и больше), в который записывается код без перевода строки;
                      код больше нигде не печатается (в shell: --code-fd 3 3>файл-или-подстановка)
   --no-print-code    оставлен для совместимости со скриптами: код в stdout не печатается и без него
@@ -83,9 +86,10 @@ func connectFromConfig() (connection, error) {
 
 // options — разобранные аргументы.
 type options struct {
-	client uuid.UUID
-	label  string
-	fd     int
+	client    uuid.UUID
+	label     string
+	firstName string // пусто — имя не указано (флага не было)
+	fd        int
 }
 
 type usageError string
@@ -98,6 +102,7 @@ func parseArgs(args []string) (options, error) {
 	fs.SetOutput(io.Discard)
 	client := fs.String("client", "", "")
 	label := fs.String("label", "", "")
+	firstName := fs.String("first-name", "", "")
 	noPrintCode := fs.Bool("no-print-code", false, "")
 	codeFD := fs.Int("code-fd", 0, "")
 	if err := fs.Parse(args); err != nil {
@@ -123,10 +128,21 @@ func parseArgs(args []string) (options, error) {
 	if err != nil {
 		return options{}, usageError("--label: " + err.Error())
 	}
+	// Имя: флаг указан явно (в том числе пустым) — значит оно проверяется, пустое при этом ошибка. Сообщение без значения имени.
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "first-name" })
+	var name string
+	if given {
+		normalized, nameErr := models.NormalizeFirstName(*firstName)
+		if nameErr != nil {
+			return options{}, usageError("некорректное имя")
+		}
+		name = normalized
+	}
 	if err := validateCodeOutput(*noPrintCode, *codeFD); err != nil {
 		return options{}, usageError(err.Error())
 	}
-	return options{client: id, label: roleLabel, fd: *codeFD}, nil
+	return options{client: id, label: roleLabel, firstName: name, fd: *codeFD}, nil
 }
 
 // undefinedFlag вытаскивает имя из ошибки пакета flag «flag provided but not defined: -name».
@@ -225,7 +241,7 @@ func run(args []string, stdout, stderr io.Writer, connect connectFunc, now func(
 		return 1
 	}
 
-	plainCode, expiresAt, err := issueActivationCode(conn.DB, client.ID, opts.label, conn.Pepper, now())
+	plainCode, expiresAt, err := issueActivationCode(conn.DB, client.ID, opts.label, opts.firstName, conn.Pepper, now())
 	if err != nil {
 		fmt.Fprintln(stderr, "Ошибка: не удалось выдать код (запись в базу не удалась). Код не выдан.")
 		return 1
@@ -262,8 +278,9 @@ func writeIssued(stdout, sink io.Writer, r issued) error {
 }
 
 // issueActivationCode создаёт код активации клиента: хэш нормализованного кода и срок activationCodeTTL от now.
-// Возвращает открытый код (с дефисами) и момент истечения. Других кодов и токенов клиента не трогает.
-func issueActivationCode(gormDB *gorm.DB, clientID uuid.UUID, label, pepper string, now time.Time) (string, time.Time, error) {
+// Возвращает открытый код (с дефисами) и момент истечения. firstName уже нормализован (пустой — имя не указано). Других кодов и
+// токенов клиента не трогает.
+func issueActivationCode(gormDB *gorm.DB, clientID uuid.UUID, label, firstName, pepper string, now time.Time) (string, time.Time, error) {
 	plainCode, err := security.GenerateActivationCode()
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("генерация кода: %w", err)
@@ -272,6 +289,7 @@ func issueActivationCode(gormDB *gorm.DB, clientID uuid.UUID, label, pepper stri
 		ClientID:  clientID,
 		CodeHash:  security.Hash(security.NormalizeActivationCode(plainCode), pepper),
 		Label:     label,
+		FirstName: firstName,
 		ExpiresAt: now.Add(activationCodeTTL),
 	}
 	if err := gormDB.Create(&code).Error; err != nil {

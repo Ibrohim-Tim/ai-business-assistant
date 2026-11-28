@@ -22,6 +22,7 @@ import '../support/charts_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
+import '../support/pin_ui.dart';
 
 // Оболочка с нижней навигацией: вкладки Обзор · Сроки · Ещё, сохранение состояния вкладок, вид по макету, семантика,
 // подписи при крупном шрифте, возможность добавить «Графики» и «Чат» без переделки.
@@ -137,6 +138,7 @@ void main() {
         final h = await pumpShell(tester);
         expect(h.overview.insightCalls, 1);
         expect(h.overview.balanceCalls, 1);
+        expect(h.overview.highlightsCalls, 1);
         await openTab(tester, 'Сроки');
         await openTab(tester, 'Ещё');
         await openTab(tester, 'Обзор');
@@ -243,7 +245,7 @@ void main() {
     testWidgets('блокировка', (tester) async {
       final f = AuthFixture()..faceIdReturns([UnlockResult.cancelled]);
       await pumpShell(tester, authFixture: f);
-      expect(find.text('Приложение заблокировано'), findsOneWidget);
+      expect(find.text('Введите код'), findsOneWidget);
       expect(find.byType(AppNavBar), findsNothing);
     });
 
@@ -267,8 +269,8 @@ void main() {
         await h.auth.onAppResumed();
         await tester.pumpAndSettle();
         expect(find.byType(AppNavBar), findsNothing);
-        expect(find.text('Приложение заблокировано'), findsOneWidget);
-        await tester.tap(find.text('Повторить'));
+        expect(find.text('Введите код'), findsOneWidget);
+        await tester.tap(faceIdKey);
         await tester.pumpAndSettle();
         // после разблокировки снова открыта первая вкладка и данные загружены заново
         expect(find.byType(AppNavBar), findsOneWidget);

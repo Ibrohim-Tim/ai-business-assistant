@@ -2,28 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
 
-/// Плитка-значок приложения (макет: 56 × 56, радиус 16, акцентный цвет): украшение, в дереве семантики её нет.
-class AppLogoTile extends StatelessWidget {
-  const AppLogoTile({super.key});
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        color: context.palette.accentFill,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Icon(
-        Icons.bar_chart_rounded,
-        size: 28,
-        color: context.palette.onAccent,
-      ),
-    ),
-  );
-}
-
 /// Экран-состояние: круглый значок и текст по центру, главная кнопка закреплена внизу экрана (блокировка, нет связи).
 /// Текст прокручивается над кнопкой, поэтому при крупном шрифте и на малой высоте кнопка всегда на виду, а ничего не
 /// обрезается.
