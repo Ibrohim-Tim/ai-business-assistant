@@ -11,8 +11,8 @@ import '../support/charts_fixture.dart';
 import '../support/roboto.dart';
 import 'shell_test.dart' show nav, openTab, pumpShell;
 
-// Четыре вкладки: Обзор · Графики · Сроки · Ещё. «Графики» грузятся при первом открытии вкладки, состояние сохраняется, чат
-// встанет в центр без переделки (индексы нигде не зашиты).
+// Пять вкладок: Обзор · Графики · ИИ · Сроки · Ещё. «Графики» грузятся при первом открытии вкладки, состояние сохраняется
+// (индексы вкладок нигде не зашиты).
 
 void main() {
   setUpAll(() {
@@ -20,28 +20,37 @@ void main() {
   });
   setUpAll(loadRoboto);
 
-  group('панель из четырёх вкладок', () {
-    test('appDestinations: Обзор · Графики · Сроки · Ещё, без центральной акцентной (чат позже)', () {
+  group('панель из пяти вкладок', () {
+    test('appDestinations: Обзор · Графики · ИИ · Сроки · Ещё, центральная «ИИ» выделена и читается «Спросить ИИ»', () {
       expect(
         [for (final d in appDestinations) d.label],
-        ['Обзор', 'Графики', 'Сроки', 'Ещё'],
+        ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё'],
       );
-      expect(appDestinations.where((d) => d.emphasized), isEmpty);
+      expect(
+        [for (final d in appDestinations) d.emphasized],
+        [false, false, true, false, false],
+      );
+      expect(appDestinations[2].semanticsLabel, 'Спросить ИИ');
+      expect(
+        appDestinations.where((d) => d.semanticsLabel != null).length,
+        1,
+        reason: 'отдельная подпись для чтения только у «ИИ»',
+      );
       expect(appDestinations[1].icon, Icons.bar_chart_outlined);
       expect(appDestinations[1].selectedIcon, Icons.bar_chart_rounded);
     });
 
     test('пути вкладок идут в том же порядке и той же длины, что и панель', () {
-      expect(tabPaths, ['/home', '/charts', '/deadlines', '/more']);
+      expect(tabPaths, ['/home', '/charts', '/ai', '/deadlines', '/more']);
       expect(tabPaths.length, appDestinations.length);
     });
 
-    testWidgets('после входа четыре вкладки слева направо, открыт «Обзор»', (
+    testWidgets('после входа пять вкладок слева направо, открыт «Обзор»', (
       tester,
     ) async {
       await pumpShell(tester);
       final x = [
-        for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё'])
+        for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё'])
           tester.getCenter(nav(l)).dx,
       ];
       for (var i = 1; i < x.length; i++) {

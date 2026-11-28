@@ -16,35 +16,6 @@ import '../support/wcag.dart';
 const _iphone = FakeViewPadding(top: 62 * 3, bottom: 34 * 3);
 const _bad = Color(0xFF9AA0A8); // на белом 2,64:1
 
-const _five = [
-  NavDestination(
-    label: 'Обзор',
-    icon: Icons.home_outlined,
-    selectedIcon: Icons.home_rounded,
-  ),
-  NavDestination(
-    label: 'Графики',
-    icon: Icons.show_chart,
-    selectedIcon: Icons.show_chart,
-  ),
-  NavDestination(
-    label: 'Чат',
-    icon: Icons.chat_bubble_outline,
-    selectedIcon: Icons.chat_bubble,
-    emphasized: true,
-  ),
-  NavDestination(
-    label: 'Сроки',
-    icon: Icons.calendar_today_outlined,
-    selectedIcon: Icons.calendar_month_rounded,
-  ),
-  NavDestination(
-    label: 'Ещё',
-    icon: Icons.more_horiz_rounded,
-    selectedIcon: Icons.more_horiz_rounded,
-  ),
-];
-
 Text _badText(String t) => Text(
   t,
   style: const TextStyle(fontFamily: 'Roboto', fontSize: 14, color: _bad),
@@ -119,9 +90,9 @@ void main() {
     });
 
     for (final scale in const [1.0, 2.0]) {
-      for (final selected in const ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
+      for (final selected in const ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
         testWidgets(
-          'масштаб $scale, выбрана «$selected»: четыре подписи, у выбранной акцент, у остальных второстепенный цвет',
+          'масштаб $scale, выбрана «$selected»: пять подписей, у выбранной и у «ИИ» акцент, у остальных второстепенный цвет',
           (tester) async {
             final handle = tester.ensureSemantics();
             await pumpShell(
@@ -134,15 +105,17 @@ void main() {
             final r = checkNavLabelContrast(tester);
             expect(r.problems, isEmpty);
             expect(r.ok, isTrue);
-            expect(r.tabs, 4);
+            expect(r.tabs, 5);
             expect(r.ratios.keys.toList(), [
               'Обзор',
               'Графики',
+              'ИИ',
               'Сроки',
               'Ещё',
             ]);
             for (final label in r.ratios.keys) {
-              final color = label == selected
+              // центральная вкладка выделена всегда: её подпись акцентным цветом и без выбора
+              final color = label == selected || label == 'ИИ'
                   ? AppColors.accent
                   : AppColors.textSecondary;
               expect(
@@ -154,7 +127,7 @@ void main() {
             }
             expect(r.minRatio, closeTo(6.17, 0.01));
             expect(
-              RegExp(r'^подписи вкладок: 4, контраст \d\.\d\d:1 расчётом$')
+              RegExp(r'^подписи вкладок: 5, контраст \d\.\d\d:1 расчётом$')
                   .hasMatch(r.summary),
               isTrue,
               reason: r.summary,
@@ -165,23 +138,50 @@ void main() {
       }
     }
 
-    testWidgets('пять вкладок с центральной акцентной: считаются все пять', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      await _pumpBar(tester, destinations: _five, current: 3);
-      final r = checkNavLabelContrast(tester);
-      expect(r.problems, isEmpty);
-      expect(r.tabs, 5);
-      expect(r.ratios.keys.toList(), [
-        'Обзор',
-        'Графики',
-        'Чат',
-        'Сроки',
-        'Ещё',
-      ]);
-      handle.dispose();
-    });
+    testWidgets(
+      'настоящая панель без оболочки: пять вкладок, считаются все, «ИИ» читается «Спросить ИИ»',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pumpBar(tester, current: 3);
+        final r = checkNavLabelContrast(tester);
+        expect(r.problems, isEmpty);
+        expect(r.tabs, 5);
+        expect(r.ratios.keys.toList(), [
+          'Обзор',
+          'Графики',
+          'ИИ',
+          'Сроки',
+          'Ещё',
+        ]);
+        expect(
+          tester.getSemantics(find.byKey(const Key('nav-ИИ'))).label,
+          'Спросить ИИ',
+        );
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'у вкладки своя подпись для чтения: расчёт ищет узел по ней, а не по видимой',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pumpBar(
+          tester,
+          destinations: const [
+            NavDestination(
+              label: 'А',
+              semanticsLabel: 'Читается иначе',
+              icon: Icons.home_outlined,
+              selectedIcon: Icons.home_rounded,
+            ),
+          ],
+        );
+        final r = checkNavLabelContrast(tester);
+        expect(r.problems, isEmpty);
+        expect(r.ratios.keys.toList(), ['А']);
+        handle.dispose();
+      },
+    );
 
     testWidgets(
       'порог работает: при 7,0 подписи второстепенного цвета не проходят',
@@ -208,7 +208,7 @@ void main() {
       expect(r.ok, isFalse);
       expect(
         r.problems.join(),
-        contains('узлов вкладок 5, а вкладок на панели 4'),
+        contains('узлов вкладок 6, а вкладок на панели 5'),
       );
       handle.dispose();
     });

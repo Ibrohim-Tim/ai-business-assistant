@@ -799,6 +799,7 @@ void main() {
             'Графики',
             'Сроки',
             'Ещё',
+            'ИИ',
           ]);
 
           // «Графики»: вкладка грузится при первом открытии; ждём все пять карточек, затем верх, карточки и низ теми же правилами
@@ -810,6 +811,7 @@ void main() {
             'Обзор',
             'Сроки',
             'Ещё',
+            'ИИ',
           ]);
           await auditScreen('«Графики», масштаб $scale, верх');
           auditChartColors('«Графики», масштаб $scale');
@@ -823,6 +825,30 @@ void main() {
           }
           await e.scrollTop();
 
+          // «ИИ»: заглушка вкладки (этап 1 чата); панель с пятью вкладками, выбрана «ИИ», вкладка читается «Спросить ИИ»
+          await tester.tap(find.byKey(const Key('nav-ИИ')));
+          await e.settle();
+          await e.pumpUntil(find.byKey(const Key('chat-screen')));
+          expectSelected('«ИИ», масштаб $scale', 'ИИ', [
+            'Обзор',
+            'Графики',
+            'Сроки',
+            'Ещё',
+          ]);
+          final aiTab = tester
+              .getSemantics(find.byKey(const Key('nav-ИИ')))
+              .getSemanticsData()
+              .label;
+          if (aiTab == 'Спросить ИИ') {
+            progress('OK «ИИ»: вкладка читается «Спросить ИИ»');
+          } else {
+            failures.add(
+              '«ИИ»: вкладка читается «$aiTab», нужно «Спросить ИИ»',
+            );
+            progress('FAIL «ИИ»: вкладка читается «$aiTab»');
+          }
+          await auditScreen('«ИИ», масштаб $scale');
+
           await tester.tap(find.byKey(const Key('nav-Сроки')));
           await e.settle();
           await e.pumpUntil(find.text(deadlinesSubtitle));
@@ -830,6 +856,7 @@ void main() {
             'Обзор',
             'Графики',
             'Ещё',
+            'ИИ',
           ]);
           await auditScreen('«Сроки», масштаб $scale');
           // Плашка устаревших данных (демо-данные имеют фиксированную дату, поэтому обычно она есть): один блок для VoiceOver
@@ -857,6 +884,7 @@ void main() {
             'Обзор',
             'Графики',
             'Сроки',
+            'ИИ',
           ]);
           await auditScreen('«Ещё», масштаб $scale, верх');
           // «Ещё» длинная, список ленивый: «Выйти» строится только после прокрутки; докручиваем и проверяем нижнюю часть

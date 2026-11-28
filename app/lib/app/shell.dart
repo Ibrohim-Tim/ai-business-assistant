@@ -28,6 +28,7 @@ class NavDestination {
     required this.selectedIcon,
     this.emphasized = false,
     this.keyName,
+    this.semanticsLabel,
   });
 
   final String label;
@@ -37,10 +38,14 @@ class NavDestination {
 
   /// Имя для `Key('nav-<имя>')`; по умолчанию подпись.
   final String? keyName;
+
+  /// Как вкладку читает VoiceOver, если видимая подпись для голоса не годится («ИИ» прочиталось бы по буквам); по умолчанию
+  /// подпись. Видимая подпись и ключ остаются прежними.
+  final String? semanticsLabel;
 }
 
-/// Вкладки приложения по порядку ветвей роутера: Обзор · Графики · Сроки · Ещё. «Чат» (по центру, `emphasized`) добавляется
-/// сюда и новой веткой в `router.dart`, панель и оболочка при этом не меняются; индексы нигде не зашиты, вкладка находится
+/// Вкладки приложения по порядку ветвей роутера: Обзор · Графики · ИИ · Сроки · Ещё. «ИИ» стоит по центру и выделена
+/// (`emphasized`, круглая акцентная кнопка), VoiceOver читает её «Спросить ИИ»; индексы нигде не зашиты, вкладка находится
 /// по `keyName` (`Key('nav-<имя>')`).
 const List<NavDestination> appDestinations = [
   NavDestination(
@@ -52,6 +57,13 @@ const List<NavDestination> appDestinations = [
     label: 'Графики',
     icon: Icons.bar_chart_outlined,
     selectedIcon: Icons.bar_chart_rounded,
+  ),
+  NavDestination(
+    label: 'ИИ',
+    semanticsLabel: 'Спросить ИИ',
+    icon: Icons.auto_awesome_outlined,
+    selectedIcon: Icons.auto_awesome_rounded,
+    emphasized: true,
   ),
   NavDestination(
     label: 'Сроки',
@@ -187,7 +199,7 @@ class _NavItem extends StatelessWidget {
       button: true,
       selected: selected,
       identifier: navTabSemanticsId,
-      label: destination.label,
+      label: destination.semanticsLabel ?? destination.label,
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(

@@ -25,8 +25,8 @@ import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 import '../support/pin_ui.dart';
 
-// Оболочка с нижней навигацией: вкладки Обзор · Сроки · Ещё, сохранение состояния вкладок, вид по макету, семантика,
-// подписи при крупном шрифте, возможность добавить «Графики» и «Чат» без переделки.
+// Оболочка с нижней навигацией: вкладки Обзор · Графики · ИИ · Сроки · Ещё, сохранение состояния вкладок, вид по макету,
+// семантика, подписи при крупном шрифте, центральная выделенная вкладка «ИИ».
 
 const double maxIosScale = 3.1176;
 
@@ -79,13 +79,13 @@ Future<Harness> pumpShell(
 
 Finder nav(String label) => find.byKey(Key('nav-$label'));
 
-/// Подписи вкладок: по узлу на каждую из четырёх вкладок, у каждой цвет и контраст не ниже 4,5:1 расчётом (`integration_test/support/nav_contrast.dart`).
+/// Подписи вкладок: по узлу на каждую из пяти вкладок, у каждой цвет и контраст не ниже 4,5:1 расчётом (`integration_test/support/nav_contrast.dart`).
 /// Нужна включённая семантика.
 void _expectNavLabelContrast(WidgetTester tester) {
   final r = checkNavLabelContrast(tester);
   expect(r.problems, isEmpty);
-  expect(r.tabs, 4);
-  expect(r.ratios.keys, ['Обзор', 'Графики', 'Сроки', 'Ещё']);
+  expect(r.tabs, 5);
+  expect(r.ratios.keys, ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']);
 }
 
 Future<void> openTab(WidgetTester tester, String label) async {
@@ -106,17 +106,19 @@ void main() {
 
   group('вкладки и переключение', () {
     testWidgets(
-      'после входа четыре вкладки в порядке Обзор · Графики · Сроки · Ещё, открыт «Обзор»',
+      'после входа пять вкладок в порядке Обзор · Графики · ИИ · Сроки · Ещё, открыт «Обзор»',
       (tester) async {
         await pumpShell(tester);
         expect(find.byType(AppNavBar), findsOneWidget);
         final x = [
-          for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё'])
+          for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё'])
             tester.getCenter(nav(l)).dx,
         ];
-        expect(x[0], lessThan(x[1]));
-        expect(x[1], lessThan(x[2]));
-        expect(x[2], lessThan(x[3]));
+        for (var i = 0; i < x.length - 1; i++) {
+          expect(x[i], lessThan(x[i + 1]), reason: 'вкладка $i левее $i+1');
+        }
+        // «ИИ» ровно по центру панели
+        expect(x[2], closeTo(402 / 2, 0.5));
         expect(find.text('Главное сегодня'), findsOneWidget);
       },
     );
@@ -205,7 +207,7 @@ void main() {
   });
 
   group('маршруты', () {
-    testWidgets('вошедший может быть на любой из трёх вкладок по пути', (
+    testWidgets('вошедший может быть на любой из пяти вкладок по пути', (
       tester,
     ) async {
       await pumpShell(tester);
@@ -229,7 +231,7 @@ void main() {
     });
 
     testWidgets(
-      'без входа вкладки недоступны: /deadlines и /more ведут на экран кода',
+      'без входа вкладки недоступны: /ai, /deadlines и /more ведут на экран кода',
       (tester) async {
         final f = AuthFixture(stored: null);
         await pumpShell(tester, authFixture: f);
@@ -237,7 +239,7 @@ void main() {
         final router = GoRouter.of(
           tester.element(find.text('Введите код активации')),
         );
-        for (final path in ['/deadlines', '/more']) {
+        for (final path in ['/ai', '/deadlines', '/more']) {
           router.go(path);
           await tester.pumpAndSettle();
           expect(
@@ -313,13 +315,13 @@ void main() {
               .color,
           AppColors.cardBorder,
         );
-        for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
+        for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
           final r = tester.getRect(nav(l));
           expect(r.height, greaterThanOrEqualTo(44), reason: l);
           expect(r.width, greaterThanOrEqualTo(44), reason: l);
         }
         // вкладки делят ширину поровну
-        expect(tester.getRect(nav('Обзор')).width, closeTo(402 / 4, 0.5));
+        expect(tester.getRect(nav('Обзор')).width, closeTo(402 / 5, 0.5));
       },
     );
 
@@ -401,7 +403,7 @@ void main() {
                     .top
                     .width;
             expect(lineBottom, greaterThan(0));
-            for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+            for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
               final text = tester.getRect(
                 find.descendant(of: nav(l), matching: find.byType(Text)),
               );
@@ -414,9 +416,15 @@ void main() {
                 reason:
                     '$l: линия панели не должна попадать в область проверки текста',
               );
+              // У выделенной «ИИ» под подписью круг 40 (содержимое 58 из 64, при масштабе подписи 1,3 — около 63): прямоугольник
+              // проверки с запасом 4 pt заходит ниже вкладки. Ниже вкладки у панели только её же белая заливка под домашним
+              // индикатором (или край экрана), там нет ни линии, ни соседней подписи, поэтому для неё предел — низ панели.
+              final limit = l == 'ИИ'
+                  ? bar.bottom
+                  : tester.getRect(nav(l)).bottom;
               expect(
                 checked.bottom,
-                lessThanOrEqualTo(tester.getRect(nav(l)).bottom),
+                lessThanOrEqualTo(limit),
                 reason: '$l: область проверки не выходит за вкладку',
               );
               // и сама вкладка не обрезана линией: цель касания по-прежнему 64
@@ -455,11 +463,13 @@ void main() {
       final handle = tester.ensureSemantics();
       await pumpShell(tester);
       expect(isSelected(tester, 'Обзор'), isTrue);
-      expect(isSelected(tester, 'Сроки'), isFalse);
-      expect(isSelected(tester, 'Ещё'), isFalse);
-      for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+      for (final l in ['Графики', 'ИИ', 'Сроки', 'Ещё']) {
+        expect(isSelected(tester, l), isFalse, reason: l);
+      }
+      for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
         final data = tester.getSemantics(nav(l)).getSemanticsData();
-        expect(data.label, l);
+        // VoiceOver читает «ИИ» как «Спросить ИИ» (видимая подпись и ключ прежние)
+        expect(data.label, l == 'ИИ' ? 'Спросить ИИ' : l);
         expect(data.flagsCollection.isButton, isTrue);
         expect(data.hasAction(SemanticsAction.tap), isTrue);
       }
@@ -510,7 +520,7 @@ void main() {
             await pumpShell(tester, size: Size(width, 800), textScale: scale);
             expect(tester.takeException(), isNull);
             expect(tester.getRect(find.byType(AppNavBar)).height, navBarHeight);
-            for (final l in ['Обзор', 'Сроки', 'Ещё']) {
+            for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
               final text = find.descendant(
                 of: nav(l),
                 matching: find.byType(Text),
@@ -588,35 +598,8 @@ void main() {
     });
   });
 
-  group('расширяемость: «Графики» и «Чат» добавляются без переделки панели', () {
-    const five = [
-      NavDestination(
-        label: 'Обзор',
-        icon: Icons.home_outlined,
-        selectedIcon: Icons.home_rounded,
-      ),
-      NavDestination(
-        label: 'Графики',
-        icon: Icons.bar_chart_outlined,
-        selectedIcon: Icons.bar_chart_rounded,
-      ),
-      NavDestination(
-        label: 'Чат',
-        icon: Icons.chat_bubble_outline,
-        selectedIcon: Icons.chat_bubble,
-        emphasized: true,
-      ),
-      NavDestination(
-        label: 'Сроки',
-        icon: Icons.calendar_today_outlined,
-        selectedIcon: Icons.calendar_month_rounded,
-      ),
-      NavDestination(
-        label: 'Ещё',
-        icon: Icons.more_horiz_rounded,
-        selectedIcon: Icons.more_horiz_rounded,
-      ),
-    ];
+  group('пять вкладок: «ИИ» по центру панели', () {
+    const five = appDestinations;
 
     Future<void> pumpBar(
       WidgetTester tester, {
@@ -649,7 +632,7 @@ void main() {
       (tester) async {
         await pumpBar(tester, current: 2);
         final circle = find.descendant(
-          of: nav('Чат'),
+          of: nav('ИИ'),
           matching: find.byWidgetPredicate(
             (w) =>
                 w is Container &&
@@ -671,7 +654,7 @@ void main() {
           Colors.white,
         );
         // центральная вкладка по центру
-        expect(tester.getCenter(nav('Чат')).dx, closeTo(180, 0.5));
+        expect(tester.getCenter(nav('ИИ')).dx, closeTo(180, 0.5));
         // у остальных круга нет
         expect(
           find.descendant(
@@ -694,7 +677,7 @@ void main() {
         await pumpBar(tester, current: 0);
         final style = tester
             .widget<Text>(
-              find.descendant(of: nav('Чат'), matching: find.byType(Text)),
+              find.descendant(of: nav('ИИ'), matching: find.byType(Text)),
             )
             .style!;
         expect(style.color, AppColors.accent);
@@ -706,7 +689,7 @@ void main() {
       final taps = <int>[];
       await pumpBar(tester, onSelect: taps.add);
       await tester.tap(nav('Графики'));
-      await tester.tap(nav('Чат'));
+      await tester.tap(nav('ИИ'));
       await tester.tap(nav('Ещё'));
       expect(taps, [1, 2, 4]);
     });

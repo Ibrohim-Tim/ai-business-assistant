@@ -1791,8 +1791,9 @@ void main() {
 
         Future<void> walkTabs(String label) async {
           await jumpTo(0);
-          // панель: четыре вкладки по порядку, выбрана «Обзор»; подписи целиком (не разорваны), выбранная акцентом
-          for (final l in ['Обзор', 'Графики', 'Сроки', 'Ещё']) {
+          // панель: пять вкладок по порядку (Обзор, Графики, ИИ, Сроки, Ещё), выбрана «Обзор»; подписи целиком (не разорваны),
+          // выбранная акцентом, «ИИ» выделена всегда
+          for (final l in ['Обзор', 'Графики', 'ИИ', 'Сроки', 'Ещё']) {
             expect(nav(l), findsOneWidget, reason: 'вкладка «$l»');
             expect(
               tester.getSize(nav(l)).height >= 44,
@@ -1807,6 +1808,21 @@ void main() {
           );
           expect(navStyle('Сроки').color, isNot(paletteOf(tester).accent));
           expect(navStyle('Графики').color, isNot(paletteOf(tester).accent));
+          expect(
+            navStyle('ИИ').color,
+            paletteOf(tester).accent,
+            reason: 'центральная «ИИ» акцентная и без выбора',
+          );
+
+          // ---- «ИИ»: заглушка вкладки (этап 1 чата) открывается и возвращает на «Обзор»
+          await openTab('ИИ');
+          await pumpUntil(find.byKey(const Key('chat-screen')));
+          await openTab('Обзор');
+          expect(
+            navStyle('Обзор').color,
+            paletteOf(tester).accent,
+            reason: 'после «ИИ» выбрана «Обзор»',
+          );
 
           // ---- «Обзор» → подробности → назад (до «Графиков»: проверяет ленивое создание общих Cubit)
           await walkOverviewOpen(label);

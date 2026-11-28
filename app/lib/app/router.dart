@@ -17,6 +17,7 @@ import '../features/auth/ui/intro/intro_gate.dart';
 import '../features/charts/bloc/chart_cubit.dart';
 import '../features/charts/data/charts_api.dart';
 import '../features/charts/data/charts_models.dart';
+import '../features/chat/ui/chat_screen.dart';
 import '../features/charts/ui/chart_details.dart';
 import '../features/charts/ui/debtors_screen.dart';
 import '../features/charts/ui/charts_screen.dart';
@@ -32,9 +33,18 @@ import 'brand_transitions.dart';
 import 'shell.dart';
 
 /// Вкладки основного экрана, в порядке [appDestinations]: «Обзор» (`/home`, он же маршрут по умолчанию после входа),
-/// «Графики», «Сроки», «Ещё». Новая вкладка — новая ветка в [buildRouter], новый путь здесь и новая запись в
-/// [appDestinations] на том же месте (тест сверяет длины и порядок).
-const List<String> tabPaths = ['/home', '/charts', '/deadlines', '/more'];
+/// «Графики», «ИИ», «Сроки», «Ещё». Новая вкладка — новая ветка в [buildRouter], новый путь здесь и новая запись в
+/// [appDestinations] на том же месте (тест сверяет длины и порядок). По индексу путь не берут: у каждой вкладки есть имя.
+const String aiPath = '/ai';
+const String deadlinesPath = '/deadlines';
+const String morePath = '/more';
+const List<String> tabPaths = [
+  '/home',
+  '/charts',
+  aiPath,
+  deadlinesPath,
+  morePath,
+];
 
 /// Подробности (макеты 2–5 и «Прибыль»): экраны без панели вкладок, с кнопкой «назад». Один и тот же набор экранов лежит в двух
 /// ветках: под вкладкой «Графики» (`/charts/…`, «назад» на «Графики») и под вкладкой «Обзор» (`/home/…`, «назад» на «Обзор»,
@@ -408,8 +418,13 @@ GoRouter buildRouter(
           ),
           StatefulShellBranch(
             routes: [
+              GoRoute(path: aiPath, builder: (_, _) => const ChatScreen()),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
               GoRoute(
-                path: '/deadlines',
+                path: deadlinesPath,
                 builder: (_, _) => BlocProvider(
                   create: (_) => DeadlinesCubit(api: deadlinesApi)..load(),
                   child: const DeadlinesScreen(),
@@ -419,7 +434,7 @@ GoRouter buildRouter(
           ),
           StatefulShellBranch(
             routes: [
-              GoRoute(path: '/more', builder: (_, _) => const MoreScreen()),
+              GoRoute(path: morePath, builder: (_, _) => const MoreScreen()),
             ],
           ),
         ],

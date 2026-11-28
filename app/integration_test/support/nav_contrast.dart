@@ -112,7 +112,8 @@ NavLabelContrast checkNavLabelContrast(
   }
   final labelsInTree = {for (final n in tabNodes) n.getSemanticsData().label};
   for (final d in bar.destinations) {
-    if (!labelsInTree.contains(d.label)) {
+    // в семантике вкладка может называться иначе, чем видимая подпись («ИИ» читается «Спросить ИИ»)
+    if (!labelsInTree.contains(d.semanticsLabel ?? d.label)) {
       problems.add('у вкладки «${d.label}» нет узла семантики');
     }
   }

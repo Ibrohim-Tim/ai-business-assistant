@@ -13,7 +13,7 @@ import '../../../app/router.dart'
         homePaymentsPath,
         homeProfitPath,
         homeReceivablesPath,
-        tabPaths;
+        deadlinesPath;
 import '../../../app/section_problem.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
 import '../../../app/stale_data_notice.dart';
@@ -160,7 +160,7 @@ String? highlightPath(HighlightTarget target) => switch (target) {
   HighlightTarget.receivables => homeReceivablesPath,
   HighlightTarget.payments => homePaymentsPath,
   HighlightTarget.profit => homeProfitPath,
-  HighlightTarget.deadlines => tabPaths[2],
+  HighlightTarget.deadlines => deadlinesPath,
   HighlightTarget.payables || HighlightTarget.unknown => null,
 };
 

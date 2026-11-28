@@ -187,6 +187,7 @@ final List<Scenario> scenarios = [
     return _shell(t, b, overview: o);
   }),
   Scenario('графики', (t, b) => _shell(t, b, tab: 'Графики')),
+  Scenario('ИИ (заглушка вкладки)', (t, b) => _shell(t, b, tab: 'ИИ')),
   Scenario('сроки', (t, b) => _shell(t, b, tab: 'Сроки')),
   Scenario(
     'сроки: данные устарели (плашка)',
