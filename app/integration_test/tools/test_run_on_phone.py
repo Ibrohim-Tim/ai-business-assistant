@@ -40,11 +40,20 @@ def code_lines(src):
     return [l for l in src.splitlines() if not l.strip().startswith("#")]
 
 
-def bash(snippet):
-    """Подключает скрипт и выполняет snippet; -> (код, stdout)."""
+# Локали, в которых проверяется разбор таблицы токенов: C, UTF-8 без и с русским языком. В en_US.UTF-8 awk (strcoll) считает любые два
+# русских слова равными: в CI «отозван» и «истёк» засчитывались как «активен» (прогон 46182999206), на машине владельца (ru_RU) нет.
+# Отсутствующая в системе локаль не ошибка: setlocale откатывается к C, проверка остаётся верной, но слабее.
+LOCALES = ("C", "en_US.UTF-8", "ru_RU.UTF-8")
+
+
+def bash(snippet, locale=None):
+    """Подключает скрипт и выполняет snippet; -> (код, stdout). locale: значение LC_ALL (None — окружение как есть)."""
+    env = dict(os.environ)
+    if locale is not None:
+        env["LC_ALL"] = locale
     r = subprocess.run(
         ["bash", "-c", 'source "%s" || exit 99; %s' % (SCRIPT, snippet)],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True, text=True, timeout=30, env=env,
     )
     return r.returncode, r.stdout
 
@@ -424,10 +433,22 @@ class Functions(unittest.TestCase):
                   "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e12  директор   e2e-host    2026-11-28 17:20  2026-11-28                                       2027-02-26 17:20  отозван\n"
                   "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e13  бухгалтер  -           2026-11-27 09:00  -                                                2027-02-25 09:00  активен\n"
                   "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e14  директор   -           2026-08-01 09:00  -                                                2026-11-01 09:00  истёк\n")
-        code, out = bash("printf '%%s' '%s' | active_demo_tokens" % sample)
-        self.assertEqual(out.strip(), "2")
-        self.assertEqual(bash("printf '' | active_demo_tokens")[1].strip(), "0")
-        self.assertEqual(bash("printf 'Токенов нет.\\n' | active_demo_tokens")[1].strip(), "0")
+        # в любой локали: результат не зависит от LC_ALL (в en_US.UTF-8 без LC_ALL=C в функции было бы 4)
+        for loc in LOCALES + (None,):
+            with self.subTest(locale=loc):
+                code, out = bash("printf '%%s' '%s' | active_demo_tokens" % sample, loc)
+                self.assertEqual(out.strip(), "2")
+                self.assertEqual(bash("printf '' | active_demo_tokens", loc)[1].strip(), "0")
+                self.assertEqual(bash("printf 'Токенов нет.\\n' | active_demo_tokens", loc)[1].strip(), "0")
+
+    def test_awk_comparisons_with_cyrillic_words_are_locale_independent(self):
+        # Любая строка скрипта, где awk сравнивает с русским словом (== «…», != «…»), обязана идти под LC_ALL=C.
+        for name in ("run_on_phone.sh", "run_all.sh"):
+            with open(os.path.join(os.path.dirname(SCRIPT), name), encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    code = line.split("#", 1)[0] if line.lstrip().startswith("#") else line
+                    if re.search(r"awk .*(==|!=|<|>)\s*\"[^\"]*[А-Яа-яЁё]", code):
+                        self.assertIn("LC_ALL=C awk", code, "%s:%d" % (name, n))
 
     def test_pid_alive_and_stop_server_without_a_server(self):
         code, _ = bash("pid_alive 999999")

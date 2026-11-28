@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/core/time/app_clock.dart';
 
+import '../../integration_test/support/nav_contrast.dart';
 import '../support/clock_fixture.dart';
 
 import 'package:go_router/go_router.dart';
@@ -77,6 +78,15 @@ Future<Harness> pumpShell(
 }
 
 Finder nav(String label) => find.byKey(Key('nav-$label'));
+
+/// Подписи вкладок: по узлу на каждую из четырёх вкладок, у каждой цвет и контраст не ниже 4,5:1 расчётом (`integration_test/support/nav_contrast.dart`).
+/// Нужна включённая семантика.
+void _expectNavLabelContrast(WidgetTester tester) {
+  final r = checkNavLabelContrast(tester);
+  expect(r.problems, isEmpty);
+  expect(r.tabs, 4);
+  expect(r.ratios.keys, ['Обзор', 'Графики', 'Сроки', 'Ещё']);
+}
 
 Future<void> openTab(WidgetTester tester, String label) async {
   await tester.tap(nav(label));
@@ -417,16 +427,21 @@ void main() {
       }
     }
 
-    // Воспроизведение сообщения владельца (подпись «Ещё» без выбора, найдено 1,43) на машине разработки не получается:
-    // здесь у тонкого слова остаются пиксели полного цвета текста (около 6,2:1). Тест стоит как защита от обратного.
+    // Пиксельная `textContrastGuideline` берёт «самый частый тёмный цвет» в прямоугольнике слова, и для тонкого короткого слова
+    // на 12 pt это сглаженный пиксель, а не цвет текста: результат зависит от растеризатора шрифта. У владельца (macOS) подпись
+    // «Ещё» давала 1,43 на устройстве и 6,2 в тесте; в CI на Linux подписи «Сроки» и «Обзор» дали 2,15 и 2,98 при настоящих
+    // 6,17:1 (прогон 46182999206; цвет подписи #596270 на белом считается точно). Поэтому, как в слое 5, подписи вкладок
+    // проверяются расчётом по цветам (`checkNavLabelContrast`, одинаков на любой ОС), а пикселями — всё остальное на экране
+    // (`textContrastExceptNavTabs`: пропускает только узлы вкладок, их число и цвета расчёт проверяет сам).
     for (final tab in const ['Обзор', 'Сроки']) {
       testWidgets(
-        'настоящая textContrastGuideline на «$tab» с панелью: dpr 3, вставки iPhone, масштаб 1,0',
+        'контраст на «$tab» с панелью: подписи вкладок расчётом, остальное пикселями; dpr 3, вставки iPhone, масштаб 1,0',
         (tester) async {
           final handle = tester.ensureSemantics();
           await pumpShell(tester, devicePixelRatio: 3, insets: iphone);
           if (tab != 'Обзор') await openTab(tester, tab);
-          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          _expectNavLabelContrast(tester);
+          await expectLater(tester, meetsGuideline(textContrastExceptNavTabs));
           handle.dispose();
         },
       );
@@ -479,7 +494,8 @@ void main() {
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        _expectNavLabelContrast(tester);
+        await expectLater(tester, meetsGuideline(textContrastExceptNavTabs));
         handle.dispose();
       });
     }

@@ -196,7 +196,9 @@ ST1="не выбран"; RS1=""; ST2="не выбран"; RS2=""; ST3="не вы
 # токенов и ожидание «лимит 10» не работали). Берутся строки, которые начинаются с UUID (шапка, «Работаю на:» и «… нет.» не в счёт);
 # клиент выбран самой командой по явному id.
 demo_filter() { awk '$1 ~ /^[0-9a-f]+(-[0-9a-f]+)+$/ {print}'; }
-ids_active()  { awk '$NF == "активен" {print $1}'; }
+# LC_ALL=C обязателен: awk сравнивает строки через strcoll, а в UTF-8-локали раннера (en_US.UTF-8) у кириллицы нет весов сортировки,
+# и любые два русских слова «равны» (в CI «отозван» и «истёк» считались «активен»); в C-локали сравнение побайтовое.
+ids_active()  { LC_ALL=C awk '$NF == "активен" {print $1}'; }
 ids_all()     { awk '{print $1}'; }
 active_demo_token_ids() { "$T/tokens" list --client "$DEMO_CLIENT_ID" 2>/dev/null | demo_filter | ids_active; }
 unused_demo_code_ids()  { "$T/tokens" codes --client "$DEMO_CLIENT_ID" 2>/dev/null | demo_filter | ids_all; }

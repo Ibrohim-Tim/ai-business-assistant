@@ -44,19 +44,29 @@ def one_line_function(name):
     return m.group(0)
 
 
-def run(snippet, stdin=""):
+# Локали для разбора таблицы токенов (см. test_run_on_phone.LOCALES): в en_US.UTF-8 awk (strcoll) считает любые два русских слова
+# равными, и в CI (прогон 46182999206) отозванные и истёкшие токены попали в «активные».
+LOCALES = ("C", "en_US.UTF-8", "ru_RU.UTF-8", None)
+
+
+def run(snippet, stdin="", locale=None):
     defs = "\n".join(one_line_function(n) for n in ("demo_filter", "ids_active", "ids_all", "in_list"))
-    r = subprocess.run(["bash", "-c", defs + "\n" + snippet], input=stdin, capture_output=True, text=True, timeout=30)
+    env = dict(os.environ)
+    if locale is not None:
+        env["LC_ALL"] = locale
+    r = subprocess.run(["bash", "-c", defs + "\n" + snippet], input=stdin, capture_output=True, text=True, timeout=30, env=env)
     assert r.returncode == 0, r.stderr
     return r.stdout.split()
 
 
 class TokenTables(unittest.TestCase):
     def test_active_ids_come_from_the_real_table_without_a_client_column(self):
-        self.assertEqual(
-            run("demo_filter | ids_active", TOKENS_TABLE),
-            ["6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e11", "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e13"],
-        )
+        for loc in LOCALES:
+            with self.subTest(locale=loc):
+                self.assertEqual(
+                    run("demo_filter | ids_active", TOKENS_TABLE, loc),
+                    ["6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e11", "6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e13"],
+                )
 
     def test_code_ids_skip_header_and_service_lines(self):
         self.assertEqual(run("demo_filter | ids_all", CODES_TABLE), ["9a1f0a52-7c1e-4c58-9a57-0d3a5b1c2e21"])
@@ -72,7 +82,9 @@ class TokenTables(unittest.TestCase):
             'BEFORE_TOKENS="6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e11 "\n'
             'for id in $(demo_filter | ids_active); do in_list "$BEFORE_TOKENS" "$id" || echo "$id"; done'
         )
-        self.assertEqual(run(snippet, before), ["6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e19"])
+        for loc in LOCALES:
+            with self.subTest(locale=loc):
+                self.assertEqual(run(snippet, before, loc), ["6f1f0a52-7c1e-4c58-9a57-0d3a5b1c2e19"])
 
     def test_the_script_does_not_filter_rows_by_client_name(self):
         text = "\n".join(l for l in script_text().splitlines() if not l.strip().startswith("#"))

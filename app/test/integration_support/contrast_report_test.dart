@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../integration_test/support/contrast_report.dart';
 import '../support/roboto.dart';
+import '../support/wcag.dart';
 
 // Разбор сообщения провала проверки контраста для журнала слоя 5 (integration_test/support/contrast_report.dart).
 // Сообщение берётся не выдуманное, а настоящее: его даёт сама `textContrastGuideline` на экране с заведомо плохим цветом
@@ -58,12 +59,36 @@ void main() {
       expect(findings, hasLength(1));
       final f = findings.single;
       expect(f.text, 'Контрольная строка');
-      expect(f.found, '2.64');
       expect(f.required, '4.5');
       expect(f.fontSize, '13.0');
       expect(f.light, '#ffffff');
-      expect(f.dark, '#9aa0a8');
       expect(f.rect, isNotNull);
+      // «Самый частый тёмный цвет» проверка берёт из пикселей, и у тонкого шрифта это сглаженный пиксель: на macOS у слова
+      // «Контрольная строка» вышло ровно 2.64 (цвет текста 9AA0A8 на белом), в CI на Linux 1.66. Значение зависит от растеризатора,
+      // поэтому проверяется то, что от него не зависит: разбор берёт из сообщения те же числа, что и независимая выборка по
+      // тексту сообщения, а найденный коэффициент согласован с найденными цветами (расчёт WCAG), не выше 2.64 (дальше цвета
+      // текста сглаженный пиксель на белом оказаться не может) и ниже порога.
+      expect(f.found, matches(RegExp(r'^\d\.\d\d$')));
+      expect(
+        message,
+        contains('found ${f.found} for a font size of ${f.fontSize}'),
+      );
+      expect(f.dark, matches(RegExp(r'^#[0-9a-f]{6}$')));
+      final dark = Color(int.parse('ff${f.dark!.substring(1)}', radix: 16));
+      expect(
+        wcagContrast(const Color(0xFFFFFFFF), dark),
+        closeTo(double.parse(f.found!), 0.02),
+        reason: 'коэффициент в сообщении = контраст найденных цветов',
+      );
+      expect(double.parse(f.found!), inInclusiveRange(1.0, 2.65));
+      // тёмный цвет лежит между цветом текста и белым: смесь с фоном даёт сглаживание, темнее текста быть не может
+      expect(
+        dark.r,
+        inInclusiveRange(_bad.r - 0.005, 1.0),
+        reason: 'красный канал',
+      );
+      expect(dark.g, inInclusiveRange(_bad.g - 0.005, 1.0));
+      expect(dark.b, inInclusiveRange(_bad.b - 0.005, 1.0));
 
       final lines = contrastLogLines('«Экран»', 'контраст текста', message);
       expect(lines.length, 2);
@@ -71,9 +96,9 @@ void main() {
         lines.first,
         startsWith('INFO «Экран»: контраст текста: «Контрольная строка»'),
       );
-      expect(lines.first, contains('найдено 2.64, нужно 4.5'));
+      expect(lines.first, contains('найдено ${f.found}, нужно 4.5'));
       expect(lines.first, contains('шрифт 13.0'));
-      expect(lines.first, contains('светлый #ffffff, тёмный #9aa0a8'));
+      expect(lines.first, contains('светлый #ffffff, тёмный ${f.dark}'));
       // последней идёт FAIL: итог запускателя берёт последнюю такую строку
       expect(
         lines.last,
@@ -98,7 +123,7 @@ void main() {
     );
     expect(lines.join('\n'), isNot(contains('Любой текст поля')));
     expect(lines.first, contains('(текст скрыт или без метки)'));
-    expect(lines.first, contains('найдено 2.64'));
+    expect(lines.first, matches(RegExp(r'найдено \d\.\d\d,')));
     expect(lines.last, isNot(contains('Любой текст поля')));
     handle.dispose();
   });
