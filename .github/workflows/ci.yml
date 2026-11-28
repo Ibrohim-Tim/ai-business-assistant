@@ -1,0 +1,312 @@
+name: CI
+
+# Статические проверки и тесты без симулятора на каждый push и pull request в main. Слои 1–5 на симуляторе (app/integration_test/run_all.sh)
+# здесь НЕ запускаются: их запускает владелец вручную (README, «Проверки перед релизом»).
+#
+# Задания flutter, go и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
+# изменились app/integration_test/**, app/ios/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
+# Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Токен репозитория только на чтение; секреты GitHub нужны не более чем одному необязательному шагу (secretscan, см. README).
+permissions:
+  contents: read
+
+# Новый push в ту же ветку или pull request отменяет прогон, который ещё идёт (на main прогоны не отменяются).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Версия Flutter зафиксирована: та, на которой разрабатывается и проверяется проект (`flutter --version` у владельца, 2026-11-28).
+  # Меняется вместе с pubspec.lock, отдельным коммитом.
+  FLUTTER_VERSION: "3.47.5"
+
+jobs:
+  flutter:
+    name: Flutter (pub get, analyze, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true # сам SDK
+
+      - name: Кэш pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('app/pubspec.lock') }}
+          restore-keys: |
+            pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+
+      - name: Версия Flutter
+        run: flutter --version
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      - name: flutter analyze
+        run: flutter analyze
+
+      - name: flutter test
+        run: flutter test
+
+  go:
+    name: Go (gofmt, vet, build, test с PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Одноразовая база внутри раннера: имя и пароль выдуманные, настоящих ключей и паролей из backend/.env здесь нет.
+          POSTGRES_USER: assistant_test
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: assistant_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U assistant_test -d assistant_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Имя базы обязано оканчиваться на _test (защита testutil.NewDB); DATABASE_URL не задаётся: тесты ходят только в TEST_DATABASE_URL.
+      TEST_DATABASE_URL: "host=127.0.0.1 port=5432 user=assistant_test password=ci-only-not-a-secret dbname=assistant_test sslmode=disable"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true # модули и сборочный кэш по backend/go.sum
+          cache-dependency-path: backend/go.sum
+
+      - name: gofmt (вывод должен быть пустым)
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt: файлы не отформатированы:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: go test
+        run: go test ./... -count=1 -timeout 20m
+
+  changes:
+    name: Нужно ли macOS-задание
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scripts: ${{ steps.filter.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # оба конца диапазона должны быть в клоне
+          persist-credentials: false
+
+      - name: Изменились ли app/integration_test, app/ios, .github/workflows
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          pattern='^(app/integration_test/|app/ios/|\.github/workflows/)'
+          decide() { echo "scripts=$1" >> "$GITHUB_OUTPUT"; echo "macOS-задание: $1 ($2)"; }
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            decide true "ручной запуск: macOS-задание идёт всегда"
+            exit 0
+          fi
+
+          if [ "$EVENT" = "pull_request" ]; then
+            from="$BASE_SHA"; to="$HEAD_SHA"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            from="$BEFORE_SHA"; to="$PUSH_SHA"
+          else
+            from="$PUSH_SHA~1"; to="$PUSH_SHA"
+          fi
+
+          # не удалось посчитать диффу: безопаснее запустить, чем молча пропустить
+          if ! files="$(git diff --name-only "$from" "$to")"; then
+            decide true "дифф посчитать не удалось, запуск на всякий случай"
+            exit 0
+          fi
+
+          hits="$(printf '%s\n' "$files" | grep -E "$pattern" || true)"
+          if [ -n "$hits" ]; then
+            echo "Изменённые файлы, из-за которых нужен macOS:"
+            printf '%s\n' "$hits"
+            decide true "есть изменения в отслеживаемых каталогах"
+          else
+            decide false "в app/integration_test, app/ios и .github/workflows изменений нет"
+          fi
+
+  scripts:
+    name: Скрипты (bash -n, python-тесты, swiftc -parse)
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    # macOS: скрипты запусков написаны под bash 3.2 и утилиты macOS (BSD awk и sed, xcrun), а Swift-файлы разбирает только swiftc.
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Go нужен тестам хука secretscan (backend/tools/secretscan/test_hook.py).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: bash -n для app/integration_test/*.sh
+        run: |
+          for f in app/integration_test/*.sh; do
+            echo "bash -n $f"
+            /bin/bash -n "$f"
+          done
+
+      - name: Python-тесты скриптов
+        run: |
+          python3 -m unittest discover -s app/integration_test/tools -p 'test_*.py'
+          python3 -m unittest discover -s app/tools -p 'test_*.py'
+          python3 -m unittest discover -s backend/tools/secretscan -p 'test_*.py'
+          python3 -m unittest discover -s backend/tools/asklive -p 'test_*.py'
+          python3 -m unittest discover -s backend/tools/mutation/lib -p 'test_*.py'
+
+      - name: swiftc -parse (только разбор, без сборки)
+        run: |
+          for f in app/ios/Runner/*.swift app/ios/RunnerTests/*.swift; do
+            echo "swiftc -parse $f"
+            swiftc -parse "$f"
+          done
+
+  secretscan:
+    name: secretscan по диффу
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # весь граф: диапазон коммитов считается по нему
+          persist-credentials: false
+
+      - name: Диапазон диффа
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$BASE_SHA..$HEAD_SHA"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            range="$BEFORE_SHA..$PUSH_SHA"
+          else
+            # первая отправка ветки или переписанная история: проверяется последний коммит
+            range="$PUSH_SHA~1..$PUSH_SHA"
+          fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          echo "Диапазон: $range"
+
+      # secretscan сравнивает добавленные строки со значениями из backend/.env. В репозитории .env нет (и быть не должно), поэтому без
+      # необязательного секрета SECRETSCAN_ENV скан значений пропускается (скрипт печатает «backend/.env не найден»). Файлы .env,
+      # логи и архивы в диффе ловит следующий шаг независимо от секрета.
+      - name: secretscan (значения из SECRETSCAN_ENV, если секрет задан)
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+          SECRETSCAN_ENV: ${{ secrets.SECRETSCAN_ENV }}
+        run: |
+          if [ -n "$SECRETSCAN_ENV" ]; then
+            (umask 077; printf '%s\n' "$SECRETSCAN_ENV" > backend/.env)
+          else
+            echo "Секрет SECRETSCAN_ENV не задан: сравнение со значениями из .env пропущено."
+          fi
+          python3 backend/tools/secretscan/scan.py "$RANGE"
+          rm -f backend/.env
+
+      - name: Файлы, которых в диффе быть не должно (.env, логи, архивы, *.orig)
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          bad="$(git diff --name-only --diff-filter=AMR "$RANGE" \
+            | grep -E '(^|/)\.env($|\.)|\.(log|zip|orig|bak|dump|pem|p12)$|(^|/)demo_client\.env$' \
+            | grep -vE '(^|/)\.env\.example$|(^|/)demo_client\.env\.example$' || true)"
+          if [ -n "$bad" ]; then
+            echo "В диффе файлы, которых там быть не должно:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "Лишних файлов в диффе нет."
+
+  # Одна проверка для правила защиты ветки: пропущенное macOS-задание (нет изменений в отслеживаемых каталогах) её не роняет,
+  # упавшее, отменённое или не отработавшее любое другое — роняет. Без always() пропуск зависимости пропустил бы и это задание.
+  result:
+    name: CI итог
+    if: ${{ always() }}
+    needs: [changes, flutter, go, scripts, secretscan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Свести результаты заданий
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          FLUTTER: ${{ needs.flutter.result }}
+          GO: ${{ needs.go.result }}
+          SCRIPTS: ${{ needs.scripts.result }}
+          SECRETSCAN: ${{ needs.secretscan.result }}
+        run: |
+          echo "changes=$CHANGES flutter=$FLUTTER go=$GO scripts=$SCRIPTS secretscan=$SECRETSCAN"
+          fail=0
+          for r in "$CHANGES" "$FLUTTER" "$GO" "$SECRETSCAN"; do
+            [ "$r" = "success" ] || fail=1
+          done
+          # macOS-задание: успех или пропуск (skipped) допустимы, остальное нет
+          if [ "$SCRIPTS" != "success" ] && [ "$SCRIPTS" != "skipped" ]; then
+            fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "Не все обязательные задания прошли."
+            exit 1
+          fi
+          echo "Все обязательные задания прошли (macOS-задание: $SCRIPTS)."
