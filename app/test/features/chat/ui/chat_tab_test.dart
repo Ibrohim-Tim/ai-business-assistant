@@ -6,21 +6,22 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/shell_test.dart'
     show isSelected, maxIosScale, nav, openTab, pumpShell;
+import '../../../support/chat_fixture.dart';
 import '../../../support/roboto.dart';
 
-// Вкладка «ИИ» (этап 1 чата): настоящая вкладка в панели и маршрут `/ai` с заглушкой вместо чата. Сам чат придёт на это же место.
+// Вкладка «ИИ»: настоящая вкладка в панели и маршрут `/ai` с экраном чата (подробные проверки экрана в chat_screen_test.dart).
 
 void main() {
   setUpAll(loadRoboto);
 
-  testWidgets('вкладка «ИИ» открывает экран заглушки, панель остаётся', (
+  testWidgets('вкладка «ИИ» открывает экран чата, панель остаётся', (
     tester,
   ) async {
-    await pumpShell(tester);
+    await pumpShell(tester, chat: ChatFixture());
     expect(find.byKey(const Key('chat-screen')), findsNothing);
     await openTab(tester, 'ИИ');
     expect(find.byKey(const Key('chat-screen')), findsOneWidget);
-    expect(find.byKey(const Key('chat-stub')), findsOneWidget);
+    expect(find.byKey(const Key('chat-greeting')), findsOneWidget);
     expect(find.byType(AppNavBar), findsOneWidget);
     expect(find.text('Главное сегодня'), findsNothing);
     final router = GoRouter.of(tester.element(find.byType(AppNavBar)));
@@ -61,7 +62,7 @@ void main() {
   });
 
   testWidgets('повторный тап по «ИИ» экран не ломает', (tester) async {
-    await pumpShell(tester);
+    await pumpShell(tester, chat: ChatFixture());
     await openTab(tester, 'ИИ');
     await openTab(tester, 'ИИ');
     expect(find.byKey(const Key('chat-screen')), findsOneWidget);
@@ -69,10 +70,12 @@ void main() {
   });
 
   for (final scale in const [1.0, 2.0, maxIosScale]) {
-    testWidgets('заглушка на масштабе $scale без переполнения', (tester) async {
-      await pumpShell(tester, textScale: scale);
+    testWidgets('экран чата на масштабе $scale без переполнения', (
+      tester,
+    ) async {
+      await pumpShell(tester, textScale: scale, chat: ChatFixture());
       await openTab(tester, 'ИИ');
-      expect(find.byKey(const Key('chat-stub')), findsOneWidget);
+      expect(find.byKey(const Key('chat-greeting')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

@@ -71,14 +71,8 @@ void main() {
       });
 
       test('чат: пары пузырей, чипов и поля ввода считаются по цветам, не по пикселям', () {
-        final scheme = buildAppTheme(p.brightness).colorScheme;
         for (final (name, text, bg, min) in <(String, Color, Color, double)>[
-          (
-            'вопрос: текст на пузыре акцента',
-            scheme.onPrimary,
-            scheme.primary,
-            _text,
-          ),
+          ('вопрос: текст на пузыре акцента', p.onAccent, p.accentFill, _text),
           ('ответ: значение и имена на карточке', p.text, p.card, _text),
           (
             'ответ: заголовок, подписи, заметки, «Данные на …»',

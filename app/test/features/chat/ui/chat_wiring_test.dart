@@ -2,6 +2,7 @@ import 'package:app/features/auth/data/biometrics.dart';
 import 'package:app/features/chat/bloc/chat_cubit.dart';
 import 'package:app/features/chat/bloc/chat_state.dart';
 import 'package:app/features/chat/ui/chat_screen.dart';
+import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,18 +21,14 @@ ChatCubit cubitOf(WidgetTester tester) =>
 void main() {
   setUpAll(loadRoboto);
 
-  testWidgets(
-    'без чата в приложении вкладка «ИИ» остаётся заглушкой без Cubit',
-    (tester) async {
-      await pumpShell(tester);
-      await openTab(tester, 'ИИ');
-      expect(find.byType(ChatScreen), findsOneWidget);
-      expect(
-        () => tester.element(find.byType(ChatScreen)).read<ChatCubit>(),
-        throwsA(isA<ProviderNotFoundException>()),
-      );
-    },
-  );
+  testWidgets('без чата в приложении вкладка «ИИ» пуста и без Cubit', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    await openTab(tester, 'ИИ');
+    expect(find.byType(ChatScreen), findsNothing);
+    expect(find.byKey(const Key('chat-disabled')), findsOneWidget);
+  });
 
   testWidgets(
     'Cubit создаётся при первом открытии вкладки и запросов сам не шлёт',

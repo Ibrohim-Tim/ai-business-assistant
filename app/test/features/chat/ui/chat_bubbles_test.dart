@@ -84,7 +84,7 @@ void main() {
     group('тема ${brightness.name}', () {
       final p = paletteOf(brightness);
 
-      testWidgets('пузырь вопроса справа: акцент темы и текст на акценте', (
+      testWidgets('пузырь вопроса справа: заливка акцента и текст на ней', (
         tester,
       ) async {
         await pump(
@@ -92,21 +92,14 @@ void main() {
           const ChatQuestionBubble(text: 'Кто мне должен?'),
           brightness: brightness,
         );
-        final theme = buildAppTheme(brightness);
         final box = tester.widget<DecoratedBox>(
           find.descendant(
             of: find.byType(ChatQuestionBubble),
             matching: find.byType(DecoratedBox),
           ),
         );
-        expect(
-          (box.decoration as BoxDecoration).color,
-          theme.colorScheme.primary,
-        );
-        expect(
-          styleOf(tester, find.text('Кто мне должен?')).color,
-          theme.colorScheme.onPrimary,
-        );
+        expect((box.decoration as BoxDecoration).color, p.accentFill);
+        expect(styleOf(tester, find.text('Кто мне должен?')).color, p.onAccent);
         final bubble = tester.getRect(find.byType(DecoratedBox).last);
         expect(
           bubble.right,
@@ -327,6 +320,7 @@ void main() {
           node.label,
           endsWith('Данные на ${nb('29 сентября 2026 года')}.'),
         );
+        expect(node.label, contains('Должников: 2.'));
         expect(
           node.label.indexOf('Должников'),
           lessThan(node.label.indexOf('Альфа')),
@@ -494,6 +488,25 @@ void main() {
         greaterThan(1),
         reason: 'на 320 pt чипы не помещаются в одну строку',
       );
+      // между строками чипов зазор 6, а не слипшиеся строки
+      final tops = <double>{
+        for (final c in chips)
+          tester
+              .getRect(
+                find.byKey(Key('chat-chip-${c.intent}-${c.period ?? ''}')),
+              )
+              .top,
+      }.toList()..sort();
+      final firstRowBottom = chips
+          .map(
+            (c) => tester.getRect(
+              find.byKey(Key('chat-chip-${c.intent}-${c.period ?? ''}')),
+            ),
+          )
+          .where((r) => r.top == tops.first)
+          .map((r) => r.bottom)
+          .reduce((a, b) => a > b ? a : b);
+      expect(tops[1] - firstRowBottom, closeTo(6, 0.5));
       for (final c in chips) {
         final inkWell = find.byKey(
           Key('chat-chip-${c.intent}-${c.period ?? ''}'),

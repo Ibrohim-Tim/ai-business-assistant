@@ -6,17 +6,21 @@ import 'package:app/app/pull_to_refresh.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
+import 'package:app/features/chat/bloc/chat_cubit.dart';
+import 'package:app/features/chat/ui/chat_screen.dart';
 import 'package:app/features/deadlines/data/deadlines_models.dart';
 import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/subscription/data/subscription_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
 import '../support/charts_fixture.dart';
+import '../support/chat_fixture.dart';
 import '../support/clock_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/logout_helpers.dart';
@@ -55,6 +59,7 @@ Future<void> _shell(
   OverviewFixture? overview,
   DeadlinesFixture? deadlines,
   ChartsFixture? charts,
+  ChatFixture? chat,
   bool stale = false,
   String? tab,
 }) async {
@@ -65,6 +70,7 @@ Future<void> _shell(
     overview: overview,
     deadlines: deadlines,
     charts: charts,
+    chat: chat,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -187,7 +193,31 @@ final List<Scenario> scenarios = [
     return _shell(t, b, overview: o);
   }),
   Scenario('графики', (t, b) => _shell(t, b, tab: 'Графики')),
-  Scenario('ИИ (заглушка вкладки)', (t, b) => _shell(t, b, tab: 'ИИ')),
+  Scenario(
+    'ИИ: пустой чат',
+    (t, b) => _shell(t, b, tab: 'ИИ', chat: ChatFixture()),
+  ),
+  Scenario('ИИ: вопрос и ответ', (t, b) async {
+    await _shell(t, b, tab: 'ИИ', chat: ChatFixture());
+    t
+        .element(find.byType(ChatScreen))
+        .read<ChatCubit>()
+        .sendQuestion('Сколько на счетах?');
+    await t.pumpAndSettle();
+  }),
+  Scenario('ИИ: нет связи', (t, b) async {
+    await _shell(
+      t,
+      b,
+      tab: 'ИИ',
+      chat: ChatFixture()..throws(const ApiNetworkError()),
+    );
+    t
+        .element(find.byType(ChatScreen))
+        .read<ChatCubit>()
+        .sendQuestion('Сколько на счетах?');
+    await t.pumpAndSettle();
+  }),
   Scenario('сроки', (t, b) => _shell(t, b, tab: 'Сроки')),
   Scenario(
     'сроки: данные устарели (плашка)',

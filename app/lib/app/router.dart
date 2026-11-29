@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show MaterialPage, Page, Widget;
+import 'package:flutter/material.dart'
+    show MaterialPage, Page, SizedBox, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -424,8 +425,9 @@ GoRouter buildRouter(
               GoRoute(
                 path: aiPath,
                 // Cubit чата живёт, пока жива ветка: при уходе из оболочки он закрывается, чат после входа пуст.
+                // без ChatApi (только тесты других вкладок) вкладка пуста; приложение его всегда передаёт (страж main_test)
                 builder: (_, _) => chatApi == null
-                    ? const ChatScreen()
+                    ? const SizedBox.shrink(key: Key('chat-disabled'))
                     : BlocProvider(
                         create: (_) => ChatCubit(api: chatApi),
                         child: const ChatScreen(),

@@ -98,7 +98,7 @@ class _BubbleBox extends StatelessWidget {
   );
 }
 
-/// Пузырь пользователя справа: акцент темы и текст на акценте (в светлой теме белый на бирюзовом, в тёмной тёмный на светлом).
+/// Пузырь пользователя справа: заливка акцента (как у кнопок, в обеих темах брендовая) и текст на ней.
 class ChatQuestionBubble extends StatelessWidget {
   const ChatQuestionBubble({super.key, required this.text});
 
@@ -107,6 +107,7 @@ class ChatQuestionBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = context.palette;
     return _BubbleBox(
       alignment: Alignment.centerRight,
       child: Semantics(
@@ -115,16 +116,14 @@ class ChatQuestionBubble extends StatelessWidget {
         excludeSemantics: true,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
+            color: p.accentFill,
             borderRadius: _bubbleShape(mine: true),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Text(
               text,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onPrimary,
-              ),
+              style: theme.textTheme.bodyMedium?.copyWith(color: p.onAccent),
             ),
           ),
         ),
