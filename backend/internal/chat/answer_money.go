@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"sort"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -50,20 +49,10 @@ func (a *Assembler) balance(ctx context.Context, b *builder, clientID uuid.UUID,
 	return ans, nil
 }
 
-// Уровни просрочки дебиторки в днях (строго больше): как overdueDays30 и overdueDays60 правила insights.ReceivableOverdue;
-// совпадение с правилом держит тест TestКарточкаИОтветПроДолгиДаютОдниЧисла.
-const (
-	overdueTier30 = 30
-	overdueTier60 = 60
-)
-
 // debtor — долги одного контрагента, сложенные вместе.
 type debtor struct {
 	name   string
 	amount int64
-	// over60, over30 — сумма просрочки дебитора больше 60 дней и от 31 до 60 дней (уровни правила receivable_overdue карточки «Обзора»:
-	// те же числа, что в её фразе «просрочено …»); у кредиторки не заполняются.
-	over60, over30 int64
 	// days: у дебиторки — наибольшая просрочка, у кредиторки — наименьшее число дней до срока; nil, если у всех долгов срока нет.
 	days *int
 	due  *reports.Date // самый ранний срок
@@ -76,14 +65,6 @@ func addDebtor(m map[string]*debtor, name string, amount int64, days *int, due *
 		m[name] = d
 	}
 	d.amount += amount
-	if overdueFirst && days != nil {
-		switch {
-		case *days > overdueTier60:
-			d.over60 += amount
-		case *days > overdueTier30:
-			d.over30 += amount
-		}
-	}
 	if days != nil {
 		better := d.days == nil || (overdueFirst && *days > *d.days) || (!overdueFirst && *days < *d.days)
 		if better {
@@ -183,18 +164,7 @@ func (a *Assembler) receivables(ctx context.Context, b *builder, clientID uuid.U
 func (b *builder) receivableDetail(d *debtor) string {
 	switch {
 	case d.days != nil && *d.days > 0:
-		s := "просрочено на " + b.days(*d.days)
-		var tiers []string
-		if d.over60 > 0 {
-			tiers = append(tiers, "больше "+b.lit("60")+" дней: "+b.rub(d.over60))
-		}
-		if d.over30 > 0 {
-			tiers = append(tiers, "от "+b.lit("31")+" до "+b.lit("60")+" дней: "+b.rub(d.over30))
-		}
-		if len(tiers) > 0 {
-			s += " (" + strings.Join(tiers, "; ") + ")"
-		}
-		return s
+		return "просрочено на " + b.days(*d.days)
 	case d.due != nil:
 		return "срок " + b.dayMonth(d.due.Time())
 	}

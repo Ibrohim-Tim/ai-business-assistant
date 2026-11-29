@@ -11,8 +11,8 @@ import (
 	"assistant-backend/internal/reports"
 )
 
-// Карточка «Как дела» и ответ про долги читают одни и те же отчёты и обязаны давать одни и те же числа: сумма просрочки каждого
-// дебитора по уровням и его самая старая просрочка в ответе про долги — те же, что в находках правила receivable_overdue.
+// Карточка «Как дела» и ответ про долги читают одни и те же отчёты: дебиторы и самая старая просрочка каждого в ответе про долги
+// те же, что в находках правила receivable_overdue, а суммы согласованы так, как описано в тесте (уровни карточки и вся просрочка).
 func TestКарточкаИОтветПроДолгиДаютОдниЧисла(t *testing.T) {
 	f := spendReports()
 	f.lenient = true
@@ -51,35 +51,64 @@ func TestКарточкаИОтветПроДолгиДаютОдниЧисла(
 		t.Fatalf("находок просрочки дебиторов %d, ждали 4 (Альфа больше 60, Бета, Дельта на двух уровнях)", len(overdue))
 	}
 
+	// Что общего у карточки и ответа про долги. Строка дебитора в ответе: «просрочено на N дней» (самая старая просрочка) и сумма
+	// ВСЕЙ его просрочки; карточка называет сумму одного уровня («больше 60 дней» или «от 31 до 60»). Поэтому сумма уровня не
+	// больше суммы дебитора в ответе, а у дебитора, у которого вся просрочка старше 30 дней, суммы уровней в сумме дают
+	// ровно сумму в ответе.
+	overdueByDebtor := map[string]int64{}
+	allOld := map[string]bool{}
+	for _, it := range f.rec.Items {
+		if it.DaysOverdue == nil || *it.DaysOverdue <= 0 {
+			continue
+		}
+		if _, seen := allOld[it.Counterparty]; !seen {
+			allOld[it.Counterparty] = true
+		}
+		overdueByDebtor[it.Counterparty] += it.AmountKopecks
+		if *it.DaysOverdue <= 30 {
+			allOld[it.Counterparty] = false
+		}
+	}
 	for _, q := range []string{"Кто просрочил платёж?", "Кто мне должен?"} {
 		a := ask(t, f, q, todayDate)
 		maxDays := map[string]int{}
+		flagSum := map[string]int64{}
 		for _, fl := range overdue {
 			facts := fl.Facts.(insights.ReceivableOverdueFacts)
 			if facts.MaxDaysOverdue > maxDays[fl.Subject] {
 				maxDays[fl.Subject] = facts.MaxDaysOverdue
 			}
+			flagSum[fl.Subject] += facts.AmountKopecks
+		}
+		for subject, days := range maxDays {
 			var item *Item
 			for i := range a.Items {
-				if a.Items[i].Name == fl.Subject {
+				if a.Items[i].Name == subject {
 					item = &a.Items[i]
 				}
 			}
 			if item == nil {
-				t.Errorf("«%s»: в ответе нет дебитора %s из карточки", q, fl.Subject)
+				t.Errorf("«%s»: в ответе нет дебитора %s из карточки", q, subject)
 				continue
 			}
-			if !strings.Contains(item.Detail, format.Rubles(facts.AmountKopecks)) {
-				t.Errorf("«%s»: у %s нет суммы уровня %s из карточки: %q", q, fl.Subject, format.Rubles(facts.AmountKopecks), item.Detail)
+			if item.Detail != "просрочено на "+format.Days(days) {
+				t.Errorf("«%s»: у %s самая старая просрочка %s, в ответе %q", q, subject, format.Days(days), item.Detail)
+			}
+			if item.Amount != format.Rubles(overdueByDebtor[subject]) {
+				t.Errorf("«%s»: сумма %s в ответе %q, по данным %s", q, subject, item.Amount, format.Rubles(overdueByDebtor[subject]))
+			}
+			if flagSum[subject] > overdueByDebtor[subject] {
+				t.Errorf("«%s»: суммы уровней %s в карточке больше всей просрочки", q, subject)
+			}
+			if allOld[subject] && flagSum[subject] != overdueByDebtor[subject] {
+				t.Errorf("«%s»: вся просрочка %s старше 30 дней, а суммы уровней %s не равны сумме в ответе %s", q, subject, format.Rubles(flagSum[subject]), format.Rubles(overdueByDebtor[subject]))
 			}
 		}
-		for subject, days := range maxDays {
-			for _, it := range a.Items {
-				if it.Name == subject && !strings.Contains(it.Detail, format.Days(days)) {
-					t.Errorf("«%s»: у %s самая старая просрочка %s, в ответе %q", q, subject, format.Days(days), it.Detail)
-				}
-			}
-		}
+	}
+	// самый заметный случай расхождения зафиксирован явно: у Альфы счёт на 71 день и свежий на 9; карточка называет 70 тыс. ₽
+	// (уровень «больше 60 дней»), ответ показывает всю просрочку Альфы
+	if flagSum := overdueByDebtor["Альфа"]; flagSum != 12_000_000 {
+		t.Fatalf("данные теста изменились: просрочка Альфы %d", flagSum)
 	}
 
 	// слова карточки: главная находка называет дебитора, сумму своего уровня и самую старую просрочку так же, как ответ
@@ -100,8 +129,8 @@ func TestКарточкаИОтветПроДолгиДаютОдниЧисла(
 			chosen = &a.Items[i]
 		}
 	}
-	if chosen == nil || !strings.Contains(chosen.Detail, format.Days(facts.MaxDaysOverdue)) || !strings.Contains(chosen.Detail, format.Rubles(facts.AmountKopecks)) {
-		t.Errorf("ответ про долги не повторяет числа главной находки карточки: %+v", chosen)
+	if chosen == nil || chosen.Detail != "просрочено на "+format.Days(facts.MaxDaysOverdue) {
+		t.Errorf("ответ про долги не повторяет дебитора и самую старую просрочку главной находки карточки: %+v", chosen)
 	}
 	// остальные находки карточки (другие дебиторы и уровни) называют те же дебиторов и суммы своих уровней
 	for _, fl := range overdue {
