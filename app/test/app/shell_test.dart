@@ -20,6 +20,7 @@ import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
 import '../support/charts_fixture.dart';
+import '../support/chat_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
@@ -48,6 +49,7 @@ Future<Harness> pumpShell(
   OverviewFixture? overview,
   DeadlinesFixture? deadlines,
   ChartsFixture? charts,
+  ChatFixture? chat,
   AppClock? clock,
 }) async {
   // размер и вставки заданы ДО первого кадра: после него проверки попадания и контраста дают ложные результаты
@@ -69,6 +71,7 @@ Future<Harness> pumpShell(
       overview: o.api,
       deadlines: d.api,
       charts: (charts ?? ChartsFixture()).api,
+      chat: chat?.api,
       clock: clock ?? testClock,
     ),
   );

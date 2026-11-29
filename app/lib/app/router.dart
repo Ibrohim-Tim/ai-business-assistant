@@ -17,6 +17,8 @@ import '../features/auth/ui/intro/intro_gate.dart';
 import '../features/charts/bloc/chart_cubit.dart';
 import '../features/charts/data/charts_api.dart';
 import '../features/charts/data/charts_models.dart';
+import '../features/chat/bloc/chat_cubit.dart';
+import '../features/chat/data/chat_api.dart';
 import '../features/chat/ui/chat_screen.dart';
 import '../features/charts/ui/chart_details.dart';
 import '../features/charts/ui/debtors_screen.dart';
@@ -281,6 +283,7 @@ GoRouter buildRouter(
   required OverviewApi overviewApi,
   required DeadlinesApi deadlinesApi,
   required ChartsApi chartsApi,
+  ChatApi? chatApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -418,7 +421,16 @@ GoRouter buildRouter(
           ),
           StatefulShellBranch(
             routes: [
-              GoRoute(path: aiPath, builder: (_, _) => const ChatScreen()),
+              GoRoute(
+                path: aiPath,
+                // Cubit чата живёт, пока жива ветка: при уходе из оболочки он закрывается, чат после входа пуст.
+                builder: (_, _) => chatApi == null
+                    ? const ChatScreen()
+                    : BlocProvider(
+                        create: (_) => ChatCubit(api: chatApi),
+                        child: const ChatScreen(),
+                      ),
+              ),
             ],
           ),
           StatefulShellBranch(

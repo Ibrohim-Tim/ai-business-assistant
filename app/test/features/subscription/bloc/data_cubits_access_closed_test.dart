@@ -117,6 +117,7 @@ void main() {
         containsAll([
           'overview_cubit.dart',
           'deadlines_cubit.dart',
+          'chat_cubit.dart',
           'auth_cubit.dart',
         ]),
       );
@@ -129,7 +130,7 @@ void main() {
       }
       test('$name: запросы данных не рисуют ошибку при закрытии доступа', () {
         final source = file.readAsStringSync();
-        if (source.contains('classifyFailure(')) {
+        if (RegExp(r'classify\w*Failure\(').hasMatch(source)) {
           expect(
             source.contains('on ApiAccessClosed'),
             isTrue,
@@ -178,4 +179,5 @@ const Set<String> protectedDataPaths = {
   '/v1/reports/deadlines',
   '/v1/assistant/daily-insight',
   '/v1/assistant/highlights',
+  '/v1/assistant/chat',
 };

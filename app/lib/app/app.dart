@@ -13,6 +13,7 @@ import '../features/auth/ui/intro/intro_gate.dart';
 import '../features/auth/ui/intro/intro_layer.dart';
 import '../features/auth/ui/splash_screen.dart' show SplashGate;
 import '../features/charts/data/charts_api.dart';
+import '../features/chat/data/chat_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
 import 'brand.dart';
@@ -31,6 +32,7 @@ class AssistantApp extends StatefulWidget {
     required this.deadlines,
     required this.charts,
     required this.clock,
+    this.chat,
     this.readLabel = readDeviceLabel,
     this.confirmScreen = confirmCoverScreenShown,
     this.setCoverSensitive = publishCoverSensitive,
@@ -46,6 +48,10 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы «Графиков»; Cubit каждой карточки создаются на маршруте `/charts`.
   final ChartsApi charts;
+
+  /// Запросы чата «ИИ»; Cubit создаётся на маршруте `/ai` и живёт, пока открыта оболочка. Пусто — вкладка «ИИ» без чата (тесты
+  /// других вкладок).
+  final ChatApi? chat;
 
   /// Часы приложения: «сегодня» по Москве для плашки «Данные могли устареть». Тесты подставляют свои.
   final AppClock clock;
@@ -78,6 +84,7 @@ class _AssistantAppState extends State<AssistantApp>
     overviewApi: widget.overview,
     deadlinesApi: widget.deadlines,
     chartsApi: widget.charts,
+    chatApi: widget.chat,
     readLabel: widget.readLabel,
     introGate: _introGate,
     splash: _splash,

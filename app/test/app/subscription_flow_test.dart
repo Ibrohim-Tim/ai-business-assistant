@@ -6,9 +6,13 @@ import 'package:app/app/session_client.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/data/auth_api.dart';
 import 'package:app/features/charts/data/charts_api.dart';
+import 'package:app/features/chat/bloc/chat_cubit.dart';
+import 'package:app/features/chat/data/chat_api.dart';
+import 'package:app/features/chat/ui/chat_screen.dart';
 import 'package:app/features/deadlines/data/deadlines_api.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/clock_fixture.dart';
@@ -44,6 +48,22 @@ Map<String, Object?> balanceJson(int kopecks) => {
   'balance_kopecks': kopecks,
   'change_30d_kopecks': null,
   'history': <Object>[],
+};
+
+const Map<String, Object?> chatOkJson = {
+  'status': 'ok',
+  'intent': 'balance_now',
+  'period': null,
+  'title': 'Показываю: остаток на счетах',
+  'headline': {'label': 'Остаток на счетах', 'value': '1 500 000 ₽'},
+  'notes': <String>[],
+  'items': <Object>[],
+  'message': '',
+  'as_of': '2026-09-29',
+  'data_line': 'Данные на 29 сентября 2026 года',
+  'stale': false,
+  'suggestions': <Object>[],
+  'source': 'template',
 };
 
 const Map<String, Object> deadlinesJson = {
@@ -83,6 +103,7 @@ class Server {
         status: 200,
         body: <String, Object?>{'tiles': <Object>[], 'as_of': null},
       )
+      ..['/v1/assistant/chat'] = (status: 200, body: chatOkJson)
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
       routes['$chartsPath?metric=$m'] = (status: 200, body: cj.chartJsonFor(m));
@@ -217,6 +238,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       overview: OverviewApi(client),
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
+      chat: ChatApi(client),
       clock: testClock,
     ),
   );
@@ -250,6 +272,15 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   '/v1/assistant/highlights': (tester) async {},
   '/v1/reports/deadlines': (tester) => openTab(tester, 'Сроки'),
   '/v1/charts/series': (tester) => openTab(tester, 'Графики'),
+  // чат: вопрос уходит из Cubit вкладки «ИИ» (экрана ввода ещё нет)
+  '/v1/assistant/chat': (tester) async {
+    await openTab(tester, 'ИИ');
+    tester
+        .element(find.byType(ChatScreen))
+        .read<ChatCubit>()
+        .sendQuestion('Сколько на счетах?');
+    await tester.pumpAndSettle();
+  },
 };
 
 void main() {
@@ -308,7 +339,9 @@ void main() {
           await tester.tap(retry);
           await tester.pumpAndSettle();
           // экран повтора ведёт в «Обзор», который снова упрётся в тот же 503 или (для «Сроков») откроется
-          if (path == '/v1/reports/deadlines' || path == Server.chartsPath) {
+          if (path == '/v1/reports/deadlines' ||
+              path == Server.chartsPath ||
+              path == '/v1/assistant/chat') {
             expect(overviewTitle, findsOneWidget);
           } else {
             expect(retry, findsOneWidget);
@@ -317,6 +350,7 @@ void main() {
             '/v1/reports/balance' => balanceJson(150000000),
             '/v1/reports/deadlines' => deadlinesJson,
             Server.chartsPath => null, // set() подставит образцы по метрикам
+            '/v1/assistant/chat' => chatOkJson,
             _ => insightJson,
           });
           if (retry.evaluate().isNotEmpty) {
