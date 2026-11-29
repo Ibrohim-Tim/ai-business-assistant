@@ -58,6 +58,7 @@ import 'support/chart_checks.dart'
         chartDetailIds,
         chartRequestCounts,
         waitChartsLoaded;
+import 'support/chat_e2e.dart';
 import 'support/e2e_support.dart';
 
 const _codeFile = String.fromEnvironment('CODE_FILE');
@@ -1789,6 +1790,8 @@ void main() {
           overviewOpened = true;
         }
 
+        var chatAsked = false; // чат за текущий вход уже спрашивали (переписка живёт, пока открыта оболочка)
+
         Future<void> walkTabs(String label) async {
           await jumpTo(0);
           // панель: пять вкладок по порядку (Обзор, Графики, ИИ, Сроки, Ещё), выбрана «Обзор»; подписи целиком (не разорваны),
@@ -1814,9 +1817,49 @@ void main() {
             reason: 'центральная «ИИ» акцентная и без выбора',
           );
 
-          // ---- «ИИ»: заглушка вкладки (этап 1 чата) открывается и возвращает на «Обзор»
+          // ---- «ИИ»: чат (этап 6). Первый заход за вход: пустой экран (эталон 16_), чип «Сколько на счетах?» и вопрос набором
+          // «Кто мне должен»; числа ответов равны независимому расчёту по генератору демо-датасета (ответ сервера чата через
+          // эти отчёты не считался). Второй заход за тот же вход (масштаб 2.0): переписка пережила смену вкладок, ещё один вопрос
+          // набором. Запросов к чату: два на первый заход и один на второй (LAYER1_CHAT в run_all.sh).
           await openTab('ИИ');
           await pumpUntil(find.byKey(const Key('chat-screen')));
+          final chatRef = ChatReference.fromCharts(charts);
+          if (!chatAsked) {
+            await e.expectChatEmpty(where: 'чат, первый заход, $label');
+            expectNothingClipped(tester, width);
+            await shot('16_chat_empty_$label');
+            await e.chatTapChip(chatChipBalance);
+            await e.expectChatBalanceAnswer(chatRef, where: 'чат, чип, $label');
+            expectNothingClipped(tester, width);
+            await shot('17_chat_answer_$label');
+            await e.chatAsk(chatTypedReceivables);
+            await e.expectChatReceivablesAnswer(
+              chatRef,
+              where: 'чат, вопрос набором, $label',
+            );
+            await shot('17a_chat_receivables_$label');
+            chatAsked = true;
+          } else {
+            expect(
+              e.chatGreeting,
+              findsNothing,
+              reason:
+                  'чат, $label: переписка пережила смену вкладок, приветствия нет',
+            );
+            expect(
+              e.chatReplyCount(),
+              greaterThan(0),
+              reason: 'чат, $label: ответы прежнего захода на месте',
+            );
+            await e.chatAsk(chatTypedBalance);
+            await e.expectChatBalanceAnswer(
+              chatRef,
+              where: 'чат, второй заход, $label',
+            );
+            expectNothingClipped(tester, width);
+            await shot('17_chat_answer_$label');
+          }
+          expect(tester.takeException(), isNull);
           await openTab('Обзор');
           expect(
             navStyle('Обзор').color,
@@ -2163,6 +2206,10 @@ void main() {
           }
           await e.pumpUntilCard();
           await e.settle();
+          // чат после выхода и нового входа пуст: переписка жила в прежней оболочке и стёрта вместе с ней (вопросов не задаётся)
+          await e.openChatTab();
+          await e.expectChatEmpty(where: 'чат после выхода и повторного входа');
+          await openTab('Обзор');
           await setScale(1.0);
 
           // ---- 7a. приветствие как экран блокировки (8В): перезапуск приложения (токен в Keychain, код создан, Face ID не включён):

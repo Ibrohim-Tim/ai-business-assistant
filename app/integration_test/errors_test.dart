@@ -1,12 +1,15 @@
 // Слой 2: сценарии ошибок против живого бэкенда. Сервер останавливают и запускают, токены приложения отзывают,
 // лимиты вызывают реально (запускатель выполняет команды из белого списка, см. support/e2e_support.dart). С 8В: ошибки своего кода
 // на приветствии (E9 пять неверных и пауза, E10 десять неверных и стирание), «Забыли код?» без сети (E11), закрытие посреди создания
-// кода (E12).
+// кода (E12). Этап 6: чат «ИИ» (E13 обрыв связи посреди чата и повтор, E14 «Сессия закончилась» по 401, E15 «Оплата истекла» по 403,
+// E16 лимит 429 и сброс); каждый сценарий на своём экземпляре сервера (перед ним restart_server), вопросов к чату во всём слое (CHAT_Q_L2).
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/domain/pin_attempts.dart'
     show pinAttemptsHint;
 import 'package:app/features/auth/ui/auth_messages.dart'
     show noticeText, pinCreateTitle;
+import 'package:app/features/chat/bloc/chat_state.dart' show ChatFailure;
+import 'package:app/features/chat/ui/chat_messages.dart' show chatFailureText;
 import 'package:app/features/overview/bloc/overview_state.dart'
     show SectionFailure;
 import 'package:app/features/overview/ui/overview_messages.dart';
@@ -16,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/chat_e2e.dart';
 import 'support/e2e_support.dart';
 
 void main() {
@@ -391,6 +395,154 @@ void main() {
                 reason: 'код активации повторно не отправлялся',
               );
             }),
+            Scenario(
+              'E13 чат: связь оборвалась посреди переписки, прежний ответ на месте, «Повторить» отправляет тот же вопрос',
+              login: true,
+              () async {
+                await e.openChatTab();
+                await e.chatTapChip(chatChipBalance);
+                expect(
+                  e.chatHeadlines,
+                  findsOneWidget,
+                  reason: 'первый ответ получен',
+                );
+                await e.stopServer('E13');
+                final before = await e.chatAsk(chatTypedReceivables);
+                expect(before, 1);
+                expect(
+                  find.text(chatFailureText(ChatFailure.network)),
+                  findsOneWidget,
+                  reason: 'под вопросом ошибка сети',
+                );
+                expect(e.chatRetry, findsOneWidget, reason: '«Повторить» есть');
+                expect(
+                  e.chatHeadlines,
+                  findsOneWidget,
+                  reason: 'прежний ответ остался на экране',
+                );
+                await e.shot('2b_errors_chat_offline');
+                await e.startServer('E13');
+                await tester.tap(e.chatRetry);
+                await e.waitChatHeadlines(2);
+                expect(
+                  e.chatRetry,
+                  findsNothing,
+                  reason: 'ошибка снята удачным повтором',
+                );
+                expect(
+                  find.text(chatFailureText(ChatFailure.network)),
+                  findsNothing,
+                );
+                expect(
+                  await e.lastStatus('chat'),
+                  '200',
+                  reason: 'повтор дошёл до сервера',
+                );
+                expect(
+                  find.text(chatTypedReceivables),
+                  findsOneWidget,
+                  reason: 'вопрос в ленте один: повтор его не дублирует',
+                );
+              },
+            ),
+            Scenario(
+              'E14 чат: токен отозван (401) — «Сессия закончилась», экран кода, после нового входа чат пуст',
+              login: true,
+              () async {
+                await e.openChatTab();
+                await e.host.call('revoke_app_tokens');
+                await e.chatAsk(chatTypedBalance, wait: false);
+                await e.pumpUntil(
+                  find.text(noticeText(AuthNotice.sessionExpired)),
+                );
+                expect(
+                  find.text(codeTitle),
+                  findsOneWidget,
+                  reason: 'экран кода',
+                );
+                expect(
+                  e.chatScreen,
+                  findsNothing,
+                  reason: 'чата на экране кода нет',
+                );
+                await e.shot('2c_errors_chat_session_expired');
+                await e.login(await e.newCode('c5'));
+                await e.openChatTab();
+                await e.expectChatEmpty(where: 'E14: после нового входа');
+              },
+            ),
+            Scenario(
+              'E15 чат: подписка закончилась (403) — «Оплата истекла», после оплаты чат пуст',
+              login: true,
+              () async {
+                final check = find.widgetWithText(
+                  FilledButton,
+                  checkPaymentLabel,
+                );
+                try {
+                  await e.openChatTab();
+                  await e.host.call('expire_demo_subscription');
+                  await e.chatAsk(chatTypedBalance, wait: false);
+                  await e.pumpUntil(find.text(expiredTitle));
+                  expect(
+                    await e.lastStatus('chat'),
+                    '403',
+                    reason: 'чат закрыт ответом 403',
+                  );
+                  expect(
+                    e.chatScreen,
+                    findsNothing,
+                    reason: 'чата на экране оплаты нет',
+                  );
+                  expect(
+                    find.byKey(const Key('nav-ИИ')),
+                    findsNothing,
+                    reason: 'панели нет',
+                  );
+                  await e.shot('2d_errors_chat_subscription_expired');
+                  await e.host.call('restore_demo_subscription');
+                  await tester.tap(check);
+                  await e.pumpUntil(card);
+                  await e.openChatTab();
+                  await e.expectChatEmpty(where: 'E15: после оплаты');
+                } finally {
+                  try {
+                    await e.host.call('restore_demo_subscription');
+                  } on Object {
+                    // не удалось вернуть: подписку вернёт очистка запускателя
+                  }
+                }
+              },
+            ),
+            Scenario(
+              'E16 чат: лимит 60 вопросов в час (429) — сообщение без «Повторить», после сброса лимита вопрос проходит',
+              login: true,
+              () async {
+                await e.openChatTab();
+                await e.host.call('exhaust_chat_quota', timeoutSeconds: 200);
+                await e.chatAsk(chatTypedBalance);
+                expect(
+                  find.textContaining('Слишком много вопросов'),
+                  findsOneWidget,
+                  reason: 'под вопросом сообщение о лимите',
+                );
+                expect(
+                  e.chatRetry,
+                  findsNothing,
+                  reason: 'при исчерпанной квоте «Повторить» нет',
+                );
+                expect(await e.lastStatus('chat'), '429');
+                await e.shot('2e_errors_chat_rate_limited');
+                await e.host.call('restart_server', timeoutSeconds: 60);
+                await e.chatAsk(chatTypedReceivables);
+                expect(
+                  e.chatHeadlines,
+                  findsOneWidget,
+                  reason: 'после сброса лимита ответ пришёл',
+                );
+                expect(await e.lastStatus('chat'), '200');
+              },
+            ),
           ],
         );
       },

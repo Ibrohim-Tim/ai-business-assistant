@@ -428,6 +428,26 @@ void main() {
 
   group('поле ввода', () {
     testWidgets(
+      'ввод как в слоях симулятора: showKeyboard и testTextInput, затем кнопка',
+      (tester) async {
+        final h = await pumpChat(tester);
+        await tester.showKeyboard(find.byKey(const Key('chat-input')));
+        tester.testTextInput.enterText('Сколько на счетах');
+        await tester.pump();
+        expect(h.cubit.state.draft, 'Сколько на счетах');
+        expect(
+          tester
+              .widget<IconButton>(find.byKey(const Key('chat-send')))
+              .onPressed,
+          isNotNull,
+        );
+        await tester.tap(find.byKey(const Key('chat-send')));
+        await tester.pumpAndSettle();
+        expect(h.fixture.asked, ['Сколько на счетах']);
+      },
+    );
+
+    testWidgets(
       'настройки: до 4 строк, send, без автоисправления и подсказок',
       (tester) async {
         await pumpChat(tester);

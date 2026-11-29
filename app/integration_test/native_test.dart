@@ -20,6 +20,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'support/chat_e2e.dart';
 import 'support/e2e_support.dart';
 
 /// Запоминает смену состояний приложения и то, были ли на экране данные «Обзора» после возврата, пока блокировка
@@ -231,6 +232,42 @@ void main() {
                   findsNothing,
                   reason: 'после удачной загрузки пометки нет',
                 );
+              },
+            ),
+            Scenario(
+              'N7 чат: после блокировки (5 минут в фоне) и Face ID переписки нет, чат пуст',
+              login: true,
+              faceId: true,
+              inactiveOk: true,
+              () async {
+                // один вопрос чипом перед блокировкой (CHAT_Q_L3 в run_all.sh)
+                await e.openChatTab();
+                await e.chatTapChip(chatChipBalance);
+                expect(
+                  e.chatHeadlines,
+                  findsOneWidget,
+                  reason: 'ответ получен',
+                );
+                await e.shot('36_native_07_chat_before_lock');
+                watch.reset();
+                final back = e.host.call('background_for 3 315');
+                await e.pumpUntil(lockTitle, seconds: 60);
+                await back;
+                expect(
+                  e.chatScreen,
+                  findsNothing,
+                  reason: 'на экране блокировки чата нет',
+                );
+                expect(
+                  e.chatHeadlines,
+                  findsNothing,
+                  reason: 'ответов чата на блокировке не видно',
+                );
+                await e.unlockWithFaceId(card, where: 'N7');
+                await e.settle();
+                await e.openChatTab();
+                await e.expectChatEmpty(where: 'N7: после блокировки');
+                await e.shot('37_native_07_chat_after_unlock');
               },
             ),
           ],
