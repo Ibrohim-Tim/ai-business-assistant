@@ -20,9 +20,12 @@ final class ApiUnauthorized extends ApiAccessClosed {
   String toString() => 'ApiUnauthorized';
 }
 
-/// `429`: превышен лимит.
+/// `429`: превышен лимит. [retryAfterSeconds] — заголовок `Retry-After` в секундах, если сервер его прислал целым положительным
+/// числом (HTTP-дату и мусор клиент не разбирает: `null`).
 final class ApiRateLimited extends ApiException {
-  const ApiRateLimited();
+  const ApiRateLimited({this.retryAfterSeconds});
+
+  final int? retryAfterSeconds;
 
   @override
   String toString() => 'ApiRateLimited';

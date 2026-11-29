@@ -141,10 +141,22 @@ class ApiClient {
       }
       throw const ApiSubscriptionUnavailable();
     }
-    if (status == 429) throw const ApiRateLimited();
+    if (status == 429) {
+      throw ApiRateLimited(retryAfterSeconds: _retryAfter(response));
+    }
     if (status >= 400 && status < 500) throw ApiRejected(status);
     if (status >= 500) throw ApiServerError(status);
     throw const ApiBadResponse();
+  }
+
+  /// `Retry-After` в секундах: только целое положительное число; HTTP-дата, ноль, отрицательное и мусор дают `null`.
+  int? _retryAfter(http.Response response) {
+    String? raw;
+    for (final entry in response.headers.entries) {
+      if (entry.key.toLowerCase() == 'retry-after') raw = entry.value;
+    }
+    final seconds = int.tryParse((raw ?? '').trim());
+    return seconds != null && seconds > 0 ? seconds : null;
   }
 
   /// Поле `error` тела ответа; `null`, если тело не JSON-объект или поля нет. Больше ничего из тела не читается.

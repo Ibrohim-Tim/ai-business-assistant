@@ -279,6 +279,48 @@ void main() {
       }
     });
 
+    test(
+      '429: Retry-After в секундах доходит до ошибки, остальное — null',
+      () async {
+        final cases = <Map<String, String>, int?>{
+          {'Retry-After': '3600'}: 3600,
+          {'retry-after': '3600'}: 3600,
+          {'Retry-After': ' 120 '}: 120,
+          {'Retry-After': '1'}: 1,
+          {'Retry-After': '0'}: null,
+          {'Retry-After': '-5'}: null,
+          {'Retry-After': '1.5'}: null,
+          {'Retry-After': 'abc'}: null,
+          {'Retry-After': ''}: null,
+          {'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT'}: null,
+          <String, String>{}: null,
+        };
+        for (final entry in cases.entries) {
+          final h = Harness(
+            (_) async => http.Response(
+              '{"error":"rate_limited"}',
+              429,
+              headers: entry.key,
+            ),
+          );
+          final error = await thrown(
+            () => h.client.postJson('/v1/assistant/chat'),
+          );
+          expect(error, isA<ApiRateLimited>(), reason: '${entry.key}');
+          expect(
+            (error! as ApiRateLimited).retryAfterSeconds,
+            entry.value,
+            reason: '${entry.key}',
+          );
+          expect(
+            error.toString(),
+            'ApiRateLimited',
+            reason: 'в тексте ошибки только имя типа',
+          );
+        }
+      },
+    );
+
     test('успех: JSON-объект возвращается', () async {
       final h = Harness((_) => status(200, body: '{"name":"Клиент","n":1}'));
       expect(await h.client.getJson('/v1/me'), {'name': 'Клиент', 'n': 1});
