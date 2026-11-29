@@ -543,6 +543,9 @@ func TestВсеИнтентыКаталогаСобираются(t *testing.T) 
 		if in.HasPeriod && !strings.Contains(a.Title, "за этот месяц") {
 			t.Errorf("%s: в заголовке нет периода: %q", in.Intent, a.Title)
 		}
+		if a.Headline != nil && strings.HasSuffix(strings.TrimSpace(a.Headline.Label), ":") {
+			t.Errorf("%s: подпись главной цифры кончается двоеточием: %q", in.Intent, a.Headline.Label)
+		}
 	}
 }
 
@@ -676,7 +679,7 @@ func TestПримерыОтветовДляПросмотра(t *testing.T) {
 		var sb strings.Builder
 		sb.WriteString("\n" + a.Title + "\n")
 		if a.Headline != nil {
-			sb.WriteString("  " + a.Headline.Label + ": " + a.Headline.Value + "\n")
+			sb.WriteString("  " + a.Headline.Label + "\n    " + a.Headline.Value + "\n")
 		}
 		if a.Message != "" {
 			sb.WriteString("  " + a.Message + "\n")

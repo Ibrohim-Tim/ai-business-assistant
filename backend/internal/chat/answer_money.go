@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -49,10 +50,20 @@ func (a *Assembler) balance(ctx context.Context, b *builder, clientID uuid.UUID,
 	return ans, nil
 }
 
+// Уровни просрочки дебиторки в днях (строго больше): как overdueDays30 и overdueDays60 правила insights.ReceivableOverdue;
+// совпадение с правилом держит тест TestКарточкаИОтветПроДолгиДаютОдниЧисла.
+const (
+	overdueTier30 = 30
+	overdueTier60 = 60
+)
+
 // debtor — долги одного контрагента, сложенные вместе.
 type debtor struct {
 	name   string
 	amount int64
+	// over60, over30 — сумма просрочки дебитора больше 60 дней и от 31 до 60 дней (уровни правила receivable_overdue карточки «Обзора»:
+	// те же числа, что в её фразе «просрочено …»); у кредиторки не заполняются.
+	over60, over30 int64
 	// days: у дебиторки — наибольшая просрочка, у кредиторки — наименьшее число дней до срока; nil, если у всех долгов срока нет.
 	days *int
 	due  *reports.Date // самый ранний срок
@@ -65,6 +76,14 @@ func addDebtor(m map[string]*debtor, name string, amount int64, days *int, due *
 		m[name] = d
 	}
 	d.amount += amount
+	if overdueFirst && days != nil {
+		switch {
+		case *days > overdueTier60:
+			d.over60 += amount
+		case *days > overdueTier30:
+			d.over30 += amount
+		}
+	}
 	if days != nil {
 		better := d.days == nil || (overdueFirst && *days > *d.days) || (!overdueFirst && *days < *d.days)
 		if better {
@@ -164,7 +183,18 @@ func (a *Assembler) receivables(ctx context.Context, b *builder, clientID uuid.U
 func (b *builder) receivableDetail(d *debtor) string {
 	switch {
 	case d.days != nil && *d.days > 0:
-		return "просрочено на " + b.days(*d.days)
+		s := "просрочено на " + b.days(*d.days)
+		var tiers []string
+		if d.over60 > 0 {
+			tiers = append(tiers, "больше "+b.lit("60")+" дней: "+b.rub(d.over60))
+		}
+		if d.over30 > 0 {
+			tiers = append(tiers, "от "+b.lit("31")+" до "+b.lit("60")+" дней: "+b.rub(d.over30))
+		}
+		if len(tiers) > 0 {
+			s += " (" + strings.Join(tiers, "; ") + ")"
+		}
+		return s
 	case d.due != nil:
 		return "срок " + b.dayMonth(d.due.Time())
 	}
@@ -208,16 +238,12 @@ func (a *Assembler) payables(ctx context.Context, b *builder, clientID uuid.UUID
 		ans.Headline = &Headline{Label: "Просрочено", Value: b.rub(*rep.OverdueKopecks)}
 	case PayablesDueWeek:
 		if len(list) == 0 || rep.DueWithin7dKopecks == nil || *rep.DueWithin7dKopecks <= 0 {
-			ans.Message = "На ближайшие " + b.lit("7") + " дней платежей поставщикам нет."
-			if rep.OverdueKopecks != nil && *rep.OverdueKopecks > 0 {
-				ans.Notes = append(ans.Notes, "Уже просрочено: "+b.rub(*rep.OverdueKopecks)+".")
-			}
+			ans.Message = "На ближайшие " + b.lit("7") + " дней платежей поставщикам нет, просроченные не считаются."
+			b.overdueNote(&ans, rep.OverdueKopecks)
 			return ans, nil
 		}
-		ans.Headline = &Headline{Label: "К оплате в ближайшие " + b.lit("7") + " дней", Value: b.rub(*rep.DueWithin7dKopecks)}
-		if rep.OverdueKopecks != nil && *rep.OverdueKopecks > 0 {
-			ans.Notes = append(ans.Notes, "Уже просрочено: "+b.rub(*rep.OverdueKopecks)+".")
-		}
+		ans.Headline = &Headline{Label: "К оплате в ближайшие " + b.lit("7") + " дней, не считая просроченных", Value: b.rub(*rep.DueWithin7dKopecks)}
+		b.overdueNote(&ans, rep.OverdueKopecks)
 		ans.Notes = append(ans.Notes, "Налоги и отчётность смотрите в «Ближайших сроках».")
 	default:
 		if len(list) == 0 || rep.TotalKopecks <= 0 {
@@ -230,7 +256,7 @@ func (a *Assembler) payables(ctx context.Context, b *builder, clientID uuid.UUID
 			ans.Notes = append(ans.Notes, "Из них просрочено: "+b.rub(*rep.OverdueKopecks)+".")
 		}
 		if rep.DueWithin7dKopecks != nil && *rep.DueWithin7dKopecks > 0 {
-			ans.Notes = append(ans.Notes, "К оплате в ближайшие "+b.lit("7")+" дней: "+b.rub(*rep.DueWithin7dKopecks)+".")
+			ans.Notes = append(ans.Notes, "К оплате в ближайшие "+b.lit("7")+" дней, не считая просроченных: "+b.rub(*rep.DueWithin7dKopecks)+".")
 		}
 	}
 	if undated > 0 && r.Intent == PayablesTotal {
@@ -246,6 +272,15 @@ func (a *Assembler) payables(ctx context.Context, b *builder, clientID uuid.UUID
 		ans.Notes = append(ans.Notes, b.moreNote(maxItems, len(list)))
 	}
 	return ans, nil
+}
+
+// overdueNote — просроченные платежи поставщикам идут отдельной строкой: в сумму «на ближайшие 7 дней» они не входят.
+func (b *builder) overdueNote(ans *Answer, overdue *int64) {
+	if overdue != nil && *overdue > 0 {
+		ans.Notes = append(ans.Notes, "Просрочено отдельно: "+b.rub(*overdue)+".")
+		return
+	}
+	ans.Notes = append(ans.Notes, "Просроченных платежей нет.")
 }
 
 func (b *builder) payableDetail(d *debtor) string {
