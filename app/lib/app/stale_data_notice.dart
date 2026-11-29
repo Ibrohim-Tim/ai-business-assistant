@@ -40,13 +40,15 @@ class StaleDataNotice extends StatelessWidget {
     }
     return Padding(
       padding: EdgeInsets.only(bottom: bottomGap),
-      child: _Notice(text: staleDataText(date)),
+      child: StaleDataBanner(text: staleDataText(date)),
     );
   }
 }
 
-class _Notice extends StatelessWidget {
-  const _Notice({required this.text});
+/// Сама плашка с готовым текстом: «Данные могли устареть» над данными «Обзора» и «Сроков» ([StaleDataNotice] решает, показывать ли
+/// её, по дате и часам приложения) и плашка чата, где признак устаревания приходит с сервера.
+class StaleDataBanner extends StatelessWidget {
+  const StaleDataBanner({super.key, required this.text});
 
   final String text;
 

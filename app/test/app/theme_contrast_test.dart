@@ -70,6 +70,54 @@ void main() {
         });
       });
 
+      test('чат: пары пузырей, чипов и поля ввода считаются по цветам, не по пикселям', () {
+        final scheme = buildAppTheme(p.brightness).colorScheme;
+        for (final (name, text, bg, min) in <(String, Color, Color, double)>[
+          (
+            'вопрос: текст на пузыре акцента',
+            scheme.onPrimary,
+            scheme.primary,
+            _text,
+          ),
+          ('ответ: значение и имена на карточке', p.text, p.card, _text),
+          (
+            'ответ: заголовок, подписи, заметки, «Данные на …»',
+            p.textSecondary,
+            p.card,
+            _text,
+          ),
+          ('ответ: «просрочено на N дней» и ошибка', p.error, p.card, _text),
+          ('чип: текст на карточке', p.text, p.card, _text),
+          ('чип с акцентом и «Повторить»', p.accent, p.card, _text),
+          (
+            'заголовки групп чипов на фоне экрана',
+            p.textSecondary,
+            p.background,
+            _text,
+          ),
+          (
+            'плашка «Данные … старше трёх дней»',
+            p.alertText,
+            p.alertBackground,
+            _text,
+          ),
+          ('значок отправки на карточке', p.accent, p.card, _border),
+          (
+            'рамка поля ввода на фоне экрана',
+            p.fieldBorder,
+            p.background,
+            _border,
+          ),
+          ('рамка поля ввода на карточке', p.fieldBorder, p.card, _border),
+        ]) {
+          expect(
+            wcagContrast(text, bg),
+            greaterThanOrEqualTo(min),
+            reason: '$name: ${wcagContrast(text, bg).toStringAsFixed(2)}:1',
+          );
+        }
+      });
+
       test('те же пары из самой темы (ColorScheme)', () {
         final theme = buildAppTheme(p.brightness);
         final s = theme.colorScheme;
