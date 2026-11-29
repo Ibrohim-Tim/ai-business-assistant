@@ -159,11 +159,34 @@ void main() {
         expect(calls(n7), runAllNumber('CHAT_Q_L3'));
       });
 
+      test('слой 5: два места вопроса на масштабах 1.0 и 2.0, два прохода — четыре вопроса', () {
+        final a11y = code(read('integration_test/a11y_test.dart'));
+        final block = between(
+          a11y,
+          "await e.pumpUntil(find.byKey(const Key('chat-screen')));",
+          "await tester.tap(find.byKey(const Key('nav-Сроки')))",
+        );
+        expect(
+          calls(block),
+          2,
+          reason: 'чип при 1.0 и набор при 2.0: на масштаб один вопрос',
+        );
+        expect(a11y, contains('for (final scale in [1.0, 2.0]) {'));
+        const passes = 2; // светлая и тёмная тема: run_simple_layer 5 дважды
+        expect(
+          read('integration_test/run_all.sh'),
+          contains(
+            'run_simple_layer 5 "доступность (области нажатия, подписи, контраст)" a11y_dark a11y_test.dart dark',
+          ),
+        );
+        expect(1 * 2 * passes, runAllNumber('CHAT_Q_L5'));
+      });
+
       test('сумма слоёв с запасом, слой 4 вопросов не задаёт', () {
         final total =
             runAllNumber('CHAT_Q_L1') +
             runAllNumber('CHAT_Q_L2') +
-            runAllNumber("CHAT_Q_L3") +
+            runAllNumber('CHAT_Q_L3') +
             runAllNumber('CHAT_Q_L5');
         expect(total, lessThanOrEqualTo(runAllNumber('CHAT_BUDGET_MAX')));
         expect(
@@ -198,6 +221,16 @@ void main() {
       ]) {
         expect(errors, contains(marker), reason: marker);
       }
+    });
+
+    test('слой 5: порядок чтения, цели касания, пять вкладок', () {
+      final a11y = code(read('integration_test/a11y_test.dart'));
+      expect(a11y, contains('expectChatReadingOrder('));
+      expect(a11y, contains('expectChatTargets('));
+      expect(
+        RegExp(r"'ИИ',\s*\]\);").allMatches(a11y).length,
+        greaterThanOrEqualTo(4),
+      );
     });
   });
 }

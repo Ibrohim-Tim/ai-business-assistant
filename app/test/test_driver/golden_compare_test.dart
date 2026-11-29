@@ -72,14 +72,15 @@ void main() {
         '11_confirm_pin_cmax',
         '12_faceid_offer_a1.0',
         '12_faceid_offer_cmax',
+        '16_chat_empty_a1.0',
+        '17_chat_answer_a1.0',
       ]) {
         expect(goldenNames.hasMatch(n), isTrue, reason: n);
       }
       expect(
         goldenCount,
-        9,
-        reason:
-            '3 экрана кода и 3 экрана первого входа на двух прогонах слоя 1',
+        11,
+        reason: '3 экрана кода и 3 экрана первого входа на двух прогонах слоя 1 и 2 экрана чата в первом прогоне',
       );
       // «Обзор» меняется ежедневно (дата, «N дней просрочки»): в эталоны не входит.
       for (final n in [
@@ -101,6 +102,13 @@ void main() {
         '11a_confirm_pin_mismatch_a1.0',
         '10_create_pin_b2.0',
         '12_faceid_offer_x',
+        // чат: на крупном шрифте и с днями просрочки (ответ «Кто мне должен») только для просмотра
+        '16_chat_empty_b2.0',
+        '16_chat_empty_cmax',
+        '17_chat_answer_b2.0',
+        '17_chat_answer_cmax',
+        '17a_chat_receivables_a1.0',
+        '16_chat_empty_a1x0',
       ]) {
         expect(goldenNames.hasMatch(n), isFalse, reason: n);
       }

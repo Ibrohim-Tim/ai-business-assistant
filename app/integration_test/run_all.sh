@@ -192,7 +192,7 @@ BEFORE_TOKENS=""
 BEFORE_CODES=""
 BEFORE_TAKEN=0
 ORIG_CONTENT_SIZE=""
-GOLDEN_COUNT=9   # эталонов: 3 экрана кода + 3 экрана первого входа (10_, 11_, 12_) × 2 прогона слоя 1; то же число в test_driver/golden_compare.dart (goldenCount)
+GOLDEN_COUNT=11  # эталонов: 3 экрана кода + 3 экрана первого входа (10_, 11_, 12_) × 2 прогона слоя 1 + 2 экрана чата (16_chat_empty_a1.0, 17_chat_answer_a1.0); то же число в test_driver/golden_compare.dart (goldenCount)
 GOLDEN_MODE_ARG="compare"
 GOLDEN_RUN_DIR="$HERE/goldens"
 # Принятие эталонов: прогоны пишут снимки во временный каталог, в integration_test/goldens они попадают только после успешного

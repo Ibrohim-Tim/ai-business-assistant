@@ -103,6 +103,9 @@ class Counters(unittest.TestCase):
         text = code_lines(script_text())
         self.assertIn('[ "$d_chat" != "$LAYER1_CHAT" ] || [ "$d_chat_ok" != "$LAYER1_CHAT" ]', text)
 
+    def test_golden_count_includes_the_two_chat_screens(self):
+        self.assertEqual(number("GOLDEN_COUNT"), 11)
+
 
 if __name__ == "__main__":
     unittest.main()

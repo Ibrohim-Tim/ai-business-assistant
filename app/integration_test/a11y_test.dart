@@ -50,6 +50,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support/chart_checks.dart';
+import 'support/chat_e2e.dart';
 import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
 import 'support/nav_contrast.dart';
@@ -825,7 +826,8 @@ void main() {
           }
           await e.scrollTop();
 
-          // «ИИ»: заглушка вкладки (этап 1 чата); панель с пятью вкладками, выбрана «ИИ», вкладка читается «Спросить ИИ»
+          // «ИИ»: чат (этап 6); панель с пятью вкладками, выбрана «ИИ», вкладка читается «Спросить ИИ». Вопросов к чату по одному на
+          // масштаб (CHAT_Q_L5 в run_all.sh): при 1.0 чип «Сколько на счетах?» на пустом чате, при 2.0 вопрос набором в готовой переписке.
           await tester.tap(find.byKey(const Key('nav-ИИ')));
           await e.settle();
           await e.pumpUntil(find.byKey(const Key('chat-screen')));
@@ -848,6 +850,43 @@ void main() {
             progress('FAIL «ИИ»: вкладка читается «$aiTab»');
           }
           await auditScreen('«ИИ», масштаб $scale');
+          {
+            final screen = '«ИИ», масштаб $scale';
+            // цели касания: кнопка отправки и чипы не меньше 44 pt
+            try {
+              e.expectChatTargets(where: screen);
+              progress('OK $screen: кнопка отправки и чипы не меньше 44 pt');
+            } on TestFailure catch (error) {
+              failures.add('$screen: цели касания чата');
+              progress(
+                'FAIL $screen: цели касания чата: ${(error.message ?? '').split('\n').first}',
+              );
+            }
+            // вопрос: чип на пустом чате (при 1.0) или набором в готовой переписке (при 2.0)
+            final question = scale == 1.0 ? chatChipBalance : chatTypedBalance;
+            if (scale == 1.0) {
+              await e.chatTapChip(question);
+            } else {
+              await e.chatAsk(question);
+            }
+            await auditScreen('«ИИ», ответ, масштаб $scale');
+            try {
+              e.expectChatReadingOrder(question: question, where: screen);
+              progress(
+                'OK $screen: порядок чтения «Вы спросили» → «Ответ», вопрос в одном узле',
+              );
+              e.expectChatTargets(where: '$screen, после ответа');
+              progress('OK $screen: после ответа цели чипов не меньше 44 pt');
+            } on TestFailure catch (error) {
+              failures.add('$screen: порядок чтения или цели после ответа');
+              progress(
+                'FAIL $screen: порядок чтения или цели после ответа: ${(error.message ?? '').split('\n').first}',
+              );
+            }
+            await e.shot(
+              'a11y_chat_answer_${scale.toString().replaceAll('.', '_')}',
+            );
+          }
 
           await tester.tap(find.byKey(const Key('nav-Сроки')));
           await e.settle();

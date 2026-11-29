@@ -384,7 +384,7 @@ void main() {
         multiLine: true,
       ).firstMatch(runAll)!;
       expect(int.parse(m.group(1)!), goldenCount);
-      // эталоны слоя 1: 01_code_empty_* на трёх масштабах (a1.0, b2.0 в прогоне A, cmax в B) и 10_, 11_, 12_ в прогонах A и B
+      // эталоны слоя 1: 01_code_empty_* на трёх масштабах (a1.0, b2.0 в прогоне A, cmax в B), 10_, 11_, 12_ в прогонах A и B и два экрана чата в A
       final names = <String>[
         for (final label in ['a1.0', 'b2.0', 'cmax']) '01_code_empty_$label',
         for (final prefix in [
@@ -393,6 +393,9 @@ void main() {
           '12_faceid_offer',
         ])
           for (final label in ['a1.0', 'cmax']) '${prefix}_$label',
+        // чат: пустой экран и экран с ответом, только в первом прогоне на обычном шрифте
+        '16_chat_empty_a1.0',
+        '17_chat_answer_a1.0',
       ];
       expect(names.where(goldenNames.hasMatch).length, goldenCount);
       for (final viewOnly in [
