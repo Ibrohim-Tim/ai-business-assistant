@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/chat_fixture.dart';
+import '../../../support/layout_checks.dart';
 import '../../../support/roboto.dart';
 
 // Экран чата «ИИ»: состояния (пусто, вопрос и ответ, загрузка, «не понял», отказ, ошибки), поле ввода, прокрутка, чтение вслух,
@@ -722,6 +723,51 @@ void main() {
     }
   });
 
+  group('правила доступности Flutter, как слой 5 симулятора', () {
+    for (final brightness in Brightness.values) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets(
+          '${brightness.name}, масштаб $scale: цели 44 pt iOS и 48 dp Android, подписи нажимаемых',
+          (tester) async {
+            final handle = tester.ensureSemantics();
+            final f = ChatFixture()..returns(debts());
+            await pumpChat(
+              tester,
+              fixture: f,
+              brightness: brightness,
+              scale: scale,
+              height: 3200,
+            );
+            for (final (name, guideline) in [
+              ('iOS 44', iOSTapTargetGuideline),
+              ('Android 48', androidTapTargetGuideline),
+              ('подписи', labeledTapTargetGuideline),
+            ]) {
+              await expectLater(
+                tester,
+                meetsGuideline(guideline),
+                reason: 'пустой чат, $name',
+              );
+            }
+            await ask(tester, 'Кто мне должен');
+            for (final (name, guideline) in [
+              ('iOS 44', iOSTapTargetGuideline),
+              ('Android 48', androidTapTargetGuideline),
+              ('подписи', labeledTapTargetGuideline),
+            ]) {
+              await expectLater(
+                tester,
+                meetsGuideline(guideline),
+                reason: 'ответ и чипы под ним, $name',
+              );
+            }
+            handle.dispose();
+          },
+        );
+      }
+    }
+  });
+
   group('масштабы и ширины: без переполнения, всё достижимо', () {
     for (final brightness in Brightness.values) {
       for (final scale in scales) {
@@ -739,6 +785,7 @@ void main() {
                 height: 800,
               );
               expect(tester.takeException(), isNull, reason: 'пустой экран');
+              expectNothingClipped(tester, width, skipLimits: {chatInputHint});
               expect(find.byKey(const Key('chat-input-bar')), findsOneWidget);
               expect(find.byKey(const Key('chat-send')), findsOneWidget);
               expect(
@@ -750,6 +797,7 @@ void main() {
                 'Кто мне должен деньги по просроченным счетам за прошлый квартал',
               );
               expect(tester.takeException(), isNull, reason: 'ответ');
+              expectNothingClipped(tester, width, skipLimits: {chatInputHint});
               expect(
                 find.byKey(const Key('chat-headline-value')),
                 findsOneWidget,
@@ -757,6 +805,7 @@ void main() {
               f.throws(const ApiNetworkError());
               await ask(tester, 'ещё вопрос');
               expect(tester.takeException(), isNull, reason: 'ошибка');
+              expectNothingClipped(tester, width, skipLimits: {chatInputHint});
               expect(find.byKey(const Key('chat-retry')), findsOneWidget);
               // поле ввода целиком на экране
               final bar = rectOf(

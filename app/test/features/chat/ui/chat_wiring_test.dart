@@ -1,3 +1,4 @@
+import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/features/auth/data/biometrics.dart';
 import 'package:app/features/chat/bloc/chat_cubit.dart';
 import 'package:app/features/chat/bloc/chat_state.dart';
@@ -98,6 +99,61 @@ void main() {
       expect(fresh.state.messages, isEmpty);
       expect(fresh.state.draft, '');
       expect(fresh.state.sending, isFalse);
+    },
+  );
+
+  testWidgets(
+    'блокировка с вкладки «ИИ»: после Face ID открыт «Обзор» (не «ИИ»), чат пуст',
+    (tester) async {
+      final f = AuthFixture();
+      final h = await pumpShell(tester, authFixture: f, chat: ChatFixture());
+      await openTab(tester, 'ИИ');
+      final old = cubitOf(tester);
+      old.sendQuestion('Сколько на счетах?');
+      await tester.pumpAndSettle();
+      h.auth.onAppPaused();
+      f.now = f.now.add(const Duration(minutes: 6));
+      f.faceIdReturns([UnlockResult.cancelled, UnlockResult.success]);
+      await h.auth.onAppResumed();
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsNothing);
+      await tester.tap(faceIdKey);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Главное сегодня'),
+        findsOneWidget,
+        reason: 'слой 3 (N7) ждёт карточку «Обзора» сразу после Face ID',
+      );
+      expect(find.byType(ChatScreen), findsNothing);
+      await openTab(tester, 'ИИ');
+      expect(cubitOf(tester).state.messages, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'подписка закончилась и возобновилась: Cubit закрыт, после «Проверить оплату» чат пуст',
+    (tester) async {
+      final h = await pumpShell(tester, chat: ChatFixture());
+      await openTab(tester, 'ИИ');
+      final old = cubitOf(tester);
+      old.sendQuestion('Сколько на счетах?');
+      await tester.pumpAndSettle();
+      h.auth.subscriptionInactive();
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatScreen), findsNothing);
+      expect(
+        find.byType(AppNavBar),
+        findsNothing,
+        reason: 'экран «Оплата истекла»',
+      );
+      expect(old.isClosed, isTrue);
+      await h.auth.checkPayment();
+      await tester.pumpAndSettle();
+      expect(find.text('Главное сегодня'), findsOneWidget);
+      await openTab(tester, 'ИИ');
+      final fresh = cubitOf(tester);
+      expect(identical(fresh, old), isFalse);
+      expect(fresh.state.messages, isEmpty);
     },
   );
 

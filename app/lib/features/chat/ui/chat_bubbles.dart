@@ -410,6 +410,9 @@ class ChatChips extends StatelessWidget {
 /// Высота цели касания чипа и кнопки отправки: не меньше 44 pt.
 const double chatMinTarget = 44;
 
+/// Высота чипа: 48, а не 44. Слой 5 гоняет и правило Android (не меньше 48 dp), чип с текстом в одну строку при 44 его не проходил.
+const double chatChipMinHeight = 48;
+
 class _ChipButton extends StatelessWidget {
   const _ChipButton({
     required this.chip,
@@ -433,7 +436,7 @@ class _ChipButton extends StatelessWidget {
       onTap: onTap,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          minHeight: chatMinTarget,
+          minHeight: chatChipMinHeight,
           // чип одной строкой не шире экрана: длинная подпись переносится внутри
           maxWidth: math.max(
             chatMinTarget,
