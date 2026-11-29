@@ -25,6 +25,8 @@ const (
 	// Ассистент: 30 запросов в час на клиента на каждый маршрут; модель ждём не дольше пяти секунд.
 	assistantRateLimitMax    = 30
 	assistantRateLimitWindow = time.Hour
+	// Чат: 60 запросов в час на клиента (решение владельца 2026-11-29), чипы считаются; модели в чате нет, нагрузка только на базу.
+	chatRateLimitMax = 60
 
 	// AssistantModelDeadline — сколько маршруты ассистента ждут модель; это самая долгая из заранее известных пауз внутри
 	// запроса, от неё считается допустимое время ответа сервера (пакет server).
@@ -120,9 +122,13 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	// рассчитан на один экземпляр.
 	insightLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
 	askLimiter := ratelimit.NewWindowLimiter(assistantRateLimitMax, assistantRateLimitWindow)
+	chatLimiter := ratelimit.NewWindowLimiter(chatRateLimitMax, assistantRateLimitWindow)
 	assistantGroup := protected.Group("/assistant", requireSubscription)
 	assistantGroup.GET("/daily-insight", middleware.RateLimitPerClient(insightLimiter), assistantHandler.DailyInsight)
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
+	// Чат: вопрос текстом или чип, ответ собирает код из отчётов (модели нет), своя корзина квоты.
+	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now}
+	assistantGroup.POST("/chat", middleware.RateLimitPerClient(chatLimiter), chatHandler.Chat)
 	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
 	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
 	assistantGroup.GET("/highlights", assistantHandler.Highlights)

@@ -42,7 +42,7 @@ var allRoutes = []string{
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
 	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit",
 	"GET /v1/charts/series",
-	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "GET /v1/assistant/highlights",
+	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
 }
 
 // Запрос, который доходит до обработчика маршрута (путь с параметрами и тело).
@@ -53,6 +53,8 @@ func requestFor(route string) (method, target, body string) {
 		return method, path + "?metric=balance", ""
 	case "POST /v1/assistant/ask":
 		return method, path, `{"report":"balance"}`
+	case "POST /v1/assistant/chat":
+		return method, path, `{"chip":{"intent":"balance_now"}}`
 	case "POST /v1/auth/activate":
 		return method, path, `{"code":"AAAA-BBBB-CCCC"}`
 	}
