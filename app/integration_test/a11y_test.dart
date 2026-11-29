@@ -827,7 +827,7 @@ void main() {
           await e.scrollTop();
 
           // «ИИ»: чат (этап 6); панель с пятью вкладками, выбрана «ИИ», вкладка читается «Спросить ИИ». Вопросов к чату по одному на
-          // масштаб (CHAT_Q_L5 в run_all.sh): при 1.0 чип «Сколько на счетах?» на пустом чате, при 2.0 вопрос набором в готовой переписке.
+          // масштаб (CHAT_Q_L5 в run_all.sh): при 1.0 чип «Сколько на счетах?», при 2.0 вопрос набором (чат при 2.0 снова пуст: блок «Оплата истекла» в конце прошлого масштаба пересоздаёт оболочку).
           await tester.tap(find.byKey(const Key('nav-ИИ')));
           await e.settle();
           await e.pumpUntil(find.byKey(const Key('chat-screen')));
@@ -862,7 +862,7 @@ void main() {
                 'FAIL $screen: цели касания чата: ${(error.message ?? '').split('\n').first}',
               );
             }
-            // вопрос: чип на пустом чате (при 1.0) или набором в готовой переписке (при 2.0)
+            // вопрос: чип (при 1.0) или набором (при 2.0); чат в обоих случаях пуст
             final question = scale == 1.0 ? chatChipBalance : chatTypedBalance;
             if (scale == 1.0) {
               await e.chatTapChip(question);
@@ -1060,5 +1060,5 @@ void main() {
         );
       },
     );
-  }, timeout: const Timeout(Duration(minutes: 12)));
+  }, timeout: const Timeout(Duration(minutes: 14)));
 }

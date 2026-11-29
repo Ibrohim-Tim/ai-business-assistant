@@ -197,6 +197,35 @@ void main() {
     },
   );
 
+  group('ввод в поле чата', () {
+    test('голого tester.enterText нет; один testTextInput.enterText, внутри chatAsk, со сверкой длины и тремя попытками', () {
+      final support = code(read('integration_test/support/chat_e2e.dart'));
+      expect(RegExp(r'tester\.enterText\(').hasMatch(support), isFalse);
+      expect(
+        RegExp(r'testTextInput\.enterText\(').allMatches(support).length,
+        1,
+      );
+      final ask = between(
+        support,
+        'Future<int> chatAsk(',
+        'Future<int> chatTapChip(',
+      );
+      expect(ask, contains('testTextInput.enterText('));
+      expect(
+        ask,
+        contains('await tester.tap(chatInput);'),
+        reason: 'сначала нажатие на поле, как у typeCode',
+      );
+      expect(ask, contains('attempt <= 3'));
+      expect(ask, contains('WARN ввод в чате'));
+      expect(
+        ask,
+        contains('question.runes.length'),
+        reason: 'длина сверяется со знаками вопроса',
+      );
+    });
+  });
+
   group('слои для чата присутствуют', () {
     test('снимки эталонов и пустой чат после повторного входа в слое 1', () {
       final flow = code(read('integration_test/app_flow_test.dart'));

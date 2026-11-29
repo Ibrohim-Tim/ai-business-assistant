@@ -34,7 +34,7 @@
 #   bash run_all.sh --update-goldens     принять снимки слоя 4 как эталоны, но только если слой 1 прошёл целиком (иначе эталоны не
 #                                        меняются, слой 4 = УПАЛ); без --layers идут все слои, для одного приёма достаточно
 #                                        `--layers 1,4 --update-goldens`
-#   bash run_all.sh --layer-timeout 25   предел на один прогон теста, минуты (по умолчанию 20)
+#   bash run_all.sh --layer-timeout 25   предел на один прогон теста, минуты (по умолчанию 30)
 #   bash run_all.sh --fresh-sim          перед прогоном остановить, СТЕРЕТЬ (erase) и заново запустить симулятор и снова включить Face ID;
 #                                        по умолчанию выключено, нужно при застрявших системных окнах (стирает данные симулятора, не базы)
 #
@@ -110,7 +110,7 @@ ACTIVE_BEFORE_MAX=5      # больше активных токенов у де�
 LAYERS="1,2,3,4,5"
 UPDATE_GOLDENS=0
 FRESH_SIM=0
-LAYER_TIMEOUT_MIN=20   # слой 2 с 8В длиннее: пять новых сценариев (две паузы по 30 с реального времени)
+LAYER_TIMEOUT_MIN=30   # слой 2 с 8В длиннее (пять сценариев, две паузы по 30 с), с этапа 6 ещё четыре сценария чата (у каждого перезапуск сервера, приложения и вход); предел включает сборку; данных о длительности зелёного прогона нет, запас взят с запасом
 
 usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -120,7 +120,7 @@ while [ $# -gt 0 ]; do
     --only) LAYERS="${2:-}"; shift 2 ;;
     --update-goldens) UPDATE_GOLDENS=1; shift ;;
     --fresh-sim) FRESH_SIM=1; shift ;;
-    --layer-timeout) LAYER_TIMEOUT_MIN="${2:-20}"; shift 2 ;;
+    --layer-timeout) LAYER_TIMEOUT_MIN="${2:-30}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
   esac
@@ -634,7 +634,7 @@ agent_exec() {
       exchange_to_header "$T/code_q" "$T/hdr_q" || { echo "fail: обмен кода не удался"; return 0; }
       rm -f "$T/code_q"
       local i last=""
-      for i in $(seq 1 $((CHAT_BUDGET_LIMIT + 4))); do
+      for i in $(seq 1 "$CHAT_HOST_EXHAUST"); do
         last="$(curl -s -m 10 -X POST -H 'Content-Type: application/json' -d '{"chip":{"intent":"balance_now"}}' -o /dev/null -w '%{http_code}' -H @"$T/hdr_q" "$BASE/v1/assistant/chat")"
         [ "$last" = "429" ] && break
       done

@@ -168,12 +168,30 @@ extension ChatE2e on E2e {
   Future<int> chatAsk(String question, {bool wait = true}) async {
     final before = chatReplyCount();
     await tester.ensureVisible(chatInput);
-    // фокус полю даёт showKeyboard, текст идёт в открытое соединение с вводом: голый `tester.enterText` в слоях запрещён охраной
-    // (он нужен только полю кода, внутри `typeCode`)
-    await tester.showKeyboard(chatInput);
-    await pump(const Duration(milliseconds: 200));
-    tester.testTextInput.enterText(question);
-    await pump(const Duration(milliseconds: 200));
+    // Ввод как у поля кода (`typeCode`): нажатие на поле, текст в открытое соединение с вводом, сверка длины, до трёх попыток с WARN.
+    // Голый `tester.enterText` в слоях запрещён охраной (на симуляторе без нажатия текст не вводился), поэтому здесь
+    // `testTextInput.enterText` после нажатия и `showKeyboard` (охрана: chat_e2e_test.dart, «ввод в поле чата»).
+    final expectedLength = question.runes.length;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      await tester.tap(chatInput);
+      await pump(const Duration(milliseconds: 150));
+      await tester.showKeyboard(chatInput);
+      tester.testTextInput.enterText(question);
+      await pump(const Duration(milliseconds: 300));
+      final length = tester
+          .widget<TextField>(chatInput)
+          .controller!
+          .text
+          .runes
+          .length;
+      if (length == expectedLength) break;
+      progress(
+        'WARN ввод в чате: попытка $attempt не сработала, длина в поле $length из $expectedLength',
+      );
+      if (attempt == 3) {
+        fail('ошибка теста: вопрос не вписался в поле чата за 3 попытки');
+      }
+    }
     expect(
       tester.widget<IconButton>(chatSend).onPressed,
       isNotNull,

@@ -82,6 +82,10 @@ class ExhaustCommand(unittest.TestCase):
         self.assertIn("/v1/auth/logout", body)
         self.assertIn('rm -f "$T/hdr_q"', body)
 
+    def test_loop_bound_is_the_documented_number_of_requests(self):
+        # не больше CHAT_HOST_EXHAUST запросов: 60 принятых и один отказ (в README и в бюджете то же число)
+        self.assertIn('for i in $(seq 1 "$CHAT_HOST_EXHAUST"); do', self.body())
+
     def test_command_stops_at_the_first_429(self):
         self.assertIn('[ "$last" = "429" ] && break', self.body())
 

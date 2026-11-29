@@ -547,5 +547,5 @@ void main() {
         );
       },
     );
-  }, timeout: const Timeout(Duration(minutes: 20)));
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }
