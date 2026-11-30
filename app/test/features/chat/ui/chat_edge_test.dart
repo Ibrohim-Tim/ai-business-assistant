@@ -54,6 +54,8 @@ Future<void> pumpChatTab(
   WidgetTester tester,
   Brightness brightness, {
   double height = 874,
+  double scale = 1.0,
+  ChatFixture? chat,
 }) async {
   tester.platformDispatcher.platformBrightnessTestValue = brightness;
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -61,8 +63,9 @@ Future<void> pumpChatTab(
     tester,
     size: Size(402, height),
     devicePixelRatio: _ratio,
+    textScale: scale,
     insets: const FakeViewPadding(top: _top * _ratio, bottom: _bottom * _ratio),
-    chat: ChatFixture(),
+    chat: chat ?? ChatFixture(),
   );
   await openTab(tester, 'ИИ');
   await tester.pumpAndSettle();

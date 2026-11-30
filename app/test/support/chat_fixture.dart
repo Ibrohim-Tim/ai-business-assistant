@@ -44,6 +44,20 @@ class ChatFixture {
     });
   }
 
+  /// Ответ зависит от вопроса: [answer] получает текст вопроса или подпись чипа (как сервер, который отвечает по смыслу).
+  void respond(ChatAnswer Function(String asked) answer) {
+    when(() => api.askQuestion(any())).thenAnswer((i) async {
+      final q = i.positionalArguments.first as String;
+      asked.add(q);
+      return answer(q);
+    });
+    when(() => api.askChip(any())).thenAnswer((i) async {
+      final q = (i.positionalArguments.first as ChatChip).label;
+      asked.add(q);
+      return answer(q);
+    });
+  }
+
   void throws(Object error) {
     when(() => api.askQuestion(any())).thenAnswer((i) async {
       asked.add(i.positionalArguments.first as String);

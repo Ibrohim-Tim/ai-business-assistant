@@ -11,9 +11,12 @@
 //
 // Поэтому эти заголовки проверяются точным расчётом по цветам и геометрией, а пикселями — всё остальное. Исключение узкое: пиксельная
 // проверка пропускает только узлы с идентификатором `chatGroupSemanticsId`, который ставит сам экран; расчёт при этом требует, чтобы
-// узлов с этим идентификатором было ровно столько, сколько заголовков групп построено, у каждого заголовка нашёлся свой узел с его
-// названием, цвет текста был задан явно, а коэффициент к фону экрана был не меньше порога; видимый заголовок обязан быть
-// нескрытым и не перекрытым другим виджетом. Лишний узел с идентификатором, заголовок без узла или без цвета роняют расчёт.
+// у каждого видимого узла с этим идентификатором был свой построенный заголовок, у заголовка, лежащего в ленте целиком, ровно один
+// видимый узел, цвет текста был задан явно, а коэффициент к фону экрана был не меньше порога; такой заголовок обязан быть не
+// перекрыт другим виджетом. Лента ленивая: заголовки в запасе кэша за краем построены, у них есть скрытые узлы (VoiceOver их не читает),
+// а искатель по умолчанию такие элементы не видит (`skipOffstage`), поэтому сравниваются только видимые узлы, а построенные
+// заголовки ищутся с `skipOffstage: false` (слой 5 на 2.0: «узлов 2, построено 1», второй был скрытым узлом заголовка в запасе кэша).
+// Лишний видимый узел, заголовок в ленте без узла или без цвета роняют расчёт.
 import 'package:app/features/chat/domain/chat_chips.dart' show chatChipGroups;
 import 'package:app/features/chat/ui/chat_screen.dart'
     show chatGroupSemanticsId;
@@ -85,16 +88,37 @@ ChatGroupContrast checkChatGroupContrast(
       problems: ['экрана чата нет или их больше одного'],
     );
   }
-  final nodes = [
+  // Узлы с идентификатором: не скрытые (скрытый узел VoiceOver не читает, а лента ленивая: заголовки за краем, но внутри запаса
+  // кэша, построены и имеют скрытые узлы). Сравниваются именно видимые узлы с построенными заголовками.
+  final allNodes = [
     for (final node in walkSemantics(root))
       if (node.getSemanticsData().identifier == chatGroupSemanticsId) node,
   ];
-  final titleFinder = find.byWidgetPredicate(_isGroupTitle);
+  final nodes = [
+    for (final node in allNodes)
+      if (!node.flagsCollection.isHidden && !node.isInvisible) node,
+  ];
+  // skipOffstage: false: лента строит заголовки и в запасе кэша за краем, искатель по умолчанию такие «закулисные» элементы не
+  // видит, а их узлы семантики в дереве есть (скрытые)
+  final titleFinder = find.byWidgetPredicate(
+    _isGroupTitle,
+    skipOffstage: false,
+  );
   final built = titleFinder.evaluate().length;
-  if (nodes.length != built) {
-    problems.add(
-      'узлов заголовков ${nodes.length}, построено заголовков $built',
-    );
+  final builtLabels = {
+    for (final e in titleFinder.evaluate()) (e.widget as Text).data ?? '',
+  };
+  for (final n in nodes) {
+    final label = n.getSemanticsData().label;
+    if (!builtLabels.contains(label)) {
+      problems.add(
+        'видимый узел с идентификатором «$label» не соответствует ни одному построенному заголовку (построено: ${builtLabels.length}, узлов с идентификатором: ${allNodes.length}, видимых: ${nodes.length})',
+      );
+    }
+  }
+  if (nodes.map((n) => n.getSemanticsData().label).toSet().length !=
+      nodes.length) {
+    problems.add('два видимых узла с одним названием заголовка');
   }
   if (built < atLeast) {
     problems.add('построено заголовков $built, нужно не меньше $atLeast');
@@ -121,15 +145,6 @@ ChatGroupContrast checkChatGroupContrast(
       problems.add('заголовок «$title» не из списка групп чипов');
       continue;
     }
-    final node = nodes
-        .where((n) => n.getSemanticsData().label == title)
-        .toList();
-    if (node.length != 1) {
-      problems.add(
-        'у заголовка «$title» узлов с этим идентификатором: ${node.length}, нужен один',
-      );
-      continue;
-    }
     final color = text.style?.color;
     if (color == null) {
       problems.add('заголовок «$title»: цвет не задан явно');
@@ -142,13 +157,19 @@ ChatGroupContrast checkChatGroupContrast(
         'заголовок «$title»: контраст ${ratio.toStringAsFixed(2)}:1, нужно не меньше ${minimum.toStringAsFixed(1)}:1',
       );
     }
-    // геометрия: заголовок, лежащий в ленте целиком, читается (узел не скрыт) и виден (поверх него ничего нет)
-    final rect = tester.getRect(find.byWidget(text));
+    // геометрия: заголовок, лежащий в ленте целиком, читается (есть ровно один видимый узел с его названием) и виден (поверх него
+    // ничего нет); у лежащего за краем или обрезанного краем узла может не быть, это не ошибка
+    final rect = tester.getRect(find.byWidget(text, skipOffstage: false));
     final inside =
         rect.top >= viewport.top - 0.5 && rect.bottom <= viewport.bottom + 0.5;
     if (inside) {
-      if (node.single.flagsCollection.isHidden) {
-        problems.add('заголовок «$title» лежит в ленте, но узел скрыт');
+      final visible = nodes
+          .where((n) => n.getSemanticsData().label == title)
+          .length;
+      if (visible != 1) {
+        problems.add(
+          'у заголовка «$title», лежащего в ленте, видимых узлов с идентификатором $visible, нужен один (всего узлов с идентификатором ${allNodes.length})',
+        );
       }
       if (find.byWidget(text).hitTestable().evaluate().length != 1) {
         problems.add('заголовок «$title» перекрыт другим виджетом');

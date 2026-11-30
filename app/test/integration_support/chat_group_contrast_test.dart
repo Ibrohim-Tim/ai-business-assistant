@@ -29,6 +29,7 @@ Future<void> _pumpMini(
   Color? color = _good,
   Color? background = Colors.white,
   bool extraNode = false,
+  double gap = 0,
   Widget? cover,
 }) async {
   await tester.pumpWidget(
@@ -42,7 +43,7 @@ Future<void> _pumpMini(
               children: [
                 for (final t in titles)
                   Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + gap),
                     child: Semantics(
                       header: true,
                       identifier: identifier ? chatGroupSemanticsId : null,
@@ -156,24 +157,46 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('заголовок без узла с идентификатором и лишний узел', (
+    testWidgets('заголовок без узла с идентификатором и лишний видимый узел', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
       await _pumpMini(tester, identifier: false);
       var r = checkChatGroupContrast(tester);
-      expect(
-        r.problems,
-        contains('узлов заголовков 0, построено заголовков 1'),
-      );
+      expect(r.problems.single, contains('видимых узлов с идентификатором 0'));
       await _pumpMini(tester, extraNode: true);
       r = checkChatGroupContrast(tester);
       expect(
-        r.problems,
-        contains('узлов заголовков 2, построено заголовков 1'),
+        r.problems.single,
+        contains('видимый узел с идентификатором «лишний»'),
       );
       handle.dispose();
     });
+
+    testWidgets(
+      'лента длиннее экрана: заголовок за краем (в запасе кэша) построен, его узел скрыт, расчёт этого не считает ошибкой',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await _pumpMini(
+          tester,
+          titles: const ['Деньги', 'Долги', 'Расходы и прибыль', 'Сроки'],
+          gap: 350,
+        );
+        bool isTitle(Widget w) => w is Text && w.key is ValueKey<String>;
+        final onstage = find.byWidgetPredicate(isTitle).evaluate().length;
+        final all = find
+            .byWidgetPredicate(isTitle, skipOffstage: false)
+            .evaluate()
+            .length;
+        // искатель по умолчанию не видит построенные в запасе кэша заголовки, а узлы семантики у них есть (скрытые)
+        expect(onstage, 2);
+        expect(all, 3, reason: 'третий построен за краем ленты, в запасе кэша');
+        final r = checkChatGroupContrast(tester);
+        expect(r.problems, isEmpty);
+        expect(r.titles, all);
+        handle.dispose();
+      },
+    );
 
     testWidgets(
       'мало заголовков, незнакомое название, цвет не задан, фон прозрачный',

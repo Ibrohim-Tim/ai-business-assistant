@@ -7,12 +7,15 @@
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/time/app_clock.dart';
 import 'package:app/core/time/data_staleness.dart' show isDataStale;
+import 'package:app/features/chat/bloc/chat_cubit.dart';
+import 'package:app/features/chat/bloc/chat_state.dart';
 import 'package:app/features/chat/domain/chat_chips.dart';
 import 'package:app/features/chat/ui/chat_bubbles.dart'
-    show ChatAnswerBubble, ChatErrorBubble, ChatQuestionBubble, chatMinTarget;
+    show ChatQuestionBubble, chatMinTarget;
 import 'package:app/features/chat/ui/chat_screen.dart'
     show chatInputHint, chatStaleText, chatTitle;
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/layout_checks.dart';
@@ -79,23 +82,41 @@ final String chatChipBalance = chatChipGroups.first.chips.first.label;
 const String chatTypedReceivables = 'Кто мне должен';
 const String chatTypedBalance = 'Сколько на счетах';
 
-/// Лента чата (первый прокручиваемый виджет экрана чата).
-Finder chatListScrollable() => find
-    .descendant(
-      of: find.byKey(const Key('chat-screen')),
-      matching: find.byType(Scrollable),
-    )
-    .first;
+/// Прокручиваемые области ленты чата (внутри самого экрана чата; пусто, пока ленты нет).
+Finder chatScrollables() => find.descendant(
+  of: find.byKey(const Key('chat-screen')),
+  matching: find.byType(Scrollable),
+);
+
+/// Лента чата (первый прокручиваемый виджет экрана чата). Вызывать, когда лента уже есть: [chatScrollables] не пуст.
+Finder chatListScrollable() => chatScrollables().first;
+
+/// Ждёт, пока в дереве появится лента чата (после смены вкладки или пересоздания экрана её ещё может не быть).
+Future<void> _awaitChatScrollable(
+  WidgetTester tester, {
+  required Future<void> Function(Duration) pump,
+  required String name,
+}) async {
+  for (var i = 0; i < 25 && chatScrollables().evaluate().isEmpty; i++) {
+    await pump(const Duration(milliseconds: 200));
+  }
+  if (chatScrollables().evaluate().isEmpty) {
+    fail('ленты чата нет, прокручивать некуда: $name');
+  }
+}
 
 /// Находит [target] в ленте чата и приводит его в видимую часть: список ленивый, и то, что за краем (с запасом кэша или дальше),
 /// не построено. Сначала лента листается к концу (заголовки групп чипов лежат ниже приветствия), потом, если не нашлось, к началу.
-/// Текст заголовка по `find.text` здесь не ищется: тот же текст («Сроки») стоит и на панели вкладок.
+/// Текст заголовка по `find.text` здесь не ищется: тот же текст («Сроки») стоит и на панели вкладок. [target] не должен быть
+/// `.first` или `.last` другого искателя: у пустого результата они бросают `Bad state: No element`, а не возвращают «не найдено»;
+/// выбор `.last` делается после этого вызова.
 Future<void> revealInChatList(
   WidgetTester tester,
   Finder target, {
   required String name,
   required Future<void> Function(Duration) pump,
 }) async {
+  await _awaitChatScrollable(tester, pump: pump, name: name);
   Future<bool> scrollUntilBuilt(double dy, int steps) async {
     for (var i = 0; i < steps && target.evaluate().isEmpty; i++) {
       final position = tester
@@ -117,7 +138,7 @@ Future<void> revealInChatList(
         await scrollUntilBuilt(-160, 60) || await scrollUntilBuilt(160, 120);
     expect(found, isTrue, reason: 'в ленте чата не нашлось: $name');
   }
-  await tester.ensureVisible(target);
+  await tester.ensureVisible(target.first);
   await pump(const Duration(milliseconds: 120));
 }
 
@@ -126,12 +147,34 @@ Future<void> scrollChatListToTop(
   WidgetTester tester, {
   required Future<void> Function(Duration) pump,
 }) async {
+  await _awaitChatScrollable(tester, pump: pump, name: 'начало ленты');
   final position = tester.state<ScrollableState>(chatListScrollable()).position;
   position.jumpTo(position.minScrollExtent);
   await pump(const Duration(milliseconds: 120));
 }
 
-extension ChatE2e on E2e {
+/// Помощники чата без привязки к `E2e`: нужен только тестер и три действия (кадр, «успокоиться», запись в журнал). Слои симулятора
+/// берут его через расширение [ChatE2e], а виджет-тест `test/integration_support/chat_driver_flow_test.dart` прогоняет те же
+/// шаги на подставном сервере: ошибки помощников ловятся без симулятора.
+///
+/// Лента чата ленивая и после длинного ответа предыдущие пузыри уходят за край и не строятся. Поэтому «сколько ответов» и «какой
+/// ответ последний» берутся из состояния `ChatCubit` (реплики и признак «идёт запрос»), а на экране проверяется только то, что
+/// последний ответ показан (прокрутка к его ключу `chat-message-<id>`).
+class ChatDriver {
+  ChatDriver(
+    this.tester, {
+    required this.pump,
+    required this.settle,
+    this.log = _noLog,
+  });
+
+  final WidgetTester tester;
+  final Future<void> Function(Duration) pump;
+  final Future<void> Function() settle;
+  final void Function(String) log;
+
+  static void _noLog(String _) {}
+
   Finder get chatScreen => find.byKey(const Key('chat-screen'));
   Finder get chatInput => find.byKey(const Key('chat-input'));
   Finder get chatSend => find.byKey(const Key('chat-send'));
@@ -139,6 +182,54 @@ extension ChatE2e on E2e {
   Finder get chatGreeting => find.byKey(const Key('chat-greeting'));
   Finder get chatLoading => find.byKey(const Key('chat-loading'));
   Finder get chatHeadlines => find.byKey(const Key('chat-headline-value'));
+
+  /// Cubit чата ветки вкладки (экран чата должен стоять в дереве).
+  ChatCubit get cubit => BlocProvider.of<ChatCubit>(tester.element(chatScreen));
+
+  List<ChatMessage> get _messages => cubit.state.messages;
+
+  /// Сколько ответов и ошибок в переписке (по состоянию, а не по построенным пузырям).
+  int chatReplyCount() =>
+      _messages.where((m) => m is ChatReply || m is ChatError).length;
+
+  /// Сколько ответов с главной цифрой в переписке.
+  int chatHeadlineCount() => _messages
+      .where((m) => m is ChatReply && m.answer.headline != null)
+      .length;
+
+  /// Последний ответ или ошибка переписки.
+  ChatMessage? get _lastReply {
+    for (final m in _messages.reversed) {
+      if (m is ChatReply || m is ChatError) return m;
+    }
+    return null;
+  }
+
+  /// Пузырь последнего ответа в ленте по ключу реплики; прокручивает к нему и возвращает искатель.
+  Future<Finder> _revealLastReply(String where) async {
+    final last = _lastReply;
+    expect(last, isNotNull, reason: '$where: в переписке нет ответа');
+    final message = find.byKey(ValueKey('chat-message-${last!.id}'));
+    await revealInChatList(
+      tester,
+      message,
+      name: 'последний ответ',
+      pump: pump,
+    );
+    return message;
+  }
+
+  /// Ждёт, пока [finder] появится (по часам реального времени).
+  Future<void> _waitFor(Finder finder, {int seconds = 25}) async {
+    final end = DateTime.now().add(Duration(seconds: seconds));
+    while (finder.evaluate().isEmpty) {
+      if (DateTime.now().isAfter(end)) {
+        fail('не дождались на экране: ${finder.describeMatch(Plurality.one)}');
+      }
+      await pump(const Duration(milliseconds: 200));
+    }
+    await pump(const Duration(milliseconds: 200));
+  }
 
   /// Тексты чата не обрезаны и не выходят за экран. Предел в четыре строки у поля ввода намеренный, а подсказку «Напишите вопрос»
   /// Material наследует от него (`hintMaxLines` равен `maxLines` поля): общая проверка пропускает ровно этот текст, а подсказка
@@ -157,18 +248,6 @@ extension ChatE2e on E2e {
     }
   }
 
-  /// Сколько пузырей ответа (с цифрой и без) и ошибок в ленте сейчас построено.
-  int chatReplyCount() =>
-      find.byType(ChatAnswerBubble).evaluate().length +
-      find.byType(ChatErrorBubble).evaluate().length;
-
-  /// Открывает вкладку «ИИ» и ждёт экран чата.
-  Future<void> openChatTab() async {
-    await tester.tap(find.byKey(const Key('nav-ИИ')));
-    await settle();
-    await pumpUntil(chatScreen);
-  }
-
   /// Ищет [target] в ленте чата и показывает его ([revealInChatList]).
   Future<void> chatReveal(Finder target, {required String name}) =>
       revealInChatList(tester, target, name: name, pump: pump);
@@ -178,6 +257,7 @@ extension ChatE2e on E2e {
   /// панели вкладок, поэтому по тексту его искать нельзя). В конце лента возвращается к началу: за проверкой идёт снимок.
   Future<void> expectChatEmpty({required String where}) async {
     expect(chatScreen, findsOneWidget, reason: '$where: экран чата');
+    expect(_messages, isEmpty, reason: '$where: в переписке ничего нет');
     expect(find.text(chatTitle), findsOneWidget, reason: '$where: заголовок');
     await scrollChatListToTop(tester, pump: pump);
     expect(chatGreeting, findsOneWidget, reason: '$where: приветствие');
@@ -206,22 +286,32 @@ extension ChatE2e on E2e {
     await settle();
   }
 
-  /// Ждёт, пока в ленте станет больше [before] ответов или ошибок (по часам реального времени).
+  /// Открывает вкладку «ИИ» и ждёт экран чата.
+  Future<void> openChatTab() async {
+    await tester.tap(find.byKey(const Key('nav-ИИ')));
+    await settle();
+    await _waitFor(chatScreen);
+  }
+
+  /// Ждёт, пока ответов и ошибок в переписке станет больше [before] и запрос закончится (по часам реального времени). Считает
+  /// состояние `ChatCubit`, а не пузыри: после длинного ответа предыдущие уходят за край ленты и не строятся.
   Future<void> waitChatReply({required int before, int seconds = 25}) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
-    while (chatReplyCount() <= before) {
+    while (chatReplyCount() <= before || cubit.state.sending) {
       if (DateTime.now().isAfter(end)) {
-        fail('в чате не появился ответ или ошибка за $seconds с');
+        fail(
+          'в чате не появился ответ или ошибка за $seconds с (реплик ${_messages.length}, ответов ${chatReplyCount()}, было $before, запрос ${cubit.state.sending ? 'идёт' : 'закончен'})',
+        );
       }
       await pump(const Duration(milliseconds: 200));
     }
     await settle();
   }
 
-  /// Ждёт, пока в ленте будет не меньше [count] пузырей с главной цифрой (после «Повторить» ответ заменяет ошибку).
+  /// Ждёт, пока в переписке будет не меньше [count] ответов с главной цифрой (после «Повторить» ответ заменяет ошибку).
   Future<void> waitChatHeadlines(int count, {int seconds = 25}) async {
     final end = DateTime.now().add(Duration(seconds: seconds));
-    while (chatHeadlines.evaluate().length < count) {
+    while (chatHeadlineCount() < count || cubit.state.sending) {
       if (DateTime.now().isAfter(end)) {
         fail('в чате не набралось $count ответов с цифрой за $seconds с');
       }
@@ -258,7 +348,7 @@ extension ChatE2e on E2e {
           .runes
           .length;
       if (length == expectedLength) break;
-      progress(
+      log(
         'WARN ввод в чате: попытка $attempt не сработала, длина в поле $length из $expectedLength',
       );
       if (attempt == 3) {
@@ -280,8 +370,13 @@ extension ChatE2e on E2e {
   /// Нажимает чип с подписью [label] (стартовый или продолжение под последним ответом).
   Future<int> chatTapChip(String label, {bool wait = true}) async {
     final before = chatReplyCount();
-    final chip = find.widgetWithText(InkWell, label).last;
-    await chatReveal(chip, name: 'чип «$label»');
+    // все чипы с этой подписью в ленте; нажимается последний (продолжение под последним ответом новее стартового чипа)
+    final chips = find.descendant(
+      of: chatScreen,
+      matching: find.widgetWithText(InkWell, label),
+    );
+    await chatReveal(chips, name: 'чип «$label»');
+    final chip = chips.last;
     await tester.ensureVisible(chip);
     await pump(const Duration(milliseconds: 200));
     await tester.tap(chip);
@@ -290,11 +385,17 @@ extension ChatE2e on E2e {
     return before;
   }
 
-  /// Главная цифра последнего ответа (текст как есть).
-  Future<String> chatLastHeadline() async {
-    final last = chatHeadlines.last;
-    await chatReveal(last, name: 'главная цифра ответа');
-    return tester.widget<Text>(chatHeadlines.last).data!;
+  /// Главная цифра последнего ответа (текст как есть), показанная в ленте.
+  Future<String> chatLastHeadline({String where = 'чат'}) async {
+    final message = await _revealLastReply(where);
+    final headline = find.descendant(of: message, matching: chatHeadlines);
+    expect(
+      headline,
+      findsOneWidget,
+      reason: '$where: у последнего ответа есть главная цифра',
+    );
+    await chatReveal(headline, name: 'главная цифра ответа');
+    return tester.widget<Text>(headline).data!;
   }
 
   /// Ответ «Сколько на счетах»: подпись и цифра остатка равны расчёту по генератору.
@@ -303,7 +404,7 @@ extension ChatE2e on E2e {
     required String where,
   }) async {
     expect(
-      await chatLastHeadline(),
+      await chatLastHeadline(where: where),
       chatRubles(ref.balanceKopecks),
       reason: '$where: остаток в ответе равен расчёту по демо-данным',
     );
@@ -316,19 +417,24 @@ extension ChatE2e on E2e {
     required String where,
   }) async {
     expect(
-      await chatLastHeadline(),
+      await chatLastHeadline(where: where),
       chatRubles(ref.receivablesKopecks),
       reason: '$where: общий долг в ответе равен расчёту по демо-данным',
     );
     await expectChatDataLine(ref, where: where);
   }
 
-  /// «Данные на …» с датой последнего снимка и плашка над ответом по правилу трёх суток.
+  /// «Данные на …» с датой последнего снимка и плашка над ответом по правилу трёх суток (у последнего ответа).
   Future<void> expectChatDataLine(
     ChatReference ref, {
     required String where,
   }) async {
-    final line = find.byKey(const Key('chat-data-line')).last;
+    final message = await _revealLastReply(where);
+    final line = find.descendant(
+      of: message,
+      matching: find.byKey(const Key('chat-data-line')),
+    );
+    expect(line, findsOneWidget, reason: '$where: строка «Данные на …»');
     await chatReveal(line, name: 'строка «Данные на …»');
     final text = tester.widget<Text>(line).data!;
     // неразрывные пробелы в датах у сервера и приложения расставлены по-разному: сравнение идёт по словам
@@ -344,7 +450,10 @@ extension ChatE2e on E2e {
       isTrue,
       reason: '$where: в строке дата последнего снимка $long',
     );
-    final plate = find.text(chatStaleText(text));
+    final plate = find.descendant(
+      of: message,
+      matching: find.text(chatStaleText(text)),
+    );
     expect(
       plate,
       ref.stale ? findsWidgets : findsNothing,
@@ -419,4 +528,55 @@ extension ChatE2e on E2e {
       );
     }
   }
+}
+
+/// Помощники чата для слоёв симулятора: тонкая обёртка над [ChatDriver] (вся логика там, её же гоняет виджет-тест).
+extension ChatE2e on E2e {
+  ChatDriver get chat =>
+      ChatDriver(tester, pump: pump, settle: settle, log: progress);
+
+  Finder get chatScreen => chat.chatScreen;
+  Finder get chatInput => chat.chatInput;
+  Finder get chatSend => chat.chatSend;
+  Finder get chatRetry => chat.chatRetry;
+  Finder get chatGreeting => chat.chatGreeting;
+  Finder get chatLoading => chat.chatLoading;
+  Finder get chatHeadlines => chat.chatHeadlines;
+
+  void expectChatNotClipped(double width) => chat.expectChatNotClipped(width);
+  int chatReplyCount() => chat.chatReplyCount();
+  int chatHeadlineCount() => chat.chatHeadlineCount();
+  Future<void> openChatTab() => chat.openChatTab();
+  Future<void> chatReveal(Finder target, {required String name}) =>
+      chat.chatReveal(target, name: name);
+  Future<void> expectChatEmpty({required String where}) =>
+      chat.expectChatEmpty(where: where);
+  Future<void> waitChatReply({required int before, int seconds = 25}) =>
+      chat.waitChatReply(before: before, seconds: seconds);
+  Future<void> waitChatHeadlines(int count, {int seconds = 25}) =>
+      chat.waitChatHeadlines(count, seconds: seconds);
+  Future<void> chatUnfocus() => chat.chatUnfocus();
+  Future<int> chatAsk(String question, {bool wait = true}) =>
+      chat.chatAsk(question, wait: wait);
+  Future<int> chatTapChip(String label, {bool wait = true}) =>
+      chat.chatTapChip(label, wait: wait);
+  Future<String> chatLastHeadline({String where = 'чат'}) =>
+      chat.chatLastHeadline(where: where);
+  Future<void> expectChatBalanceAnswer(
+    ChatReference ref, {
+    required String where,
+  }) => chat.expectChatBalanceAnswer(ref, where: where);
+  Future<void> expectChatReceivablesAnswer(
+    ChatReference ref, {
+    required String where,
+  }) => chat.expectChatReceivablesAnswer(ref, where: where);
+  Future<void> expectChatDataLine(ChatReference ref, {required String where}) =>
+      chat.expectChatDataLine(ref, where: where);
+  List<String> chatReadingOrder() => chat.chatReadingOrder();
+  void expectChatReadingOrder({
+    required String question,
+    required String where,
+  }) => chat.expectChatReadingOrder(question: question, where: where);
+  void expectChatTargets({required String where}) =>
+      chat.expectChatTargets(where: where);
 }
