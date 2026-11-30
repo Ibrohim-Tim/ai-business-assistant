@@ -71,6 +71,44 @@ void expectNothingClipped(
   }
 }
 
+/// Подсказка пустого поля ввода показана целиком. Предел строк у неё намеренный: Material берёт его у поля (`hintMaxLines` по
+/// умолчанию равен `maxLines` поля), поэтому `expectNothingClipped` пропускает ровно этот текст (`skipLimits`), а здесь проверяется то,
+/// ради чего предел проверялся бы: подсказка есть, предел равен [fieldMaxLines], она не обрезана ни числом строк, ни многоточием, ей
+/// хватило высоты (перенос длинного слова по буквам на самой узкой ширине при максимальном шрифте допустим: текст виден весь). Поле должно быть пустым: у непустого подсказки нет, и это тоже ошибка вызова.
+void expectFieldHintIntact(
+  WidgetTester tester, {
+  required Finder field,
+  required String hint,
+  required int fieldMaxLines,
+}) {
+  final finder = find.descendant(of: field, matching: find.text(hint));
+  expect(finder, findsOneWidget, reason: 'подсказки «$hint» нет в поле');
+  final text = tester.widget<Text>(finder);
+  expect(text.maxLines, fieldMaxLines, reason: 'предел строк подсказки');
+  final paragraph =
+      find
+              .descendant(of: finder, matching: find.byType(RichText))
+              .evaluate()
+              .first
+              .renderObject!
+          as RenderParagraph;
+  expect(paragraph.didExceedMaxLines, isFalse, reason: 'подсказка обрезана');
+  // один прямоугольник на строку (стиль у подсказки один)
+  final lines = paragraph.getBoxesForSelection(
+    TextSelection(baseOffset: 0, extentOffset: hint.length),
+  );
+  expect(
+    lines.length,
+    lessThanOrEqualTo(fieldMaxLines),
+    reason: 'строк подсказки ${lines.length}',
+  );
+  expect(
+    paragraph.getMaxIntrinsicHeight(paragraph.size.width),
+    lessThanOrEqualTo(paragraph.size.height + 0.5),
+    reason: 'подсказке не хватило высоты',
+  );
+}
+
 /// Абзац с этим текстом получил всю высоту, которая ему нужна, и не обрезан по числу строк.
 void expectParagraphFits(String text) {
   final paragraph =

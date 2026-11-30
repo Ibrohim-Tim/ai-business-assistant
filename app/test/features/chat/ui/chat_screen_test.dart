@@ -821,6 +821,85 @@ void main() {
       }
     }
 
+    // Предел в четыре строки у поля намеренный (вопрос до 300 знаков), подсказка наследует его от Material. Пропуск `maxLines` в
+    // `expectNothingClipped` допустим только вместе с этой проверкой: подсказка целиком и не разорвана, на самой узкой ширине и при
+    // максимальном шрифте тоже (слой 1 прогоняет её на 1.0 и на максимуме той же функцией).
+    for (final brightness in Brightness.values) {
+      for (final scale in scales) {
+        for (final width in widths) {
+          testWidgets(
+            'подсказка «Напишите вопрос» помещается целиком: ${brightness.name}, масштаб $scale, ширина ${width.toInt()}',
+            (tester) async {
+              await pumpChat(
+                tester,
+                brightness: brightness,
+                scale: scale,
+                width: width,
+                height: 800,
+              );
+              expectFieldHintIntact(
+                tester,
+                field: find.byKey(const Key('chat-input')),
+                hint: chatInputHint,
+                fieldMaxLines: 4,
+              );
+              expect(
+                tester
+                    .widget<TextField>(find.byKey(const Key('chat-input')))
+                    .maxLines,
+                4,
+                reason: 'предел строк самого поля',
+              );
+              // после вопроса и ответа поле снова пусто, подсказка на месте и целая
+              await ask(tester, 'Кто мне должен?');
+              expectFieldHintIntact(
+                tester,
+                field: find.byKey(const Key('chat-input')),
+                hint: chatInputHint,
+                fieldMaxLines: 4,
+              );
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets(
+      'обрезанная подсказка проверку роняет (проверка не пропускает всё подряд)',
+      (tester) async {
+        tester.view.physicalSize = const Size(200, 400);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 3.0;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 80,
+                child: TextField(
+                  key: Key('narrow'),
+                  maxLines: 1,
+                  decoration: InputDecoration(
+                    hintText: 'Напишите вопрос про деньги и долги',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          () => expectFieldHintIntact(
+            tester,
+            field: find.byKey(const Key('narrow')),
+            hint: 'Напишите вопрос про деньги и долги',
+            fieldMaxLines: 1,
+          ),
+          throwsA(isA<TestFailure>()),
+        );
+      },
+    );
+
     testWidgets(
       'клавиатура на низком экране 320×568 при максимальном шрифте: поле ввода видно, ничего не переполняется',
       (tester) async {

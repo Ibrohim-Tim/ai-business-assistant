@@ -51,6 +51,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'support/chart_checks.dart';
 import 'support/chat_e2e.dart';
+import 'support/chat_group_contrast.dart';
 import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
 import 'support/nav_contrast.dart';
@@ -116,6 +117,21 @@ void main() {
             failures.add('$screen: контраст подписей вкладок');
             progress(
               'FAIL $screen: контраст подписей вкладок: ${result.problems.join('; ')}',
+            );
+          }
+        }
+
+        // Заголовки групп чипов пустого чата: расчёт по цветам и геометрия вместо пикселей (см. support/chat_group_contrast.dart):
+        // узлов с идентификатором столько же, сколько построенных заголовков, коэффициент не меньше 4,5.
+        void auditChatGroups(String screen, {required int atLeast}) {
+          final result = checkChatGroupContrast(tester, atLeast: atLeast);
+          progress('INFO $screen: ${result.summary}');
+          if (result.ok) {
+            progress('OK $screen: контраст заголовков групп (расчётом)');
+          } else {
+            failures.add('$screen: контраст заголовков групп');
+            progress(
+              'FAIL $screen: контраст заголовков групп: ${result.problems.join('; ')}',
             );
           }
         }
@@ -852,6 +868,8 @@ void main() {
           await auditScreen('«ИИ», масштаб $scale');
           {
             final screen = '«ИИ», масштаб $scale';
+            // на 1.0 в ленте строятся все четыре группы (в журнале слоя 1 так и есть), на крупном шрифте лента ленивая
+            auditChatGroups(screen, atLeast: scale == 1.0 ? 1 : 0);
             // цели касания: кнопка отправки и чипы не меньше 44 pt
             try {
               e.expectChatTargets(where: screen);

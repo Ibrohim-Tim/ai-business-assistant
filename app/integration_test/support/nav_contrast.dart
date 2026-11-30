@@ -10,6 +10,8 @@
 import 'package:app/app/shell.dart' show AppNavBar, navTabSemanticsId;
 import 'package:app/features/charts/ui/chart_widgets.dart'
     show chartSemanticsId;
+import 'package:app/features/chat/ui/chat_screen.dart'
+    show chatGroupSemanticsId;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,8 +22,10 @@ import '../../test/support/wcag.dart';
 const double navLabelMinContrast = 4.5;
 
 /// Пиксельная проверка контраста текста, которая пропускает только узлы, контраст которых считается отдельно по цветам:
-/// подписи вкладок панели (`navTabSemanticsId`, расчёт здесь) и карточки графиков (`chartSemanticsId`: в прямоугольнике узла
-/// картинка графика, а не подпись; расчёт в `chart_checks.dart`, там же проверка, что таких узлов столько, сколько карточек).
+/// подписи вкладок панели (`navTabSemanticsId`, расчёт здесь), карточки графиков (`chartSemanticsId`: в прямоугольнике узла
+/// картинка графика, а не подпись; расчёт в `chart_checks.dart`, там же проверка, что таких узлов столько, сколько карточек) и
+/// заголовки групп чипов пустого чата (`chatGroupSemanticsId`, расчёт и геометрия в `chat_group_contrast.dart`: окно Flutter там
+/// вся строка заголовка, из-за этого на устройстве проверка принимает сглаженный пиксель за цвет текста).
 class PixelContrastExceptNavTabs extends MinimumTextContrastGuideline {
   const PixelContrastExceptNavTabs();
 
@@ -29,7 +33,8 @@ class PixelContrastExceptNavTabs extends MinimumTextContrastGuideline {
   bool shouldSkipNode(SemanticsData data) =>
       super.shouldSkipNode(data) ||
       data.identifier == navTabSemanticsId ||
-      data.identifier == chartSemanticsId;
+      data.identifier == chartSemanticsId ||
+      data.identifier == chatGroupSemanticsId;
 }
 
 /// Проверка контраста текста для слоя 5: всё пикселями, кроме подписей вкладок и карточек графиков.
@@ -61,7 +66,8 @@ class NavLabelContrast {
       'подписи вкладок: $tabs, контраст ${minRatio.toStringAsFixed(2)}:1 расчётом';
 }
 
-Iterable<SemanticsNode> _walk(SemanticsNode node) sync* {
+/// Обход дерева семантики сверху вниз (узел, затем потомки).
+Iterable<SemanticsNode> walkSemantics(SemanticsNode node) sync* {
   yield node;
   final children = <SemanticsNode>[];
   node.visitChildren((child) {
@@ -69,7 +75,7 @@ Iterable<SemanticsNode> _walk(SemanticsNode node) sync* {
     return true;
   });
   for (final child in children) {
-    yield* _walk(child);
+    yield* walkSemantics(child);
   }
 }
 
@@ -101,7 +107,7 @@ NavLabelContrast checkNavLabelContrast(
     );
   }
   final tabNodes = [
-    for (final node in _walk(root))
+    for (final node in walkSemantics(root))
       if (node.getSemanticsData().identifier == navTabSemanticsId) node,
   ];
   final expected = bar.destinations.length;

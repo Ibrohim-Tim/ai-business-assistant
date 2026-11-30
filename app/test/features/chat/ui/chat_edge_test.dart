@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:app/app/theme.dart';
+import 'package:app/features/chat/domain/chat_chips.dart' show chatChipGroups;
+import 'package:app/features/chat/ui/chat_screen.dart'
+    show chatGroupSemanticsId;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,14 +11,23 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/chat_fixture.dart';
 import '../../../support/roboto.dart';
+import '../../../support/wcag.dart';
+import '../../../../integration_test/support/chat_group_contrast.dart';
+import '../../../../integration_test/support/nav_contrast.dart'
+    show textContrastExceptNavTabs;
 
 // Нижний край ленты чата (слой 5, «ИИ», масштаб 1.0, пустой чат на 402 × 874 с вырезом и жестом «домой»): заголовок последней группы
 // «Сроки» стоит у самого края ленты, над панелью ввода. Слой 5 упал на нём («Сроки», найдено 1.16 в светлой и 1.22 в тёмной теме).
 //
-// Причина, доказанная ниже по дереву семантики и прямоугольникам: заголовок НЕ вне окна, НЕ перекрыт и НЕ прозрачен: его узел виден,
-// текст внутри ленты, под ним ничего нет. Проверка контраста Flutter берёт окно вокруг текста с запасом 4 pt и считает самый частый
-// светлый и самый частый тёмный цвет в нём; у края ленты в окно попадала линия (и заливка) панели ввода и перебивала цвет текста.
-// Правка в приложении: панель ввода цвета экрана и без линии сверху, заливка поля лежит под самим полем.
+// Что доказано ниже. (1) Заголовок виден: узел не скрыт, текст внутри ленты, под ним ничего нет (дерево семантики и прямоугольники).
+// (2) Чужих цветов в окне проверки нет: каждый пиксель окна вокруг каждого заголовка лежит на отрезке между фоном и цветом текста
+// (то есть это фон, сам текст или сглаженный пиксель текста), панель ввода, линия и чипы в окно не попадают. (3) Цвета из журнала
+// слоя 5 (#e5e5e2 и #1c272b) — сглаженный пиксель того же текста с одним и тем же коэффициентом 0.109 в обеих темах, а числа 1.16
+// и 1.22 — контраст фона с этим пикселем, ровно как их считает проверка Flutter. (4) Настоящий контраст заголовка с фоном 5.6:1
+// и выше, его считает `checkChatGroupContrast` по цветам. Вывод: ложное срабатывание пиксельной проверки (окно — вся строка
+// заголовка, текст занимает ~1% окна, и самым частым «тёмным» цветом может оказаться сглаженный пиксель), а не дефект экрана.
+// Поэтому слой 5 считает эти заголовки по цветам и геометрии (`integration_test/support/chat_group_contrast.dart`).
+// Панель ввода цвета экрана и без линии (правка 2026-11-30) причиной не была: цвета в журнале те же до и после неё.
 
 const double _top = 62;
 const double _bottom = 34;
@@ -94,6 +106,49 @@ Future<Map<int, int>> histogram(WidgetTester tester, Rect window) async {
     }
   });
   return result;
+}
+
+/// Коэффициент смеси [ink] поверх [bg], если цвет [rgb] лежит на отрезке между ними (допуск 2 уровня на канал); иначе null.
+double? blendAlpha(Color bg, Color ink, int rgb) {
+  final b = [bg.r, bg.g, bg.b].map((v) => (v * 255).round()).toList();
+  final k = [ink.r, ink.g, ink.b].map((v) => (v * 255).round()).toList();
+  final c = [(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF];
+  var best = 0;
+  for (var i = 1; i < 3; i++) {
+    if ((k[i] - b[i]).abs() > (k[best] - b[best]).abs()) best = i;
+  }
+  final a = (c[best] - b[best]) / (k[best] - b[best]);
+  if (a < -0.01 || a > 1.01) return null;
+  for (var i = 0; i < 3; i++) {
+    if ((b[i] + a * (k[i] - b[i]) - c[i]).abs() > 2) return null;
+  }
+  return a;
+}
+
+/// Контраст так, как его считает `MinimumTextContrastGuideline` Flutter (`_ContrastReport`): цвета делятся по средней светлоте HSL
+/// на две половины, в каждой берётся самый частый. Копия алгоритма из flutter_test, чтобы показать, от чего зависит вердикт.
+double flutterContrast(Map<int, int> histogram) {
+  Color of(int rgb) => Color(0xFF000000 | rgb);
+  var total = 0.0;
+  var count = 0;
+  histogram.forEach((rgb, n) {
+    total += HSLColor.fromColor(of(rgb)).lightness * n;
+    count += n;
+  });
+  final average = total / count;
+  MapEntry<int, int>? light;
+  MapEntry<int, int>? dark;
+  for (final e in histogram.entries) {
+    final lightness = HSLColor.fromColor(of(e.key)).lightness;
+    if (lightness <= average) {
+      if (e.value > (dark?.value ?? 0)) dark = e;
+    } else if (e.value > (light?.value ?? 0)) {
+      light = e;
+    }
+  }
+  final l = of((light ?? dark!).key).computeLuminance();
+  final d = of((dark ?? light!).key).computeLuminance();
+  return (l + 0.05) / (d + 0.05);
 }
 
 void main() {
@@ -221,45 +276,124 @@ void main() {
       );
 
       testWidgets(
-        'у «Сроки» в окне проверки контраста (±4 pt) нет ни цвета панели, ни линии, ни рамки поля: только фон и текст',
+        'окно проверки вокруг каждого заголовка группы (±4 pt): только фон, текст и сглаженные пиксели текста, чужих цветов нет',
         (tester) async {
-          // 872: заголовок на 2 pt ближе к краю, чем на 874; окно проверки доходит до панели ввода
-          await pumpChatTab(tester, brightness, height: 872);
-          final window = tester.getRect(find.text('Сроки').first).inflate(4);
-          final colors = await histogram(tester, window);
-          final foreign = {
-            p.card.toARGB32() & 0xFFFFFF,
-            p.cardBorder.toARGB32() & 0xFFFFFF,
-            p.fieldBorder.toARGB32() & 0xFFFFFF,
-          };
-          // цвет фона экрана есть, чужих цветов (карточка, линия, рамка поля) нет — кроме случая, когда карточка совпала бы с фоном
-          expect(
-            colors.keys.contains(p.background.toARGB32() & 0xFFFFFF),
-            isTrue,
-          );
-          for (final c in foreign) {
-            if (c == (p.background.toARGB32() & 0xFFFFFF)) {
-              continue;
+          // 872 и 874: заголовок «Сроки» лежит у самого края ленты, окно проверки доходит до панели ввода
+          for (final h in [872.0, 874.0]) {
+            await pumpChatTab(tester, brightness, height: h);
+            for (final group in chatChipGroups) {
+              final title = find.byKey(ValueKey('chat-group-${group.title}'));
+              final window = tester.getRect(title).inflate(4);
+              final colors = await histogram(tester, window);
+              final total = colors.values.reduce((a, b) => a + b);
+              final bg = p.background.toARGB32() & 0xFFFFFF;
+              expect(
+                colors[bg]! / total,
+                greaterThan(0.9),
+                reason: '«${group.title}»: окно в основном фон',
+              );
+              for (final c in colors.keys) {
+                expect(
+                  blendAlpha(p.background, p.textSecondary, c),
+                  isNotNull,
+                  reason:
+                      'высота $h, «${group.title}»: #${c.toRadixString(16)} не смесь фона и цвета текста (чужой цвет в окне)',
+                );
+              }
             }
-            expect(
-              colors.containsKey(c),
-              isFalse,
-              reason: '#${c.toRadixString(16)} в окне вокруг «Сроки»',
-            );
           }
         },
       );
 
+      test('цвета из журнала слоя 5 — сглаженный пиксель текста заголовка (коэффициент 0.109), а 1.16 и 1.22 — контраст фона с ним', () {
+        final faint = brightness == Brightness.light ? 0xE5E5E2 : 0x1C272B;
+        final reported = brightness == Brightness.light ? 1.16 : 1.22;
+        final alpha = blendAlpha(p.background, p.textSecondary, faint);
+        expect(alpha, isNotNull, reason: 'лежит на отрезке фон — текст');
+        expect(alpha, closeTo(0.109, 0.006));
+        expect(
+          wcagContrast(p.background, Color(0xFF000000 | faint)),
+          closeTo(reported, 0.005),
+          reason: 'число из журнала слоя 5',
+        );
+        // этих цветов нет ни в одной палитре: это не заливка и не линия соседнего виджета
+        for (final q in [AppPalette.light, AppPalette.dark]) {
+          final own = {
+            q.background,
+            q.card,
+            q.cardBorder,
+            q.fieldBorder,
+            q.note,
+            q.accentTint,
+            q.disabledButton,
+            q.text,
+            q.textSecondary,
+            q.hint,
+          }.map((c) => c.toARGB32() & 0xFFFFFF);
+          expect(own, isNot(contains(faint)));
+        }
+      });
+
+      test('как проверка Flutter приходит к такому числу: тот же фон и те же цвета, меняется только число пикселей', () {
+        final ink = p.textSecondary.toARGB32() & 0xFFFFFF;
+        final bg = p.background.toARGB32() & 0xFFFFFF;
+        final faint = brightness == Brightness.light ? 0xE5E5E2 : 0x1C272B;
+        // окно 376 × 27 pt: около 98% фон; полностью закрашенных пикселей текста меньше, чем сглаженных одного оттенка
+        final weak = flutterContrast({bg: 9900, ink: 30, faint: 45});
+        expect(
+          weak,
+          closeTo(brightness == Brightness.light ? 1.16 : 1.22, 0.01),
+          reason: 'вердикт пиксельной проверки, когда сглаженных больше',
+        );
+        final strong = flutterContrast({bg: 9900, ink: 43, faint: 12});
+        expect(
+          strong,
+          greaterThan(4.5),
+          reason: 'те же цвета, пикселей текста больше',
+        );
+        // настоящий контраст не менялся
+        expect(
+          wcagContrast(p.textSecondary, p.background),
+          greaterThanOrEqualTo(5.5),
+        );
+      });
+
       testWidgets(
-        'проверка контраста текста Flutter (пикселями): проходит на 874 и на соседних высотах',
+        'расчёт по цветам и геометрии: четыре заголовка, у каждого контраст к фону экрана не меньше 4.5, узлы с идентификатором',
         (tester) async {
           final handle = tester.ensureSemantics();
-          // пустой чат у края ленты: высоты вокруг 874 двигают заголовок «Сроки» относительно края на несколько pt
+          await pumpChatTab(tester, brightness);
+          final r = checkChatGroupContrast(
+            tester,
+            atLeast: chatChipGroups.length,
+          );
+          expect(r.problems, isEmpty);
+          expect(r.titles, chatChipGroups.length);
+          expect(r.ratios.keys.toList(), [
+            for (final g in chatChipGroups) g.title,
+          ]);
+          for (final ratio in r.ratios.values) {
+            expect(
+              ratio,
+              closeTo(wcagContrast(p.textSecondary, p.background), 0.001),
+            );
+          }
+          final node = tester.getSemantics(find.text('Сроки').first);
+          expect(node.getSemanticsData().identifier, chatGroupSemanticsId);
+          expect(node.getSemanticsData().flagsCollection.isHeader, isTrue);
+          handle.dispose();
+        },
+      );
+
+      testWidgets(
+        'слой 5: проверка текста слоя (пиксели, кроме подписей вкладок, графиков и заголовков групп) проходит на соседних высотах',
+        (tester) async {
+          final handle = tester.ensureSemantics();
           for (final h in [868.0, 870.0, 872.0, 874.0, 876.0, 878.0, 880.0]) {
             await pumpChatTab(tester, brightness, height: h);
             await expectLater(
               tester,
-              meetsGuideline(textContrastGuideline),
+              meetsGuideline(textContrastExceptNavTabs),
               reason: 'высота $h',
             );
           }

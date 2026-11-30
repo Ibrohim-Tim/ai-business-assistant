@@ -1826,11 +1826,11 @@ void main() {
           final chatRef = ChatReference.fromCharts(charts);
           if (!chatAsked) {
             await e.expectChatEmpty(where: 'чат, первый заход, $label');
-            expectNothingClipped(tester, width);
+            e.expectChatNotClipped(width);
             await shot('16_chat_empty_$label');
             await e.chatTapChip(chatChipBalance);
             await e.expectChatBalanceAnswer(chatRef, where: 'чат, чип, $label');
-            expectNothingClipped(tester, width);
+            e.expectChatNotClipped(width);
             await shot('17_chat_answer_$label');
             await e.chatAsk(chatTypedReceivables);
             await e.expectChatReceivablesAnswer(
@@ -1856,7 +1856,7 @@ void main() {
               chatRef,
               where: 'чат, второй заход, $label',
             );
-            expectNothingClipped(tester, width);
+            e.expectChatNotClipped(width);
             await shot('17_chat_answer_$label');
           }
           expect(tester.takeException(), isNull);

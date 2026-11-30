@@ -18,6 +18,12 @@ const String chatTitle = 'Спросить у ИИ';
 const String chatInputHint = 'Напишите вопрос';
 const String chatSendLabel = 'Отправить';
 
+/// Идентификатор узла семантики заголовка группы чипов пустого чата. По нему слой 5 пропускает пиксельную проверку контраста
+/// Flutter для этих заголовков и считает их контраст по цветам (`integration_test/support/chat_group_contrast.dart`): окно проверки
+/// Flutter — вся строка заголовка (текст занимает около 1% окна), и самым частым «тёмным» цветом на устройстве оказывается сглаженный
+/// пиксель (11% цвета текста), а не сам текст.
+const String chatGroupSemanticsId = 'chat-group-title';
+
 /// Плашка над ответом, который старше трёх суток: «Данные на 24 сентября 2026 года: они старше трёх дней.»
 String chatStaleText(String dataLine) => '$dataLine: они старше трёх дней.';
 
@@ -216,6 +222,7 @@ class _Feed extends StatelessWidget {
               padding: const EdgeInsets.only(top: 14, bottom: 6, left: 2),
               child: Semantics(
                 header: true,
+                identifier: chatGroupSemanticsId,
                 child: Text(
                   group.title,
                   // ключ по названию: слои симулятора ищут заголовок группы в ленте, а не по тексту (тот же текст стоит и на панели вкладок)
@@ -339,9 +346,8 @@ class _InputBar extends StatelessWidget {
       key: const Key('chat-input-bar'),
       padding: const EdgeInsets.fromLTRB(screenPadding, 12, screenPadding, 8),
       decoration: BoxDecoration(
-        // Панель того же цвета, что экран, и без линии сверху: край ленты, у которого может оказаться текст (последняя строка видимой
-        // части), не рисует рядом другого цвета. Линия и заливка панели попадали в окно проверки контраста вокруг такого текста
-        // (±4 pt) и перебивали цвет самого текста («Сроки» в пустом чате на 1.0: найдено 1.16). Заливка поля своя, ниже.
+        // Панель того же цвета, что экран, и без линии сверху: лента кончается без границы. Это оформление, а не исправление
+        // контраста: падение «Сроки» 1.16 в слое 5 от панели не зависело (цвета в журнале те же до и после неё). Заливка поля своя, ниже.
         color: p.background,
       ),
       child: BlocBuilder<ChatCubit, ChatState>(

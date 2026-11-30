@@ -11,10 +11,11 @@ import 'package:app/features/chat/domain/chat_chips.dart';
 import 'package:app/features/chat/ui/chat_bubbles.dart'
     show ChatAnswerBubble, ChatErrorBubble, ChatQuestionBubble, chatMinTarget;
 import 'package:app/features/chat/ui/chat_screen.dart'
-    show chatStaleText, chatTitle;
+    show chatInputHint, chatStaleText, chatTitle;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/layout_checks.dart';
 import 'e2e_support.dart';
 
 const int _nbspCode = 0x00A0;
@@ -138,6 +139,23 @@ extension ChatE2e on E2e {
   Finder get chatGreeting => find.byKey(const Key('chat-greeting'));
   Finder get chatLoading => find.byKey(const Key('chat-loading'));
   Finder get chatHeadlines => find.byKey(const Key('chat-headline-value'));
+
+  /// Тексты чата не обрезаны и не выходят за экран. Предел в четыре строки у поля ввода намеренный, а подсказку «Напишите вопрос»
+  /// Material наследует от него (`hintMaxLines` равен `maxLines` поля): общая проверка пропускает ровно этот текст, а подсказка
+  /// проверяется отдельно (есть, предел 4, не обрезана ни числом строк, ни многоточием; на 320 pt и максимальном шрифте то же самое
+  /// доказывает виджет-тест `chat_screen_test.dart`). Остальные тексты проверяются как везде. Подсказка есть только у пустого поля.
+  void expectChatNotClipped(double width) {
+    expectNothingClipped(tester, width, skipLimits: {chatInputHint});
+    final field = tester.widget<TextField>(chatInput);
+    if (field.controller?.text.isEmpty ?? true) {
+      expectFieldHintIntact(
+        tester,
+        field: chatInput,
+        hint: chatInputHint,
+        fieldMaxLines: 4,
+      );
+    }
+  }
 
   /// Сколько пузырей ответа (с цифрой и без) и ошибок в ленте сейчас построено.
   int chatReplyCount() =>

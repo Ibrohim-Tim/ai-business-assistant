@@ -344,10 +344,56 @@ void main() {
       }
     });
 
+    test('слой 1: на экране чата общая проверка обрезки идёт только через expectChatNotClipped (подсказка поля проверяется отдельно)', () {
+      final lines = code(read('integration_test/app_flow_test.dart'))
+          .split('\n');
+      var shots = 0;
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains("shot('16_chat_empty_") ||
+            lines[i].contains("shot('17_chat_answer_")) {
+          shots++;
+          expect(
+            lines[i - 1],
+            contains('e.expectChatNotClipped(width)'),
+            reason: 'перед снимком чата: ${lines[i]}',
+          );
+        }
+      }
+      expect(shots, 3);
+      final helper = code(read('integration_test/support/chat_e2e.dart'));
+      // пропуск предела строк только у подсказки и только вместе с проверкой, что подсказка цела
+      expect(helper, contains('skipLimits: {chatInputHint}'));
+      expect(
+        RegExp(
+          r'if \(field\.controller\?\.text\.isEmpty \?\? true\) \{\s*expectFieldHintIntact\(',
+        ).hasMatch(helper),
+        isTrue,
+        reason: 'подсказка проверяется у пустого поля',
+      );
+      expect(helper, contains('fieldMaxLines: 4'));
+      // и ни одного другого пропуска предела в слоях
+      for (final f in [
+        'app_flow_test.dart',
+        'errors_test.dart',
+        'native_test.dart',
+        'a11y_test.dart',
+      ]) {
+        expect(
+          code(read('integration_test/$f')),
+          isNot(contains('skipLimits')),
+          reason: f,
+        );
+      }
+    });
+
     test('слой 5: порядок чтения, цели касания, пять вкладок', () {
       final a11y = code(read('integration_test/a11y_test.dart'));
       expect(a11y, contains('expectChatReadingOrder('));
       expect(a11y, contains('expectChatTargets('));
+      // заголовки групп пустого чата: расчёт по цветам вместо пикселей, исключение только вместе с расчётом
+      expect(a11y, contains('checkChatGroupContrast(tester'));
+      final contrast = code(read('integration_test/support/nav_contrast.dart'));
+      expect(contrast, contains('data.identifier == chatGroupSemanticsId'));
       expect(
         RegExp(r"'ИИ',\s*\]\);").allMatches(a11y).length,
         greaterThanOrEqualTo(4),
