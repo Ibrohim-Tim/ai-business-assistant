@@ -12,6 +12,7 @@ import 'package:app/features/chat/bloc/chat_state.dart';
 import 'package:app/features/chat/domain/chat_chips.dart';
 import 'package:app/features/chat/ui/chat_bubbles.dart'
     show ChatQuestionBubble, chatMinTarget;
+import 'package:app/features/chat/ui/chat_messages.dart' show chatFailureText;
 import 'package:app/features/chat/ui/chat_screen.dart'
     show chatInputHint, chatStaleText, chatTitle;
 import 'package:flutter/material.dart';
@@ -231,6 +232,155 @@ class ChatDriver {
     await pump(const Duration(milliseconds: 200));
   }
 
+  /// Состав переписки для сообщения о падении: «В» вопрос, «О» ответ, «Ош» ошибка, с номером реплики (текстов вопросов и ответов
+  /// нет: в журналы они не попадают). Например `В1 О2 В3 Ош4(network)`.
+  String chatTranscript() => _messages
+      .map(
+        (m) => switch (m) {
+          ChatQuestion() => 'В${m.id}',
+          ChatReply() => 'О${m.id}',
+          ChatError() => 'Ош${m.id}(${m.failure.name})',
+        },
+      )
+      .join(' ');
+
+  /// Проверка «ровно один» с понятной причиной: шаг сценария, что искали, описание искателя, сколько нашлось и состав переписки
+  /// (голое `findsOneWidget` писало только «Expected: exactly one matching candidate»).
+  void _expectOne(
+    Finder finder, {
+    required String where,
+    required String what,
+  }) {
+    final found = finder.evaluate().length;
+    expect(
+      found,
+      1,
+      reason:
+          '$where: $what: найдено $found, нужно один; искатель: $finder; переписка: ${chatTranscript()}',
+    );
+  }
+
+  /// Пузырь реплики по ключу `chat-message-<id>`: лента ленивая, текст на экране искать нельзя, реплика находится по ключу.
+  Finder chatMessage(int id) => find.byKey(ValueKey('chat-message-$id'));
+
+  /// Сколько раз в переписке задан вопрос с текстом (или подписью чипа) [text]: по состоянию, а не по экрану.
+  int chatQuestionCount(String text) =>
+      _messages.where((m) => m is ChatQuestion && m.text == text).length;
+
+  /// Последняя реплика переписки — ошибка; её номер. Падает с составом переписки, если последняя реплика другая.
+  ChatError _lastError(String where) {
+    final last = _messages.isEmpty ? null : _messages.last;
+    expect(
+      last,
+      isA<ChatError>(),
+      reason:
+          '$where: последняя реплика — ошибка; переписка: ${chatTranscript()}',
+    );
+    return last! as ChatError;
+  }
+
+  /// Вопрос с текстом [text] в переписке один (повтор его не дублирует) и показан в ленте один раз внутри своего пузыря.
+  Future<void> expectChatQuestionShown(
+    String text, {
+    required String where,
+  }) async {
+    expect(
+      chatQuestionCount(text),
+      1,
+      reason: '$where: вопрос в переписке один; переписка: ${chatTranscript()}',
+    );
+    final id = _messages
+        .firstWhere((m) => m is ChatQuestion && m.text == text)
+        .id;
+    await revealInChatList(
+      tester,
+      chatMessage(id),
+      name: 'вопрос (реплика $id)',
+      pump: pump,
+    );
+    final shown = find.descendant(
+      of: chatMessage(id),
+      matching: find.text(text),
+    );
+    _expectOne(shown, where: where, what: 'текст вопроса в его пузыре');
+  }
+
+  /// Последняя реплика — ошибка [failure]: её текст показан в её пузыре один раз, «Повторить» есть в этом пузыре, если ошибку можно
+  /// повторить ([ChatFailureRetry.canRetry]), и нет, если нельзя. Ошибка и кнопка ищутся по ключу пузыря, а не по тексту на экране.
+  Future<void> expectChatError(
+    ChatFailure failure, {
+    required String where,
+  }) async {
+    final error = _lastError(where);
+    expect(
+      error.failure,
+      failure,
+      reason: '$where: вид ошибки; переписка: ${chatTranscript()}',
+    );
+    final message = chatMessage(error.id);
+    await revealInChatList(
+      tester,
+      message,
+      name: 'ошибка (реплика ${error.id})',
+      pump: pump,
+    );
+    final text = find.descendant(
+      of: message,
+      matching: find.text(
+        chatFailureText(failure, retryAfterSeconds: error.retryAfterSeconds),
+      ),
+    );
+    _expectOne(text, where: where, what: 'текст ошибки в её пузыре');
+    final retry = find.descendant(of: message, matching: chatRetry);
+    if (failure.canRetry) {
+      _expectOne(retry, where: where, what: '«Повторить» в пузыре ошибки');
+    } else {
+      expect(
+        retry.evaluate(),
+        isEmpty,
+        reason:
+            '$where: у этой ошибки «Повторить» нет; искатель: $retry; переписка: ${chatTranscript()}',
+      );
+    }
+  }
+
+  /// Нажимает «Повторить» под последней ошибкой (прокручивая к ней) и ждёт, пока ответов станет больше, чем было ошибок и ответов
+  /// до нажатия. Возвращает число ответов и ошибок до нажатия.
+  Future<int> chatTapRetry({required String where, bool wait = true}) async {
+    final error = _lastError(where);
+    final before = chatReplyCount();
+    final retry = find.descendant(
+      of: chatMessage(error.id),
+      matching: chatRetry,
+    );
+    await revealInChatList(
+      tester,
+      retry,
+      name: '«Повторить» (реплика ${error.id})',
+      pump: pump,
+    );
+    _expectOne(retry, where: where, what: '«Повторить» в пузыре ошибки');
+    await tester.tap(retry);
+    await pump(const Duration(milliseconds: 200));
+    // ошибка снимается сразу, ответ приходит позже: ждём ответа или новой ошибки поверх прежнего счёта
+    if (wait) await waitChatReply(before: before - 1);
+    return before;
+  }
+
+  /// В переписке нет ошибок и на экране нет ни одной кнопки «Повторить» (включая построенные за краем ленты).
+  void expectChatNoError({required String where}) {
+    expect(
+      _messages.whereType<ChatError>(),
+      isEmpty,
+      reason: '$where: ошибок в переписке нет; переписка: ${chatTranscript()}',
+    );
+    expect(
+      find.byKey(const Key('chat-retry'), skipOffstage: false).evaluate(),
+      isEmpty,
+      reason: '$where: кнопки «Повторить» нет',
+    );
+  }
+
   /// Тексты чата не обрезаны и не выходят за экран. Предел в четыре строки у поля ввода намеренный, а подсказку «Напишите вопрос»
   /// Material наследует от него (`hintMaxLines` равен `maxLines` поля): общая проверка пропускает ровно этот текст, а подсказка
   /// проверяется отдельно (есть, предел 4, не обрезана ни числом строк, ни многоточием; на 320 pt и максимальном шрифте то же самое
@@ -389,11 +539,7 @@ class ChatDriver {
   Future<String> chatLastHeadline({String where = 'чат'}) async {
     final message = await _revealLastReply(where);
     final headline = find.descendant(of: message, matching: chatHeadlines);
-    expect(
-      headline,
-      findsOneWidget,
-      reason: '$where: у последнего ответа есть главная цифра',
-    );
+    _expectOne(headline, where: where, what: 'главная цифра последнего ответа');
     await chatReveal(headline, name: 'главная цифра ответа');
     return tester.widget<Text>(headline).data!;
   }
@@ -434,7 +580,11 @@ class ChatDriver {
       of: message,
       matching: find.byKey(const Key('chat-data-line')),
     );
-    expect(line, findsOneWidget, reason: '$where: строка «Данные на …»');
+    _expectOne(
+      line,
+      where: where,
+      what: 'строка «Данные на …» последнего ответа',
+    );
     await chatReveal(line, name: 'строка «Данные на …»');
     final text = tester.widget<Text>(line).data!;
     // неразрывные пробелы в датах у сервера и приложения расставлены по-разному: сравнение идёт по словам
@@ -562,6 +712,17 @@ extension ChatE2e on E2e {
       chat.chatTapChip(label, wait: wait);
   Future<String> chatLastHeadline({String where = 'чат'}) =>
       chat.chatLastHeadline(where: where);
+  Finder chatMessage(int id) => chat.chatMessage(id);
+  int chatQuestionCount(String text) => chat.chatQuestionCount(text);
+  String chatTranscript() => chat.chatTranscript();
+  Future<void> expectChatQuestionShown(String text, {required String where}) =>
+      chat.expectChatQuestionShown(text, where: where);
+  Future<void> expectChatError(ChatFailure failure, {required String where}) =>
+      chat.expectChatError(failure, where: where);
+  Future<int> chatTapRetry({required String where, bool wait = true}) =>
+      chat.chatTapRetry(where: where, wait: wait);
+  void expectChatNoError({required String where}) =>
+      chat.expectChatNoError(where: where);
   Future<void> expectChatBalanceAnswer(
     ChatReference ref, {
     required String where,

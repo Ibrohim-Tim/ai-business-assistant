@@ -1,6 +1,9 @@
 import 'package:app/core/format/calendar_date.dart';
+import 'package:app/core/network/api_error.dart';
+import 'package:app/features/chat/bloc/chat_state.dart' show ChatFailure;
 import 'package:app/features/chat/data/chat_models.dart';
 import 'package:app/features/chat/ui/chat_bubbles.dart' show ChatAnswerBubble;
+import 'package:app/features/chat/ui/chat_screen.dart' show chatStaleText;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -67,12 +70,12 @@ ChatAnswer _receivables() => ChatAnswer(
   ],
 );
 
+ChatAnswer _byQuestion(String asked) =>
+    asked.toLowerCase().contains('должен') ? _receivables() : _balance();
+
 ChatFixture _server() {
   final f = ChatFixture();
-  f.respond(
-    (asked) =>
-        asked.toLowerCase().contains('должен') ? _receivables() : _balance(),
-  );
+  f.respond(_byQuestion);
   return f;
 }
 
@@ -167,6 +170,145 @@ void main() {
       );
     }
   }
+
+  // Слой 2, E13: обрыв связи посреди переписки и «Повторить». Данные устаревшие (плашка и «Данные на …» в каждом ответе), в ленте два
+  // ответа и вопрос между ними, лента длиннее экрана. Слой падал на `find.text(вопрос) findsOneWidget`: текст вопроса не найден,
+  // потому что вопрос выше экрана (лента ленивая, после длинного ответа он за краем).
+  for (final brightness in Brightness.values) {
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets(
+        'шаги слоя 2, E13: чип, сервер остановлен, вопрос и ошибка, сервер вернулся, «Повторить»; устаревшие данные; ${brightness.name}, масштаб $scale',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final server = _server();
+          await pumpChatTab(tester, brightness, scale: scale, chat: server);
+          final d = _driver(tester);
+
+          await d.openChatTab();
+          await d.chatTapChip(chatChipBalance);
+          expect(d.chatHeadlineCount(), 1);
+          await d.chatLastHeadline(where: 'E13: первый ответ');
+          // данные устаревшие: у ответа плашка и строка «Данные на …»
+          expect(
+            find.text(chatStaleText('Данные на ${formatLongDate(_asOf)}')),
+            findsWidgets,
+          );
+
+          // связь оборвалась
+          server.throws(const ApiNetworkError());
+          final before = await d.chatAsk(chatTypedReceivables);
+          expect(before, 1);
+          await d.expectChatError(
+            ChatFailure.network,
+            where: 'E13: под вопросом ошибка сети',
+          );
+          expect(d.chatHeadlineCount(), 1, reason: 'прежний ответ остался');
+
+          // связь вернулась, «Повторить» отправляет тот же вопрос
+          server.respond(_byQuestion);
+          await d.chatTapRetry(where: 'E13: «Повторить»');
+          await d.waitChatHeadlines(2);
+          d.expectChatNoError(where: 'E13: после удачного повтора');
+          await d.expectChatQuestionShown(
+            chatTypedReceivables,
+            where: 'E13: повтор не дублирует вопрос',
+          );
+          expect(d.chatReplyCount(), 2);
+          expect(server.asked, [
+            chatChipBalance,
+            chatTypedReceivables,
+            chatTypedReceivables,
+          ], reason: 'повтор отправил тот же вопрос');
+          final position = tester
+              .state<ScrollableState>(chatListScrollable())
+              .position;
+          expect(
+            position.maxScrollExtent,
+            greaterThan(0),
+            reason: 'лента длиннее экрана',
+          );
+          expect(tester.takeException(), isNull);
+          handle.dispose();
+        },
+      );
+    }
+  }
+
+  for (final scale in const [1.0, 2.0]) {
+    testWidgets(
+      'E13: найденная причина (масштаб $scale): текст вопроса по `find.text` после повтора не находится ровно один раз (вопрос за краем ленты), по ключу реплики находится',
+      (tester) async {
+        final server = _server();
+        await pumpChatTab(tester, Brightness.light, scale: 2.0, chat: server);
+        final d = _driver(tester);
+        await d.chatTapChip(chatChipBalance);
+        server.throws(const ApiNetworkError());
+        await d.chatAsk(chatTypedReceivables);
+        server.respond(_byQuestion);
+        await d.chatTapRetry(where: 'E13');
+        await d.waitChatHeadlines(2);
+        // прежняя проверка слоя: вопрос после длинного ответа уже не на экране
+        expect(
+          find.text(chatTypedReceivables).evaluate().length,
+          isNot(1),
+          reason: 'вопрос выше экрана: поиск по тексту его не видит',
+        );
+        await d.expectChatQuestionShown(chatTypedReceivables, where: 'E13');
+        expect(find.text(chatTypedReceivables).evaluate().length, 1);
+      },
+    );
+  }
+
+  // Слой 2, E16: лимит 429 (без «Повторить»), после сброса лимита вопрос проходит; данные устаревшие, лента длиннее экрана.
+  for (final scale in const [1.0, 2.0]) {
+    testWidgets(
+      'шаги слоя 2, E16: лимит 429 и ответ после сброса; масштаб $scale',
+      (tester) async {
+        final server = _server();
+        await pumpChatTab(tester, Brightness.light, scale: scale, chat: server);
+        final d = _driver(tester);
+        await d.chatTapChip(chatChipBalance);
+        server.throws(const ApiRateLimited());
+        await d.chatAsk(chatTypedBalance);
+        await d.expectChatError(
+          ChatFailure.rateLimited,
+          where: 'E16: сообщение о лимите без «Повторить»',
+        );
+        server.respond(_byQuestion);
+        await d.chatAsk(chatTypedReceivables);
+        expect(d.chatHeadlineCount(), 2);
+        await d.chatLastHeadline(where: 'E16: ответ после сброса лимита');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'сообщение о падении проверки называет шаг, искатель и состав переписки',
+    (tester) async {
+      final server = _server();
+      await pumpChatTab(tester, Brightness.light, chat: server);
+      final d = _driver(tester);
+      await d.chatTapChip(chatChipBalance);
+      Object? error;
+      try {
+        // ошибки в переписке нет: проверка называет, что ждали и что нашлось
+        await d.expectChatError(ChatFailure.network, where: 'ШАГ-ПРОВЕРКИ');
+      } on TestFailure catch (e) {
+        error = e;
+      }
+      final message = (error! as TestFailure).message!;
+      expect(message, contains('ШАГ-ПРОВЕРКИ'));
+      expect(message, contains('В1 О2'));
+      Object? second;
+      try {
+        await d.expectChatQuestionShown('нет такого вопроса', where: 'ШАГ-2');
+      } on TestFailure catch (e) {
+        second = e;
+      }
+      expect((second! as TestFailure).message, contains('ШАГ-2'));
+    },
+  );
 
   testWidgets(
     'на максимальном шрифте после длинного ответа построены не все пузыри (сценарий действительно проверяет ленивую ленту)',

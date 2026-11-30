@@ -9,7 +9,6 @@ import 'package:app/features/auth/domain/pin_attempts.dart'
 import 'package:app/features/auth/ui/auth_messages.dart'
     show noticeText, pinCreateTitle;
 import 'package:app/features/chat/bloc/chat_state.dart' show ChatFailure;
-import 'package:app/features/chat/ui/chat_messages.dart' show chatFailureText;
 import 'package:app/features/overview/bloc/overview_state.dart'
     show SectionFailure;
 import 'package:app/features/overview/ui/overview_messages.dart';
@@ -399,49 +398,43 @@ void main() {
               'E13 чат: связь оборвалась посреди переписки, прежний ответ на месте, «Повторить» отправляет тот же вопрос',
               login: true,
               () async {
+                // Данные демо-клиента устарели (плашка и «Данные на …» в каждом ответе), ответы выше экрана, лента ленивая: ничего здесь
+                // не ищется по тексту на экране, реплики считаются по состоянию ChatCubit и находятся по ключу `chat-message-<id>`.
                 await e.openChatTab();
                 await e.chatTapChip(chatChipBalance);
                 expect(
-                  e.chatHeadlines,
-                  findsOneWidget,
-                  reason: 'первый ответ получен',
+                  e.chatHeadlineCount(),
+                  1,
+                  reason:
+                      'E13: первый ответ получен; переписка: ${e.chatTranscript()}',
                 );
+                await e.chatLastHeadline(where: 'E13: первый ответ');
                 await e.stopServer('E13');
                 final before = await e.chatAsk(chatTypedReceivables);
                 expect(before, 1);
-                expect(
-                  find.text(chatFailureText(ChatFailure.network)),
-                  findsOneWidget,
-                  reason: 'под вопросом ошибка сети',
+                await e.expectChatError(
+                  ChatFailure.network,
+                  where: 'E13: под вопросом ошибка сети и «Повторить»',
                 );
-                expect(e.chatRetry, findsOneWidget, reason: '«Повторить» есть');
                 expect(
-                  e.chatHeadlines,
-                  findsOneWidget,
-                  reason: 'прежний ответ остался на экране',
+                  e.chatHeadlineCount(),
+                  1,
+                  reason:
+                      'E13: прежний ответ остался в переписке; переписка: ${e.chatTranscript()}',
                 );
                 await e.shot('2b_errors_chat_offline');
                 await e.startServer('E13');
-                await tester.tap(e.chatRetry);
+                await e.chatTapRetry(where: 'E13: «Повторить»');
                 await e.waitChatHeadlines(2);
-                expect(
-                  e.chatRetry,
-                  findsNothing,
-                  reason: 'ошибка снята удачным повтором',
-                );
-                expect(
-                  find.text(chatFailureText(ChatFailure.network)),
-                  findsNothing,
-                );
+                e.expectChatNoError(where: 'E13: после удачного повтора');
                 expect(
                   await e.lastStatus('chat'),
                   '200',
                   reason: 'повтор дошёл до сервера',
                 );
-                expect(
-                  find.text(chatTypedReceivables),
-                  findsOneWidget,
-                  reason: 'вопрос в ленте один: повтор его не дублирует',
+                await e.expectChatQuestionShown(
+                  chatTypedReceivables,
+                  where: 'E13: повтор не дублирует вопрос',
                 );
               },
             ),
@@ -521,24 +514,23 @@ void main() {
                 await e.openChatTab();
                 await e.host.call('exhaust_chat_quota', timeoutSeconds: 200);
                 await e.chatAsk(chatTypedBalance);
-                expect(
-                  find.textContaining('Слишком много вопросов'),
-                  findsOneWidget,
-                  reason: 'под вопросом сообщение о лимите',
-                );
-                expect(
-                  e.chatRetry,
-                  findsNothing,
-                  reason: 'при исчерпанной квоте «Повторить» нет',
+                // сообщение о лимите в пузыре ошибки (по ключу реплики), «Повторить» при исчерпанной квоте нет
+                await e.expectChatError(
+                  ChatFailure.rateLimited,
+                  where: 'E16: под вопросом сообщение о лимите',
                 );
                 expect(await e.lastStatus('chat'), '429');
                 await e.shot('2e_errors_chat_rate_limited');
                 await e.host.call('restart_server', timeoutSeconds: 60);
                 await e.chatAsk(chatTypedReceivables);
                 expect(
-                  e.chatHeadlines,
-                  findsOneWidget,
-                  reason: 'после сброса лимита ответ пришёл',
+                  e.chatHeadlineCount(),
+                  1,
+                  reason:
+                      'E16: после сброса лимита ответ пришёл; переписка: ${e.chatTranscript()}',
+                );
+                await e.chatLastHeadline(
+                  where: 'E16: ответ после сброса лимита',
                 );
                 expect(await e.lastStatus('chat'), '200');
               },

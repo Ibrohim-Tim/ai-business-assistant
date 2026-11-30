@@ -147,7 +147,7 @@ void main() {
         int of(String id, String next) {
           final body = between(errors, "'$id ", next);
           return calls(body) +
-              RegExp(r'tester\.tap\(e\.chatRetry\)').allMatches(body).length;
+              RegExp(r'e\.chatTapRetry\(').allMatches(body).length;
         }
 
         final e13 = of('E13', "'E14 ");
