@@ -1,8 +1,13 @@
 import 'dart:io';
 
+import 'package:app/features/chat/domain/chat_chips.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../integration_test/support/chat_e2e.dart';
+import '../app/shell_test.dart' show openTab, pumpShell;
+import '../support/chat_fixture.dart';
+import '../support/roboto.dart';
 
 // Помощники слоёв симулятора для чата и охрана бюджета вопросов: сам прогон на симуляторе не запускается, поэтому здесь проверяется то,
 // что проверяется без него: числа и форматы эталона, и что тексты слоёв задают ровно столько вопросов, сколько записано в run_all.sh.
@@ -196,6 +201,93 @@ void main() {
       });
     },
   );
+
+  group('заголовки групп пустого чата: поиск по ключам с прокруткой (слой 1)', () {
+    setUpAll(loadRoboto);
+
+    for (final scale in [1.0, 2.0, 3.1176]) {
+      testWidgets(
+        'масштаб $scale: каждый заголовок находится в ленте, виден и прокрутка возвращается к началу',
+        (tester) async {
+          await pumpShell(
+            tester,
+            size: const Size(402, 874),
+            textScale: scale,
+            chat: ChatFixture(),
+          );
+          await openTab(tester, 'ИИ');
+          await tester.pumpAndSettle();
+          final viewport = tester.getRect(chatListScrollable());
+          for (final group in chatChipGroups) {
+            final title = find.byKey(ValueKey('chat-group-${group.title}'));
+            await revealInChatList(
+              tester,
+              title,
+              name: group.title,
+              pump: tester.pump,
+            );
+            await tester.pumpAndSettle();
+            expect(title, findsOneWidget, reason: group.title);
+            expect(tester.widget<Text>(title).data, group.title);
+            final rect = tester.getRect(title);
+            expect(
+              rect.top >= viewport.top - 0.5 &&
+                  rect.bottom <= viewport.bottom + 0.5,
+              isTrue,
+              reason:
+                  'заголовок «${group.title}» в видимой части ленты: $rect в $viewport',
+            );
+          }
+          await scrollChatListToTop(tester, pump: tester.pump);
+          await tester.pumpAndSettle();
+          expect(
+            tester.state<ScrollableState>(chatListScrollable()).position.pixels,
+            0,
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'почему по тексту искать нельзя: «Сроки» дважды на 1.0, а на крупном шрифте последняя группа ещё не построена',
+      (tester) async {
+        await pumpShell(
+          tester,
+          size: const Size(402, 874),
+          chat: ChatFixture(),
+        );
+        await openTab(tester, 'ИИ');
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Сроки'),
+          findsNWidgets(2),
+          reason: 'заголовок группы и подпись вкладки',
+        );
+        expect(find.byKey(const ValueKey('chat-group-Сроки')), findsOneWidget);
+        await pumpShell(
+          tester,
+          size: const Size(402, 874),
+          textScale: 3.1176,
+          chat: ChatFixture(),
+        );
+        await openTab(tester, 'ИИ');
+        await tester.pumpAndSettle();
+        final last = find.byKey(const ValueKey('chat-group-Сроки'));
+        expect(
+          last,
+          findsNothing,
+          reason: 'лента ленивая: последняя группа за краем не построена',
+        );
+        expect(
+          find.text('Сроки'),
+          findsOneWidget,
+          reason: 'остаётся только подпись вкладки',
+        );
+        await revealInChatList(tester, last, name: 'Сроки', pump: tester.pump);
+        expect(last, findsOneWidget);
+      },
+    );
+  });
 
   group('ввод в поле чата', () {
     test('голого tester.enterText нет; один testTextInput.enterText, внутри chatAsk, со сверкой длины и тремя попытками', () {

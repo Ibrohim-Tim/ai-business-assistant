@@ -78,6 +78,58 @@ final String chatChipBalance = chatChipGroups.first.chips.first.label;
 const String chatTypedReceivables = 'Кто мне должен';
 const String chatTypedBalance = 'Сколько на счетах';
 
+/// Лента чата (первый прокручиваемый виджет экрана чата).
+Finder chatListScrollable() => find
+    .descendant(
+      of: find.byKey(const Key('chat-screen')),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+/// Находит [target] в ленте чата и приводит его в видимую часть: список ленивый, и то, что за краем (с запасом кэша или дальше),
+/// не построено. Сначала лента листается к концу (заголовки групп чипов лежат ниже приветствия), потом, если не нашлось, к началу.
+/// Текст заголовка по `find.text` здесь не ищется: тот же текст («Сроки») стоит и на панели вкладок.
+Future<void> revealInChatList(
+  WidgetTester tester,
+  Finder target, {
+  required String name,
+  required Future<void> Function(Duration) pump,
+}) async {
+  Future<bool> scrollUntilBuilt(double dy, int steps) async {
+    for (var i = 0; i < steps && target.evaluate().isEmpty; i++) {
+      final position = tester
+          .state<ScrollableState>(chatListScrollable())
+          .position;
+      final before = position.pixels;
+      await tester.drag(chatListScrollable(), Offset(0, dy));
+      await pump(const Duration(milliseconds: 120));
+      // лента дошла до края и не сдвинулась: в эту сторону дальше искать нечего
+      if ((position.pixels - before).abs() < 0.5) {
+        break;
+      }
+    }
+    return target.evaluate().isNotEmpty;
+  }
+
+  if (target.evaluate().isEmpty) {
+    final found =
+        await scrollUntilBuilt(-160, 60) || await scrollUntilBuilt(160, 120);
+    expect(found, isTrue, reason: 'в ленте чата не нашлось: $name');
+  }
+  await tester.ensureVisible(target);
+  await pump(const Duration(milliseconds: 120));
+}
+
+/// Возвращает ленту чата к началу (снимки и эталоны идут с верха ленты).
+Future<void> scrollChatListToTop(
+  WidgetTester tester, {
+  required Future<void> Function(Duration) pump,
+}) async {
+  final position = tester.state<ScrollableState>(chatListScrollable()).position;
+  position.jumpTo(position.minScrollExtent);
+  await pump(const Duration(milliseconds: 120));
+}
+
 extension ChatE2e on E2e {
   Finder get chatScreen => find.byKey(const Key('chat-screen'));
   Finder get chatInput => find.byKey(const Key('chat-input'));
@@ -99,29 +151,30 @@ extension ChatE2e on E2e {
     await pumpUntil(chatScreen);
   }
 
-  /// Ищет [target] в ленте чата: ленивый список мог не построить его, пока он за краем (длинный ответ на крупном шрифте).
-  Future<void> chatReveal(Finder target, {required String name}) async {
-    if (target.evaluate().isNotEmpty) return;
-    final scrollable = find
-        .descendant(of: chatScreen, matching: find.byType(Scrollable))
-        .first;
-    for (var i = 0; i < 40 && target.evaluate().isEmpty; i++) {
-      await tester.drag(scrollable, const Offset(0, 160));
-      await pump(const Duration(milliseconds: 120));
-    }
-    expect(target, findsWidgets, reason: 'в ленте чата не нашлось: $name');
-  }
+  /// Ищет [target] в ленте чата и показывает его ([revealInChatList]).
+  Future<void> chatReveal(Finder target, {required String name}) =>
+      revealInChatList(tester, target, name: name, pump: pump);
 
-  /// Пустой чат: заголовок, приветствие, четыре группы стартовых чипов, ни одного вопроса и ответа.
+  /// Пустой чат: заголовок, приветствие, четыре группы стартовых чипов, ни одного вопроса и ответа. Заголовки групп ищутся по
+  /// ключам внутри ленты и с прокруткой до каждого (лента ленивая, на крупном шрифте группы не построены; текст «Сроки» стоит и на
+  /// панели вкладок, поэтому по тексту его искать нельзя). В конце лента возвращается к началу: за проверкой идёт снимок.
   Future<void> expectChatEmpty({required String where}) async {
     expect(chatScreen, findsOneWidget, reason: '$where: экран чата');
     expect(find.text(chatTitle), findsOneWidget, reason: '$where: заголовок');
+    await scrollChatListToTop(tester, pump: pump);
     expect(chatGreeting, findsOneWidget, reason: '$where: приветствие');
     for (final group in chatChipGroups) {
+      final title = find.byKey(ValueKey('chat-group-${group.title}'));
+      await chatReveal(title, name: 'заголовок группы «${group.title}»');
       expect(
-        find.text(group.title),
+        title,
         findsOneWidget,
-        reason: '$where: группа «${group.title}»',
+        reason: '$where: заголовок группы «${group.title}» в ленте',
+      );
+      expect(
+        tester.widget<Text>(title).data,
+        group.title,
+        reason: '$where: текст заголовка группы',
       );
     }
     expect(
@@ -131,6 +184,8 @@ extension ChatE2e on E2e {
     );
     expect(chatReplyCount(), 0, reason: '$where: ответов в ленте нет');
     expect(chatLoading, findsNothing, reason: '$where: «Ищу ответ» нет');
+    await scrollChatListToTop(tester, pump: pump);
+    await settle();
   }
 
   /// Ждёт, пока в ленте станет больше [before] ответов или ошибок (по часам реального времени).

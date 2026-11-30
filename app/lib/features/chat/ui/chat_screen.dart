@@ -218,6 +218,8 @@ class _Feed extends StatelessWidget {
                 header: true,
                 child: Text(
                   group.title,
+                  // ключ по названию: слои симулятора ищут заголовок группы в ленте, а не по тексту (тот же текст стоит и на панели вкладок)
+                  key: ValueKey('chat-group-${group.title}'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: p.textSecondary,
                   ),
@@ -335,11 +337,12 @@ class _InputBar extends StatelessWidget {
     final p = context.palette;
     return Container(
       key: const Key('chat-input-bar'),
-      padding: const EdgeInsets.fromLTRB(screenPadding, 8, screenPadding, 8),
+      padding: const EdgeInsets.fromLTRB(screenPadding, 12, screenPadding, 8),
       decoration: BoxDecoration(
-        // панель на цвете карточки, как заливка самого поля: подсказка в поле читается на ней (проверка контраста по фону под текстом)
-        color: p.card,
-        border: Border(top: BorderSide(color: p.cardBorder)),
+        // Панель того же цвета, что экран, и без линии сверху: край ленты, у которого может оказаться текст (последняя строка видимой
+        // части), не рисует рядом другого цвета. Линия и заливка панели попадали в окно проверки контраста вокруг такого текста
+        // (±4 pt) и перебивали цвет самого текста («Сроки» в пустом чате на 1.0: найдено 1.16). Заливка поля своя, ниже.
+        color: p.background,
       ),
       child: BlocBuilder<ChatCubit, ChatState>(
         buildWhen: (a, b) => a.draft != b.draft || a.sending != b.sending,
@@ -354,24 +357,33 @@ class _InputBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      key: const Key('chat-input'),
-                      controller: controller,
-                      minLines: 1,
-                      maxLines: 4,
-                      keyboardType: TextInputType.text,
-                      textInputAction: TextInputAction.send,
-                      textCapitalization: TextCapitalization.sentences,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      inputFormatters: const [
-                        _RunesLimitFormatter(chatQuestionMaxLength),
-                      ],
-                      onChanged: onChanged,
-                      onSubmitted: (_) => onSubmit(),
-                      decoration: const InputDecoration(
-                        hintText: chatInputHint,
-                        isDense: false,
+                    // заливка поля карточкой лежит под ним (а не в InputDecoration): подсказка читается на карточке, и проверка контраста
+                    // по цвету под текстом видит её (на фоне экрана подсказка 4,38:1)
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: p.card,
+                        borderRadius: BorderRadius.circular(controlRadius),
+                      ),
+                      child: TextField(
+                        key: const Key('chat-input'),
+                        controller: controller,
+                        minLines: 1,
+                        maxLines: 4,
+                        keyboardType: TextInputType.text,
+                        textInputAction: TextInputAction.send,
+                        textCapitalization: TextCapitalization.sentences,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        inputFormatters: const [
+                          _RunesLimitFormatter(chatQuestionMaxLength),
+                        ],
+                        onChanged: onChanged,
+                        onSubmitted: (_) => onSubmit(),
+                        decoration: const InputDecoration(
+                          hintText: chatInputHint,
+                          isDense: false,
+                          filled: false,
+                        ),
                       ),
                     ),
                   ),

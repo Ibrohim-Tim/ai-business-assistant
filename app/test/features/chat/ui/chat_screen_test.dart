@@ -714,7 +714,7 @@ void main() {
         final bar = tester.widget<Container>(
           find.byKey(const Key('chat-input-bar')),
         );
-        expect((bar.decoration! as BoxDecoration).color, p.card);
+        expect((bar.decoration! as BoxDecoration).color, p.background);
         expect(
           tester.widget<Text>(find.text(chatTitle)).style?.color,
           isNot(equals(p.background)),
