@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -276,19 +277,29 @@ class ProxyProcess:
     READY_TIMEOUT = 30.0          # общий предел ожидания строки запуска; на медленном раннере процесс стартует дольше пяти секунд
     CONNECT_TIMEOUT = 30.0        # общий предел подключения клиента к прокси (повторы только подключения, запрос не повторяется)
 
-    def start_proxy(self, upstream_port, out, script=PROXY):
+    # Прокси запускается через короткую обёртку: по SIGUSR1 она печатает в stderr стеки всех потоков (faulthandler). Сам прокси ничего
+    # не меняет; сигнал шлётся только если строки запуска нет в срок, и следующий красный прогон покажет, где процесс завис.
+    LAUNCHER = (
+        "import faulthandler, runpy, signal, sys\n"
+        "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
+        "sys.argv = sys.argv[1:]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+
+    def start_proxy(self, upstream_port, out, script=PROXY, env=None):
         """Запускает прокси на свободном порту и ждёт его строку запуска: она печатается после bind и listen (с flush), то есть порт
-        уже принимает подключения. Пробного подключения нет (раньше оно ждало порт пять секунд и при неудаче молча шло дальше). Если
-        процесс завершился до строки запуска (порт, выданный `free_port`, успели занять), берётся другой порт, не больше трёх раз."""
+        уже принимает подключения. Пробного подключения нет. Если процесс завершился до строки запуска (порт, выданный `free_port`,
+        успели занять), берётся другой порт, не больше трёх раз. Если строки нет в общий срок, процессу шлётся SIGUSR1 (стеки потоков
+        в вывод), потом он убивается, а в сообщение падения идут код возврата и весь его вывод (stdout и stderr)."""
         last = ""
         for attempt in range(3):
             proxy_port = free_port()
             out.seek(0)
             out.truncate()
             proc = subprocess.Popen(
-                [sys.executable, script, "--listen-host", "127.0.0.1", "--listen-port", str(proxy_port),
+                [sys.executable, "-c", self.LAUNCHER, script, "--listen-host", "127.0.0.1", "--listen-port", str(proxy_port),
                  "--upstream-port", str(upstream_port), "--delay-ms", "20"],
-                stdout=out, stderr=subprocess.STDOUT,
+                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
             )
             deadline = time.monotonic() + self.READY_TIMEOUT
             while time.monotonic() < deadline:
@@ -300,11 +311,16 @@ class ProxyProcess:
                     break
                 time.sleep(0.05)
             if proc.poll() is None:
+                proc.send_signal(signal.SIGUSR1)
+                time.sleep(0.5)
+                with open(out.name, encoding="utf-8") as f:
+                    last = f.read()
                 proc.kill()
             proc.wait(timeout=10)
             if time.monotonic() >= deadline:
                 break    # не вышел на связь за общий срок: повтор на другом порту не поможет
-        self.fail("прокси не запустился: нет строки запуска; код возврата %r; вывод: %.300r" % (proc.returncode, last))
+        self.fail("прокси не запустился: нет строки запуска; код возврата %r; вывод процесса (stdout и stderr): %.2000r"
+                  % (proc.returncode, last))
 
     def run_proxy_process(self, upstream_port, requests_fn):
         out = tempfile.NamedTemporaryFile(prefix="delay_proxy_out.", delete=False)
@@ -472,6 +488,54 @@ class Startup(ProxyProcess, unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 15)
         self.assertIn("прокси не запустился", str(ctx.exception))
 
+    def test_the_start_does_not_depend_on_reverse_name_lookup(self):
+        """Прежде `HTTPServer.server_bind` между bind и listen звал `socket.getfqdn`; при медленном обратном поиске имени (как на раннере
+        macOS) порт был занят, но не слушал: подключения молча терялись, строка запуска не печаталась (код возврата -9, вывод пуст)."""
+        slow = tempfile.mkdtemp(prefix="slow_dns.")
+        self.addCleanup(lambda: shutil.rmtree(slow, ignore_errors=True))
+        with open(os.path.join(slow, "sitecustomize.py"), "w", encoding="utf-8") as f:
+            f.write("import socket, time\n"
+                    "_real = socket.gethostbyaddr\n"
+                    "def slow(addr):\n"
+                    "    time.sleep(60)\n"
+                    "    return _real(addr)\n"
+                    "socket.gethostbyaddr = slow\n")
+        out = self.out_file()
+        self.READY_TIMEOUT = 15.0
+        proc, port = self.start_proxy(free_port(), out, env=dict(os.environ, PYTHONPATH=slow))
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        finally:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=10)
+
+    def test_the_slow_name_lookup_model_really_blocks_the_standard_server(self):
+        """Контроль модели: со стандартным сервером (с `getfqdn` между bind и listen) та же подмена даёт зависание, а не успех."""
+        slow = tempfile.mkdtemp(prefix="slow_dns.")
+        self.addCleanup(lambda: shutil.rmtree(slow, ignore_errors=True))
+        with open(os.path.join(slow, "sitecustomize.py"), "w", encoding="utf-8") as f:
+            f.write("import socket, time\nsocket.gethostbyaddr = lambda a: time.sleep(60)\n")
+        code = ("import sys\nfrom http.server import ThreadingHTTPServer, BaseHTTPRequestHandler\n"
+                "ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), BaseHTTPRequestHandler)\nprint('ready', flush=True)\n")
+        port = free_port()
+        proc = subprocess.Popen([sys.executable, "-c", code, str(port)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, PYTHONPATH=slow))
+        self.addCleanup(lambda: (proc.kill(), proc.wait(timeout=10), proc.stdout.close()))
+        time.sleep(3)
+        self.assertIsNone(proc.poll(), "процесс завис в getfqdn, а не завершился")
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()     # порт занят, но не слушает: подключение теряется
+
+    def test_a_hung_start_reports_the_output_and_the_thread_stacks(self):
+        silent = self.script("import time\ntime.sleep(60)\n")
+        out = self.out_file()
+        self.READY_TIMEOUT = 2.0
+        with self.assertRaises(AssertionError) as ctx:
+            self.start_proxy(free_port(), out, script=silent)
+        message = str(ctx.exception)
+        self.assertIn("код возврата -9", message)
+        self.assertIn("Current thread", message)      # стек из faulthandler по SIGUSR1: где процесс завис
+
     def test_connect_retries_until_the_port_starts_listening(self):
         port = free_port()
         listener = socket.socket()
@@ -494,6 +558,23 @@ class Startup(ProxyProcess, unittest.TestCase):
         self.assertIn("не удалось подключиться к прокси", str(ctx.exception))
 
 
+class NoNameLookup(unittest.TestCase):
+    def test_bind_and_listen_make_no_name_lookups(self):
+        real = (socket.getfqdn, socket.gethostbyaddr, socket.gethostbyname)
+        calls = []
+        socket.getfqdn = lambda *a: calls.append("getfqdn") or "x"
+        socket.gethostbyaddr = lambda *a: calls.append("gethostbyaddr") or ("x", [], [])
+        socket.gethostbyname = lambda *a: calls.append("gethostbyname") or "127.0.0.1"
+        try:
+            server = delay_proxy.make_server("127.0.0.1", free_port(), "127.0.0.1", free_port(), 0)
+            server.server_close()
+        finally:
+            socket.getfqdn, socket.gethostbyaddr, socket.gethostbyname = real
+        self.assertEqual(calls, [])
+        self.assertEqual(server.server_name, "127.0.0.1")
+        self.assertEqual(server.server_port, server.server_address[1])
+
+
 class Validation(unittest.TestCase):
     def test_delay_range(self):
         for bad in (-1, 10001, 1.5, "100", None):
@@ -513,7 +594,7 @@ class Validation(unittest.TestCase):
         with open(PROXY, encoding="utf-8") as f:
             imports = [l.split()[1].split(".")[0] for l in f.read().splitlines() if l.startswith(("import ", "from "))]
         std = set(sys.stdlib_module_names) if hasattr(sys, "stdlib_module_names") else {
-            "argparse", "http", "signal", "sys", "threading", "time"}
+            "argparse", "http", "signal", "socketserver", "sys", "threading", "time"}
         for name in imports:
             self.assertIn(name, std, name)
 

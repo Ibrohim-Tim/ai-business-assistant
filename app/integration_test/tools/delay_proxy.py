@@ -17,6 +17,7 @@
 import argparse
 import http.client
 import signal
+import socketserver
 import sys
 import threading
 import time
@@ -42,6 +43,16 @@ class DelayServer(ThreadingHTTPServer):
         self.delay_s = delay_ms / 1000.0
         self.requests = 0
         self._lock = threading.Lock()
+
+    def server_bind(self):
+        # Стандартный `HTTPServer.server_bind` после bind и до listen вызывает `socket.getfqdn(host)`: обратный поиск имени по адресу,
+        # который при медленном поиске (по симптомам красных прогонов CI на macOS) задерживает запуск надолго. Порт при этом уже занят (bind), но ещё не слушает (listen): клиентское подключение к
+        # такому порту молча теряется (на macOS это таймаут, `Errno 60`, а не отказ), а строка запуска не печатается. Имя сервера
+        # прокси не нужно, поэтому bind и listen идут подряд без сетевых вызовов.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
     def count(self):
         with self._lock:
