@@ -269,35 +269,80 @@ class RawResponse(unittest.TestCase):
         self.assertEqual(args.upstream_host, "127.0.0.1")
 
 
-class NothingIsWritten(unittest.TestCase):
-    """Ни пути, ни заголовков, ни тел, ни адресов в выводе: только строка запуска и число запросов."""
+class ProxyProcess:
+    """Запуск прокси отдельным процессом и подключение к нему: ожидание готовности с общим сроком и повтор подключения."""
+
+    START_LINE = "прокси задержки: слушает "
+    READY_TIMEOUT = 30.0          # общий предел ожидания строки запуска; на медленном раннере процесс стартует дольше пяти секунд
+    CONNECT_TIMEOUT = 30.0        # общий предел подключения клиента к прокси (повторы только подключения, запрос не повторяется)
+
+    def start_proxy(self, upstream_port, out, script=PROXY):
+        """Запускает прокси на свободном порту и ждёт его строку запуска: она печатается после bind и listen (с flush), то есть порт
+        уже принимает подключения. Пробного подключения нет (раньше оно ждало порт пять секунд и при неудаче молча шло дальше). Если
+        процесс завершился до строки запуска (порт, выданный `free_port`, успели занять), берётся другой порт, не больше трёх раз."""
+        last = ""
+        for attempt in range(3):
+            proxy_port = free_port()
+            out.seek(0)
+            out.truncate()
+            proc = subprocess.Popen(
+                [sys.executable, script, "--listen-host", "127.0.0.1", "--listen-port", str(proxy_port),
+                 "--upstream-port", str(upstream_port), "--delay-ms", "20"],
+                stdout=out, stderr=subprocess.STDOUT,
+            )
+            deadline = time.monotonic() + self.READY_TIMEOUT
+            while time.monotonic() < deadline:
+                with open(out.name, encoding="utf-8") as f:
+                    last = f.read()
+                if self.START_LINE in last:
+                    return proc, proxy_port
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.05)
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=10)
+            if time.monotonic() >= deadline:
+                break    # не вышел на связь за общий срок: повтор на другом порту не поможет
+        self.fail("прокси не запустился: нет строки запуска; код возврата %r; вывод: %.300r" % (proc.returncode, last))
 
     def run_proxy_process(self, upstream_port, requests_fn):
-        proxy_port = free_port()
         out = tempfile.NamedTemporaryFile(prefix="delay_proxy_out.", delete=False)
         self.addCleanup(os.unlink, out.name)
-        proc = subprocess.Popen(
-            [sys.executable, PROXY, "--listen-host", "127.0.0.1", "--listen-port", str(proxy_port),
-             "--upstream-port", str(upstream_port), "--delay-ms", "20"],
-            stdout=out, stderr=subprocess.STDOUT,
-        )
-        for _ in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", proxy_port), timeout=0.2).close()
-                break
-            except OSError:
-                time.sleep(0.05)
         try:
-            requests_fn(proxy_port)
+            proc, proxy_port = self.start_proxy(upstream_port, out)
+            try:
+                requests_fn(proxy_port)
+            finally:
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=10)
         finally:
-            proc.send_signal(signal.SIGTERM)
-            proc.wait(timeout=10)
-        out.close()
+            out.close()
         with open(out.name, encoding="utf-8") as f:
             return f.read(), proc.returncode
 
+    def connect(self, port):
+        """Подключается к прокси с ограниченными повторами (общий срок CONNECT_TIMEOUT): единичный сбой подключения на медленном или
+        загруженном раннере (на macOS в CI был `[Errno 60] Operation timed out` на самом `connect`) не должен ронять проверку вывода.
+        Повторяется только подключение: неудавшееся подключение до обработчика прокси не доходит и в счёт запросов не попадает."""
+        deadline = time.monotonic() + self.CONNECT_TIMEOUT
+        while True:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.connect()
+                return conn
+            except OSError as e:
+                conn.close()
+                if time.monotonic() >= deadline:
+                    self.fail("не удалось подключиться к прокси за %.0f с: %s" % (self.CONNECT_TIMEOUT, type(e).__name__))
+                time.sleep(0.2)
+
+
+class NothingIsWritten(ProxyProcess, unittest.TestCase):
+    """Ни пути, ни заголовков, ни тел, ни адресов в выводе: только строка запуска и число запросов."""
+
     def hit(self, port, method="POST", path=SECRET_PATH):
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn = self.connect(port)
         conn.request(method, path, body=SECRET_BODY.encode("utf-8"),
                      headers={"Authorization": "Bearer " + SECRET_TOKEN, "X-Test": "header-SECRET"})
         conn.getresponse().read()
@@ -368,6 +413,85 @@ class NothingIsWritten(unittest.TestCase):
         self.assertEqual(code.count("print("), 3, "строка запуска, итог и ошибка аргумента")
         for bad in ("traceback", "print_exc", "logging", "sys.stderr.write", "self.path)", "self.headers)"):
             self.assertNotIn(bad, code, bad)
+
+
+class Startup(ProxyProcess, unittest.TestCase):
+    """Ожидание готовности прокси и подключение к нему: ограниченный опрос, понятное падение, повтор только подключения."""
+
+    def out_file(self):
+        out = tempfile.NamedTemporaryFile(prefix="delay_proxy_out.", delete=False)
+        self.addCleanup(os.unlink, out.name)
+        self.addCleanup(out.close)
+        return out
+
+    def script(self, text):
+        f = tempfile.NamedTemporaryFile("w", suffix=".py", prefix="fake_proxy.", delete=False, encoding="utf-8")
+        f.write(text)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_the_real_proxy_is_ready_when_start_returns(self):
+        out = self.out_file()
+        proc, port = self.start_proxy(free_port(), out)
+        try:
+            with open(out.name, encoding="utf-8") as f:
+                self.assertIn("слушает 127.0.0.1:%d" % port, f.read())
+            socket.create_connection(("127.0.0.1", port), timeout=5).close()      # порт уже принимает подключения
+        finally:
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=10)
+
+    def test_a_process_that_exits_early_is_retried_on_other_ports_then_fails_clearly(self):
+        marks = self.script("import sys\nprint('boom-marker', flush=True)\nsys.exit(3)\n")
+        out = self.out_file()
+        started = []
+        real = subprocess.Popen
+
+        def counting_popen(*a, **k):
+            started.append(1)
+            return real(*a, **k)
+
+        subprocess.Popen = counting_popen
+        try:
+            with self.assertRaises(AssertionError) as ctx:
+                self.start_proxy(free_port(), out, script=marks)
+        finally:
+            subprocess.Popen = real
+        self.assertEqual(len(started), 3, "три попытки на разных портах")
+        self.assertIn("прокси не запустился", str(ctx.exception))
+        self.assertIn("код возврата 3", str(ctx.exception))
+
+    def test_a_process_that_never_prints_the_start_line_fails_after_the_total_timeout(self):
+        silent = self.script("import time\ntime.sleep(60)\n")
+        out = self.out_file()
+        self.READY_TIMEOUT = 1.0
+        t0 = time.monotonic()
+        with self.assertRaises(AssertionError) as ctx:
+            self.start_proxy(free_port(), out, script=silent)
+        self.assertLess(time.monotonic() - t0, 15)
+        self.assertIn("прокси не запустился", str(ctx.exception))
+
+    def test_connect_retries_until_the_port_starts_listening(self):
+        port = free_port()
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.addCleanup(listener.close)
+
+        def listen_later():
+            time.sleep(1.0)
+            listener.bind(("127.0.0.1", port))
+            listener.listen(5)
+
+        threading.Thread(target=listen_later, daemon=True).start()
+        conn = self.connect(port)               # первые подключения отказаны, потом проходит
+        conn.close()
+
+    def test_connect_fails_with_a_clear_message_after_the_total_timeout(self):
+        self.CONNECT_TIMEOUT = 1.0
+        with self.assertRaises(AssertionError) as ctx:
+            self.connect(free_port())
+        self.assertIn("не удалось подключиться к прокси", str(ctx.exception))
 
 
 class Validation(unittest.TestCase):

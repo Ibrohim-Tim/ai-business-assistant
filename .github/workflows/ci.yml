@@ -203,6 +203,24 @@ jobs:
             /bin/bash -n "$f"
           done
 
+      # Тесты `run_on_phone.sh` (режимы --check и --loader-preview, занятые порты) требуют, чтобы файл backend/.env существовал: скрипт
+      # без него останавливается, а проверка журналов в конце гоняет secretscan. Без файла 14 тестов пропускались (в CI skipped=15
+      # против 1 у владельца). Файл здесь выдуманный, только на время задания на раннере, в git не попадает; настоящих значений в
+      # нём нет, а тесты подставляют свою базу и клиента сами (`with_preflight`).
+      - name: Выдуманный backend/.env для тестов запуска на телефоне
+        run: |
+          (umask 077; cat > backend/.env <<'ENV'
+          POSTGRES_PASSWORD=ci-invented-password-0001
+          DATABASE_URL=postgres://assistant:ci-invented-password-0001@localhost:5432/assistant
+          PORT=8081
+          AUTH_HASH_PEPPER=ci-invented-pepper-0002
+          AUTH_TOKEN_TTL_DAYS=90
+          TEST_DATABASE_URL=postgres://assistant_test:ci-invented-password-0003@localhost:5432/assistant_test
+          LLM_API_KEY=ci-invented-llm-key-0004
+          ENV
+          )
+          git check-ignore -q backend/.env
+
       - name: Python-тесты скриптов
         run: |
           python3 -m unittest discover -s app/integration_test/tools -p 'test_*.py'
