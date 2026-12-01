@@ -1,0 +1,25 @@
+# golangci-lint v2 для задания «Go» (.github/workflows/ci.yml). Минимальный набор: ошибки, которые go vet и компилятор не видят.
+# gofmt проверяется отдельным шагом задания, поэтому форматтеры здесь не включены.
+#
+# Старые замечания не чиним: new-from-rev показывает только замечания в строках, изменённых после коммита-базы 8494a7b.
+# На базе было 210 замечаний: errcheck 194 (из них 159 это fmt.Fprint* в вывод команд), staticcheck 14, unused 2.
+# Чтобы вернуть проверку всего кода, замечания исправляют по файлам, а базу переносят на новый коммит (или убирают new-from-rev).
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+issues:
+  new-from-rev: 8494a7b00b33c19fe205dee70c5261ffa84cf96c
+  max-issues-per-linter: 0 # без обрезки списка: счётчик в выводе настоящий
+  max-same-issues: 0

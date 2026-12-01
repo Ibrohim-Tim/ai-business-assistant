@@ -9,6 +9,8 @@ name: CI
 # Раннеры закреплены (ubuntu-24.04, macos-15), а не `-latest`: метка `-latest` переезжает на новую ОС без изменений в репозитории
 # (сейчас `ubuntu-latest` это 26.04, `macos-latest` это macos-26), и прогон меняется сам. Менять версию ОС осознанно, отдельным коммитом.
 #
+# В задание go входит golangci-lint (errcheck, govet, ineffassign, staticcheck, unused) только по новым замечаниям: конфиг backend/.golangci.yml.
+#
 # Задания flutter, go и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
 # изменились app/integration_test/**, app/ios/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
 # Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
@@ -94,6 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # golangci-lint берёт замечания только из строк, изменённых после коммита-базы (new-from-rev в backend/.golangci.yml)
           persist-credentials: false
 
       - uses: actions/setup-go@v7
@@ -116,6 +119,13 @@ jobs:
 
       - name: go build
         run: go build ./...
+
+      # Конфиг и набор линтеров: backend/.golangci.yml. Старые замечания не показываются (new-from-rev), новые роняют задание.
+      - name: golangci-lint (только новые замечания)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          working-directory: backend
 
       - name: go test
         run: go test ./... -count=1 -timeout 20m
