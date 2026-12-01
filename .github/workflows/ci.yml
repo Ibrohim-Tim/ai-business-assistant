@@ -3,6 +3,9 @@ name: CI
 # Статические проверки и тесты без симулятора на каждый push и pull request в main. Слои 1–5 на симуляторе (app/integration_test/run_all.sh)
 # здесь НЕ запускаются: их запускает владелец вручную (README, «Проверки перед релизом»).
 #
+# Раннеры закреплены (ubuntu-24.04, macos-15), а не `-latest`: метка `-latest` переезжает на новую ОС без изменений в репозитории
+# (сейчас `ubuntu-latest` это 26.04, `macos-latest` это macos-26), и прогон меняется сам. Менять версию ОС осознанно, отдельным коммитом.
+#
 # Задания flutter, go и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
 # изменились app/integration_test/**, app/ios/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
 # Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
@@ -30,7 +33,7 @@ env:
 jobs:
   flutter:
     name: Flutter (pub get, analyze, test)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
@@ -68,7 +71,7 @@ jobs:
 
   go:
     name: Go (gofmt, vet, build, test с PostgreSQL)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
@@ -122,7 +125,7 @@ jobs:
 
   changes:
     name: Нужно ли macOS-задание
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       scripts: ${{ steps.filter.outputs.scripts }}
@@ -178,8 +181,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scripts == 'true'
     # macOS: скрипты запусков написаны под bash 3.2 и утилиты macOS (BSD awk и sed, xcrun), а Swift-файлы разбирает только swiftc.
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 25
+    env:
+      # Xcode выбран явно: «по умолчанию» на образе macos-15 сейчас 16.4 и меняется вместе с образом, а Swift-файлы проекта пишутся и
+      # разбираются локально новым компилятором. 26.3 — самый новый Xcode на этом образе (список: actions/runner-images,
+      # images/macos/macos-15-arm64-Readme.md). Если каталога нет, шаг «Версии Xcode и Swift» падает сразу и понятно.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -195,6 +203,12 @@ jobs:
           go-version-file: backend/go.mod
           cache: true
           cache-dependency-path: backend/go.sum
+
+      - name: Версии Xcode и Swift
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swiftc --version
 
       - name: bash -n для app/integration_test/*.sh
         run: |
@@ -238,7 +252,7 @@ jobs:
 
   secretscan:
     name: secretscan по диффу
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -303,7 +317,7 @@ jobs:
     name: CI итог
     if: ${{ always() }}
     needs: [changes, flutter, go, scripts, secretscan]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Свести результаты заданий
