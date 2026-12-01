@@ -3,6 +3,9 @@ name: CI
 # Статические проверки и тесты без симулятора на каждый push и pull request в main. Слои 1–5 на симуляторе (app/integration_test/run_all.sh)
 # здесь НЕ запускаются: их запускает владелец вручную (README, «Проверки перед релизом»).
 #
+# Версии действий: мажорные теги на Node 24 (checkout v7, setup-go v7, setup-python v7); v4/v5 этих действий работали на Node 20,
+# и CI давал аннотации о его устаревании. Обновления предлагает Dependabot (.github/dependabot.yml).
+#
 # Раннеры закреплены (ubuntu-24.04, macos-15), а не `-latest`: метка `-latest` переезжает на новую ОС без изменений в репозитории
 # (сейчас `ubuntu-latest` это 26.04, `macos-latest` это macos-26), и прогон меняется сам. Менять версию ОС осознанно, отдельным коммитом.
 #
@@ -39,7 +42,7 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -47,15 +50,9 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true # сам SDK
-
-      - name: Кэш pub
-        uses: actions/cache@v4
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('app/pubspec.lock') }}
-          restore-keys: |
-            pub-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+          # SDK и pub-кэш (~/.pub-cache) кэширует само действие (при cache: true внутри него два actions/cache); отдельный
+          # actions/cache на тот же каталог давал дубль и убран.
+          cache: true
 
       - name: Версия Flutter
         run: flutter --version
@@ -95,11 +92,11 @@ jobs:
       # Имя базы обязано оканчиваться на _test (защита testutil.NewDB); DATABASE_URL не задаётся: тесты ходят только в TEST_DATABASE_URL.
       TEST_DATABASE_URL: "host=127.0.0.1 port=5432 user=assistant_test password=ci-only-not-a-secret dbname=assistant_test sslmode=disable"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache: true # модули и сборочный кэш по backend/go.sum
@@ -130,7 +127,7 @@ jobs:
     outputs:
       scripts: ${{ steps.filter.outputs.scripts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # оба конца диапазона должны быть в клоне
           persist-credentials: false
@@ -189,16 +186,16 @@ jobs:
       # images/macos/macos-15-arm64-Readme.md). Если каталога нет, шаг «Версии Xcode и Swift» падает сразу и понятно.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       # Go нужен тестам хука secretscan (backend/tools/secretscan/test_hook.py).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache: true
@@ -255,7 +252,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # весь граф: диапазон коммитов считается по нему
           persist-credentials: false
