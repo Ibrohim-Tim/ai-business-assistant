@@ -1,0 +1,38 @@
+# Dependabot: обновления версий. Действия GitHub раз в неделю, модули Go и пакеты Dart раз в месяц; обновления собираются в группы,
+# открытых pull request мало. Сообщения коммитов и заголовки pull request без своих префиксов (commit-message не задан: по умолчанию
+# «Bump <пакет> from X to Y»). Все pull request идут в main и проходят тот же CI; пакеты Dart проверяются тестами приложения на зафиксированной
+# версии Flutter (FLUTTER_VERSION в ci.yml): обновление, которому нужен более новый SDK, там упадёт и не будет принято.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Moscow
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: monthly
+      timezone: Europe/Moscow
+    open-pull-requests-limit: 3
+    groups:
+      go-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: pub
+    directory: /app
+    schedule:
+      interval: monthly
+      timezone: Europe/Moscow
+    open-pull-requests-limit: 3
+    groups:
+      pub-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
