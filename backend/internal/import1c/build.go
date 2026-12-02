@@ -1,0 +1,229 @@
+package import1c
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"time"
+
+	"assistant-backend/internal/models"
+)
+
+// DebtSuffix — подпись у долгов: срока оплаты в выгрузке нет, срок взят по умолчанию (решение В9).
+const DebtSuffix = " (срок по договору неизвестен)"
+
+// Aliases — псевдонимы контрагентов («Поставщик 017», «Покупатель 003»). Ключ это NormName имени; таблица лежит вне репозитория (права 600)
+// и стабильна между запусками: новые контрагенты получают следующие номера.
+type Aliases struct {
+	Payables    map[string]int `json:"payables"`
+	Receivables map[string]int `json:"receivables"`
+}
+
+// NewAliases — пустая таблица.
+func NewAliases() *Aliases {
+	return &Aliases{Payables: map[string]int{}, Receivables: map[string]int{}}
+}
+
+// LoadAliases читает таблицу; нет файла это пустая таблица.
+func LoadAliases(path string) (*Aliases, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return NewAliases(), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("таблица псевдонимов не читается")
+	}
+	a := NewAliases()
+	if err := json.Unmarshal(b, a); err != nil {
+		return nil, fmt.Errorf("таблица псевдонимов повреждена")
+	}
+	if a.Payables == nil {
+		a.Payables = map[string]int{}
+	}
+	if a.Receivables == nil {
+		a.Receivables = map[string]int{}
+	}
+	return a, nil
+}
+
+// Save пишет таблицу с правами 600.
+func (a *Aliases) Save(path string) error {
+	b, err := json.MarshalIndent(a, "", " ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return fmt.Errorf("таблица псевдонимов не записана")
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Assign выдаёт номера всем контрагентам результата в порядке их появления в книге (существующие не меняются).
+func (a *Aliases) Assign(r *Result) {
+	next := func(m map[string]int) int {
+		mx := 0
+		for _, v := range m {
+			if v > mx {
+				mx = v
+			}
+		}
+		return mx + 1
+	}
+	for _, k := range r.Order60 {
+		if _, ok := a.Payables[k]; !ok {
+			a.Payables[k] = next(a.Payables)
+		}
+	}
+	for _, k := range r.Order62 {
+		if _, ok := a.Receivables[k]; !ok {
+			a.Receivables[k] = next(a.Receivables)
+		}
+	}
+}
+
+// PayableName и ReceivableName — псевдоним контрагента; пустая строка, если номера нет (это ошибка вызывающего).
+func (a *Aliases) PayableName(key string) string {
+	return fmt.Sprintf("Поставщик %03d", a.Payables[key])
+}
+func (a *Aliases) ReceivableName(key string) string {
+	return fmt.Sprintf("Покупатель %03d", a.Receivables[key])
+}
+
+// Rows — строки шести таблиц данных пилотного клиента (без client_id).
+type Rows struct {
+	Balances    []models.BalanceSnapshot
+	Incomes     []models.Income
+	Expenses    []models.Expense
+	Receivables []models.Receivable
+	Payables    []models.Payable
+	Deadlines   []models.Deadline
+}
+
+// AsOf — as_of пилота: отсечка, сдвинутая на ShiftYears.
+func AsOf(o Options) time.Time { return ShiftDate(o.Cutoff, o.ShiftYears) }
+
+// BuildRows переводит результат движка в строки базы: даты сдвинуты на ShiftYears, потоки сложены по дню и категории, контрагенты псевдонимами.
+func BuildRows(r *Result, al *Aliases) Rows {
+	o := r.Opts
+	var rows Rows
+	// остаток по дням: два дня оригинала, попавшие на одну дату сдвига (28 и 29 февраля), дают одну строку, берётся последний (конец дня)
+	for _, b := range r.Balances {
+		d := ShiftDate(b.Date, o.ShiftYears)
+		snap := models.BalanceSnapshot{Date: d, BalanceKopecks: b.Money}
+		if n := len(rows.Balances); n > 0 && rows.Balances[n-1].Date.Equal(d) {
+			rows.Balances[n-1] = snap
+			continue
+		}
+		rows.Balances = append(rows.Balances, snap)
+	}
+	type key struct {
+		d   time.Time
+		cat string
+	}
+	inc, exp := map[key]int64{}, map[key]int64{}
+	for _, f := range r.Flows {
+		k := key{ShiftDate(f.Date, o.ShiftYears), f.Category}
+		if f.Income {
+			inc[k] += f.Amount
+		} else {
+			exp[k] += f.Amount
+		}
+	}
+	sortedKeys := func(m map[key]int64) []key {
+		ks := make([]key, 0, len(m))
+		for k, v := range m {
+			if v != 0 {
+				ks = append(ks, k)
+			}
+		}
+		sort.Slice(ks, func(i, j int) bool {
+			if !ks[i].d.Equal(ks[j].d) {
+				return ks[i].d.Before(ks[j].d)
+			}
+			return ks[i].cat < ks[j].cat
+		})
+		return ks
+	}
+	for _, k := range sortedKeys(inc) {
+		rows.Incomes = append(rows.Incomes, models.Income{Category: k.cat, AmountKopecks: inc[k], Date: k.d})
+	}
+	for _, k := range sortedKeys(exp) {
+		rows.Expenses = append(rows.Expenses, models.Expense{Category: k.cat, AmountKopecks: exp[k], Date: k.d})
+	}
+	due := func(d time.Time) *time.Time {
+		x := ShiftDate(d, o.ShiftYears).AddDate(0, 0, o.DebtTermDays)
+		return &x
+	}
+	for _, it := range r.Receivables {
+		rows.Receivables = append(rows.Receivables, models.Receivable{CounterpartyName: al.ReceivableName(it.Key) + DebtSuffix, AmountKopecks: it.Amount, DueDate: due(it.Date)})
+	}
+	for _, it := range r.Payables {
+		rows.Payables = append(rows.Payables, models.Payable{CounterpartyName: al.PayableName(it.Key) + DebtSuffix, AmountKopecks: it.Amount, DueDate: due(it.Date)})
+	}
+	rows.Deadlines = BuildDeadlines(AsOf(o), r.TaxCredit)
+	return rows
+}
+
+// BuildDeadlines строит сроки налогов и отчётности на 120 дней вперёд от as_of по календарю правил. Суммы: остаток соответствующего счёта 68 или 69 на
+// отсечку (кредит), только если он определяется однозначно (положителен) и только у ближайшего срока этого вида; иначе пусто (решение В6).
+func BuildDeadlines(asOf time.Time, taxCredit map[string]int64) []models.Deadline {
+	type spec struct {
+		title string
+		month func(m time.Month) bool
+		day   int
+		acct  string
+	}
+	all := func(time.Month) bool { return true }
+	specs := []spec{
+		{"Уведомление об исчисленных налогах и взносах", all, 25, ""},
+		{"Единый налоговый платёж", all, 28, "68.90"},
+		{"Аванс по УСН", func(m time.Month) bool { return m == time.April || m == time.July || m == time.October }, 28, "68.12"},
+		{"Налог по УСН за год и декларация", func(m time.Month) bool { return m == time.March }, 25, ""},
+		{"6-НДФЛ и расчёт по страховым взносам", func(m time.Month) bool {
+			return m == time.February || m == time.April || m == time.July || m == time.October
+		}, 25, ""},
+	}
+	end := asOf.AddDate(0, 0, 120)
+	var out []models.Deadline
+	used := map[string]bool{}
+	for d := Day(asOf.Year(), asOf.Month(), 1); !d.After(end); d = d.AddDate(0, 1, 0) {
+		for _, sp := range specs {
+			if !sp.month(d.Month()) {
+				continue
+			}
+			due := NextWorkday(Day(d.Year(), d.Month(), sp.day))
+			if due.Before(asOf) || due.After(end) {
+				continue
+			}
+			dl := models.Deadline{Title: sp.title, DueDate: due}
+			if sp.acct != "" && !used[sp.title] {
+				used[sp.title] = true
+				if v := taxCredit[sp.acct]; v > 0 {
+					amount := v
+					dl.AmountKopecks = &amount
+				}
+			}
+			out = append(out, dl)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].DueDate.Equal(out[j].DueDate) {
+			return out[i].DueDate.Before(out[j].DueDate)
+		}
+		return out[i].Title < out[j].Title
+	})
+	return out
+}
+
+// WriteJSON — вспомогательная запись структуры (для отчётов и тестов).
+func WriteJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", " ")
+	return enc.Encode(v)
+}
