@@ -251,6 +251,28 @@ final List<Scenario> scenarios = [
     await t.pumpAndSettle();
     expect(find.byKey(const Key('logout-dialog')), findsOneWidget);
   }),
+  Scenario('настройки', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('settings-title')), findsOneWidget);
+  }),
+  Scenario('настройки: лист выбора темы', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('setting-theme')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('theme-dark')), findsOneWidget);
+  }),
+  Scenario('настройки: «Ничего не найдено»', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('settings-search')), 'яяя');
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('settings-empty')), findsOneWidget);
+  }),
 ];
 
 void main() {

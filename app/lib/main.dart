@@ -8,6 +8,7 @@ import 'core/config/api_config.dart';
 import 'core/storage/first_name_store.dart';
 import 'core/storage/install_marker.dart';
 import 'core/storage/pin_store.dart';
+import 'core/storage/settings_store.dart';
 import 'core/storage/token_store.dart';
 import 'core/time/app_clock.dart';
 import 'features/auth/bloc/auth_cubit.dart';
@@ -18,10 +19,13 @@ import 'features/charts/data/charts_api.dart';
 import 'features/chat/data/chat_api.dart';
 import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
+import 'features/settings/bloc/settings_cubit.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  startApp();
+  // Настройки читаются до первого кадра: тёмная тема не вспыхивает светлой на холодном старте.
+  final settings = await SettingsCubit.restore(PreferencesSettingsStore());
+  startApp(settings: settings);
 }
 
 /// Собирает зависимости и запускает приложение. Параметр [clock] нужен только сквозным тестам на симуляторе
@@ -29,7 +33,7 @@ void main() {
 /// ожидания. Без параметра используются системные часы, поведение приложения то же, что у прежнего `main`. Одни и те же часы
 /// получают сессия и экраны (плашка «Данные могли устареть» считает «сегодня» по ним).
 /// Возвращает сессию; `null`, если адрес сервера настроен неверно (тогда показан экран ошибки настройки).
-AuthCubit? startApp({DateTime Function()? clock}) {
+AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
   final ApiConfig config;
   try {
     config = ApiConfig.fromEnvironment();
@@ -63,6 +67,7 @@ AuthCubit? startApp({DateTime Function()? clock}) {
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
       chat: ChatApi(client),
+      settings: settings,
       clock: AppClock(now),
     ),
   );

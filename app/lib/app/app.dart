@@ -16,6 +16,9 @@ import '../features/charts/data/charts_api.dart';
 import '../features/chat/data/chat_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
+import '../features/settings/bloc/settings_cubit.dart';
+import '../features/settings/domain/text_scale.dart';
+import '../core/storage/settings_store.dart';
 import 'brand.dart';
 import 'brand/brand_motion.dart' show coverConfirmFrames;
 import 'cover_log.dart';
@@ -33,6 +36,7 @@ class AssistantApp extends StatefulWidget {
     required this.charts,
     required this.clock,
     this.chat,
+    this.settings,
     this.readLabel = readDeviceLabel,
     this.confirmScreen = confirmCoverScreenShown,
     this.setCoverSensitive = publishCoverSensitive,
@@ -52,6 +56,10 @@ class AssistantApp extends StatefulWidget {
   /// Запросы чата «ИИ»; Cubit создаётся на маршруте `/ai` и живёт, пока открыта оболочка. Пусто — вкладка «ИИ» без чата (тесты
   /// других вкладок).
   final ChatApi? chat;
+
+  /// Настройки устройства (тема, размер текста), прочитанные до первого кадра. Без них приложение живёт на значениях по умолчанию
+  /// и ничего не сохраняет (тесты других экранов); `main` их передаёт (страж `settings_main_wiring_test.dart`).
+  final SettingsCubit? settings;
 
   /// Часы приложения: «сегодня» по Москве для плашки «Данные могли устареть». Тесты подставляют свои.
   final AppClock clock;
@@ -90,6 +98,10 @@ class _AssistantAppState extends State<AssistantApp>
     splash: _splash,
   );
 
+  /// Настройки: переданные снаружи живут у владельца, свои (по умолчанию, без хранилища) закрываются вместе с приложением.
+  late final SettingsCubit _settings =
+      widget.settings ?? SettingsCubit(MemorySettingsStore());
+
   late final StreamSubscription<AuthState> _states;
   late AuthState _authState;
 
@@ -116,6 +128,7 @@ class _AssistantAppState extends State<AssistantApp>
     _introGate.covers.removeListener(_onCoversChanged);
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
+    if (widget.settings == null) unawaited(_settings.close());
     super.dispose();
   }
 
@@ -238,25 +251,42 @@ class _AssistantAppState extends State<AssistantApp>
   Widget build(BuildContext context) {
     return RepositoryProvider<AppClock>.value(
       value: widget.clock,
-      child: BlocProvider<AuthCubit>.value(
-        value: widget.auth,
-        child: MaterialApp.router(
-          title: appName,
-          theme: buildAppTheme(),
-          darkTheme: buildAppTheme(Brightness.dark),
-          // Тему выбирает система телефона, переключателя в приложении нет.
-          themeMode: ThemeMode.system,
-          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-            value: systemUiStyleFor(Theme.of(context).brightness),
-            child: IntroLayer(
-              auth: widget.auth,
-              gate: _introGate,
-              sceneActive: defaultSceneActive,
-              splash: _splash,
-              child: child ?? const SizedBox.shrink(),
-            ),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthCubit>.value(value: widget.auth),
+          BlocProvider<SettingsCubit>.value(value: _settings),
+        ],
+        child: BlocBuilder<SettingsCubit, AppSettings>(
+          builder: (context, settings) => MaterialApp.router(
+            title: appName,
+            theme: buildAppTheme(),
+            darkTheme: buildAppTheme(Brightness.dark),
+            // Тему выбирает настройка «Тема»; по умолчанию «как в системе».
+            themeMode: settings.theme.mode,
+            builder: (context, child) {
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                // «Размер текста» умножает системный масштаб, не выходя за максимум iOS.
+                data: media.copyWith(
+                  textScaler: composeTextScaler(
+                    media.textScaler,
+                    settings.textSize,
+                  ),
+                ),
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: systemUiStyleFor(Theme.of(context).brightness),
+                  child: IntroLayer(
+                    auth: widget.auth,
+                    gate: _introGate,
+                    sceneActive: defaultSceneActive,
+                    splash: _splash,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
+              );
+            },
+            routerConfig: _router,
           ),
-          routerConfig: _router,
         ),
       ),
     );

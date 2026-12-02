@@ -28,6 +28,7 @@ import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/settings/ui/settings_screen.dart';
 import '../features/subscription/ui/expired_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
 import '../features/overview/data/overview_api.dart';
@@ -41,6 +42,9 @@ import 'shell.dart';
 const String aiPath = '/ai';
 const String deadlinesPath = '/deadlines';
 const String morePath = '/more';
+
+/// «Настройки» открываются из «Ещё» как подробности: без панели вкладок, «назад» на «Ещё».
+const String settingsPath = '/more/settings';
 const List<String> tabPaths = [
   '/home',
   '/charts',
@@ -98,6 +102,7 @@ bool isSignedInPath(String path) =>
 
 /// Подробности: панель вкладок на них скрыта.
 bool isDetailPath(String path) =>
+    path == settingsPath ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
     chartsDebtorsPaths.contains(path) ||
@@ -448,7 +453,19 @@ GoRouter buildRouter(
           ),
           StatefulShellBranch(
             routes: [
-              GoRoute(path: morePath, builder: (_, _) => const MoreScreen()),
+              GoRoute(
+                path: morePath,
+                builder: (_, _) => const MoreScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'settings',
+                    pageBuilder: (_, state) => MaterialPage<void>(
+                      key: state.pageKey,
+                      child: const SettingsScreen(),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ],

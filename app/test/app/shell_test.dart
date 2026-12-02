@@ -1,3 +1,5 @@
+import 'package:app/features/settings/bloc/settings_cubit.dart';
+
 import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:app/app/app.dart';
@@ -51,6 +53,7 @@ Future<Harness> pumpShell(
   ChartsFixture? charts,
   ChatFixture? chat,
   AppClock? clock,
+  SettingsCubit? settings,
 }) async {
   // размер и вставки заданы ДО первого кадра: после него проверки попадания и контраста дают ложные результаты
   tester.view.physicalSize = size * devicePixelRatio;
@@ -72,6 +75,7 @@ Future<Harness> pumpShell(
       deadlines: d.api,
       charts: (charts ?? ChartsFixture()).api,
       chat: chat?.api,
+      settings: settings,
       clock: clock ?? testClock,
     ),
   );

@@ -1,0 +1,583 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/app_version.dart';
+import '../../../app/button_label.dart';
+import '../../../app/capped_scale.dart';
+import '../../../app/theme.dart';
+import '../../../core/storage/settings_store.dart';
+import '../../auth/bloc/auth_cubit.dart';
+import '../../auth/bloc/auth_state.dart';
+import '../../subscription/ui/support_contact.dart';
+import '../bloc/settings_cubit.dart';
+import '../domain/settings_catalog.dart';
+
+const String settingsTitle = 'Настройки';
+const String settingsSearchHint = 'Найти настройку';
+const String settingsSearchClear = 'Очистить поиск';
+const String settingsNothingFound = 'Ничего не найдено';
+const String settingsNothingFoundHint =
+    'Попробуйте другое слово: например, «тема» или «версия»';
+const String settingsBackLabel = 'Ещё';
+const String settingsBackSemantics = 'Назад к разделу «Ещё»';
+const String aboutTitle = 'О приложении';
+const String aboutVersionLabel = 'Версия';
+const String aboutSupportLabel = 'Поддержка';
+
+/// Экран «Настройки»: поле «Найти настройку» и разделы со строками. В каталоге только работающие настройки
+/// ([settingsCatalog]); поиск показывает подходящие строки и только те разделы, где они есть. Выбор значения открывается
+/// листом снизу, галочка на текущем. Запрос нигде не сохраняется.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final TextEditingController _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _back() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/more');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final found = searchSettings(_query.text);
+    final sections = <String>[
+      for (final e in found)
+        if (!_isSeenBefore(found, e)) e.section,
+    ];
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(
+            screenPadding,
+            8,
+            screenPadding,
+            24,
+          ),
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _BackButton(onTap: _back),
+            ),
+            const SizedBox(height: 4),
+            CappedScale(
+              child: Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  settingsTitle,
+                  key: const Key('settings-title'),
+                  style: theme.textTheme.headlineLarge,
+                ),
+              ),
+            ),
+            const SizedBox(height: cardGap),
+            _SearchField(
+              controller: _query,
+              onChanged: (_) => setState(() {}),
+              onClear: () => setState(_query.clear),
+            ),
+            const SizedBox(height: cardGap),
+            if (found.isEmpty)
+              const _NothingFound()
+            else
+              for (final section in sections) ...[
+                _SectionLabel(section),
+                const SizedBox(height: 6),
+                _SectionCard(
+                  rows: [
+                    for (final e in found)
+                      if (e.section == section) _rowFor(context, e),
+                  ],
+                ),
+                const SizedBox(height: cardGap),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static bool _isSeenBefore(List<SettingEntry> found, SettingEntry e) =>
+      found.indexWhere((x) => x.section == e.section) != found.indexOf(e);
+
+  Widget _rowFor(BuildContext context, SettingEntry e) {
+    final settings = context.watch<SettingsCubit>().state;
+    return switch (e.id) {
+      SettingId.theme => SettingRow(
+        key: const Key('setting-theme'),
+        title: e.title,
+        value: themeLabel(settings.theme),
+        onTap: () => _chooseTheme(context, settings.theme),
+      ),
+      SettingId.textSize => SettingRow(
+        key: const Key('setting-text-size'),
+        title: e.title,
+        value: textSizeLabel(settings.textSize),
+        onTap: () => _chooseTextSize(context, settings.textSize),
+      ),
+      SettingId.about => SettingRow(
+        key: const Key('setting-about'),
+        title: e.title,
+        value: appVersion,
+        onTap: () => _showAbout(context),
+      ),
+    };
+  }
+
+  Future<void> _chooseTheme(BuildContext context, ThemeChoice current) async {
+    final cubit = context.read<SettingsCubit>();
+    final picked = await showChoiceSheet<ThemeChoice>(
+      context,
+      title: 'Тема',
+      options: ThemeChoice.values,
+      current: current,
+      labelOf: themeLabel,
+      keyPrefix: 'theme',
+    );
+    if (picked != null) await cubit.setTheme(picked);
+  }
+
+  Future<void> _chooseTextSize(
+    BuildContext context,
+    TextSizeChoice current,
+  ) async {
+    final cubit = context.read<SettingsCubit>();
+    final picked = await showChoiceSheet<TextSizeChoice>(
+      context,
+      title: 'Размер текста',
+      options: TextSizeChoice.values,
+      current: current,
+      labelOf: textSizeLabel,
+      keyPrefix: 'text-size',
+    );
+    if (picked != null) await cubit.setTextSize(picked);
+  }
+
+  Future<void> _showAbout(BuildContext context) {
+    final auth = context.read<AuthCubit>().state;
+    final contact = auth is AuthAuthenticated
+        ? auth.profile.payment.supportContact
+        : null;
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AboutSheet(contact: contact),
+    );
+  }
+}
+
+/// Кнопка «‹ Ещё»: область нажатия не меньше 48 в обе стороны.
+class _BackButton extends StatelessWidget {
+  const _BackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: settingsBackSemantics,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        key: const Key('settings-back'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.chevron_left_rounded,
+                size: 28,
+                color: context.palette.accent,
+              ),
+              CappedScale(
+                child: Text(
+                  settingsBackLabel,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: context.palette.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    // Заливка поля лежит под самим полем (как в чате): подсказка читается на карточке, а не на фоне экрана.
+    return Container(
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(controlRadius),
+      ),
+      child: TextField(
+        key: const Key('settings-search'),
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(
+          hintText: settingsSearchHint,
+          filled: false,
+          prefixIcon: ExcludeSemantics(
+            child: Icon(Icons.search_rounded, color: p.hint),
+          ),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  key: const Key('settings-search-clear'),
+                  tooltip: settingsSearchClear,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  onPressed: onClear,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: CappedScale(
+        child: Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            text,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({required this.rows});
+
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: cardDecoration(context),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Divider(height: 1, thickness: 1),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NothingFound extends StatelessWidget {
+  const _NothingFound();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 8),
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        child: Column(
+          key: const Key('settings-empty'),
+          children: [
+            Text(
+              settingsNothingFound,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              settingsNothingFoundHint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Строка настройки: подпись, текущее значение и стрелка; высота не меньше 52, нажимается вся строка. Читается как одна кнопка
+/// «подпись, значение».
+class SettingRow extends StatelessWidget {
+  const SettingRow({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: '$title, $value',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: scaledIconSize(context, 24),
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Лист выбора одного значения из списка: строки не ниже 52, на текущем галочка и «выбрано» для чтения с экрана. Возвращает выбор
+/// или null, если лист закрыли.
+Future<T?> showChoiceSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<T> options,
+  required T current,
+  required String Function(T) labelOf,
+  required String keyPrefix,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            screenPadding,
+            16,
+            screenPadding,
+            16,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CappedScale(
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(title, style: theme.textTheme.titleLarge),
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final option in options)
+                _ChoiceRow(
+                  key: Key('$keyPrefix-${_keyOf(option)}'),
+                  label: labelOf(option),
+                  selected: option == current,
+                  onTap: () => Navigator.of(sheetContext).pop(option),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+String _keyOf(Object? option) => option is Enum ? option.name : '$option';
+
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Row(
+            children: [
+              Expanded(
+                child: ButtonLabel(label, alignment: Alignment.centerLeft),
+              ),
+              if (selected)
+                Icon(
+                  Icons.check_rounded,
+                  size: scaledIconSize(context, 24),
+                  color: context.palette.accent,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AboutSheet extends StatelessWidget {
+  const _AboutSheet({required this.contact});
+
+  final String? contact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondary = theme.colorScheme.onSurfaceVariant;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          screenPadding,
+          16,
+          screenPadding,
+          24,
+        ),
+        child: Column(
+          key: const Key('about-sheet'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CappedScale(
+              child: Semantics(
+                container: true,
+                header: true,
+                child: Text(aboutTitle, style: theme.textTheme.titleLarge),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              aboutVersionLabel,
+              style: theme.textTheme.titleSmall?.copyWith(color: secondary),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$appVersion ($appBuild)',
+              key: const Key('about-version'),
+              style: theme.textTheme.bodyMedium,
+            ),
+            if (contact != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                aboutSupportLabel,
+                style: theme.textTheme.titleSmall?.copyWith(color: secondary),
+              ),
+              const SizedBox(height: 2),
+              SupportContactText(
+                contact: contact!,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
