@@ -29,6 +29,7 @@ type Config struct {
 	AuthHashPepper string
 	AuthTokenTTL   time.Duration
 	LLM            LLMConfig
+	ChatLLM        ChatLLMConfig
 	Payment        PaymentConfig
 }
 
@@ -200,6 +201,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	chatLLM, err := loadChatLLM()
+	if err != nil {
+		return Config{}, err
+	}
 
 	payment, err := loadPayment()
 	if err != nil {
@@ -213,6 +218,7 @@ func Load() (Config, error) {
 		AuthHashPepper: pepper,
 		AuthTokenTTL:   time.Duration(ttlDays) * 24 * time.Hour,
 		LLM:            llm,
+		ChatLLM:        chatLLM,
 		Payment:        payment,
 	}, nil
 }
@@ -279,6 +285,77 @@ func loadLLM() (LLMConfig, error) {
 
 	if c.Enabled() && c.Model == "" {
 		return LLMConfig{}, errors.New("LLM_MODEL не задан (и нет LLM_PROJECT, из которого можно собрать имя по умолчанию)")
+	}
+	return c, nil
+}
+
+// Предельные значения настроек чата с моделью.
+const (
+	defaultChatDailyLimit   = 100
+	defaultChatBudgetTokens = 1_000_000
+	defaultChatDeadline     = 12 * time.Second
+	// MaxChatLLMDeadline — самый долгий допустимый общий срок на вопрос чата с моделью: от него считается допустимое время ответа
+	// сервера (пакет server), и WriteTimeout обязан быть больше.
+	MaxChatLLMDeadline = 15 * time.Second
+	maxChatDailyLimit  = 100_000
+	maxChatBudget      = 1_000_000_000
+)
+
+// ChatLLMConfig — настройки чата с языковой моделью. Все необязательны; без ключа модели (LLM_API_KEY) чат работает без модели.
+type ChatLLMConfig struct {
+	// PlannerModel и ComposerModel — модели планировщика и составителя: короткое имя (`aliceai-llm-flash`) превращается в
+	// `gpt://<LLM_PROJECT>/<имя>`, полный адрес принимается как есть; пусто — LLM_MODEL.
+	PlannerModel  string
+	ComposerModel string
+	// DailyLimit — сколько вопросов с моделью в сутки (по Москве) на клиента; 0 — модель клиентам не доступна.
+	DailyLimit int
+	// BudgetTokens — общий потолок токенов в сутки на процесс; 0 — модель выключена.
+	BudgetTokens int64
+	// Deadline — общий срок на вопрос с моделью.
+	Deadline time.Duration
+}
+
+// ModelFor превращает имя модели из настроек чата в адрес для запроса: пусто — модель по умолчанию (LLM_MODEL), короткое имя —
+// `gpt://<LLM_PROJECT>/<имя>` (без каталога остаётся как есть, для своего сервера), с «://» — как есть.
+func (c LLMConfig) ModelFor(name string) string {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return c.Model
+	case strings.Contains(name, "://"), c.Project == "":
+		return name
+	}
+	return "gpt://" + c.Project + "/" + name
+}
+
+// loadChatLLM читает CHAT_LLM_PLANNER_MODEL, CHAT_LLM_COMPOSER_MODEL, CHAT_LLM_DAILY_LIMIT, CHAT_LLM_BUDGET_DAILY_TOKENS и
+// CHAT_LLM_DEADLINE. Текст ошибки значений не содержит.
+func loadChatLLM() (ChatLLMConfig, error) {
+	get := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
+	c := ChatLLMConfig{
+		PlannerModel: get("CHAT_LLM_PLANNER_MODEL"), ComposerModel: get("CHAT_LLM_COMPOSER_MODEL"),
+		DailyLimit: defaultChatDailyLimit, BudgetTokens: defaultChatBudgetTokens, Deadline: defaultChatDeadline,
+	}
+	if raw := get("CHAT_LLM_DAILY_LIMIT"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > maxChatDailyLimit {
+			return ChatLLMConfig{}, fmt.Errorf("CHAT_LLM_DAILY_LIMIT должен быть целым числом от 0 до %d", maxChatDailyLimit)
+		}
+		c.DailyLimit = n
+	}
+	if raw := get("CHAT_LLM_BUDGET_DAILY_TOKENS"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 || n > maxChatBudget {
+			return ChatLLMConfig{}, fmt.Errorf("CHAT_LLM_BUDGET_DAILY_TOKENS должен быть целым числом от 0 до %d", maxChatBudget)
+		}
+		c.BudgetTokens = n
+	}
+	if raw := get("CHAT_LLM_DEADLINE"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < time.Second || d > MaxChatLLMDeadline {
+			return ChatLLMConfig{}, fmt.Errorf("CHAT_LLM_DEADLINE должен быть длительностью от 1s до %s, например 12s", MaxChatLLMDeadline)
+		}
+		c.Deadline = d
 	}
 	return c, nil
 }

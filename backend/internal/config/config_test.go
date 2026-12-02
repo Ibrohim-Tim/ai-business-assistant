@@ -19,7 +19,7 @@ func setEnv(t *testing.T, llm map[string]string) {
 	t.Helper()
 	t.Setenv("AUTH_HASH_PEPPER", strings.Repeat("p", 32))
 	t.Setenv("DATABASE_URL", testDSN)
-	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT", "LLM_DATA_MODE", "PAYMENT_SBP_PHONE", "PAYMENT_AMOUNT_RUB", "PAYMENT_SUPPORT_CONTACT"} {
+	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT", "LLM_DATA_MODE", "CHAT_LLM_PLANNER_MODEL", "CHAT_LLM_COMPOSER_MODEL", "CHAT_LLM_DAILY_LIMIT", "CHAT_LLM_BUDGET_DAILY_TOKENS", "CHAT_LLM_DEADLINE", "PAYMENT_SBP_PHONE", "PAYMENT_AMOUNT_RUB", "PAYMENT_SUPPORT_CONTACT"} {
 		t.Setenv(name, "")
 	}
 	for k, v := range llm {
@@ -219,5 +219,61 @@ func TestLLMDataMode(t *testing.T) {
 		if err := loadErr(t, map[string]string{"LLM_DATA_MODE": bad}); err == nil {
 			t.Errorf("режим %q должен быть ошибкой запуска", bad)
 		}
+	}
+}
+
+func loadChat(t *testing.T, env map[string]string) ChatLLMConfig {
+	t.Helper()
+	setEnv(t, env)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return cfg.ChatLLM
+}
+
+func TestChatLLMDefaultsAndValues(t *testing.T) {
+	c := loadChat(t, nil)
+	if c.DailyLimit != 100 || c.BudgetTokens != 1_000_000 || c.Deadline != 12*time.Second || c.PlannerModel != "" || c.ComposerModel != "" {
+		t.Errorf("по умолчанию: %+v", c)
+	}
+	c = loadChat(t, map[string]string{
+		"CHAT_LLM_PLANNER_MODEL": "aliceai-llm-flash", "CHAT_LLM_COMPOSER_MODEL": "gpt://x/aliceai-llm", "CHAT_LLM_DAILY_LIMIT": "0",
+		"CHAT_LLM_BUDGET_DAILY_TOKENS": "5000", "CHAT_LLM_DEADLINE": "15s",
+	})
+	if c.DailyLimit != 0 || c.BudgetTokens != 5000 || c.Deadline != 15*time.Second || c.PlannerModel != "aliceai-llm-flash" || c.ComposerModel != "gpt://x/aliceai-llm" {
+		t.Errorf("значения: %+v", c)
+	}
+	for name, env := range map[string]map[string]string{
+		"лимит не число":       {"CHAT_LLM_DAILY_LIMIT": "много"},
+		"лимит отрицателен":    {"CHAT_LLM_DAILY_LIMIT": "-1"},
+		"лимит слишком велик":  {"CHAT_LLM_DAILY_LIMIT": "100001"},
+		"бюджет не число":      {"CHAT_LLM_BUDGET_DAILY_TOKENS": "x"},
+		"бюджет отрицателен":   {"CHAT_LLM_BUDGET_DAILY_TOKENS": "-5"},
+		"срок короткий":        {"CHAT_LLM_DEADLINE": "500ms"},
+		"срок длиннее 15 с":    {"CHAT_LLM_DEADLINE": "16s"},
+		"срок не длительность": {"CHAT_LLM_DEADLINE": "быстро"},
+	} {
+		if err := loadErr(t, env); err == nil {
+			t.Errorf("%s: ожидалась ошибка", name)
+		}
+	}
+	if MaxChatLLMDeadline != 15*time.Second {
+		t.Errorf("предел срока %v", MaxChatLLMDeadline)
+	}
+}
+
+func TestModelFor(t *testing.T) {
+	c := LLMConfig{Model: "gpt://b1g/aliceai-llm", Project: "b1g"}
+	for in, want := range map[string]string{
+		"": "gpt://b1g/aliceai-llm", "  ": "gpt://b1g/aliceai-llm", "aliceai-llm-flash": "gpt://b1g/aliceai-llm-flash",
+		"gpt://other/glm-5.4": "gpt://other/glm-5.4", "http://127.0.0.1:11434/v1": "http://127.0.0.1:11434/v1",
+	} {
+		if got := c.ModelFor(in); got != want {
+			t.Errorf("%q → %q, ждали %q", in, got, want)
+		}
+	}
+	if got := (LLMConfig{Model: "qwen3"}).ModelFor("llama3"); got != "llama3" {
+		t.Errorf("без каталога имя остаётся как есть: %q", got)
 	}
 }

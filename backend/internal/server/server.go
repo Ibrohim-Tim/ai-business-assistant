@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"assistant-backend/internal/config"
 	"assistant-backend/internal/router"
 )
 
@@ -39,9 +40,13 @@ const (
 	readAllowance = 10 * time.Second
 )
 
-// LongestResponse — самый долгий ответ, который сервер считает допустимым: ожидание модели плюс запас на остальное.
+// LongestResponse — самый долгий ответ, который сервер считает допустимым: самое долгое ожидание модели (карточки и /ask ждут
+// AssistantModelDeadline, чат с моделью до config.MaxChatLLMDeadline) плюс запас на остальное.
 // WriteTimeout обязан быть больше (его проверяет тест): иначе ответ, которому модель ещё не отказала, обрывался бы.
-func LongestResponse() time.Duration { return router.AssistantModelDeadline + readAllowance }
+func LongestResponse() time.Duration {
+	wait := max(router.AssistantModelDeadline, config.MaxChatLLMDeadline)
+	return wait + readAllowance
+}
 
 // New — http.Server для обработчика h на адресе addr, со всеми таймаутами и пределом заголовков. BaseContext не
 // задаётся: контекст запроса не привязан к сигналу остановки, поэтому начатые запросы дорабатывают.

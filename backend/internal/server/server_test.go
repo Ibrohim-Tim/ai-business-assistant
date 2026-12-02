@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"assistant-backend/internal/config"
 	"assistant-backend/internal/router"
 	"assistant-backend/internal/server"
 )
@@ -55,11 +56,14 @@ func TestTimeoutRelations(t *testing.T) {
 		t.Errorf("ReadHeaderTimeout %v больше ReadTimeout %v", srv.ReadHeaderTimeout, srv.ReadTimeout)
 	}
 	longest := server.LongestResponse()
-	if longest != 15*time.Second {
-		t.Errorf("самый долгий ответ %v, по спецификации 15 с (модель 5 с и 10 с на токен, отчёты и запись ответа)", longest)
+	if longest != 25*time.Second {
+		t.Errorf("самый долгий ответ %v, по спецификации 25 с (чат с моделью до 15 с и 10 с на токен, отчёты и запись ответа)", longest)
 	}
-	if longest < router.AssistantModelDeadline {
-		t.Errorf("самый долгий ответ %v короче ожидания модели %v", longest, router.AssistantModelDeadline)
+	if longest < router.AssistantModelDeadline+10*time.Second {
+		t.Errorf("самый долгий ответ %v короче ожидания модели карточек %v и запаса", longest, router.AssistantModelDeadline)
+	}
+	if longest < config.MaxChatLLMDeadline+10*time.Second {
+		t.Errorf("самый долгий ответ %v короче срока чата с моделью %v и запаса", longest, config.MaxChatLLMDeadline)
 	}
 	if srv.WriteTimeout <= longest {
 		t.Errorf("WriteTimeout %v не больше самого долгого ответа %v: ответ с моделью успевал бы не всегда", srv.WriteTimeout, longest)
