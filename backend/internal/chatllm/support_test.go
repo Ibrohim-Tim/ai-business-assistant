@@ -134,3 +134,51 @@ func (m indep) counterparties() []string {
 
 // testutilToday — «сегодня» тестов для клиента без данных.
 func testutilToday() time.Time { return time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC) }
+
+// receivables — дебиторка по строкам генератора: сумма, просрочка (срок раньше as_of), число должников.
+func (m indep) receivables() (total, overdue int64, debtors int) {
+	names := map[string]bool{}
+	for _, r := range m.ds.Receivables {
+		total += r.AmountKopecks
+		names[r.CounterpartyName] = true
+		if r.DueDate != nil && day(*r.DueDate).Before(m.asOf) {
+			overdue += r.AmountKopecks
+		}
+	}
+	return total, overdue, len(names)
+}
+
+// payables — кредиторка: сумма, просрочка и платежи на ближайшие 7 дней без просроченных.
+func (m indep) payables() (total, overdue, week int64) {
+	for _, p := range m.ds.Payables {
+		total += p.AmountKopecks
+		if p.DueDate == nil {
+			continue
+		}
+		switch d := int(day(*p.DueDate).Sub(m.asOf).Hours() / 24); {
+		case d < 0:
+			overdue += p.AmountKopecks
+		case d <= 7:
+			week += p.AmountKopecks
+		}
+	}
+	return total, overdue, week
+}
+
+// firstDeadlines — названия сроков самой ранней даты впереди (в день as_of срок ещё впереди).
+func (m indep) firstDeadlines() (titles []string) {
+	var first time.Time
+	for _, d := range m.ds.Deadlines {
+		due := day(d.DueDate)
+		if due.Before(m.asOf) {
+			continue
+		}
+		switch {
+		case first.IsZero() || due.Before(first):
+			first, titles = due, []string{d.Title}
+		case due.Equal(first):
+			titles = append(titles, d.Title)
+		}
+	}
+	return titles
+}
