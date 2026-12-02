@@ -486,3 +486,82 @@ func TestБДПустойКлиентИИзоляцияРасходов(t *testi
 		}
 	}
 }
+
+// Итоги периода на демо-датасете против расчёта по строкам генератора: доходы, расходы, прибыль, остаток и статья, изменившаяся сильнее всего.
+func TestБДИтогиПериодаПротивНезависимогоРасчёта(t *testing.T) {
+	db, id, ds := seedDemoClient(t)
+	s := independentSpendOf(ds)
+	m := independent(ds)
+	asm := NewAssembler(&reports.Service{DB: db})
+	today := s.asOf.AddDate(0, 0, 1)
+	do := func(period string) Answer {
+		a, err := asm.Answer(context.Background(), id, Result{Status: StatusRouted, Intent: PeriodSummary, Period: period}, today)
+		if err != nil || a.Status != AnswerOK || a.Headline == nil {
+			t.Fatalf("%s: %+v, %v", period, a, err)
+		}
+		return a
+	}
+	balanceNote := "Остаток на счетах на " + format.DayMonth(s.asOf) + ": " + format.Rubles(m.balance) + "."
+
+	for _, c := range []struct {
+		period         string
+		income, expens int64
+	}{
+		{PeriodThisMonth, s.incomeThis, s.expThis},
+		{PeriodLastMonth, s.incomeLast, s.expLast},
+	} {
+		a := do(c.period)
+		profit := c.income - c.expens
+		wantLabel, wantValue := "Прибыль", profit
+		if profit < 0 {
+			wantLabel, wantValue = "Убыток", -profit
+		}
+		if !strings.HasPrefix(a.Headline.Label, wantLabel) || a.Headline.Value != format.Rubles(wantValue) {
+			t.Errorf("%s: %+v, ждали %s %s", c.period, a.Headline, wantLabel, format.Rubles(wantValue))
+		}
+		if want := "Доходы: " + format.Rubles(c.income) + ", расходы: " + format.Rubles(c.expens) + "."; a.Notes[0] != want {
+			t.Errorf("%s: %q, ждали %q", c.period, a.Notes[0], want)
+		}
+		if got := a.Notes[len(a.Notes)-1]; got != balanceNote {
+			t.Errorf("%s: остаток %q, ждали %q", c.period, got, balanceNote)
+		}
+	}
+
+	// главное изменение этого месяца: статья с наибольшим модулем изменения к срезу прошлого месяца той же длины
+	first := time.Date(s.asOf.Year(), s.asOf.Month(), 1, 0, 0, 0, 0, time.UTC)
+	prevFirst := first.AddDate(0, -1, 0)
+	prevTo := prevFirst.AddDate(0, 0, s.asOf.Day()-1)
+	now, prev := map[string]int64{}, map[string]int64{}
+	for _, e := range ds.Expenses {
+		d := utcDay(e.Date)
+		if !d.Before(first) && !d.After(s.asOf) {
+			now[e.Category] += e.AmountKopecks
+		}
+		if !d.Before(prevFirst) && !d.After(prevTo) {
+			prev[e.Category] += e.AmountKopecks
+		}
+	}
+	best, bestAbs := "", int64(0)
+	names := map[string]bool{}
+	for n := range now {
+		names[n] = true
+	}
+	for n := range prev {
+		names[n] = true
+	}
+	for n := range names {
+		ch := now[n] - prev[n]
+		if ch < 0 {
+			ch = -ch
+		}
+		if ch > bestAbs || ch == bestAbs && ch > 0 && n < best {
+			best, bestAbs = n, ch
+		}
+	}
+	a := do(PeriodThisMonth)
+	if bestAbs > 0 {
+		if len(a.Items) != 1 || a.Items[0].Name != best || !strings.Contains(a.Items[0].Amount, format.Rubles(bestAbs)) {
+			t.Errorf("главное изменение: %+v, ждали %s на %s", a.Items, best, format.Rubles(bestAbs))
+		}
+	}
+}

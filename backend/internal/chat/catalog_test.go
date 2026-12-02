@@ -19,8 +19,8 @@ var (
 )
 
 func TestКаталогПривязанКОтчётам(t *testing.T) {
-	if len(catalog) != 16 {
-		t.Errorf("интентов с данными %d, ждали 16", len(catalog))
+	if len(catalog) != 17 {
+		t.Errorf("интентов с данными %d, ждали 17", len(catalog))
 	}
 	seen := map[Intent]bool{}
 	for _, in := range Catalog() {

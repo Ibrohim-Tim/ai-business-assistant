@@ -28,6 +28,7 @@ const (
 	ProfitTotal        Intent = "profit_total"        // прибыль за период
 	ProfitChange       Intent = "profit_change"       // изменение прибыли к прошлому периоду
 	Overview           Intent = "overview"            // «как дела» (карточка «Обзора»)
+	PeriodSummary      Intent = "period_summary"      // «как прошёл (период)»: итоги периода (доходы, расходы, прибыль, остаток, главное изменение)
 )
 
 // Служебные интенты: ответа по данным нет, текст фиксированный (FixedText).
@@ -92,6 +93,7 @@ var catalog = []Info{
 	{ProfitTotal, GroupProfit, []Source{SourceProfit}, true},
 	{ProfitChange, GroupProfit, []Source{SourceProfit}, true},
 	{Overview, GroupOverview, []Source{SourceCard}, false},
+	{PeriodSummary, GroupProfit, []Source{SourceProfit, SourceBalance, SourceExpenses}, true},
 }
 
 var serviceIntents = []Intent{Advice, Loans, WhatIf, Forecast, Unclear}

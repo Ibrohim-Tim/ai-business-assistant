@@ -229,6 +229,11 @@ func detect(f *feats) detection {
 		return routed(IncomeTotal)
 	}
 
+	// итоги периода: «как прошёл октябрь», «итоги месяца», «результаты за месяц». Без названного периода «итоги» это «обзор»
+	if hasPeriodWord(f) && f.any(lProshel, lItogi, lResult) {
+		return routed(PeriodSummary)
+	}
+
 	if f.any(lMoney, lSchet) {
 		if change {
 			return routed(BalanceChange)
@@ -236,11 +241,16 @@ func detect(f *feats) detection {
 		return routed(BalanceNow)
 	}
 
-	if f.seq(2, lKak, lDela) || f.any(lOverWord, lGlavnoe) || f.seq(1, lChto, lNovoe) || f.seq(2, lObratit, lVnimanie) {
+	if f.seq(2, lKak, lDela) || f.any(lOverWord, lGlavnoe, lItogi) || f.seq(1, lChto, lNovoe) || f.seq(2, lObratit, lVnimanie) {
 		return routed(Overview)
 	}
 	if f.has(lPlatezh) {
 		return routed(PayablesDueWeek)
 	}
 	return detection{reason: ReasonNoMatch}
+}
+
+// hasPeriodWord: в вопросе назван месяц (слово «месяц» или название месяца).
+func hasPeriodWord(f *feats) bool {
+	return f.has(lMesyac) || f.any(lMonth[:]...)
 }

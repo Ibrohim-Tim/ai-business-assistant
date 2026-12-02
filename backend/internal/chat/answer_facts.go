@@ -152,6 +152,8 @@ func intentNoun(i Intent) string {
 		return "как изменилась прибыль"
 	case Overview:
 		return "как у вас дела"
+	case PeriodSummary:
+		return "итоги"
 	}
 	return string(i)
 }

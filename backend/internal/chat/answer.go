@@ -140,6 +140,8 @@ func (a *Assembler) build(ctx context.Context, b *builder, clientID uuid.UUID, r
 		return a.payables(ctx, b, clientID, r)
 	case DeadlinesNext:
 		return a.deadlines(ctx, b, clientID, r)
+	case PeriodSummary:
+		return a.periodSummary(ctx, b, clientID, r)
 	}
 	return a.buildSpending(ctx, b, clientID, r)
 }
