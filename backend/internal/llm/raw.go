@@ -1,12 +1,9 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"net/http"
 	"regexp"
 	"strings"
 )
@@ -35,27 +32,9 @@ func (c *Client) Raw(ctx context.Context, payload map[string]any, extraHeaders m
 	if err != nil {
 		return RawResponse{}, ErrBadResponse
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(raw))
+	resp, err := c.send(ctx, raw, extraHeaders)
 	if err != nil {
-		return RawResponse{}, ErrNetwork
-	}
-	for name, value := range extraHeaders {
-		switch strings.ToLower(name) {
-		case "authorization", "openai-project", "content-type":
-			return RawResponse{}, errors.New("llm: этот заголовок задаёт клиент")
-		}
-		httpReq.Header.Set(name, value)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("Authorization", c.cfg.AuthScheme+" "+c.cfg.APIKey)
-	if c.cfg.Project != "" {
-		httpReq.Header.Set("OpenAI-Project", c.cfg.Project)
-	}
-
-	resp, err := c.http.Do(httpReq)
-	if err != nil {
-		return RawResponse{}, transportError(err)
+		return RawResponse{}, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))

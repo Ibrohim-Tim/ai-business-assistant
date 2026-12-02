@@ -19,7 +19,7 @@ func setEnv(t *testing.T, llm map[string]string) {
 	t.Helper()
 	t.Setenv("AUTH_HASH_PEPPER", strings.Repeat("p", 32))
 	t.Setenv("DATABASE_URL", testDSN)
-	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT", "PAYMENT_SBP_PHONE", "PAYMENT_AMOUNT_RUB", "PAYMENT_SUPPORT_CONTACT"} {
+	for _, name := range []string{"LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_PROJECT", "LLM_AUTH_SCHEME", "LLM_TIMEOUT", "LLM_DATA_MODE", "PAYMENT_SBP_PHONE", "PAYMENT_AMOUNT_RUB", "PAYMENT_SUPPORT_CONTACT"} {
 		t.Setenv(name, "")
 	}
 	for k, v := range llm {
@@ -198,6 +198,26 @@ func TestConfigSourceHasNoDatabasePasswordLiteral(t *testing.T) {
 	for _, bad := range []string{"password=", "user=assistant", "dbname=assistant"} {
 		if strings.Contains(string(src), bad) {
 			t.Errorf("в config.go осталась часть строки подключения: %q", bad)
+		}
+	}
+}
+
+// Режим данных: по умолчанию planner (модель не видит данных клиента), full только явно, неизвестное значение останавливает запуск.
+func TestLLMDataMode(t *testing.T) {
+	if c := load(t, nil); c.DataMode != DataModePlanner {
+		t.Errorf("по умолчанию %q, ожидался planner", c.DataMode)
+	}
+	if c := load(t, map[string]string{"LLM_API_KEY": "k", "LLM_PROJECT": "p"}); c.DataMode != DataModePlanner {
+		t.Errorf("ключ без режима: %q, ожидался planner", c.DataMode)
+	}
+	for in, want := range map[string]string{"full": "full", "FULL": "full", " Planner ": "planner"} {
+		if c := load(t, map[string]string{"LLM_DATA_MODE": in}); c.DataMode != want {
+			t.Errorf("режим %q → %q, ожидалось %q", in, c.DataMode, want)
+		}
+	}
+	for _, bad := range []string{"all", "off", "true", "1"} {
+		if err := loadErr(t, map[string]string{"LLM_DATA_MODE": bad}); err == nil {
+			t.Errorf("режим %q должен быть ошибкой запуска", bad)
 		}
 	}
 }

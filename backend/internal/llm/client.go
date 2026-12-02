@@ -111,6 +111,37 @@ type Config struct {
 	Timeout    time.Duration
 	// HeaderTimeout — сколько ждать заголовки ответа; 0 — defaultHeaderTimeout. Больше общего Timeout не бывает.
 	HeaderTimeout time.Duration
+	// DataMode — разрешено ли отправлять данные клиента: DataModePlanner (по умолчанию, в том числе при пустом значении) или
+	// DataModeFull. Запрос с данными клиента в режиме planner клиент не отправляет (ErrDataNotAllowed).
+	DataMode string
+}
+
+// Режимы данных (LLM_DATA_MODE): planner — модели уходят только вопрос и закрытый каталог; full — ещё и результаты инструментов.
+const (
+	DataModePlanner = config.DataModePlanner
+	DataModeFull    = config.DataModeFull
+)
+
+// LoggingHeader — заголовок, выключающий логирование запросов у Yandex AI Studio. Он уходит с КАЖДЫМ запросом клиента.
+const LoggingHeader = "x-data-logging-enabled"
+
+// ErrLoggingHeader — запрос без заголовка LoggingHeader не отправляется (защита в точке отправки).
+var ErrLoggingHeader = errors.New("llm: запрос без заголовка x-data-logging-enabled: false не отправляется")
+
+// ErrDataNotAllowed — запрос с данными клиента в режиме planner: не отправляется.
+var ErrDataNotAllowed = errors.New("llm: данные клиента в режиме planner не отправляются")
+
+// headerGuard — последний рубеж перед сетью: любой запрос через этот транспорт обязан нести LoggingHeader со значением false.
+type headerGuard struct{ next http.RoundTripper }
+
+func (g headerGuard) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get(LoggingHeader) != "false" {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return nil, ErrLoggingHeader
+	}
+	return g.next.RoundTrip(r)
 }
 
 // String не показывает ключ: конфигурацию безопасно печатать в лог.
@@ -148,7 +179,7 @@ func FromConfig(c config.LLMConfig) (insights.Formulator, error) {
 	}
 	client, err := New(Config{
 		BaseURL: c.BaseURL, APIKey: c.APIKey, Model: c.Model, Project: c.Project,
-		AuthScheme: c.AuthScheme, Timeout: c.Timeout,
+		AuthScheme: c.AuthScheme, Timeout: c.Timeout, DataMode: c.DataMode,
 	})
 	if err != nil {
 		return nil, err
@@ -177,6 +208,12 @@ func New(cfg Config) (*Client, error) {
 		return nil, err
 	}
 
+	if cfg.DataMode == "" {
+		cfg.DataMode = DataModePlanner
+	}
+	if cfg.DataMode != DataModePlanner && cfg.DataMode != DataModeFull {
+		return nil, errors.New("llm: режим данных должен быть planner или full")
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = headerTimeout(cfg)
 	return &Client{
@@ -184,7 +221,7 @@ func New(cfg Config) (*Client, error) {
 		cfg:      cfg,
 		http: &http.Client{
 			Timeout:   cfg.Timeout,
-			Transport: transport,
+			Transport: headerGuard{next: transport},
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -293,20 +330,9 @@ func (c *Client) Formulate(ctx context.Context, req insights.LLMRequest) (string
 	if err != nil {
 		return "", ErrBadResponse // строки и числа: недостижимо, но ошибку возвращаем без деталей
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	resp, err := c.send(ctx, payload, nil)
 	if err != nil {
-		return "", ErrNetwork
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("Authorization", c.cfg.AuthScheme+" "+c.cfg.APIKey)
-	if c.cfg.Project != "" {
-		httpReq.Header.Set("OpenAI-Project", c.cfg.Project)
-	}
-
-	resp, err := c.http.Do(httpReq)
-	if err != nil {
-		return "", transportError(err)
+		return "", err
 	}
 	defer resp.Body.Close()
 
@@ -417,4 +443,44 @@ func errorCode(body io.Reader) string {
 		}
 	}
 	return ""
+}
+
+// send — единственная точка отправки запросов клиента (Formulate, Chat, Raw): собирает заголовки (ключ, каталог и обязательный
+// LoggingHeader), проверяет, что LoggingHeader на месте, и только потом передаёт запрос транспорту (на нём стоит ещё headerGuard).
+// Заголовки Authorization, OpenAI-Project, Content-Type и LoggingHeader переопределить нельзя.
+func (c *Client) send(ctx context.Context, payload []byte, extra map[string]string) (*http.Response, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, ErrNetwork
+	}
+	for name, value := range extra {
+		switch strings.ToLower(name) {
+		case "authorization", "openai-project", "content-type":
+			return nil, errors.New("llm: этот заголовок задаёт клиент")
+		case LoggingHeader:
+			if value != "false" {
+				return nil, ErrLoggingHeader
+			}
+			continue
+		}
+		httpReq.Header.Set(name, value)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", c.cfg.AuthScheme+" "+c.cfg.APIKey)
+	httpReq.Header.Set(LoggingHeader, "false")
+	if c.cfg.Project != "" {
+		httpReq.Header.Set("OpenAI-Project", c.cfg.Project)
+	}
+	if httpReq.Header.Get(LoggingHeader) != "false" {
+		return nil, ErrLoggingHeader
+	}
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		if errors.Is(err, ErrLoggingHeader) {
+			return nil, ErrLoggingHeader
+		}
+		return nil, transportError(err)
+	}
+	return resp, nil
 }

@@ -323,7 +323,7 @@ func TestHeaderTimeoutValue(t *testing.T) {
 		client := newClient(t, "https://example.test/v1", func(cfg *Config) {
 			cfg.Timeout, cfg.HeaderTimeout = c.timeout, c.header
 		})
-		got := client.http.Transport.(*http.Transport).ResponseHeaderTimeout
+		got := baseTransport(client).ResponseHeaderTimeout
 		if got != c.wantHdr {
 			t.Errorf("%s: ResponseHeaderTimeout %v, ожидалось %v", c.name, got, c.wantHdr)
 		}
@@ -442,7 +442,7 @@ func TestTLSUsesSystemVerification(t *testing.T) {
 	t.Cleanup(tlsSrv.Close)
 
 	c := newClient(t, tlsSrv.URL)
-	if tr, ok := c.http.Transport.(*http.Transport); !ok || (tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify) {
+	if tr := baseTransport(c); tr == nil || (tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify) {
 		t.Fatalf("транспорт клиента: %#v", c.http.Transport)
 	}
 	if _, err := c.Formulate(context.Background(), testRequest); !errors.Is(err, ErrTLS) {
@@ -815,4 +815,14 @@ func TestNarratorLogShowsTheNetworkSubtype(t *testing.T) {
 		strings.Contains(logged, "127.0.0.1") || strings.Contains(logged, testKey) {
 		t.Errorf("карточка %q (%s), лог %q", card.Main, card.Source, logged)
 	}
+}
+
+// baseTransport — настоящий транспорт под защитой headerGuard.
+func baseTransport(c *Client) *http.Transport {
+	g, ok := c.http.Transport.(headerGuard)
+	if !ok {
+		return nil
+	}
+	tr, _ := g.next.(*http.Transport)
+	return tr
 }

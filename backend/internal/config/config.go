@@ -111,6 +111,10 @@ const (
 	ProviderNone         = "none"          // только шаблоны
 	ProviderOpenAICompat = "openai_compat" // OpenAI-совместимый API: Yandex AI Studio, Ollama
 
+	// Режимы данных чата (LLM_DATA_MODE): planner — модель не видит данных клиента; full — получает результаты инструментов.
+	DataModePlanner = "planner"
+	DataModeFull    = "full"
+
 	defaultLLMBaseURL = "https://ai.api.cloud.yandex.net/v1"
 	// Имя модели «Алиса AI» из списка моделей Yandex AI Studio; для имени по
 	// умолчанию к нему добавляется gpt://<идентификатор каталога>/.
@@ -129,6 +133,8 @@ type LLMConfig struct {
 	Project    string // идентификатор каталога Yandex Cloud; для Ollama пусто
 	AuthScheme string // Bearer или Api-Key
 	Timeout    time.Duration
+	// DataMode — LLM_DATA_MODE: planner (по умолчанию) или full. Без значения planner: данные клиента модели не уходят.
+	DataMode string
 }
 
 // Enabled — модель включена: провайдер openai_compat и есть ключ. Для Ollama,
@@ -141,8 +147,8 @@ func (c LLMConfig) String() string {
 	if c.APIKey != "" {
 		key = "***"
 	}
-	return fmt.Sprintf("LLMConfig{Provider: %s, BaseURL: %s, Model: %s, Project: %s, AuthScheme: %s, Timeout: %s, APIKey: %s}",
-		c.Provider, c.BaseURL, c.Model, c.Project, c.AuthScheme, c.Timeout, key)
+	return fmt.Sprintf("LLMConfig{Provider: %s, BaseURL: %s, Model: %s, Project: %s, AuthScheme: %s, Timeout: %s, DataMode: %s, APIKey: %s}",
+		c.Provider, c.BaseURL, c.Model, c.Project, c.AuthScheme, c.Timeout, c.DataMode, key)
 }
 
 // GoString — то же для %#v.
@@ -225,6 +231,15 @@ func loadLLM() (LLMConfig, error) {
 		Project:    get("LLM_PROJECT"),
 		AuthScheme: "Bearer",
 		Timeout:    defaultLLMTimeout,
+		DataMode:   DataModePlanner,
+	}
+
+	switch mode := strings.ToLower(get("LLM_DATA_MODE")); mode {
+	case "":
+	case DataModePlanner, DataModeFull:
+		c.DataMode = mode
+	default:
+		return LLMConfig{}, errors.New("LLM_DATA_MODE должен быть planner или full")
 	}
 
 	if c.Provider == "" {
