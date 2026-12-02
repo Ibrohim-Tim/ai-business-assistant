@@ -206,7 +206,7 @@ func TestCashIncomeFromSalesAndCustomers(t *testing.T) {
 		ent{date: "2023-03-20", dt: "51", kt: "62.01", kop: rub(200), sk: [3]string{cust}},
 	)
 	r := mustRun(t, es, testOpts)
-	eq(t, "потоки", sums(r), map[string]int64{"доход Розничная торговля": rub(450), "доход Аренда": rub(200), "расход Прочее": rub(3)})
+	eq(t, "потоки", sums(r), map[string]int64{"доход Розничная торговля": rub(450), "доход Аренда": rub(200), "расход Банк и эквайринг": rub(3)})
 	if len(r.Receivables) != 1 || r.Receivables[0].Amount != rub(300) || !r.Receivables[0].Date.Equal(Day(2023, 3, 1)) {
 		t.Errorf("дебиторка: %+v", r.Receivables)
 	}
@@ -353,6 +353,34 @@ func TestSalaryTaxesAndUnknownDebits(t *testing.T) {
 	eq(t, "потоки", sums(r), map[string]int64{"расход Зарплата": rub(99), "расход Налоги и взносы": rub(43), "расход Требует проверки": rub(7)})
 }
 
+func TestNewCategoriesAreListedAndBankFeesGoToBank(t *testing.T) {
+	want := map[string]bool{CatProfessional: false, CatBank: false, CatUtilities: false}
+	seen := map[string]bool{}
+	for _, c := range ExpenseCategories {
+		if seen[c] {
+			t.Errorf("категория %q в списке дважды", c)
+		}
+		seen[c] = true
+		if _, ok := want[c]; ok {
+			want[c] = true
+		}
+	}
+	for c, ok := range want {
+		if !ok {
+			t.Errorf("категории %q нет в списке", c)
+		}
+	}
+	if len(ExpenseCategories) != 13 {
+		t.Errorf("категорий %d, ожидалось 13 (8 демо, «Закупка товара», «Требует проверки» и три новые)", len(ExpenseCategories))
+	}
+	es := book(
+		ent{date: "2023-01-05", dt: "91.02", kt: "51", kop: rub(7), sd: [3]string{"Расходы на услуги банков"}},
+		ent{date: "2023-01-06", dt: "91.02", kt: "51", kop: rub(5), sd: [3]string{"Штрафы, пени и неустойки"}},
+		ent{date: "2023-01-07", dt: "91.02", kt: "57.03", kop: rub(2), sd: [3]string{"Расходы на услуги банков"}},
+	)
+	eq(t, "расходы по счёту 91", sums(mustRun(t, es, testOpts)), map[string]int64{"расход Банк и эквайринг": rub(9), "расход Прочее": rub(5)})
+}
+
 func TestArticleRulesAndGenericArticle(t *testing.T) {
 	es := book(
 		ent{date: "2023-01-10", dt: "44.01", kt: "60.01", kop: rub(100), sd: [3]string{"Розничная торговля"}, sk: [3]string{supA, "Договор аренды помещения", ""}},
@@ -364,7 +392,7 @@ func TestArticleRulesAndGenericArticle(t *testing.T) {
 		ent{date: "2023-01-21", dt: "60.01", kt: "51", kop: rub(103), sd: [3]string{supB}},
 	)
 	r := mustRun(t, es, testOpts)
-	eq(t, "потоки", sums(r), map[string]int64{"расход Аренда": rub(118), "расход Требует проверки": rub(85)})
+	eq(t, "потоки", sums(r), map[string]int64{"расход Аренда": rub(100), "расход Коммунальные услуги": rub(18), "расход Требует проверки": rub(85)})
 	if r.Unrecognized["Диковинная статья"] != rub(25) || r.Unrecognized["Розничная торговля (основание не определено)"] != rub(60) {
 		t.Errorf("нераспознанные статьи: %v", r.Unrecognized)
 	}
@@ -373,7 +401,9 @@ func TestArticleRulesAndGenericArticle(t *testing.T) {
 func TestCategoryOfText(t *testing.T) {
 	cases := map[string]string{
 		"Оплата труда": CatSalary, "Страховые взносы": CatTaxes, "Расходы на рекламу (нормируемые)": CatAds, "Транспортные расходы": CatTransport,
-		"Информационные услуги": CatSoftware, "Материальные расходы": CatMaterials, "Услуги по охране объектов": CatOther, "Электроэнергия": CatRent, "": "", "Амортизация": "",
+		"Информационные услуги": CatSoftware, "Материальные расходы": CatMaterials, "Услуги по охране объектов": CatOther, "": "", "Амортизация": "",
+		"Электроэнергия": CatUtilities, "Услуги по вывозу ТКО": CatUtilities, "Услуги бухучета": CatProfessional, "юридические услуги": CatProfessional,
+		"Расходы на услуги банков": CatBank, "Право на пользование Kaspersky Security на 1 год": CatSoftware, "Аренда помещения": CatRent,
 	}
 	for in, want := range cases {
 		if got := CategoryByText(in); got != want {

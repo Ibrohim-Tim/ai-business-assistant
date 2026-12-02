@@ -945,6 +945,76 @@ void main() {
       },
     );
 
+    testWidgets(
+      'статьи пилота (длинные названия новых категорий и «Остальные статьи») при 1,0, 2,0 и максимуме: названия и суммы на месте, без переполнения',
+      (tester) async {
+        Map<String, Object?> it(
+          String name,
+          int amount, {
+          bool other = false,
+          int count = 1,
+        }) => {
+          'category': name,
+          'other': other,
+          'count': count,
+          'amount_kopecks': amount,
+          'share_bps': 1000,
+          'previous_amount_kopecks': amount,
+          'change_kopecks': 0,
+          'change_bps': 0,
+        };
+        final chart = ExpensesChart.fromJson({
+          ...cj.expensesJson(),
+          'items': [
+            it('Закупка товара', 4500000000),
+            it('Коммунальные услуги', 610000000),
+            it('Профессиональные услуги', 500000000),
+            it('Банк и эквайринг', 400000000),
+            it('Требует проверки', 300000000),
+            it('Зарплата', 200000000),
+            it('Остальные статьи', 100000000, other: true, count: 7),
+          ],
+        });
+        for (final scale in [1.0, 2.0, maxIosScale]) {
+          final f = ChartsFixture()..returnsExpenses(chart);
+          await pumpCharts(tester, f, scale: scale);
+          final c = card('expenses');
+          // карточка показывает четыре крупные статьи, остальные (пятая и дальше) собраны в «Остальные статьи»: 3 + 2 + 1 млн ₽
+          for (final name in [
+            'Закупка товара',
+            'Коммунальные услуги',
+            'Профессиональные услуги',
+            'Банк и эквайринг',
+            'Остальные статьи',
+          ]) {
+            expect(
+              find.descendant(of: c, matching: find.text(name)),
+              findsOneWidget,
+              reason: '$name при масштабе $scale',
+            );
+          }
+          expect(
+            find.descendant(of: c, matching: find.text('Требует проверки')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: c,
+              matching: find.text('6${nb}000${nb}000$nb₽'),
+            ),
+            findsOneWidget,
+            reason: 'свёрнутые статьи при масштабе $scale',
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'переполнение при масштабе $scale',
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
     testWidgets('кнопки периода: видимая кнопка не ниже 48 pt при 1,0 и 2,0', (
       tester,
     ) async {

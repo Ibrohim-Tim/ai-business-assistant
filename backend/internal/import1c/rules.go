@@ -2,7 +2,8 @@ package import1c
 
 import "strings"
 
-// Категории расходов пилота: восемь категорий демо-датасета из кода (internal/demodata), «Закупка товара» и «Требует проверки» (решение владельца В1).
+// Категории расходов пилота: восемь категорий демо-датасета из кода (internal/demodata), «Закупка товара», «Требует проверки» (решение владельца В1) и
+// «Профессиональные услуги», «Банк и эквайринг», «Коммунальные услуги» (решение владельца В2 этапа 2б; электроэнергия и вывоз ТКО больше не «Аренда»).
 const (
 	CatRent      = "Аренда"
 	CatSalary    = "Зарплата"
@@ -14,10 +15,14 @@ const (
 	CatOther     = "Прочее"
 	CatGoods     = "Закупка товара"
 	CatCheck     = "Требует проверки"
+
+	CatProfessional = "Профессиональные услуги"
+	CatBank         = "Банк и эквайринг"
+	CatUtilities    = "Коммунальные услуги"
 )
 
 // ExpenseCategories — допустимые категории расходов (порядок для отчёта).
-var ExpenseCategories = []string{CatRent, CatSalary, CatMaterials, CatAds, CatTransport, CatTaxes, CatSoftware, CatOther, CatGoods, CatCheck}
+var ExpenseCategories = []string{CatRent, CatUtilities, CatSalary, CatMaterials, CatAds, CatTransport, CatTaxes, CatSoftware, CatProfessional, CatBank, CatOther, CatGoods, CatCheck}
 
 // Категории доходов: виды деятельности из счёта 90 и «Прочее».
 const (
@@ -47,13 +52,17 @@ type articleRule struct {
 var ArticleRules = []articleRule{
 	{"оплататруда", CatSalary}, {"больнич", CatSalary}, {"заработн", CatSalary}, {"отпуск", CatSalary}, {"зарплат", CatSalary},
 	{"взнос", CatTaxes}, {"налог", CatTaxes}, {"страхов", CatTaxes},
-	{"аренд", CatRent}, {"электро", CatRent}, {"вывоз", CatRent}, {"водоснаб", CatRent}, {"отоплен", CatRent}, {"коммунал", CatRent},
+	{"аренд", CatRent}, {"электро", CatUtilities}, {"вывоз", CatUtilities}, {"водоснаб", CatUtilities}, {"водоотвед", CatUtilities}, {"отоплен", CatUtilities}, {"коммунал", CatUtilities},
 	{"реклам", CatAds},
 	{"транспорт", CatTransport}, {"доставк", CatTransport}, {"перевозк", CatTransport},
 	{"интернет", CatSoftware}, {"програм", CatSoftware}, {"1с", CatSoftware}, {"офд", CatSoftware}, {"информацион", CatSoftware}, {"связь", CatSoftware},
+	{"kaspersky", CatSoftware}, {"антивирус", CatSoftware}, {"лицензи", CatSoftware},
+	{"бухуч", CatProfessional}, {"бухгалтер", CatProfessional}, {"юридич", CatProfessional}, {"юрист", CatProfessional}, {"консульт", CatProfessional},
+	{"аудит", CatProfessional}, {"нотариал", CatProfessional},
+	{"банк", CatBank}, {"эквайр", CatBank},
 	{"материал", CatMaterials}, {"хозяйств", CatMaterials}, {"инвентар", CatMaterials}, {"канцел", CatMaterials}, {"упаков", CatMaterials},
 	{"охран", CatOther}, {"обучен", CatOther}, {"вакан", CatOther}, {"монтаж", CatOther}, {"специальнойоценки", CatOther}, {"командиров", CatOther},
-	{"банк", CatOther}, {"прочие", CatOther}, {"проценты", CatOther}, {"штраф", CatOther}, {"пени", CatOther},
+	{"прочие", CatOther}, {"проценты", CatOther}, {"штраф", CatOther}, {"пени", CatOther},
 }
 
 // GenericArticles — общие статьи без собственной сути: категорию определяет основание платежа (решение В1). Нормализованные имена.

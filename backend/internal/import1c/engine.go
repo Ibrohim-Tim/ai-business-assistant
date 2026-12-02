@@ -362,7 +362,12 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 	case "71", "76":
 		g.flow(day, false, CatCheck, a, "direct")
 	case "91":
-		g.flow(day, false, CatOther, a, "direct")
+		// прочие расходы: банковские услуги и эквайринг (статья счёта 91) выделены в свою категорию, остальное «Прочее»
+		cat := CategoryByText(e.Sub('d', 0))
+		if cat != CatBank {
+			cat = CatOther
+		}
+		g.flow(day, false, cat, a, "direct")
 	case "70", "68", "69", "19", "41", "42", "10", "44", "20", "23", "25", "26", "97":
 		c := classOfDebit(e)
 		if c.excl != "" {
