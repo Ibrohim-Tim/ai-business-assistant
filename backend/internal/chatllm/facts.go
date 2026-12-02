@@ -222,6 +222,7 @@ type FactSet struct {
 	monthYears map[[2]int]bool // год, месяц
 	years      map[int]bool
 	months     map[time.Month]bool
+	up, down   bool // в результатах есть рост или снижение (слова и знаки): текст модели не может утверждать то, чего в данных нет
 }
 
 // NewFactSet создаёт пустой набор фактов.
@@ -232,6 +233,7 @@ func NewFactSet() *FactSet {
 
 // Add записывает как факты все числа, даты, месяцы и годы текста.
 func (f *FactSet) Add(text string) {
+	f.addDirection(text)
 	for _, m := range Scan(text) {
 		switch m.Kind {
 		case MNumber:

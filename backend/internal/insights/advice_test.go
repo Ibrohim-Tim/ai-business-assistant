@@ -223,3 +223,15 @@ func TestNoPhraseTemplateContainsAnAdviceStem(t *testing.T) {
 		}
 	}
 }
+
+// Список основ совета отдаётся наружу копией: изменение результата не меняет проверку.
+func TestAdviceStemsAreExportedAsACopy(t *testing.T) {
+	got := AdviceStems()
+	if len(got) != len(adviceStems) || got[0] != adviceStems[0] {
+		t.Fatalf("список %v, ждали %v", got, adviceStems)
+	}
+	got[0] = "изменено"
+	if adviceStems[0] == "изменено" {
+		t.Error("изменение результата изменило проверку")
+	}
+}
