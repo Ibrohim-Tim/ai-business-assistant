@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/handlers"
 	"assistant-backend/internal/insights"
@@ -25,12 +26,17 @@ const (
 	// Ассистент: 30 запросов в час на клиента на каждый маршрут; модель ждём не дольше пяти секунд.
 	assistantRateLimitMax    = 30
 	assistantRateLimitWindow = time.Hour
-	// Чат: 60 запросов в час на клиента (решение владельца 2026-11-29), чипы считаются; модели в чате нет, нагрузка только на базу.
+	// Чат: 60 запросов в час на клиента (решение владельца 2026-11-29), чипы считаются; к модели из них обращаются только свободные
+	// вопросы (свой суточный лимит и бюджет токенов, настройки CHAT_LLM_*).
 	chatRateLimitMax = 60
 
 	// AssistantModelDeadline — сколько маршруты ассистента ждут модель; это самая долгая из заранее известных пауз внутри
 	// запроса, от неё считается допустимое время ответа сервера (пакет server).
 	AssistantModelDeadline = 5 * time.Second
+
+	// ChatModelDeadlineMax — самый долгий допустимый общий срок вопроса чата с моделью (два вызова и чтение отчётов); он же верхний
+	// предел CHAT_LLM_DEADLINE. Допустимое время ответа сервера считается от большего из двух (пакет server).
+	ChatModelDeadlineMax = config.MaxChatLLMDeadline
 )
 
 func New(db *gorm.DB, cfg config.Config) *gin.Engine {
@@ -126,8 +132,9 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantGroup := protected.Group("/assistant", requireSubscription)
 	assistantGroup.GET("/daily-insight", middleware.RateLimitPerClient(insightLimiter), assistantHandler.DailyInsight)
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
-	// Чат: вопрос текстом или чип, ответ собирает код из отчётов (модели нет), своя корзина квоты.
-	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now}
+	// Чат: вопрос текстом или чип, ответ собирает код из отчётов; свободные вопросы разбирает модель (если она включена), своя корзина
+	// квоты.
+	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now, Model: newChatModel(db, cfg, now)}
 	assistantGroup.POST("/chat", middleware.RateLimitPerClient(chatLimiter), chatHandler.Chat)
 	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
 	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
@@ -150,4 +157,26 @@ func rateLimitAuthFailures(limiter *ratelimit.FailureLimiter) gin.HandlerFunc {
 			limiter.RecordFailure(ip)
 		}
 	}
+}
+
+// newChatModel собирает чат с моделью: нужен ключ модели, непустой суточный лимит клиента и непустой бюджет токенов. Без этого чат
+// работает без модели. Режим данных (LLM_DATA_MODE) по умолчанию planner: результаты инструментов модели не уходят.
+func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time) *chatllm.Service {
+	client, err := llm.ClientFromConfig(cfg.LLM)
+	if err != nil {
+		panic(fmt.Sprintf("router: настройка LLM: %v", err))
+	}
+	if client == nil || cfg.ChatLLM.DailyLimit <= 0 || cfg.ChatLLM.BudgetTokens <= 0 {
+		return nil
+	}
+	svc := chatllm.NewService(&reports.Service{DB: db}, llm.ChatModel{C: client}, chatllm.Config{
+		Mode:          cfg.LLM.DataMode,
+		PlannerModel:  cfg.LLM.ModelFor(cfg.ChatLLM.PlannerModel),
+		ComposerModel: cfg.LLM.ModelFor(cfg.ChatLLM.ComposerModel),
+		Deadline:      cfg.ChatLLM.Deadline,
+		DailyLimit:    cfg.ChatLLM.DailyLimit,
+		BudgetTokens:  cfg.ChatLLM.BudgetTokens,
+	})
+	svc.Now = now
+	return svc
 }

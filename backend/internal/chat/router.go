@@ -254,3 +254,24 @@ func detect(f *feats) detection {
 func hasPeriodWord(f *feats) bool {
 	return f.has(lMesyac) || f.any(lMonth[:]...)
 }
+
+// WantsModel сообщает, что вопрос просит график, разбор причин или сравнение: словарный роутер ответил бы на него грубо (итогом без
+// графика и без причин), поэтому при включённой модели его разбирает она. Отказы (совет, кредиты, «что если», будущее) модель не
+// перехватывает: их фиксированные тексты решают роутер и планировщик.
+func WantsModel(question string) bool {
+	return newFeats(normalize(question)).has(lAnalysis)
+}
+
+// NeedsModel — вопрос с результатом роутера r идёт к модели (если она включена): роутер его не узнал (нет совпадений или тема понятна,
+// а направление нет) либо узнал, но вопрос просит график, разбор причин или сравнение, которые словарный ответ не даёт. Период, которого
+// словарь не умеет («за полгода», два месяца в одном вопросе), без такой просьбы к модели не идёт. Отказы роутера (совет, кредиты,
+// «что если», будущее) модель не перехватывает.
+func NeedsModel(r Result, question string) bool {
+	switch r.Status {
+	case StatusUnclear:
+		return r.Reason == ReasonNoMatch || r.Reason == ReasonAmbiguous || r.Reason == ReasonPeriod && WantsModel(question)
+	case StatusRouted:
+		return WantsModel(question)
+	}
+	return false
+}

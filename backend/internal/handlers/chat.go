@@ -15,12 +15,14 @@ import (
 	"github.com/google/uuid"
 
 	"assistant-backend/internal/chat"
+	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/insights"
 	"assistant-backend/internal/subscription"
 )
 
-// maxChatBody — предел тела POST /assistant/chat: вопрос до 300 знаков (до четырёх байт на знак) и служебные поля.
-const maxChatBody = 4 << 10
+// maxChatBody — предел тела POST /assistant/chat: вопрос до 300 знаков (до четырёх байт на знак), до двух прошлых вопросов
+// контекста по 300 знаков и прошлый план (до четырёх вызовов), служебные поля. Без контекста хватало 4 КиБ, с ним 8.
+const maxChatBody = 8 << 10
 
 // chatSource — откуда ответ: в версии 1 только шаблоны (модели в чате нет).
 const chatSource = "template"
@@ -29,6 +31,9 @@ const chatSource = "template"
 // (пакет chat). Клиент берётся только из токена. Текст вопроса нигде не сохраняется и не пишется в журнал.
 type ChatHandler struct {
 	Reports insights.Reports
+	// Model — свободные вопросы с моделью (планировщик и составитель); пусто — модели нет, неузнанный вопрос получает «не понял».
+	// Роутер идёт первым: известные вопросы и чипы модель не вызывают.
+	Model *chatllm.Service
 	// Answerer собирает ответ; пусто — chat.NewAssembler(Reports). Подставляется в тестах (сбой проверки чисел).
 	Answerer ChatAnswerer
 	// Now — источник времени для признака устаревших данных (сегодняшняя дата по Москве); пусто — time.Now.
@@ -44,6 +49,8 @@ type ChatAnswerer interface {
 type chatRequest struct {
 	Question *string          `json:"question"`
 	Chip     *chatChipRequest `json:"chip"`
+	// Context — память диалога для уточнений («а за прошлый?»): прошлый план и прошлые вопросы; только вместе с вопросом текстом.
+	Context *chatllm.Context `json:"context"`
 }
 
 type chatChipRequest struct {
@@ -66,6 +73,11 @@ type ChatResponse struct {
 	Stale       bool          `json:"stale"`
 	Suggestions []ChatChip    `json:"suggestions"`
 	Source      string        `json:"source"`
+	// Дополнительные поля ответа на свободный вопрос (старое приложение их не читает): блоки кода, проверенный текст модели и
+	// память диалога для следующего вопроса.
+	Blocks   []chatllm.Block  `json:"blocks,omitempty"`
+	Analysis *string          `json:"analysis,omitempty"`
+	Context  *chatllm.Context `json:"context,omitempty"`
 }
 
 // ChatHeadline — главная цифра: подпись без двоеточия и значение.
@@ -124,6 +136,8 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		switch {
 		case req.Question != nil && req.Chip != nil, req.Question == nil && req.Chip == nil:
 			return ChatResponse{}, badRequest("invalid_request")
+		case req.Chip != nil && req.Context != nil:
+			return ChatResponse{}, badRequest("invalid_request")
 		case req.Chip != nil:
 			result, err = chat.FromChip(req.Chip.Intent, req.Chip.Period)
 			switch {
@@ -151,6 +165,26 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 				ref = bal.AsOf.Time()
 			}
 			result = chat.Route(q, ref)
+			if h.Model != nil && chat.NeedsModel(result, q) {
+				var qc chatllm.Context
+				if req.Context != nil {
+					qc = *req.Context
+				}
+				out, err := h.Model.Ask(ctx, clientID, q, qc, ref, today)
+				if err != nil {
+					return ChatResponse{}, err
+				}
+				// В журнал только закрытые значения: способ, инструменты, причина, итог проверки текста и число токенов.
+				log.Printf("chat: via=model tools=%s reason=%s analysis=%s tokens=%d", strings.Join(out.Log.Tools, ","), out.Log.Reason, out.Log.Analysis, out.Log.Tokens)
+				if out.Fixed == nil {
+					return chatResponseOfOutcome(out), nil
+				}
+				// Отказ модели действует всегда. «Не понял» от модели заменяет только «не понял» роутера: понятый роутером вопрос
+				// (график, разбор, сравнение при недоступной модели) остаётся с ответом роутера.
+				if out.Fixed.Status == chat.StatusRefusal || result.Status == chat.StatusUnclear {
+					result = *out.Fixed
+				}
+			}
 		}
 
 		var answerer ChatAnswerer = chat.NewAssembler(h.Reports)
