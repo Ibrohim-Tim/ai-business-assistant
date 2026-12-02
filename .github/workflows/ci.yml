@@ -11,7 +11,7 @@ name: CI
 #
 # В задание go входит golangci-lint (errcheck, govet, ineffassign, staticcheck, unused) только по новым замечаниям: конфиг backend/.golangci.yml.
 #
-# Задания flutter, go и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
+# Задания flutter, go, pytools (тесты Python-инструментов с openpyxl) и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
 # изменились app/integration_test/**, app/ios/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
 # Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
 on:
@@ -318,12 +318,35 @@ jobs:
           fi
           echo "Лишних файлов в диффе нет."
 
+  # Тесты Python-инструментов, которым нужен openpyxl (разбор выгрузок 1С): на ubuntu, без macOS. Идут на каждый push и pull request:
+  # тесты на синтетических xlsx, реальных данных и секретов нет.
+  pytools:
+    name: Python-инструменты (profile1c, import1c)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: pip install openpyxl
+        run: pip install -r backend/tools/profile1c/requirements.txt
+
+      - name: Тесты profile1c и import1c
+        run: |
+          python3 -m unittest discover -s backend/tools/profile1c -p 'test_*.py'
+          python3 -m unittest discover -s backend/tools/import1c -p 'test_*.py'
+
   # Одна проверка для правила защиты ветки: пропущенное macOS-задание (нет изменений в отслеживаемых каталогах) её не роняет,
   # упавшее, отменённое или не отработавшее любое другое — роняет. Без always() пропуск зависимости пропустил бы и это задание.
   result:
     name: CI итог
     if: ${{ always() }}
-    needs: [changes, flutter, go, scripts, secretscan]
+    needs: [changes, flutter, go, scripts, secretscan, pytools]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -334,10 +357,11 @@ jobs:
           GO: ${{ needs.go.result }}
           SCRIPTS: ${{ needs.scripts.result }}
           SECRETSCAN: ${{ needs.secretscan.result }}
+          PYTOOLS: ${{ needs.pytools.result }}
         run: |
-          echo "changes=$CHANGES flutter=$FLUTTER go=$GO scripts=$SCRIPTS secretscan=$SECRETSCAN"
+          echo "changes=$CHANGES flutter=$FLUTTER go=$GO scripts=$SCRIPTS secretscan=$SECRETSCAN pytools=$PYTOOLS"
           fail=0
-          for r in "$CHANGES" "$FLUTTER" "$GO" "$SECRETSCAN"; do
+          for r in "$CHANGES" "$FLUTTER" "$GO" "$SECRETSCAN" "$PYTOOLS"; do
             [ "$r" = "success" ] || fail=1
           done
           # macOS-задание: успех или пропуск (skipped) допустимы, остальное нет
