@@ -680,9 +680,11 @@ def reconcile(entries, directory, years, exceptions):
     return diffs, rejected, accepted, unused, stats
 
 
-def reconcile_report(parse_text, years, diffs, rejected, accepted, unused, stats):
+def reconcile_report(parse_text, years, diffs, rejected, accepted, unused, stats, ledger_sha=None, ledger_rows=0):
     L = ["# Сверка журнала проводок с отчётами 1С", "", SET_NOTE, "",
          "Источник: 1С:Бухгалтерия предприятия ред. 3.0 (3.0.212.9), платформа 8.5.1.1602. Годы: %s. Журнал минус отчёт 1С, в рублях; допуска нет." % ", ".join(map(str, years)), ""]
+    if ledger_sha:
+        L += ["Книга проводок: sha256 %s, строк %d" % (ledger_sha, ledger_rows), ""]
     if parse_text:
         L += [parse_text, ""]
     names = {"С1": "остатки и обороты по счетам (журнал и ОСВ)", "С2а": "счёт 51 по месяцам (журнал и карточка 51)", "С2б": "счёт 51 по месяцам (журнал и выписки)",
@@ -742,7 +744,9 @@ def cmd_reconcile(a, out, err, parse_text=""):
     except (ValueError, KeyError, json.JSONDecodeError) as e:
         err.write("ошибка сверки: %s\n" % e)
         return 2
-    text = reconcile_report(parse_text, years, diffs, rejected, accepted, unused, stats)
+    with io.open(ledger, "rb") as fh:
+        sha = hashlib.sha256(fh.read()).hexdigest()
+    text = reconcile_report(parse_text, years, diffs, rejected, accepted, unused, stats, sha, len(load_ledger(ledger)))
     write_private(os.path.expanduser(a.report), text)
     if a.emit_exceptions:
         write_private(os.path.expanduser(a.emit_exceptions), exceptions_skeleton(rejected))

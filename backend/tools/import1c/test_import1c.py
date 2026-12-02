@@ -429,6 +429,13 @@ class ReconcileTests(Base):
             self.assertRegex(r, r"- %s .*расхождений 0" % chk)
         self.assertGreater(int(re.search(r"сравнено (\d+) значений", out).group(1)), 100)
 
+    def test_report_names_the_ledger_it_was_made_for(self):
+        import hashlib
+        self.build()
+        self.assertEqual(self.recon()[0], 0)
+        sha = hashlib.sha256(open(self.ledger, "rb").read()).hexdigest()
+        self.assertIn("Книга проводок: sha256 %s, строк %d" % (sha, len(self.entries)), self.report_text())
+
     def test_two_years_pass(self):
         e = world() + [E("2024-02-10", "51", "62.01", 77.77, skt=(CUST, "Договор", "Реализация 1")), E("2024-03-01", "60.01", "51", 10.00, sdt=(q(SUP_A, "a"), "Основной договор", "Списание 3"))]
         self.build(e, years=(2023, 2024))
