@@ -148,7 +148,7 @@ _FIO_SURNAME = re.compile(r"(?<![А-Яа-яЁё])[А-ЯЁ][а-яё]{3,}(?:ов|�
 _PHONE = re.compile(r"(?<![\d.,])(?:\+\d[\d\-\s()]{8,}\d|8[\s-]?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}|\(\d{3,5}\)[\d\-\s]{5,}\d)")
 _NUM = re.compile(
     r"(?<![\d.,])(?:(?P<date>\d{1,2}\.\d{1,2}\.\d{2,4})"
-    r"|(?P<grp>\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?)"
+    r"|(?P<grp>\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?)"
     r"|(?P<dec>\d+[.,]\d+)"
     r"|(?P<int>\d+))(?!\d)")
 
@@ -204,7 +204,7 @@ def mask_text(s, limit=NAME_LIMIT):
 # ---------------------------------------------------------------- значения ячеек -------------------------------------------
 
 _DATE_STR = re.compile(r"^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$")
-_NUM_STR = re.compile(r"^-?\d{1,3}(?:[   ]\d{3})*(?:,\d+)?$|^-?\d+(?:[.,]\d+)?$")
+_NUM_STR = re.compile(r"^-?\d{1,3}(?:[ \u00a0\u202f]\d{3})*(?:,\d+)?$|^-?\d+(?:[.,]\d+)?$")
 
 
 def parse_date_str(s):
@@ -835,7 +835,7 @@ _TOOL_STRINGS = frozenset(
 
 _B_INN = re.compile(r"(?<!\d)(?:\d{10}|\d{12})(?!\d)")
 _B_QUOTE = re.compile(r"[«»“”„\"]")
-_B_AMOUNT = re.compile(r"\d[\d   ]*[.,]\d{2}(?!\d)")
+_B_AMOUNT = re.compile(r"\d[\d \u00a0\u202f]*[.,]\d{2}(?!\d)")
 _B_FIO = [_FIO_INITIALS_AFTER, _FIO_INITIALS_BEFORE, _FIO_PATRONYMIC]
 _B_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _B_SHEET = re.compile(r"^лист \d+$")
