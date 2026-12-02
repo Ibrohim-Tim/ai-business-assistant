@@ -31,6 +31,7 @@ type ChartBlock struct {
 
 // Block — блок ответа для экрана. Всё содержимое строит код: настоящие имена, суммы, даты.
 type Block struct {
+	Tool  string      `json:"tool,omitempty"`
 	Type  string      `json:"type"` // headline, notes, items, chart
 	Label string      `json:"label,omitempty"`
 	Value string      `json:"value,omitempty"`

@@ -49,6 +49,9 @@ func (e *Executor) Run(ctx context.Context, clientID uuid.UUID, calls []Resolved
 		if err != nil {
 			return nil, err
 		}
+		for i := range o.Blocks {
+			o.Blocks[i].Tool = c.Tool
+		}
 		outs = append(outs, o)
 	}
 	return outs, nil
