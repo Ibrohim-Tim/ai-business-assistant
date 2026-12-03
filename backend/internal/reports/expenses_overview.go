@@ -90,9 +90,7 @@ func (s *Service) windowFor(ctx context.Context, clientID uuid.UUID, rng, raw st
 		return cur, &window{Key: pp.Key, Label: monthWithYear(pp.From), From: pp.From, To: pp.To, PrevLabel: label}, nil
 	case RangeYear:
 		year := asOf.Year()
-		switch {
-		case raw == "":
-		default:
+		if raw != "" {
 			y, convErr := strconv.Atoi(raw)
 			if convErr != nil || len(raw) != 4 || y < minPeriodYear || y > asOf.Year() {
 				return window{}, nil, ErrInvalidPeriod

@@ -153,12 +153,11 @@ func TestControl_StatusFlowValidationAndIsolation(t *testing.T) {
 		t.Fatalf("после отказов записано %d статусов", n)
 	}
 
-	before := mustBody(t, r, controlFindings, tokenB)
 	// у клиента Б та же находка (тот же ключ) скрыта: решение А её не трогает и «вернуть» у А её не возвращает
 	if w := post(r, controlStatus, tokenB, `{"key":"`+dupKey+`","status":"hidden"}`); w.Code != http.StatusOK {
 		t.Fatalf("клиент Б: %d %s", w.Code, w.Body.String())
 	}
-	before = mustBody(t, r, controlFindings+"?include=resolved", tokenB)
+	before := mustBody(t, r, controlFindings+"?include=resolved", tokenB)
 	for _, st := range []string{"checked", "checked", "hidden"} { // повтор и смена статуса
 		w := post(r, controlStatus, tokenA, `{"key":"`+dupKey+`","status":"`+st+`"}`)
 		if w.Code != http.StatusOK || decode(t, w.Body.String())["status"] != st || w.Header().Get("Cache-Control") != "no-store" {

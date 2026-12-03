@@ -16,7 +16,7 @@ func TestDemoExpensesAreUnchangedByKeys(t *testing.T) {
 	h := sha256.New()
 	ds := Generate()
 	for _, e := range ds.Expenses {
-		fmt.Fprintf(h, "%s|%s|%d|%s\n", e.Date.Format("2006-01-02"), e.Category, e.AmountKopecks, e.Description)
+		_, _ = fmt.Fprintf(h, "%s|%s|%d|%s\n", e.Date.Format("2006-01-02"), e.Category, e.AmountKopecks, e.Description)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != demoExpensesFingerprint || len(ds.Expenses) != 508 {
 		t.Errorf("демо-расходы изменились: отпечаток %s, строк %d (ожидалось %s и 508)", got, len(ds.Expenses), demoExpensesFingerprint)

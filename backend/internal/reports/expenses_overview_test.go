@@ -98,7 +98,7 @@ func TestOverviewFoldsSmallCategoriesAndSharesAddUpTo100(t *testing.T) {
 	if sumShares(o) != 10_000 {
 		t.Errorf("доли дают %d б. п., ожидалось 10000", sumShares(o))
 	}
-	var amount int64 = o.Other.AmountKopecks
+	amount := o.Other.AmountKopecks
 	for _, c := range o.Categories {
 		amount += c.AmountKopecks
 	}
