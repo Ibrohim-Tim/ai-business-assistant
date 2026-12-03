@@ -521,7 +521,7 @@ func oldReceivables(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Ti
 	var order []string
 	byName := map[string]*debt{}
 	for _, l := range lines {
-		name := strings.TrimSuffix(l.Name, models.DebtTermUnknownNote)
+		name := l.Name
 		d, ok := byName[name]
 		if !ok {
 			d = &debt{name: name}

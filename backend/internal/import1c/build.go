@@ -11,9 +11,6 @@ import (
 	"assistant-backend/internal/models"
 )
 
-// DebtSuffix — подпись у долгов: срока оплаты в выгрузке нет, срок взят по умолчанию (решение В9).
-const DebtSuffix = models.DebtTermUnknownNote
-
 // Aliases — псевдонимы контрагентов («Поставщик 017», «Покупатель 003»). Ключ это NormName имени; таблица лежит вне репозитория (права 600)
 // и стабильна между запусками: новые контрагенты получают следующие номера.
 type Aliases struct {
@@ -102,6 +99,8 @@ type Rows struct {
 	Expenses    []models.Expense
 	Receivables []models.Receivable
 	Payables    []models.Payable
+	// DebtHistory — остаток долга контрагента на конец месяца (динамика карточки «Долги»); при чтении из базы не заполняется.
+	DebtHistory []models.DebtHistory
 	Deadlines   []models.Deadline
 	// Facts — сведения загрузчика для экрана «Контроль учёта» (docs/design/control.md); значение известно всегда, поэтому строка есть и при нуле.
 	Facts []models.DataFact
@@ -185,11 +184,21 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		x := ShiftDate(d, o.ShiftYears).AddDate(0, 0, o.DebtTermDays)
 		return &x
 	}
+	// срока оплаты в выгрузке нет: DocumentDate — дата документа, срок = дата документа + срок клиента (Recompute пересчитывает его при
+	// записи в базу и при смене настройки), TermAssumed помечает такие долги
+	doc := func(d time.Time) *time.Time { x := ShiftDate(d, o.ShiftYears); return &x }
 	for _, it := range r.Receivables {
-		rows.Receivables = append(rows.Receivables, models.Receivable{CounterpartyName: al.ReceivableName(it.Key) + DebtSuffix, AmountKopecks: it.Amount, DueDate: due(it.Date)})
+		rows.Receivables = append(rows.Receivables, models.Receivable{CounterpartyName: al.ReceivableName(it.Key), AmountKopecks: it.Amount, DueDate: due(it.Date), DocumentDate: doc(it.Date), TermAssumed: true})
 	}
 	for _, it := range r.Payables {
-		rows.Payables = append(rows.Payables, models.Payable{CounterpartyName: al.PayableName(it.Key) + DebtSuffix, AmountKopecks: it.Amount, DueDate: due(it.Date)})
+		rows.Payables = append(rows.Payables, models.Payable{CounterpartyName: al.PayableName(it.Key), AmountKopecks: it.Amount, DueDate: due(it.Date), DocumentDate: doc(it.Date), TermAssumed: true})
+	}
+	for _, h := range r.DebtHistory {
+		side, name := models.DebtSideSupplier, al.PayableName(h.Key)
+		if h.Income {
+			side, name = models.DebtSideCustomer, al.ReceivableName(h.Key)
+		}
+		rows.DebtHistory = append(rows.DebtHistory, models.DebtHistory{Side: side, Counterparty: name, Month: ShiftDate(h.Month, o.ShiftYears), AmountKopecks: h.Amount})
 	}
 	rows.Deadlines = BuildDeadlines(AsOf(o), r.TaxCredit)
 	rows.Withdrawals = BuildWithdrawals(r)

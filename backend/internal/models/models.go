@@ -19,5 +19,7 @@ func AllModels() []interface{} {
 		&FindingState{},
 		&DataFact{},
 		&ClientConsent{},
+		&DebtTerm{},
+		&DebtHistory{},
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/debts"
 	"assistant-backend/internal/models"
 )
 
@@ -111,7 +112,7 @@ func ReadRows(tx *gorm.DB, clientID uuid.UUID) (Rows, error) {
 }
 
 func dataModels() []any {
-	return []any{&models.BalanceSnapshot{}, &models.Income{}, &models.Expense{}, &models.Receivable{}, &models.Payable{}, &models.Deadline{}, &models.CashWithdrawal{}, &models.DataFact{}}
+	return []any{&models.BalanceSnapshot{}, &models.Income{}, &models.Expense{}, &models.Receivable{}, &models.Payable{}, &models.Deadline{}, &models.CashWithdrawal{}, &models.DataFact{}, &models.DebtHistory{}}
 }
 
 func findOrCreateClient(tx *gorm.DB, paidUntil time.Time) (models.Client, error) {
@@ -194,6 +195,13 @@ func insertAll(tx *gorm.DB, clientID uuid.UUID, r Rows) error {
 	}
 	if err := createAll(tx, r.Facts, func(x *models.DataFact) { x.ClientID = clientID }); err != nil {
 		return fmt.Errorf("data_facts: %w", err)
+	}
+	if err := createAll(tx, r.DebtHistory, func(x *models.DebtHistory) { x.ClientID = clientID }); err != nil {
+		return fmt.Errorf("debt_history: %w", err)
+	}
+	// срок оплаты долгов считается по настройке клиента и по срокам контрагентов, которые загрузка не стирает
+	if err := debts.Recompute(tx, clientID); err != nil {
+		return fmt.Errorf("срок оплаты долгов: %w", err)
 	}
 	return nil
 }

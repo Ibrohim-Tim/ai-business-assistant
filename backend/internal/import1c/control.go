@@ -263,10 +263,10 @@ func (c *ControlResult) debts(live []Entry, res *Result, al *Aliases, db Rows) {
 	}
 	revPay, revRec := map[string]string{}, map[string]string{}
 	for k := range al.Payables {
-		revPay[al.PayableName(k)+DebtSuffix] = k
+		revPay[al.PayableName(k)] = k
 	}
 	for k := range al.Receivables {
-		revRec[al.ReceivableName(k)+DebtSuffix] = k
+		revRec[al.ReceivableName(k)] = k
 	}
 	dbPay, dbRec := map[string]int64{}, map[string]int64{}
 	for _, p := range db.Payables {

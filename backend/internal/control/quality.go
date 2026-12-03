@@ -108,11 +108,10 @@ func (s *Service) Quality(ctx context.Context, clientID uuid.UUID) (Quality, err
 		}
 		add("expenses_categorized", "Расходы с категорией", exp.Categorized, exp.Total)
 		var debts struct{ Total, Termed int }
-		suffix := models.DebtTermUnknownNote
 		if err := tx.Raw(`SELECT CAST(COUNT(*) AS int) AS total,
-			CAST(COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND RIGHT(counterparty_name, ?) <> ? THEN 1 ELSE 0 END), 0) AS int) AS termed
-			FROM (SELECT counterparty_name, due_date FROM payables WHERE client_id = ? UNION ALL SELECT counterparty_name, due_date FROM receivables WHERE client_id = ?) d`,
-			len([]rune(suffix)), suffix, clientID, clientID).Scan(&debts).Error; err != nil {
+			CAST(COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND NOT term_assumed THEN 1 ELSE 0 END), 0) AS int) AS termed
+			FROM (SELECT due_date, term_assumed FROM payables WHERE client_id = ? UNION ALL SELECT due_date, term_assumed FROM receivables WHERE client_id = ?) d`,
+			clientID, clientID).Scan(&debts).Error; err != nil {
 			return err
 		}
 		add("debts_with_term", "Долги со сроком оплаты по договору", debts.Termed, debts.Total)

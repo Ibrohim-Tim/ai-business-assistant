@@ -298,7 +298,7 @@ func TestOldReceivableBoundaryAndImportance(t *testing.T) {
 	asOf := sep30
 	mk := func(t *testing.T, e env, name string, kop int64, due time.Time) {
 		t.Helper()
-		if err := e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: name + models.DebtTermUnknownNote, AmountKopecks: kop, DueDate: &due}).Error; err != nil {
+		if err := e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: name, AmountKopecks: kop, DueDate: &due, TermAssumed: true}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -434,9 +434,9 @@ func TestQuality(t *testing.T) {
 	e.expense(t, d(2026, 9, 3), models.ExpenseNeedsReview, 100, "c")
 	e.expense(t, d(2026, 9, 4), "", 100, "d")
 	due := sep30
-	e.db.Create(&models.Payable{ClientID: e.id, CounterpartyName: "Поставщик 001" + models.DebtTermUnknownNote, AmountKopecks: 1, DueDate: &due})
+	e.db.Create(&models.Payable{ClientID: e.id, CounterpartyName: "Поставщик 001", AmountKopecks: 1, DueDate: &due, TermAssumed: true})
 	e.db.Create(&models.Payable{ClientID: e.id, CounterpartyName: "Выдуманный поставщик", AmountKopecks: 1, DueDate: &due})
-	e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: "Покупатель 001" + models.DebtTermUnknownNote, AmountKopecks: 1, DueDate: &due})
+	e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: "Покупатель 001", AmountKopecks: 1, DueDate: &due, TermAssumed: true})
 	e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: "Без срока", AmountKopecks: 1})
 	amount := rubK(5)
 	e.db.Create(&models.Deadline{ClientID: e.id, Title: "НДС", DueDate: sep30, AmountKopecks: &amount})
@@ -541,7 +541,7 @@ func TestSmallOldReceivablesAreGroupedAndAgeComesWithAmount(t *testing.T) {
 	e.s.Config = Config{MinDebtKopecks: rubK(1000)}
 	mk := func(name string, kop int64, days int) {
 		due := asOf.AddDate(0, 0, -days)
-		e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: name + models.DebtTermUnknownNote, AmountKopecks: kop, DueDate: &due})
+		e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: name, AmountKopecks: kop, DueDate: &due, TermAssumed: true})
 	}
 	mk("Покупатель 001", rubK(5000), 300) // старый счёт покупателя 001 на 2 000 ₽ и новее на 3 000 ₽
 	mk("Покупатель 001", rubK(2000), 400)

@@ -71,6 +71,8 @@ type Result struct {
 	Excluded                    []Excl
 	Payables                    []OpenItem
 	Receivables                 []OpenItem
+	// DebtHistory — остаток долга контрагента на конец каждого из последних DebtHistoryMonths месяцев до отсечки (нулевые остатки не пишутся).
+	DebtHistory []DebtMonth
 	// Авансы на отсечку по ключу контрагента: поставщикам (мы заплатили вперёд) и от покупателей (нам заплатили вперёд). В списки долгов не входят.
 	AdvancePaid     map[string]int64
 	AdvanceReceived map[string]int64
@@ -88,6 +90,17 @@ type Result struct {
 	// без документа дублей не ищут.
 	DuplicateEntries int
 	DuplicateAmount  int64
+}
+
+// DebtHistoryMonths — сколько месяцев динамики долга хранится (карточка контрагента показывает столько же столбцов).
+const DebtHistoryMonths = 12
+
+// DebtMonth — остаток долга контрагента Key на конец месяца Month (первое число); Income — дебиторка (счёт 62), иначе кредиторка (60).
+type DebtMonth struct {
+	Income bool
+	Key    string
+	Month  time.Time
+	Amount int64
 }
 
 type class struct {
@@ -158,15 +171,48 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
 	g.f62 = &fifo{g: g, income: true, cps: map[string]*cpState{}}
+	var cur time.Time // первое число месяца последней обработанной проводки
 	for _, e := range sorted {
+		if m := monthStart(e.Day); cur.IsZero() || m.After(cur) {
+			// месяц cur закончен: остатки на его конец, и так для каждого пропущенного месяца без проводок
+			for x := cur; !cur.IsZero() && x.Before(m); x = x.AddDate(0, 1, 0) {
+				g.snapshotDebts(x)
+			}
+			cur = m
+		}
 		g.balance(e)
 		g.tax(e)
 		g.amortization(e)
 		g.cash(e)
 		g.fifoOnly(e)
 	}
+	for x := cur; !cur.IsZero() && !x.After(monthStart(o.Cutoff)); x = x.AddDate(0, 1, 0) {
+		g.snapshotDebts(x)
+	}
 	g.finish()
 	return g.res, nil
+}
+
+func monthStart(d time.Time) time.Time {
+	return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// snapshotDebts записывает остатки долгов контрагентов на конец месяца month (если он среди последних DebtHistoryMonths до отсечки).
+func (g *engine) snapshotDebts(month time.Time) {
+	if month.Before(monthStart(g.o.Cutoff).AddDate(0, -(DebtHistoryMonths - 1), 0)) {
+		return
+	}
+	for _, f := range []*fifo{g.f60, g.f62} {
+		for _, key := range f.order {
+			var sum int64
+			for _, inv := range f.cps[key].queue {
+				sum += inv.amt
+			}
+			if sum != 0 {
+				g.res.DebtHistory = append(g.res.DebtHistory, DebtMonth{Income: f.income, Key: key, Month: month, Amount: sum})
+			}
+		}
+	}
 }
 
 func (g *engine) inWindow(d time.Time) bool {

@@ -3,6 +3,7 @@ package router_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"runtime"
 	"sort"
@@ -45,6 +46,7 @@ var allRoutes = []string{
 	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
 	"PATCH /v1/me/settings", "GET /v1/me/consents", "PUT /v1/me/consents/cloud_llm",
 	"GET /v1/control/findings", "GET /v1/control/finding", "POST /v1/control/status", "GET /v1/control/quality", "GET /v1/control/summary",
+	"GET /v1/debts", "GET /v1/debts/counterparty", "PUT /v1/debts/term", "DELETE /v1/debts/term",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
 }
@@ -59,6 +61,12 @@ func requestFor(route string) (method, target, body string) {
 		return method, path, `{"report":"balance"}`
 	case "GET /v1/reports/expenses/category":
 		return method, path + "?name=c", ""
+	case "GET /v1/debts":
+		return method, path + "?side=customers", ""
+	case "GET /v1/debts/counterparty", "DELETE /v1/debts/term":
+		return method, path + "?side=customers&name=" + url.QueryEscape("ООО «Меридиан»"), ""
+	case "PUT /v1/debts/term":
+		return method, path, `{"side":"customers","counterparty":"ООО «Меридиан»","days":5}`
 	case "PATCH /v1/me/settings":
 		return method, path, `{"payment_term_suppliers_days":20}`
 	case "PUT /v1/me/consents/cloud_llm":
@@ -105,6 +113,10 @@ func TestSecurityHeadersOnEveryRegisteredRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Create(&models.DataFact{ClientID: client.ID, Key: models.FactDuplicateEntries, Count: 1, AmountKopecks: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// контрагент для маршрутов «Долги»
+	if err := db.Create(&models.Receivable{ClientID: client.ID, CounterpartyName: "ООО «Меридиан»", AmountKopecks: 100}).Error; err != nil {
 		t.Fatal(err)
 	}
 	r := newRouter(db)

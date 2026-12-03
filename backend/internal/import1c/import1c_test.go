@@ -437,8 +437,11 @@ func TestFIFOAgeAndDueDates(t *testing.T) {
 	if got := rows.Payables[0].DueDate.Format("2006-01-02"); got != "2025-02-24" {
 		t.Errorf("срок: %s, ожидалось 2025-02-24 (дата счёта + 2 года + 14 дней)", got)
 	}
-	if rows.Payables[0].CounterpartyName != "Поставщик 001"+DebtSuffix {
-		t.Errorf("имя %q", rows.Payables[0].CounterpartyName)
+	if rows.Payables[0].CounterpartyName != "Поставщик 001" {
+		t.Errorf("имя %q (подписи о сроке больше нет: смысл перешёл в term_assumed)", rows.Payables[0].CounterpartyName)
+	}
+	if p := rows.Payables[0]; !p.TermAssumed || p.DocumentDate == nil || p.DocumentDate.Format("2006-01-02") != "2025-02-10" {
+		t.Errorf("срок взят по умолчанию и дата документа сдвинута: %+v", p)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/consent"
 	"assistant-backend/internal/control"
+	"assistant-backend/internal/debts"
 	"assistant-backend/internal/decisions"
 	"assistant-backend/internal/handlers"
 	"assistant-backend/internal/insights"
@@ -125,6 +126,14 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	controlGroup.POST("/status", controlHandler.Status)
 	controlGroup.GET("/quality", controlHandler.Quality)
 	controlGroup.GET("/summary", controlHandler.Summary)
+
+	// «Долги»: список, карточка контрагента и срок оплаты контрагента (за подпиской, клиент из токена).
+	debtsHandler := &handlers.DebtsHandler{Service: &debts.Service{DB: db, SmallKopecks: cfg.Control.MinDebtKopecks}, DB: db}
+	debtsGroup := protected.Group("/debts", requireSubscription)
+	debtsGroup.GET("", debtsHandler.List)
+	debtsGroup.GET("/counterparty", debtsHandler.Counterparty)
+	debtsGroup.PUT("/term", debtsHandler.SetTerm)
+	debtsGroup.DELETE("/term", debtsHandler.ClearTerm)
 
 	// Настройки клиента и согласие на облако: за подпиской, клиент из токена. GET /v1/me выше подпиской не закрыт.
 	consentSvc := &consent.Service{DB: db, Now: now}

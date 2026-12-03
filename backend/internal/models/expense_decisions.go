@@ -32,10 +32,6 @@ type FindingState struct {
 	Status   string    `gorm:"type:varchar(16);not null" json:"status"`
 }
 
-// DebtTermUnknownNote — подпись у долга, срок оплаты которого загрузчик не знал и взял по умолчанию; по ней «Качество данных» отличает
-// долги со сроком по договору.
-const DebtTermUnknownNote = " (срок по договору неизвестен)"
-
 // Ключи сведений загрузчика (DataFact.Key).
 const (
 	FactSource           = "source"

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/consent"
+	"assistant-backend/internal/debts"
 	"assistant-backend/internal/models"
 )
 
@@ -66,7 +67,13 @@ func (h *SettingsHandler) Patch(c *gin.Context) {
 			}
 			upd[col] = *v
 		}
-		if err := h.DB.WithContext(ctx).Model(&models.Client{}).Where("id = ?", id).Updates(upd).Error; err != nil {
+		// новый срок клиента сразу меняет возраст и просрочку долгов: пересчёт в той же транзакции
+		if err := h.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(&models.Client{}).Where("id = ?", id).Updates(upd).Error; err != nil {
+				return err
+			}
+			return debts.Recompute(tx, id)
+		}); err != nil {
 			return ClientSettings{}, err
 		}
 		var cl models.Client
