@@ -58,6 +58,7 @@ type options struct {
 	ping          bool
 	chatProbe     bool
 	toolsProbe    bool
+	chatEval      bool
 	maxCallsSet   bool
 	out           string
 	deadline      time.Duration
@@ -96,6 +97,9 @@ func run(args []string, in io.Reader, stdout, stderr io.Writer) int {
 	}
 	if opt.toolsProbe {
 		return runToolsProbeMode(opt, cfg.LLM, in, stdout, stderr)
+	}
+	if opt.chatEval {
+		return runChatEvalMode(opt, cfg, in, stdout, stderr)
 	}
 	rec := &recorder{inner: client, max: opt.maxCalls}
 	log.SetOutput(io.Discard) // Narrator пишет в журнал причины сам; здесь они в файле результата
@@ -178,6 +182,8 @@ func parseOptions(args []string) (options, error) {
 			o.chatProbe = true
 		case "-tools-probe", "--tools-probe":
 			o.toolsProbe = true
+		case "-chat-eval", "--chat-eval":
+			o.chatEval = true
 		case "-out", "--out":
 			o.out = next()
 		case "-deadline", "--deadline":

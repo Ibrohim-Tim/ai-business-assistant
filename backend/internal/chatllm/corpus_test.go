@@ -411,3 +411,26 @@ func TestКорпусДостаточноБольшой(t *testing.T) {
 		}
 	}
 }
+
+// Список для живой оценки (EvalCases) совпадает с таблицами набора: вопросы, интенты и периоды роутера, инструменты модели.
+func TestНаборДляЖивойОценкиСовпадаетСТаблицами(t *testing.T) {
+	var want []EvalCase
+	for _, c := range routerCases {
+		want = append(want, EvalCase{Q: c.q, Path: EvalRouter, Intent: string(c.intent), Period: c.period})
+	}
+	for _, c := range modelCases {
+		want = append(want, EvalCase{Q: c.q, Path: EvalModel, Tools: c.tools})
+	}
+	for _, q := range []string{"Придумай мне слоган для компании", "Расскажи анекдот про бухгалтера", "Как нам лучше переоформить договор аренды в целом?", "Хм, ну ты понял"} {
+		want = append(want, EvalCase{Q: q, Path: EvalModel, Fixed: true})
+	}
+	if len(EvalCases) != len(want) || len(want) != 75 {
+		t.Fatalf("в списке %d вопросов, в таблицах %d, ждали 75", len(EvalCases), len(want))
+	}
+	for i, w := range want {
+		g := EvalCases[i]
+		if g.Q != w.Q || g.Path != w.Path || g.Intent != w.Intent || g.Period != w.Period || g.Fixed != w.Fixed || strings.Join(g.Tools, ",") != strings.Join(w.Tools, ",") {
+			t.Errorf("вопрос %d: список %+v, таблицы %+v", i+1, g, w)
+		}
+	}
+}
