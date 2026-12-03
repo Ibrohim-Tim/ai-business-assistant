@@ -291,15 +291,16 @@ class MonthBars extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      m.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: p.textSecondary,
-                        fontWeight: m.selected
-                            ? FontWeight.w700
-                            : FontWeight.w400,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        m.label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: p.textSecondary,
+                          fontWeight: m.selected
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                        ),
                       ),
                     ),
                   ],

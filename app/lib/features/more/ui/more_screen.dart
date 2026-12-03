@@ -5,11 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
-import '../../../app/router.dart' show expensesPath, settingsPath;
+import '../../../app/router.dart' show controlPath, expensesPath, settingsPath;
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/data/auth_api.dart';
+import '../../control/ui/control_messages.dart' show controlMoreLabel;
 import '../../expenses/ui/expenses_messages.dart' show expensesMoreLabel;
 import '../../subscription/data/subscription_models.dart';
 import '../../subscription/ui/subscription_messages.dart';
@@ -84,6 +85,17 @@ class _MoreScreenState extends State<MoreScreen> {
                 icon: Icons.pie_chart_outline_rounded,
                 label: expensesMoreLabel,
                 onTap: () => context.push(expensesPath),
+              ),
+            ),
+            const SizedBox(height: cardGap),
+            Container(
+              decoration: cardDecoration(context),
+              clipBehavior: Clip.antiAlias,
+              child: _ActionRow(
+                key: const Key('open-control'),
+                icon: Icons.fact_check_outlined,
+                label: controlMoreLabel,
+                onTap: () => context.push(controlPath),
               ),
             ),
             const SizedBox(height: cardGap),

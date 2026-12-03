@@ -23,6 +23,7 @@ import '../support/charts_fixture.dart';
 import '../support/chat_fixture.dart';
 import '../support/clock_fixture.dart';
 import '../support/deadlines_fixture.dart';
+import '../support/control_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/logout_helpers.dart';
 import '../support/overview_fixture.dart';
@@ -62,6 +63,7 @@ Future<void> _shell(
   ChartsFixture? charts,
   ChatFixture? chat,
   ExpensesFixture? expenses,
+  ControlFixture? control,
   bool stale = false,
   String? tab,
 }) async {
@@ -74,6 +76,7 @@ Future<void> _shell(
     charts: charts,
     chat: chat,
     expenses: expenses,
+    control: control,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -268,6 +271,35 @@ final List<Scenario> scenarios = [
     await t.tap(find.byKey(const Key('open-expenses')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('expenses-plaque')));
+    await t.pumpAndSettle();
+  }),
+  Scenario(
+    'обзор: карточка «Контроль учёта»',
+    (t, b) => _shell(t, b, control: ControlFixture()),
+  ),
+  Scenario('контроль: список находок', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', control: ControlFixture());
+    await t.tap(find.byKey(const Key('open-control')));
+    await t.pumpAndSettle();
+  }),
+  Scenario('контроль: всё в порядке', (t, b) async {
+    final f = ControlFixture()..listReturns(sampleList(empty: true));
+    await _shell(t, b, tab: 'Ещё', control: f);
+    await t.tap(find.byKey(const Key('open-control')));
+    await t.pumpAndSettle();
+  }),
+  Scenario('контроль: находка', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', control: ControlFixture());
+    await t.tap(find.byKey(const Key('open-control')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('finding-cash_accumulates|cash|2026-09')));
+    await t.pumpAndSettle();
+  }),
+  Scenario('контроль: качество данных', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', control: ControlFixture());
+    await t.tap(find.byKey(const Key('open-control')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('control-quality')));
     await t.pumpAndSettle();
   }),
   Scenario('сроки', (t, b) => _shell(t, b, tab: 'Сроки')),

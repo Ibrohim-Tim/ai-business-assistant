@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
-    show MaterialPage, Page, SizedBox, Widget;
+    show Builder, Key, MaterialPage, Page, SizedBox, Widget;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -24,6 +24,12 @@ import '../features/chat/ui/chat_screen.dart';
 import '../features/charts/ui/chart_details.dart';
 import '../features/charts/ui/debtors_screen.dart';
 import '../features/charts/ui/charts_screen.dart';
+import '../features/control/bloc/control_cubit.dart';
+import '../features/control/data/control_api.dart';
+import '../features/control/ui/control_screen.dart';
+import '../features/control/ui/control_summary_card.dart';
+import '../features/control/ui/finding_screen.dart';
+import '../features/control/ui/quality_screen.dart';
 import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/expenses/bloc/category_cubit.dart';
 import '../features/expenses/bloc/expenses_cubit.dart';
@@ -69,6 +75,21 @@ const List<String> expensesPaths = [
   expensesPath,
   expenseCategoryPath,
   expenseReviewPath,
+];
+
+/// «Контроль учёта» открывается из «Ещё» и с карточки «Обзора»: список находок, находка (`key` в запросе) и «Качество данных».
+const String controlPath = '/more/control';
+const String controlFindingPath = '/more/control/finding';
+const String controlQualityPath = '/more/control/quality';
+
+/// Адрес находки: ключ уходит в запросе (в нём бывают пробелы и «|»).
+String controlFindingUri(String key) =>
+    Uri(path: controlFindingPath, queryParameters: {'key': key}).toString();
+
+const List<String> controlPaths = [
+  controlPath,
+  controlFindingPath,
+  controlQualityPath,
 ];
 const List<String> tabPaths = [
   '/home',
@@ -129,6 +150,7 @@ bool isSignedInPath(String path) =>
 bool isDetailPath(String path) =>
     path == settingsPath ||
     expensesPaths.contains(path) ||
+    controlPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
     chartsDebtorsPaths.contains(path) ||
@@ -317,6 +339,7 @@ GoRouter buildRouter(
   required ChartsApi chartsApi,
   ChatApi? chatApi,
   ExpensesApi? expensesApi,
+  ControlApi? controlApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -437,6 +460,17 @@ GoRouter buildRouter(
                   child: OverviewScreen(
                     companyName: _companyName(auth),
                     stage: gate.stage,
+                    controlCard: controlApi == null
+                        ? null
+                        : BlocProvider(
+                            create: (_) =>
+                                ControlSummaryCubit(api: controlApi)..load(),
+                            child: Builder(
+                              builder: (context) => ControlSummaryCard(
+                                onOpen: () => context.go(controlPath),
+                              ),
+                            ),
+                          ),
                   ),
                 ),
                 routes: _detailRoutes(chartsApi),
@@ -490,6 +524,56 @@ GoRouter buildRouter(
                       key: state.pageKey,
                       child: const SettingsScreen(),
                     ),
+                  ),
+                  GoRoute(
+                    path: 'control',
+                    pageBuilder: (_, state) => MaterialPage<void>(
+                      key: state.pageKey,
+                      // без ControlApi (только тесты других экранов) страница пуста; приложение его всегда передаёт
+                      child: controlApi == null
+                          ? const SizedBox.shrink(key: Key('control-disabled'))
+                          : BlocProvider(
+                              create: (_) =>
+                                  ControlListCubit(api: controlApi)..load(),
+                              child: const ControlScreen(),
+                            ),
+                    ),
+                    routes: [
+                      GoRoute(
+                        path: 'finding',
+                        pageBuilder: (_, state) {
+                          final key = state.uri.queryParameters['key'] ?? '';
+                          return MaterialPage<void>(
+                            key: state.pageKey,
+                            child: controlApi == null || key.isEmpty
+                                ? const SizedBox.shrink(
+                                    key: Key('control-disabled'),
+                                  )
+                                : BlocProvider(
+                                    create: (_) =>
+                                        FindingCubit(api: controlApi, key: key)
+                                          ..load(),
+                                    child: const FindingScreen(),
+                                  ),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: 'quality',
+                        pageBuilder: (_, state) => MaterialPage<void>(
+                          key: state.pageKey,
+                          child: controlApi == null
+                              ? const SizedBox.shrink(
+                                  key: Key('control-disabled'),
+                                )
+                              : BlocProvider(
+                                  create: (_) =>
+                                      QualityCubit(api: controlApi)..load(),
+                                  child: const QualityScreen(),
+                                ),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: 'expenses',

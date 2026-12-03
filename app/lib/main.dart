@@ -17,6 +17,7 @@ import 'features/auth/data/biometrics.dart';
 import 'features/auth/domain/pin_hasher.dart';
 import 'features/charts/data/charts_api.dart';
 import 'features/chat/data/chat_api.dart';
+import 'features/control/data/control_api.dart';
 import 'features/expenses/data/expenses_api.dart';
 import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
@@ -69,6 +70,7 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       charts: ChartsApi(client),
       chat: ChatApi(client),
       expenses: ExpensesApi(client),
+      control: ControlApi(client),
       settings: settings,
       clock: AppClock(now),
     ),

@@ -14,6 +14,7 @@ import '../features/auth/ui/intro/intro_layer.dart';
 import '../features/auth/ui/splash_screen.dart' show SplashGate;
 import '../features/charts/data/charts_api.dart';
 import '../features/chat/data/chat_api.dart';
+import '../features/control/data/control_api.dart';
 import '../features/expenses/data/expenses_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
@@ -38,6 +39,7 @@ class AssistantApp extends StatefulWidget {
     required this.clock,
     this.chat,
     this.expenses,
+    this.control,
     this.settings,
     this.readLabel = readDeviceLabel,
     this.confirmScreen = confirmCoverScreenShown,
@@ -61,6 +63,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы экранов «Расходы» (из «Ещё»); Cubit создаётся на маршруте экрана. Пусто — экраны пусты (тесты других экранов).
   final ExpensesApi? expenses;
+
+  /// Запросы экранов «Контроль учёта» (из «Ещё» и с карточки «Обзора»). Пусто — экраны и карточка без данных (тесты других экранов).
+  final ControlApi? control;
 
   /// Настройки устройства (тема, размер текста), прочитанные до первого кадра. Без них приложение живёт на значениях по умолчанию
   /// и ничего не сохраняет (тесты других экранов); `main` их передаёт (страж `settings_main_wiring_test.dart`).
@@ -99,6 +104,7 @@ class _AssistantAppState extends State<AssistantApp>
     chartsApi: widget.charts,
     chatApi: widget.chat,
     expensesApi: widget.expenses,
+    controlApi: widget.control,
     readLabel: widget.readLabel,
     introGate: _introGate,
     splash: _splash,

@@ -9,6 +9,7 @@ import 'package:app/features/charts/data/charts_api.dart';
 import 'package:app/features/chat/bloc/chat_cubit.dart';
 import 'package:app/features/chat/data/chat_api.dart';
 import 'package:app/features/chat/ui/chat_screen.dart';
+import 'package:app/features/control/data/control_api.dart';
 import 'package:app/features/deadlines/data/deadlines_api.dart';
 import 'package:app/features/expenses/data/expenses_api.dart';
 import 'package:app/features/overview/data/overview_api.dart';
@@ -26,6 +27,8 @@ import '../features/subscription/bloc/data_cubits_access_closed_test.dart'
     show protectedDataPaths;
 import '../support/auth_fixture.dart';
 import '../support/charts_json.dart' as cj;
+import '../support/control_fixture.dart'
+    show findingJson, listJson, qualityJson;
 import '../support/expenses_fixture.dart'
     show categoryJson, overviewJson, reviewJson;
 import '../support/roboto.dart';
@@ -113,6 +116,17 @@ class Server {
       ..['/v1/expenses/category'] = (
         status: 200,
         body: <String, Object?>{'remembered': false},
+      )
+      ..['/v1/control/findings'] = (status: 200, body: listJson(resolved: 1))
+      ..['/v1/control/finding'] = (status: 200, body: findingJson(full: true))
+      ..['/v1/control/status'] = (
+        status: 200,
+        body: <String, Object?>{'status': 'checked'},
+      )
+      ..['/v1/control/quality'] = (status: 200, body: qualityJson())
+      ..['/v1/control/summary'] = (
+        status: 200,
+        body: <String, Object?>{'important_count': 1},
       )
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
@@ -250,6 +264,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       charts: ChartsApi(client),
       chat: ChatApi(client),
       expenses: ExpensesApi(client),
+      control: ControlApi(client),
       clock: testClock,
     ),
   );
@@ -269,6 +284,10 @@ const Set<String> expensesPaths = {
   '/v1/reports/expenses/category',
   '/v1/reports/expenses/review',
   '/v1/expenses/category',
+  '/v1/control/findings',
+  '/v1/control/finding',
+  '/v1/control/status',
+  '/v1/control/quality',
 };
 
 /// Признак «приложение на месте» после обычной ошибки секции: панель вкладок или (у подробностей) заголовок подробностей.
@@ -281,6 +300,13 @@ const String newBalance = '2${nb}000${nb}000$nb₽';
 
 Future<void> openTab(WidgetTester tester, String label) async {
   await tester.tap(find.byKey(Key('nav-$label')));
+  await tester.pumpAndSettle();
+}
+
+/// «Ещё» → «Контроль учёта».
+Future<void> openControl(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  await tester.tap(find.byKey(const Key('open-control')));
   await tester.pumpAndSettle();
 }
 
@@ -323,6 +349,31 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
     await tester.tap(find.byKey(const Key('assign-u0')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('choose-Аренда')));
+    await tester.pumpAndSettle();
+  },
+  // «Контроль учёта»: из «Ещё»; находка и «Качество данных» из списка, статус с экрана находки; сводка грузится на «Обзоре» сама
+  '/v1/control/summary': (tester) async {},
+  '/v1/control/findings': (tester) => openControl(tester),
+  '/v1/control/finding': (tester) async {
+    await openControl(tester);
+    await tester.tap(
+      find.byKey(const Key('finding-cash_accumulates|cash|2026-09')),
+    );
+    await tester.pumpAndSettle();
+  },
+  '/v1/control/status': (tester) async {
+    await openControl(tester);
+    await tester.tap(
+      find.byKey(const Key('finding-cash_accumulates|cash|2026-09')),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('mark-checked')));
+    await tester.tap(find.byKey(const Key('mark-checked')));
+    await tester.pumpAndSettle();
+  },
+  '/v1/control/quality': (tester) async {
+    await openControl(tester);
+    await tester.tap(find.byKey(const Key('control-quality')));
     await tester.pumpAndSettle();
   },
   '/v1/assistant/chat': (tester) async {
@@ -408,6 +459,11 @@ void main() {
             '/v1/reports/expenses/category' => categoryJson(),
             '/v1/reports/expenses/review' => reviewJson(),
             '/v1/expenses/category' => <String, Object?>{'remembered': false},
+            '/v1/control/findings' => listJson(resolved: 1),
+            '/v1/control/finding' => findingJson(full: true),
+            '/v1/control/status' => <String, Object?>{'status': 'checked'},
+            '/v1/control/quality' => qualityJson(),
+            '/v1/control/summary' => <String, Object?>{'important_count': 1},
             _ => insightJson,
           });
           if (retry.evaluate().isNotEmpty) {

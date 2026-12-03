@@ -37,7 +37,15 @@ import 'overview_messages.dart';
 /// Cubit создаёт маршрут `/home` и закрывает вместе с ним, поэтому при блокировке данные уничтожаются, а после
 /// разблокировки загружаются заново. Имя клиента, сфера и «Выйти» на вкладке «Ещё».
 class OverviewScreen extends StatelessWidget {
-  const OverviewScreen({super.key, this.companyName, this.stage});
+  const OverviewScreen({
+    super.key,
+    this.companyName,
+    this.stage,
+    this.controlCard,
+  });
+
+  /// Карточка «Контроль учёта» (число важных замечаний): грузится отдельным запросом вне секций, которые ждёт приветствие; `null` — карточки нет.
+  final Widget? controlCard;
 
   /// Название компании для шапки карточки наверху (`ClientProfile.name`); `null` — шапка без названия.
   final String? companyName;
@@ -57,6 +65,7 @@ class OverviewScreen extends StatelessWidget {
               header: const _Header(),
               companyName: companyName,
               stage: stage,
+              controlCard: controlCard,
             ),
           ),
         ),
@@ -92,7 +101,10 @@ class _Body extends StatelessWidget {
     required this.header,
     required this.companyName,
     required this.stage,
+    this.controlCard,
   });
+
+  final Widget? controlCard;
 
   final OverviewState state;
   final String? companyName;
@@ -143,6 +155,8 @@ class _Body extends StatelessWidget {
           ),
         ],
         const SizedBox(height: cardGap),
+        // карточка «Контроль учёта» сама рисует нижний отступ и только когда есть важные находки
+        if (controlCard != null) CascadeItem(index: 2, child: controlCard!),
         CascadeItem(
           index: 2,
           child: _InsightSection(

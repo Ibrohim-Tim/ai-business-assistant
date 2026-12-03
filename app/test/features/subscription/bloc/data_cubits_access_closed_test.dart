@@ -184,4 +184,9 @@ const Set<String> protectedDataPaths = {
   '/v1/reports/expenses/category',
   '/v1/reports/expenses/review',
   '/v1/expenses/category',
+  '/v1/control/findings',
+  '/v1/control/finding',
+  '/v1/control/status',
+  '/v1/control/quality',
+  '/v1/control/summary',
 };

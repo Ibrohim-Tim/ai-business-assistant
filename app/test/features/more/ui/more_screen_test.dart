@@ -143,8 +143,8 @@ void main() {
             (w.decoration! as BoxDecoration).borderRadius ==
                 BorderRadius.circular(16),
       );
-      // организация, «Расходы», «Настройки» и «Выйти»
-      expect(boxes, findsNWidgets(4));
+      // организация, «Расходы», «Контроль учёта», «Настройки» и «Выйти»
+      expect(boxes, findsNWidgets(5));
     });
   });
 

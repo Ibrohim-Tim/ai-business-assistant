@@ -23,6 +23,7 @@ import 'package:mocktail/mocktail.dart';
 import '../support/auth_fixture.dart';
 import '../support/charts_fixture.dart';
 import '../support/chat_fixture.dart';
+import '../support/control_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
@@ -54,6 +55,7 @@ Future<Harness> pumpShell(
   ChartsFixture? charts,
   ChatFixture? chat,
   ExpensesFixture? expenses,
+  ControlFixture? control,
   AppClock? clock,
   SettingsCubit? settings,
 }) async {
@@ -78,6 +80,7 @@ Future<Harness> pumpShell(
       charts: (charts ?? ChartsFixture()).api,
       chat: chat?.api,
       expenses: expenses?.api,
+      control: control?.api,
       settings: settings,
       clock: clock ?? testClock,
     ),
