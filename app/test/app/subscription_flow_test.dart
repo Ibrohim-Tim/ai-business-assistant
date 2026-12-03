@@ -34,6 +34,7 @@ import '../support/expenses_fixture.dart'
 import '../support/roboto.dart';
 
 import 'package:app/features/settings/data/settings_api.dart';
+import 'package:app/features/settings/ui/settings_screen.dart';
 
 // Центральная реакция на ответы подписки через настоящие ApiClient, AuthCubit, роутер и экраны (сервер подменён): 403 и 503
 // на каждом запросе данных, исчезновение данных, «Проверить оплату», возврат из фона. Новый запрос данных обязан получить
@@ -311,7 +312,7 @@ const Set<String> expensesPaths = {
 
 /// Признак «приложение на месте» после обычной ошибки секции: панель вкладок или (у подробностей) заголовок подробностей.
 Finder stayedInApp(String path) => settingsPaths.contains(path)
-    ? find.byKey(const Key('settings-title'))
+    ? find.byType(SettingsScreen)
     : expensesPaths.contains(path)
     ? find.byKey(const Key('detail-title'))
     : navBar;

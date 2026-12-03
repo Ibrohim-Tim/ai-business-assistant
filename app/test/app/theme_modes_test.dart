@@ -378,6 +378,15 @@ final List<Scenario> scenarios = [
     await t.pumpAndSettle();
     expect(find.byKey(const Key('support-sheet')), findsOneWidget);
   }),
+  Scenario('настройки: лист напоминаний', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('setting-reminders')));
+    await t.tap(find.byKey(const Key('setting-reminders')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('reminders-threeDays')), findsOneWidget);
+  }),
   Scenario('настройки: «Ничего не найдено»', (t, b) async {
     await _shell(t, b, tab: 'Ещё');
     await t.tap(find.byKey(const Key('open-settings')));

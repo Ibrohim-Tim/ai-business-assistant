@@ -18,6 +18,8 @@ import '../features/control/data/control_api.dart';
 import '../features/expenses/data/expenses_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
+import '../core/notifications/reminder_scheduler.dart';
+import '../features/settings/bloc/reminder_sync.dart';
 import '../features/settings/bloc/settings_cubit.dart';
 import '../features/settings/data/settings_api.dart';
 import '../features/settings/domain/text_scale.dart';
@@ -43,6 +45,7 @@ class AssistantApp extends StatefulWidget {
     this.expenses,
     this.control,
     this.settingsApi,
+    this.reminders = const NoReminderScheduler(),
     this.settings,
     this.readLabel = readDeviceLabel,
     this.confirmScreen = confirmCoverScreenShown,
@@ -72,6 +75,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы настроек на сервере (согласие на облако, срок оплаты); без них строки с сервером неактивны (тесты других экранов).
   final SettingsApi? settingsApi;
+
+  /// Локальные уведомления телефона (напоминания о сроках); по умолчанию их нет.
+  final ReminderScheduler reminders;
 
   /// Настройки устройства (тема, размер текста), прочитанные до первого кадра. Без них приложение живёт на значениях по умолчанию
   /// и ничего не сохраняет (тесты других экранов); `main` их передаёт (страж `settings_main_wiring_test.dart`).
@@ -121,6 +127,7 @@ class _AssistantAppState extends State<AssistantApp>
   late final SettingsCubit _settings =
       widget.settings ?? SettingsCubit(MemorySettingsStore());
 
+  late final ReminderSync _reminderSync;
   late final StreamSubscription<AuthState> _states;
   late AuthState _authState;
 
@@ -134,6 +141,13 @@ class _AssistantAppState extends State<AssistantApp>
     WidgetsBinding.instance.addObserver(this);
     _authState = widget.auth.state;
     _states = widget.auth.stream.listen(_onAuthState);
+    _reminderSync = ReminderSync(
+      auth: widget.auth,
+      settings: _settings,
+      deadlines: widget.deadlines,
+      scheduler: widget.reminders,
+      clock: widget.clock,
+    )..start();
     unawaited(startCoverLogging());
     coverLog.log('dart', 'state ${_authState.runtimeType}');
     _introGate.covers.addListener(_onCoversChanged);
@@ -144,6 +158,7 @@ class _AssistantAppState extends State<AssistantApp>
   @override
   void dispose() {
     unawaited(_states.cancel());
+    unawaited(_reminderSync.dispose());
     _introGate.covers.removeListener(_onCoversChanged);
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
@@ -274,6 +289,7 @@ class _AssistantAppState extends State<AssistantApp>
         providers: [
           BlocProvider<AuthCubit>.value(value: widget.auth),
           BlocProvider<SettingsCubit>.value(value: _settings),
+          RepositoryProvider<ReminderSync>.value(value: _reminderSync),
         ],
         child: BlocBuilder<SettingsCubit, AppSettings>(
           builder: (context, settings) => MaterialApp.router(

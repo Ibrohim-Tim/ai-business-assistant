@@ -12,6 +12,7 @@ void main() {
       SettingId.faceId,
       SettingId.autoLock,
       SettingId.hideAmounts,
+      SettingId.reminders,
       SettingId.cloud,
       SettingId.support,
       SettingId.about,
@@ -50,7 +51,7 @@ void main() {
 
   test('нет совпадений: пусто', () {
     expect(ids('яяя'), isEmpty);
-    for (final later in ['уведомления', 'напоминания']) {
+    for (final later in ['политика', 'тариф']) {
       expect(
         ids(later),
         isEmpty,
@@ -77,6 +78,13 @@ void main() {
       SettingId.autoLock,
       SettingId.hideAmounts,
     ]);
+  });
+
+  test('напоминания: названия, синонимы, раздел', () {
+    expect(ids('напоминания'), [SettingId.reminders]);
+    expect(ids('уведомления'), [SettingId.reminders]);
+    expect(ids('push'), [SettingId.reminders]);
+    expect(ids('сроки'), [SettingId.reminders]);
   });
 
   test('облако и поддержка: названия и синонимы', () {

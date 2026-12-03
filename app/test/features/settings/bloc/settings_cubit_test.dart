@@ -85,6 +85,18 @@ void main() {
     },
   );
 
+  test('напоминания: применяются сразу, пишутся один раз', () async {
+    final store = MemorySettingsStore();
+    final cubit = SettingsCubit(store);
+    addTearDown(cubit.close);
+    final f = cubit.setReminders(ReminderChoice.threeDays);
+    expect(cubit.state.reminders, ReminderChoice.threeDays);
+    await f;
+    await cubit.setReminders(ReminderChoice.threeDays);
+    expect(store.writes, 1);
+    expect((await store.read()).reminders, ReminderChoice.threeDays);
+  });
+
   test('тема и размер независимы', () async {
     final cubit = SettingsCubit(MemorySettingsStore());
     addTearDown(cubit.close);

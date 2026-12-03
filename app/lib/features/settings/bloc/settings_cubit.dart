@@ -33,6 +33,16 @@ class SettingsCubit extends Cubit<AppSettings> {
     }
   }
 
+  Future<void> setReminders(ReminderChoice value) async {
+    if (state.reminders == value) return;
+    emit(state.copyWith(reminders: value));
+    try {
+      await _store.writeReminders(value);
+    } on Object {
+      // значение действует до закрытия приложения
+    }
+  }
+
   Future<void> setTextSize(TextSizeChoice value) async {
     if (state.textSize == value) return;
     emit(state.copyWith(textSize: value));

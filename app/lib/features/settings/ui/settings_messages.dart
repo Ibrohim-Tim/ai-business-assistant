@@ -1,3 +1,4 @@
+import '../../../core/storage/settings_store.dart';
 import '../../auth/domain/auto_lock.dart';
 
 // Тексты раздела «Безопасность» (и соседних разделов по мере появления).
@@ -64,3 +65,19 @@ const String cloudTextChangedText =
 const String supportTitle = 'Поддержка';
 const String supportNoContact = 'не указана';
 const String supportSheetNoContact = 'Контакт поддержки пока не указан.';
+
+// Раздел «Уведомления»: напоминания о сроках.
+const String remindersTitle = 'Напоминания о сроках';
+const String remindersSheetNote =
+    'Напоминание придёт в 10:00 по Москве. Без «Скрывать суммы» в нём есть сумма срока, с ним — только дата.';
+const String remindersDeniedText =
+    'Уведомления запрещены. Разрешите их для приложения в настройках iPhone.';
+const String remindersUnavailableText =
+    'Напоминания недоступны на этом устройстве.';
+
+String reminderLabel(ReminderChoice v) => switch (v) {
+  ReminderChoice.off => 'Выключены',
+  ReminderChoice.oneDay => 'За 1 день',
+  ReminderChoice.threeDays => 'За 3 дня',
+  ReminderChoice.sevenDays => 'За 7 дней',
+};

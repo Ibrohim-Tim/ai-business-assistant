@@ -12,7 +12,9 @@ import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';
 import '../../../app/router.dart' show settingsPinPath;
 import '../../auth/domain/auto_lock.dart';
+import '../../../core/notifications/reminder_scheduler.dart';
 import '../bloc/consent_cubit.dart';
+import '../bloc/reminder_sync.dart';
 import '../bloc/security_cubit.dart';
 import '../data/settings_api.dart';
 import '../bloc/settings_cubit.dart';
@@ -196,6 +198,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         note: hideAmountsNote,
         onChanged: context.read<SettingsCubit>().setHideAmounts,
       ),
+      SettingId.reminders => SettingRow(
+        key: const Key('setting-reminders'),
+        title: e.title,
+        value: reminderLabel(settings.reminders),
+        onTap: () => _chooseReminders(context, settings.reminders),
+      ),
       SettingId.cloud => _cloudRow(context, e),
       SettingId.support => SettingRow(
         key: const Key('setting-support'),
@@ -378,6 +386,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (_) => const _CloudConsentSheet(),
     );
     if (agreed == true) await cubit.set(true);
+  }
+
+  Future<void> _chooseReminders(
+    BuildContext context,
+    ReminderChoice current,
+  ) async {
+    final settings = context.read<SettingsCubit>();
+    final sync = context.read<ReminderSync>();
+    final messenger = ScaffoldMessenger.of(context);
+    final picked = await showChoiceSheet<ReminderChoice>(
+      context,
+      title: remindersTitle,
+      note: remindersSheetNote,
+      options: ReminderChoice.values,
+      current: current,
+      labelOf: reminderLabel,
+      keyPrefix: 'reminders',
+    );
+    if (picked == null || picked == current) return;
+    if (picked.enabled) {
+      // разрешение системы просится при включении; без него напоминания не включаются
+      final permission = await sync.requestPermission();
+      if (permission != ReminderPermission.granted) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                permission == ReminderPermission.denied
+                    ? remindersDeniedText
+                    : remindersUnavailableText,
+              ),
+            ),
+          );
+        return;
+      }
+    }
+    await settings.setReminders(picked);
   }
 
   Future<void> _showAbout(BuildContext context) {

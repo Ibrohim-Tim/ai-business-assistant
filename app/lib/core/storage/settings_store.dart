@@ -37,12 +37,35 @@ enum TextSizeChoice {
   );
 }
 
+/// Напоминания о сроках: выключены или за 1, 3, 7 дней. Локальные уведомления телефона, сервер о них не знает.
+enum ReminderChoice {
+  off('off', 0),
+  oneDay('1', 1),
+  threeDays('3', 3),
+  sevenDays('7', 7);
+
+  const ReminderChoice(this.code, this.days);
+
+  final String code;
+
+  /// За сколько дней напоминать; 0 — не напоминать.
+  final int days;
+
+  bool get enabled => days > 0;
+
+  static ReminderChoice fromCode(Object? code) => values.firstWhere(
+    (v) => v.code == code,
+    orElse: () => ReminderChoice.off,
+  );
+}
+
 /// Настройки устройства (несекретные): значения по умолчанию действуют на первом запуске и при любом нечитаемом значении.
 class AppSettings extends Equatable {
   const AppSettings({
     this.theme = ThemeChoice.system,
     this.textSize = TextSizeChoice.system,
     this.hideAmounts = false,
+    this.reminders = ReminderChoice.off,
   });
 
   static const AppSettings defaults = AppSettings();
@@ -53,18 +76,23 @@ class AppSettings extends Equatable {
   /// «Скрывать суммы»: денежные значения на экранах, в подписях для диктора и в напоминаниях заменяются на «•••».
   final bool hideAmounts;
 
+  /// «Напоминания о сроках»; по умолчанию выключены (включение просит разрешение системы).
+  final ReminderChoice reminders;
+
   AppSettings copyWith({
     ThemeChoice? theme,
     TextSizeChoice? textSize,
     bool? hideAmounts,
+    ReminderChoice? reminders,
   }) => AppSettings(
     theme: theme ?? this.theme,
     textSize: textSize ?? this.textSize,
     hideAmounts: hideAmounts ?? this.hideAmounts,
+    reminders: reminders ?? this.reminders,
   );
 
   @override
-  List<Object?> get props => [theme, textSize, hideAmounts];
+  List<Object?> get props => [theme, textSize, hideAmounts, reminders];
 }
 
 /// Хранилище настроек устройства. Секретов в нём нет (настройки защиты живут в Keychain рядом с кодом, этап S2).
@@ -74,6 +102,7 @@ abstract interface class SettingsStore {
   Future<void> writeTheme(ThemeChoice value);
   Future<void> writeTextSize(TextSizeChoice value);
   Future<void> writeHideAmounts(bool value);
+  Future<void> writeReminders(ReminderChoice value);
 }
 
 /// `shared_preferences` (UserDefaults на iOS). Ключи с версией: переименование ключа это миграция (читается старый, пишется новый).
@@ -81,6 +110,7 @@ class PreferencesSettingsStore implements SettingsStore {
   static const String themeKey = 'settings_theme_v1';
   static const String textSizeKey = 'settings_text_size_v1';
   static const String hideAmountsKey = 'settings_hide_amounts_v1';
+  static const String remindersKey = 'settings_reminders_v1';
 
   @override
   Future<AppSettings> read() async {
@@ -91,6 +121,7 @@ class PreferencesSettingsStore implements SettingsStore {
         textSize: TextSizeChoice.fromCode(_string(prefs, textSizeKey)),
         // только «on» включает скрытие: нечитаемое значение даёт умолчание (суммы показаны)
         hideAmounts: _string(prefs, hideAmountsKey) == 'on',
+        reminders: ReminderChoice.fromCode(_string(prefs, remindersKey)),
       );
     } on Object {
       return AppSettings.defaults;
@@ -119,6 +150,12 @@ class PreferencesSettingsStore implements SettingsStore {
   Future<void> writeHideAmounts(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(hideAmountsKey, value ? 'on' : 'off');
+  }
+
+  @override
+  Future<void> writeReminders(ReminderChoice value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(remindersKey, value.code);
   }
 }
 
@@ -151,5 +188,11 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> writeHideAmounts(bool value) async {
     writes++;
     _value = _value.copyWith(hideAmounts: value);
+  }
+
+  @override
+  Future<void> writeReminders(ReminderChoice value) async {
+    writes++;
+    _value = _value.copyWith(reminders: value);
   }
 }

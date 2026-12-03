@@ -89,6 +89,39 @@ void main() {
     });
   });
 
+  group('Напоминания о сроках', () {
+    test('по умолчанию выключены; мусор и чужой тип — выключены', () async {
+      seed({});
+      expect((await store.read()).reminders, ReminderChoice.off);
+      for (final raw in <Object>['2', '30', 'on', '', 3, true]) {
+        seed({PreferencesSettingsStore.remindersKey: raw});
+        expect(
+          (await store.read()).reminders,
+          ReminderChoice.off,
+          reason: '$raw',
+        );
+      }
+    });
+
+    test('каждое значение переживает чтение заново', () async {
+      for (final v in ReminderChoice.values) {
+        seed({});
+        await store.writeReminders(v);
+        expect((await PreferencesSettingsStore().read()).reminders, v);
+      }
+      expect(PreferencesSettingsStore.remindersKey, 'settings_reminders_v1');
+    });
+
+    test('коды и дни закрытого списка не меняются', () {
+      expect(
+        {for (final v in ReminderChoice.values) v.code: v.days},
+        {'off': 0, '1': 1, '3': 3, '7': 7},
+      );
+      expect(ReminderChoice.off.enabled, isFalse);
+      expect(ReminderChoice.oneDay.enabled, isTrue);
+    });
+  });
+
   group('запись и чтение', () {
     test('каждое значение тем и размеров переживает чтение заново', () async {
       for (final t in ThemeChoice.values) {

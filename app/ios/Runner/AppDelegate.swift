@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 /// Размытая крышка поверх окна, пока приложение неактивно: iOS делает снимок для переключателя
 /// приложений в этот момент, и без крышки в нём остаются данные компании.
@@ -256,6 +257,7 @@ final class PrivacyCoverGate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     installCoverChannel(engineBridge.pluginRegistry)
+    installRemindersChannel(engineBridge.pluginRegistry)
   }
 
   /// Flutter сообщает, виден ли чувствительный экран (`setSensitive`), и что кадр текущего экрана показан (`screenShown`).
@@ -287,6 +289,21 @@ final class PrivacyCoverGate {
     coverChannel = channel
   }
 
+  private var remindersChannel: FlutterMethodChannel?
+
+  /// Локальные напоминания о сроках (настройка «Напоминания о сроках»). Имя канала совпадает с
+  /// `lib/core/notifications/reminder_scheduler.dart`. Приложение ставит и снимает только свои уведомления (идентификаторы с
+  /// префиксом [RemindersChannel.prefix]); серверных push нет.
+  private func installRemindersChannel(_ registry: FlutterPluginRegistry) {
+    guard let registrar = registry.registrar(forPlugin: "RemindersChannel") else { return }
+    let channel = FlutterMethodChannel(
+      name: RemindersChannel.name, binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { call, result in
+      RemindersChannel.handle(call, result)
+    }
+    remindersChannel = channel
+  }
+
   static func uptimeMs() -> Double { ProcessInfo.processInfo.systemUptime * 1000 }
 
   private func sendCoverEvent(_ event: String, _ reason: String) {
@@ -310,5 +327,72 @@ final class PrivacyCoverGate {
         gate.activate(windows: scene.windows)
       },
     ]
+  }
+}
+
+/// Нативная сторона локальных напоминаний: `requestPermission`, `schedule`, `cancelAll`. Все вызовы идут с главного потока Flutter.
+enum RemindersChannel {
+  static let name = "com.ibrahim.assistant/reminders"
+
+  /// Префикс идентификаторов: чужие уведомления (если появятся) не трогаем.
+  static let prefix = "niysa.reminder."
+
+  static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let center = UNUserNotificationCenter.current()
+    switch call.method {
+    case "requestPermission":
+      center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        DispatchQueue.main.async { result(granted ? "granted" : "denied") }
+      }
+    case "schedule":
+      guard let list = call.arguments as? [[String: Any]] else {
+        result(FlutterError(code: "bad_arguments", message: "ожидается список", details: nil))
+        return
+      }
+      center.getNotificationSettings { settings in
+        let allowed =
+          settings.authorizationStatus == .authorized
+          || settings.authorizationStatus == .provisional
+        DispatchQueue.main.async {
+          replacePending(center, with: allowed ? list : [])
+          result(nil)
+        }
+      }
+    case "cancelAll":
+      replacePending(center, with: [])
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Снимает все свои запланированные уведомления и ставит переданные. Прошедшее время пропускается.
+  private static func replacePending(_ center: UNUserNotificationCenter, with list: [[String: Any]]) {
+    center.getPendingNotificationRequests { pending in
+      let own = pending.map { $0.identifier }.filter { $0.hasPrefix(prefix) }
+      center.removePendingNotificationRequests(withIdentifiers: own)
+      for item in list {
+        guard let id = item["id"] as? String, id.hasPrefix(prefix),
+          let title = item["title"] as? String, let body = item["body"] as? String,
+          let ms = (item["fireAtMs"] as? NSNumber)?.int64Value
+        else { continue }
+        let fire = Date(timeIntervalSince1970: Double(ms) / 1000)
+        guard fire > Date() else { continue }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
+        let trigger = UNCalendarNotificationTrigger(
+          dateMatching: {
+            var c = parts
+            c.timeZone = TimeZone(secondsFromGMT: 0)
+            return c
+          }(), repeats: false)
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+      }
+    }
   }
 }

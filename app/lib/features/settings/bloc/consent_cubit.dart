@@ -56,8 +56,9 @@ class ConsentCubit extends Cubit<ConsentState> {
     emit(state.copyWith(status: ConsentStatus.loading, clearNotice: true));
     try {
       final consent = await _api.loadCloudConsent();
-      if (!isClosed)
+      if (!isClosed) {
         emit(state.copyWith(status: ConsentStatus.ready, consent: consent));
+      }
     } on ApiAccessClosed {
       // экран данных уже уводят
     } on Object {
@@ -78,13 +79,15 @@ class ConsentCubit extends Cubit<ConsentState> {
       final next = await _api.setCloudConsent(given: given);
       if (!isClosed) emit(state.copyWith(busy: false, consent: next));
     } on ConsentVersionMismatch {
-      if (!isClosed)
+      if (!isClosed) {
         emit(state.copyWith(busy: false, notice: ConsentNotice.textChanged));
+      }
     } on ApiAccessClosed {
       if (!isClosed) emit(state.copyWith(busy: false));
     } on Object {
-      if (!isClosed)
+      if (!isClosed) {
         emit(state.copyWith(busy: false, notice: ConsentNotice.saveFailed));
+      }
     }
   }
 

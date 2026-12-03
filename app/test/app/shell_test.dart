@@ -7,6 +7,7 @@ import 'package:app/app/router.dart';
 import 'package:app/app/shell.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
+import 'package:app/core/notifications/reminder_scheduler.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
 import 'package:app/features/auth/data/biometrics.dart';
 import 'package:flutter/material.dart';
@@ -58,6 +59,7 @@ Future<Harness> pumpShell(
   ExpensesFixture? expenses,
   ControlFixture? control,
   SettingsFixture? settingsFixture,
+  ReminderScheduler? reminders,
   AppClock? clock,
   SettingsCubit? settings,
 }) async {
@@ -84,6 +86,7 @@ Future<Harness> pumpShell(
       expenses: expenses?.api,
       control: control?.api,
       settingsApi: settingsFixture?.api,
+      reminders: reminders ?? const NoReminderScheduler(),
       settings: settings,
       clock: clock ?? testClock,
     ),

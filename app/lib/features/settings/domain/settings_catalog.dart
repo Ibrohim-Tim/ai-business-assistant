@@ -21,6 +21,7 @@ enum SettingId {
   faceId,
   autoLock,
   hideAmounts,
+  reminders,
   cloud,
   support,
   about,
@@ -39,6 +40,8 @@ class SettingEntry {
 const String sectionAppearance = 'Внешний вид';
 const String sectionSecurity = 'Безопасность';
 const String sectionData = 'Данные';
+const String sectionNotifications = 'Уведомления';
+const String remindersEntryTitle = 'Напоминания о сроках';
 const String sectionAccount = 'Аккаунт';
 
 /// Каталог работающих настроек в порядке показа. Новые пункты добавляются вместе с их реализацией (этапы S2 и дальше).
@@ -101,6 +104,16 @@ const List<SettingEntry> settingsCatalog = [
     'точки',
     'конфиденциальность',
     'безопасность',
+  ]),
+  SettingEntry(SettingId.reminders, sectionNotifications, remindersEntryTitle, [
+    'напоминания',
+    'уведомления',
+    'push',
+    'пуш',
+    'срок',
+    'сроки',
+    'платежи',
+    'оповещения',
   ]),
   SettingEntry(SettingId.cloud, sectionData, 'Свободные вопросы (облако)', [
     'облако',

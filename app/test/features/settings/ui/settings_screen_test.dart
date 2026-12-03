@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/shell_test.dart' show openTab, pumpShell;
+
+import 'package:app/core/notifications/reminder_scheduler.dart';
+
 import '../../../support/auth_fixture.dart';
 import '../../../support/settings_fixture.dart';
 
@@ -26,6 +29,7 @@ Future<SettingsCubit> openSettings(
   SettingsCubit? settings,
   AuthFixture? auth,
   SettingsFixture? settingsApi,
+  ReminderScheduler? reminders,
 }) async {
   final cubit = settings ?? SettingsCubit(MemorySettingsStore());
   addTearDown(cubit.close);
@@ -36,6 +40,7 @@ Future<SettingsCubit> openSettings(
     settings: cubit,
     authFixture: auth,
     settingsFixture: settingsApi,
+    reminders: reminders,
   );
   await openTab(tester, 'Ещё');
   await tester.tap(find.byKey(const Key('open-settings')));
@@ -95,7 +100,7 @@ void main() {
         expect(find.text('Размер текста'), findsOneWidget);
         expect(find.text('О приложении'), findsOneWidget);
         // настройки следующих этапов не показываются
-        for (final hidden in ['Уведомления']) {
+        for (final hidden in ['Политика']) {
           expect(find.text(hidden), findsNothing, reason: hidden);
         }
         expect(find.text('Как в системе'), findsNWidgets(2));
@@ -354,6 +359,8 @@ void main() {
       final f = AuthFixture()
         ..meReturns(profileWith(SubscriptionStatus.active));
       await openSettings(tester, auth: f);
+      await tester.ensureVisible(find.byKey(const Key('setting-about')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('setting-about')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('about-sheet')), findsOneWidget);
@@ -372,6 +379,8 @@ void main() {
     ) async {
       final f = AuthFixture()..meReturns(testProfile);
       await openSettings(tester, auth: f);
+      await tester.ensureVisible(find.byKey(const Key('setting-about')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('setting-about')));
       await tester.pumpAndSettle();
       expect(find.text('1.0.0 (1)'), findsOneWidget);

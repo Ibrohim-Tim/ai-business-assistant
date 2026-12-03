@@ -5,6 +5,7 @@ import 'app/app.dart';
 import 'app/config_error_screen.dart';
 import 'app/session_client.dart';
 import 'core/config/api_config.dart';
+import 'core/notifications/reminder_scheduler.dart';
 import 'core/storage/first_name_store.dart';
 import 'core/storage/install_marker.dart';
 import 'core/storage/pin_store.dart';
@@ -73,6 +74,7 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       expenses: ExpensesApi(client),
       control: ControlApi(client),
       settingsApi: SettingsApi(client),
+      reminders: MethodChannelReminderScheduler(),
       settings: settings,
       clock: AppClock(now),
     ),
