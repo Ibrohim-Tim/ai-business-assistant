@@ -5,7 +5,14 @@ List<SettingId> ids(String q) => [for (final e in searchSettings(q)) e.id];
 
 void main() {
   test('пустой запрос и пробелы показывают всё в порядке каталога', () {
-    expect(ids(''), [SettingId.theme, SettingId.textSize, SettingId.about]);
+    expect(ids(''), [
+      SettingId.theme,
+      SettingId.textSize,
+      SettingId.changePin,
+      SettingId.faceId,
+      SettingId.autoLock,
+      SettingId.about,
+    ]);
     expect(ids('   '), ids(''));
   });
 
@@ -40,11 +47,30 @@ void main() {
 
   test('нет совпадений: пусто', () {
     expect(ids('яяя'), isEmpty);
-    expect(
-      ids('пин'),
-      isEmpty,
-      reason: 'настройки защиты ещё не работают и не показываются',
-    );
+    for (final later in ['суммы', 'уведомления', 'облако']) {
+      expect(
+        ids(later),
+        isEmpty,
+        reason: '$later: настройка следующего этапа ещё не работает',
+      );
+    }
+  });
+
+  test('безопасность: названия, синонимы и раздел', () {
+    expect(ids('пин'), [SettingId.changePin]);
+    expect(ids('пароль'), [SettingId.changePin]);
+    expect(ids('код'), [SettingId.changePin]);
+    expect(ids('биометрия'), [SettingId.faceId]);
+    expect(ids('отпечаток'), [SettingId.faceId]);
+    expect(ids('лицо'), [SettingId.faceId]);
+    expect(ids('face'), [SettingId.faceId]);
+    expect(ids('блокировка'), [SettingId.autoLock]);
+    expect(ids('таймер'), [SettingId.autoLock]);
+    expect(ids('безопасность'), [
+      SettingId.changePin,
+      SettingId.faceId,
+      SettingId.autoLock,
+    ]);
   });
 
   test('знаки препинания в запросе не мешают', () {

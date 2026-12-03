@@ -74,27 +74,26 @@ void main() {
   });
 
   group('содержимое', () {
-    testWidgets('разделы «Внешний вид» и «Аккаунт», только работающие строки', (
-      tester,
-    ) async {
-      await openSettings(tester);
-      expect(find.text('Внешний вид'), findsOneWidget);
-      expect(find.text('Аккаунт'), findsOneWidget);
-      expect(find.text('Тема'), findsOneWidget);
-      expect(find.text('Размер текста'), findsOneWidget);
-      expect(find.text('О приложении'), findsOneWidget);
-      // настройки следующих этапов не показываются
-      for (final hidden in [
-        'Безопасность',
-        'Данные',
-        'Уведомления',
-        'Автоблокировка',
-        'Скрывать суммы',
-      ]) {
-        expect(find.text(hidden), findsNothing, reason: hidden);
-      }
-      expect(find.text('Как в системе'), findsNWidgets(2));
-    });
+    testWidgets(
+      'разделы «Внешний вид», «Безопасность» и «Аккаунт», только работающие строки',
+      (tester) async {
+        await openSettings(tester);
+        expect(find.text('Внешний вид'), findsOneWidget);
+        expect(find.text('Безопасность'), findsOneWidget);
+        expect(find.text('Аккаунт'), findsOneWidget);
+        expect(find.text('Код доступа'), findsOneWidget);
+        expect(find.text('Face ID'), findsOneWidget);
+        expect(find.text('Автоблокировка'), findsOneWidget);
+        expect(find.text('Тема'), findsOneWidget);
+        expect(find.text('Размер текста'), findsOneWidget);
+        expect(find.text('О приложении'), findsOneWidget);
+        // настройки следующих этапов не показываются
+        for (final hidden in ['Данные', 'Уведомления', 'Скрывать суммы']) {
+          expect(find.text(hidden), findsNothing, reason: hidden);
+        }
+        expect(find.text('Как в системе'), findsNWidgets(2));
+      },
+    );
   });
 
   group('поиск', () {

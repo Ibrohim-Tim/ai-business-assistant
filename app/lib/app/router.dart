@@ -42,6 +42,7 @@ import '../features/expenses/ui/review_screen.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/settings/ui/change_pin_screen.dart';
 import '../features/settings/ui/settings_screen.dart';
 import '../features/subscription/ui/expired_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
@@ -59,6 +60,9 @@ const String morePath = '/more';
 
 /// «Настройки» открываются из «Ещё» как подробности: без панели вкладок, «назад» на «Ещё».
 const String settingsPath = '/more/settings';
+
+/// Смена кода входа из настроек (экран без панели вкладок).
+const String settingsPinPath = '/more/settings/pin';
 
 /// «Расходы» открываются из «Ещё» (`/more/expenses`) и из подробностей расходов на «Графиках» и «Обзоре» (`/charts/expenses/all`,
 /// `/home/expenses/all`): экран, статья (`name`, `range`, `period` в запросе) и «Требует проверки» лежат под своим корнем.
@@ -161,6 +165,7 @@ bool isSignedInPath(String path) =>
 /// Подробности: панель вкладок на них скрыта.
 bool isDetailPath(String path) =>
     path == settingsPath ||
+    path == settingsPinPath ||
     expensesPaths.contains(path) ||
     controlPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
@@ -597,6 +602,15 @@ GoRouter buildRouter(
                       key: state.pageKey,
                       child: const SettingsScreen(),
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'pin',
+                        pageBuilder: (_, state) => MaterialPage<bool>(
+                          key: state.pageKey,
+                          child: const ChangePinScreen(),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: 'control',

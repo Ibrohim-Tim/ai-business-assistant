@@ -10,8 +10,12 @@ import '../../../core/storage/settings_store.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';
+import '../../../app/router.dart' show settingsPinPath;
+import '../../auth/domain/auto_lock.dart';
+import '../bloc/security_cubit.dart';
 import '../bloc/settings_cubit.dart';
 import '../domain/settings_catalog.dart';
+import 'settings_messages.dart';
 
 const String settingsTitle = 'Настройки';
 const String settingsSearchHint = 'Найти настройку';
@@ -37,10 +41,13 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _query = TextEditingController();
+  late final SecurityCubit _security = SecurityCubit(context.read<AuthCubit>())
+    ..load();
 
   @override
   void dispose() {
     _query.dispose();
+    _security.close();
     super.dispose();
   }
 
@@ -60,55 +67,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
       for (final e in found)
         if (!_isSeenBefore(found, e)) e.section,
     ];
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(
-            screenPadding,
-            8,
-            screenPadding,
-            24,
-          ),
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _BackButton(onTap: _back),
-            ),
-            const SizedBox(height: 4),
-            CappedScale(
-              child: Semantics(
-                container: true,
-                header: true,
-                child: Text(
-                  settingsTitle,
-                  key: const Key('settings-title'),
-                  style: theme.textTheme.headlineLarge,
-                ),
+    return BlocProvider<SecurityCubit>.value(
+      value: _security,
+      child: BlocListener<SecurityCubit, SecuritySettings>(
+        listenWhen: (a, b) => b.notice != null && a.notice != b.notice,
+        listener: _showSecurityNotice,
+        child: Scaffold(
+          body: SafeArea(
+            child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(
+                screenPadding,
+                8,
+                screenPadding,
+                24,
               ),
-            ),
-            const SizedBox(height: cardGap),
-            _SearchField(
-              controller: _query,
-              onChanged: (_) => setState(() {}),
-              onClear: () => setState(_query.clear),
-            ),
-            const SizedBox(height: cardGap),
-            if (found.isEmpty)
-              const _NothingFound()
-            else
-              for (final section in sections) ...[
-                _SectionLabel(section),
-                const SizedBox(height: 6),
-                _SectionCard(
-                  rows: [
-                    for (final e in found)
-                      if (e.section == section) _rowFor(context, e),
-                  ],
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _BackButton(onTap: _back),
+                ),
+                const SizedBox(height: 4),
+                CappedScale(
+                  child: Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      settingsTitle,
+                      key: const Key('settings-title'),
+                      style: theme.textTheme.headlineLarge,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: cardGap),
+                _SearchField(
+                  controller: _query,
+                  onChanged: (_) => setState(() {}),
+                  onClear: () => setState(_query.clear),
+                ),
+                const SizedBox(height: cardGap),
+                if (found.isEmpty)
+                  const _NothingFound()
+                else
+                  for (final section in sections) ...[
+                    _SectionLabel(section),
+                    const SizedBox(height: 6),
+                    _SectionCard(
+                      rows: [
+                        for (final e in found)
+                          if (e.section == section) _rowFor(context, e),
+                      ],
+                    ),
+                    const SizedBox(height: cardGap),
+                  ],
               ],
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -131,6 +145,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: e.title,
         value: textSizeLabel(settings.textSize),
         onTap: () => _chooseTextSize(context, settings.textSize),
+      ),
+      SettingId.changePin => SettingRow(
+        key: const Key('setting-change-pin'),
+        title: e.title,
+        value: changePinValue,
+        onTap: () => _openChangePin(context),
+      ),
+      SettingId.faceId => BlocBuilder<SecurityCubit, SecuritySettings>(
+        bloc: _security,
+        builder: (context, s) => SettingSwitchRow(
+          key: const Key('setting-face-id'),
+          title: e.title,
+          value: s.faceIdEnabled,
+          note: s.loaded && !s.faceIdAvailable && !s.faceIdEnabled
+              ? faceIdUnavailableNote
+              : null,
+          onChanged:
+              !s.loaded || s.busy || (!s.faceIdAvailable && !s.faceIdEnabled)
+              ? null
+              : _security.setFaceId,
+        ),
+      ),
+      SettingId.autoLock => BlocBuilder<SecurityCubit, SecuritySettings>(
+        bloc: _security,
+        builder: (context, s) => SettingRow(
+          key: const Key('setting-auto-lock'),
+          title: e.title,
+          value: autoLockLabel(s.autoLock),
+          onTap: () => _chooseAutoLock(context, s.autoLock),
+        ),
       ),
       SettingId.about => SettingRow(
         key: const Key('setting-about'),
@@ -168,6 +212,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
       keyPrefix: 'text-size',
     );
     if (picked != null) await cubit.setTextSize(picked);
+  }
+
+  Future<void> _openChangePin(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final changed = await context.push<bool>(settingsPinPath);
+    if (changed == true) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text(changePinDone)));
+    }
+  }
+
+  Future<void> _chooseAutoLock(BuildContext context, AutoLock current) async {
+    final picked = await showChoiceSheet<AutoLock>(
+      context,
+      title: autoLockTitle,
+      note: autoLockSheetNote,
+      options: AutoLock.values,
+      current: current,
+      labelOf: autoLockLabel,
+      keyPrefix: 'auto-lock',
+    );
+    if (picked != null) await _security.setAutoLock(picked);
+  }
+
+  void _showSecurityNotice(BuildContext context, SecuritySettings s) {
+    final text = switch (s.notice) {
+      SecurityNotice.faceIdNotConfirmed => faceIdNotConfirmedText,
+      SecurityNotice.saveFailed => securitySaveFailedText,
+      null => null,
+    };
+    if (text == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+    _security.noticeShown();
   }
 
   Future<void> _showAbout(BuildContext context) {
@@ -427,6 +507,77 @@ class SettingRow extends StatelessWidget {
   }
 }
 
+/// Строка с переключателем: подпись, под ней при необходимости пояснение; высота не меньше 52, нажимается вся строка. Читается как один
+/// переключатель «подпись, включён/выключен». [onChanged] пусто — строка неактивна (читается как недоступная).
+class SettingSwitchRow extends StatelessWidget {
+  const SettingSwitchRow({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.note,
+  });
+
+  final String title;
+  final bool value;
+  final String? note;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = onChanged != null;
+    void toggle() => onChanged?.call(!value);
+    return Semantics(
+      container: true,
+      toggled: value,
+      enabled: enabled,
+      label: note == null ? title : '$title. $note',
+      excludeSemantics: true,
+      onTap: enabled ? toggle : null,
+      child: InkWell(
+        onTap: enabled ? toggle : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (note != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          note!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ExcludeSemantics(
+                  child: Switch(value: value, onChanged: onChanged),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Лист выбора одного значения из списка: строки не ниже 52, на текущем галочка и «выбрано» для чтения с экрана. Возвращает выбор
 /// или null, если лист закрыли.
 Future<T?> showChoiceSheet<T>(
@@ -436,6 +587,7 @@ Future<T?> showChoiceSheet<T>(
   required T current,
   required String Function(T) labelOf,
   required String keyPrefix,
+  String? note,
 }) {
   return showModalBottomSheet<T>(
     context: context,
@@ -462,6 +614,15 @@ Future<T?> showChoiceSheet<T>(
                   child: Text(title, style: theme.textTheme.titleLarge),
                 ),
               ),
+              if (note != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  note,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               for (final option in options)
                 _ChoiceRow(
