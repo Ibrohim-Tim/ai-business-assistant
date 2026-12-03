@@ -1,7 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
@@ -94,7 +97,9 @@ class _Body extends StatelessWidget {
             _Row(
               key: const Key('control-resolved-toggle'),
               icon: showResolved ? Icons.expand_less : Icons.expand_more,
-              label: resolvedToggle(data.resolvedCount, showResolved),
+              label: context.masked(
+                resolvedToggle(data.resolvedCount, showResolved),
+              ),
               onTap: cubit.toggleResolved,
             ),
             if (showResolved)
@@ -132,7 +137,7 @@ class _Counters extends StatelessWidget {
         .join(', ');
     return Semantics(
       container: true,
-      label: speech,
+      label: context.masked(speech),
       excludeSemantics: true,
       child: Wrap(
         spacing: 8,
@@ -202,8 +207,9 @@ class _FindingTile extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label:
-          '${importanceLabel(finding.importance)}. ${finding.title}. ${finding.headline}',
+      label: context.masked(
+        '${importanceLabel(finding.importance)}. ${finding.title}. ${finding.headline}',
+      ),
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
@@ -328,7 +334,7 @@ class _Row extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: label,
+      label: context.masked(label),
       excludeSemantics: true,
       onTap: onTap,
       child: Container(

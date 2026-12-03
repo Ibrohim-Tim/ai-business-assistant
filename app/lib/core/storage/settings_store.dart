@@ -42,6 +42,7 @@ class AppSettings extends Equatable {
   const AppSettings({
     this.theme = ThemeChoice.system,
     this.textSize = TextSizeChoice.system,
+    this.hideAmounts = false,
   });
 
   static const AppSettings defaults = AppSettings();
@@ -49,14 +50,21 @@ class AppSettings extends Equatable {
   final ThemeChoice theme;
   final TextSizeChoice textSize;
 
-  AppSettings copyWith({ThemeChoice? theme, TextSizeChoice? textSize}) =>
-      AppSettings(
-        theme: theme ?? this.theme,
-        textSize: textSize ?? this.textSize,
-      );
+  /// «Скрывать суммы»: денежные значения на экранах, в подписях для диктора и в напоминаниях заменяются на «•••».
+  final bool hideAmounts;
+
+  AppSettings copyWith({
+    ThemeChoice? theme,
+    TextSizeChoice? textSize,
+    bool? hideAmounts,
+  }) => AppSettings(
+    theme: theme ?? this.theme,
+    textSize: textSize ?? this.textSize,
+    hideAmounts: hideAmounts ?? this.hideAmounts,
+  );
 
   @override
-  List<Object?> get props => [theme, textSize];
+  List<Object?> get props => [theme, textSize, hideAmounts];
 }
 
 /// Хранилище настроек устройства. Секретов в нём нет (настройки защиты живут в Keychain рядом с кодом, этап S2).
@@ -65,12 +73,14 @@ abstract interface class SettingsStore {
   Future<AppSettings> read();
   Future<void> writeTheme(ThemeChoice value);
   Future<void> writeTextSize(TextSizeChoice value);
+  Future<void> writeHideAmounts(bool value);
 }
 
 /// `shared_preferences` (UserDefaults на iOS). Ключи с версией: переименование ключа это миграция (читается старый, пишется новый).
 class PreferencesSettingsStore implements SettingsStore {
   static const String themeKey = 'settings_theme_v1';
   static const String textSizeKey = 'settings_text_size_v1';
+  static const String hideAmountsKey = 'settings_hide_amounts_v1';
 
   @override
   Future<AppSettings> read() async {
@@ -79,6 +89,8 @@ class PreferencesSettingsStore implements SettingsStore {
       return AppSettings(
         theme: ThemeChoice.fromCode(_string(prefs, themeKey)),
         textSize: TextSizeChoice.fromCode(_string(prefs, textSizeKey)),
+        // только «on» включает скрытие: нечитаемое значение даёт умолчание (суммы показаны)
+        hideAmounts: _string(prefs, hideAmountsKey) == 'on',
       );
     } on Object {
       return AppSettings.defaults;
@@ -101,6 +113,12 @@ class PreferencesSettingsStore implements SettingsStore {
   Future<void> writeTextSize(TextSizeChoice value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(textSizeKey, value.code);
+  }
+
+  @override
+  Future<void> writeHideAmounts(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(hideAmountsKey, value ? 'on' : 'off');
   }
 }
 
@@ -127,5 +145,11 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> writeTextSize(TextSizeChoice value) async {
     writes++;
     _value = _value.copyWith(textSize: value);
+  }
+
+  @override
+  Future<void> writeHideAmounts(bool value) async {
+    writes++;
+    _value = _value.copyWith(hideAmounts: value);
   }
 }

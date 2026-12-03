@@ -23,6 +23,16 @@ class SettingsCubit extends Cubit<AppSettings> {
     }
   }
 
+  Future<void> setHideAmounts(bool value) async {
+    if (state.hideAmounts == value) return;
+    emit(state.copyWith(hideAmounts: value));
+    try {
+      await _store.writeHideAmounts(value);
+    } on Object {
+      // значение действует до закрытия приложения
+    }
+  }
+
   Future<void> setTextSize(TextSizeChoice value) async {
     if (state.textSize == value) return;
     emit(state.copyWith(textSize: value));

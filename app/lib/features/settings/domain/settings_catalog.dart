@@ -14,7 +14,15 @@ String textSizeLabel(TextSizeChoice v) => switch (v) {
 };
 
 /// Идентификаторы настроек, которые уже работают (S1). Пункт без обработчика в каталог не попадает.
-enum SettingId { theme, textSize, changePin, faceId, autoLock, about }
+enum SettingId {
+  theme,
+  textSize,
+  changePin,
+  faceId,
+  autoLock,
+  hideAmounts,
+  about,
+}
 
 /// Описание настройки для списка и поиска: название, раздел и синонимы (слова, которыми человек её называет).
 class SettingEntry {
@@ -79,6 +87,16 @@ const List<SettingEntry> settingsCatalog = [
     'заблокировать',
     'через сколько',
     'сразу',
+    'безопасность',
+  ]),
+  SettingEntry(SettingId.hideAmounts, sectionSecurity, 'Скрывать суммы', [
+    'суммы',
+    'деньги',
+    'приватность',
+    'скрыть',
+    'спрятать',
+    'точки',
+    'конфиденциальность',
     'безопасность',
   ]),
   SettingEntry(SettingId.about, sectionAccount, 'О приложении', [

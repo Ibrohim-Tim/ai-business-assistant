@@ -7,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:app/core/storage/settings_store.dart';
+import 'package:app/features/settings/bloc/settings_cubit.dart';
+
+import '../../../app/shell_test.dart' show openTab;
 import '../../../support/auth_fixture.dart';
 import '../../../support/pin_ui.dart';
 import '../../../support/roboto.dart';
@@ -358,6 +362,53 @@ void main() {
         },
       );
     }
+  });
+
+  group('Скрывать суммы', () {
+    final money = RegExp(r'\d[\d\s\u00A0,]*\u20BD');
+
+    testWidgets(
+      'строка есть, по умолчанию выключена, читается как переключатель',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await openSettings(tester, auth: fixture());
+        expect(find.byKey(const Key('setting-hide-amounts')), findsOneWidget);
+        expect(toggledOn(tester, 'setting-hide-amounts'), isFalse);
+        final node = tester.getSemantics(
+          find.byKey(const Key('setting-hide-amounts')),
+        );
+        expect(node.label, contains('Скрывать суммы'));
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'включение: значение сохраняется, суммы на «Обзоре» заменены; выключение возвращает',
+      (tester) async {
+        final store = MemorySettingsStore();
+        final cubit = SettingsCubit(store);
+        addTearDown(cubit.close);
+        await openSettings(tester, auth: fixture(), settings: cubit);
+        await tester.tap(find.byKey(const Key('setting-hide-amounts')));
+        await tester.pumpAndSettle();
+        expect(toggledOn(tester, 'setting-hide-amounts'), isTrue);
+        expect((await store.read()).hideAmounts, isTrue);
+        await tester.tap(find.byKey(const Key('settings-back')));
+        await tester.pumpAndSettle();
+        await openTab(tester, 'Обзор');
+        expect(find.textContaining(money), findsNothing);
+        expect(find.textContaining('•••'), findsWidgets);
+        await openTab(tester, 'Ещё');
+        await tester.tap(find.byKey(const Key('open-settings')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('setting-hide-amounts')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings-back')));
+        await tester.pumpAndSettle();
+        await openTab(tester, 'Обзор');
+        expect(find.textContaining(money), findsWidgets);
+      },
+    );
   });
 
   group('поиск', () {

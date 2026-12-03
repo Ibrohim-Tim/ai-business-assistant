@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
@@ -117,7 +119,7 @@ class ControlBars extends StatelessWidget {
     final accent = context.chartColors.categories.first;
     return Semantics(
       container: true,
-      label: chart.speech,
+      label: context.masked(chart.speech),
       excludeSemantics: true,
       child: Column(
         children: [

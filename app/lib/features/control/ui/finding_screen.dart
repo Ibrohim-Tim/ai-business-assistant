@@ -1,7 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router.dart' show controlPath;
@@ -120,7 +123,7 @@ class _Body extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Semantics(
                     container: true,
-                    label: '${f.label}: ${f.value}',
+                    label: context.masked('${f.label}: ${f.value}'),
                     excludeSemantics: true,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,7 +152,10 @@ class _Body extends StatelessWidget {
           key: const Key('finding-question'),
           title: questionTitle,
           children: [
-            SelectableText(finding.question, style: theme.textTheme.bodyLarge),
+            SelectableText(
+              context.masked(finding.question),
+              style: theme.textTheme.bodyLarge,
+            ),
           ],
         ),
         const SizedBox(height: cardGap),

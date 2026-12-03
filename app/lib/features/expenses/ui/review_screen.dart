@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/theme.dart';
@@ -166,7 +168,7 @@ class _PaymentTile extends StatelessWidget {
         children: [
           Semantics(
             container: true,
-            label: '$date, ${paymentLine(row)}, $amount',
+            label: context.masked('$date, ${paymentLine(row)}, $amount'),
             excludeSemantics: true,
             child: SplitRow(
               left: Column(

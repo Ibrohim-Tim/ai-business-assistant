@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/skeleton_layouts.dart';
@@ -277,7 +279,7 @@ class IncomeExpensesCardBody extends StatelessWidget {
                     groups: [
                       for (final p in chart.points)
                         BarGroup(
-                          label: p.label,
+                          label: context.masked(p.label),
                           values: [p.incomeKopecks, p.expenseKopecks],
                           partial: p.partial,
                         ),
@@ -495,8 +497,8 @@ class ExpensesCardBody extends StatelessWidget {
           ))
             LegendRow(
               color: row.color,
-              label: row.name,
-              value: formatKopecks(row.amount),
+              label: context.masked(row.name),
+              value: context.masked(formatKopecks(row.amount)),
             ),
         ],
       ),
@@ -549,8 +551,8 @@ class AgingCardBody extends StatelessWidget {
           for (final b in buckets)
             LegendRow(
               color: colorOf(b.key),
-              label: agingBucketLabel(b.key),
-              value: formatKopecks(b.amountKopecks),
+              label: context.masked(agingBucketLabel(b.key)),
+              value: context.masked(formatKopecks(b.amountKopecks)),
             ),
         ],
       ),
@@ -605,7 +607,7 @@ class PaymentsCardBody extends StatelessWidget {
                     groups: [
                       for (var i = 0; i < chart.weeks.length; i++)
                         BarGroup(
-                          label: labels[i],
+                          label: context.masked(labels[i]),
                           values: [chart.weeks[i].amountKopecks],
                           unknownAbove: chart.weeks[i].unknownAmountCount > 0,
                         ),

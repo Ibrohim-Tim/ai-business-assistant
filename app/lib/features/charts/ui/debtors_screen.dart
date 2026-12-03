@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/skeleton_layouts.dart';
 import '../../../core/format/money.dart';
@@ -111,8 +113,8 @@ class _DebtorRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final overdue = debtorOverdueText(debtor.daysOverdue);
     return DetailValueRow(
-      label: debtor.name,
-      value: formatKopecks(debtor.amountKopecks),
+      label: context.masked(debtor.name),
+      value: context.masked(formatKopecks(debtor.amountKopecks)),
       notes: [debtorDueText(debtor.dueDate), ?overdue],
       semanticLabel: debtorSpeechText(
         debtor.name,

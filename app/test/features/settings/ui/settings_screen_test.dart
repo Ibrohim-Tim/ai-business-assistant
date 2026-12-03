@@ -84,11 +84,12 @@ void main() {
         expect(find.text('Код доступа'), findsOneWidget);
         expect(find.text('Face ID'), findsOneWidget);
         expect(find.text('Автоблокировка'), findsOneWidget);
+        expect(find.text('Скрывать суммы'), findsOneWidget);
         expect(find.text('Тема'), findsOneWidget);
         expect(find.text('Размер текста'), findsOneWidget);
         expect(find.text('О приложении'), findsOneWidget);
         // настройки следующих этапов не показываются
-        for (final hidden in ['Данные', 'Уведомления', 'Скрывать суммы']) {
+        for (final hidden in ['Данные', 'Уведомления']) {
           expect(find.text(hidden), findsNothing, reason: hidden);
         }
         expect(find.text('Как в системе'), findsNWidgets(2));

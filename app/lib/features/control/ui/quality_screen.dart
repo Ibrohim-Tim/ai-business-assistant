@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
@@ -51,7 +53,7 @@ class _Body extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Semantics(
         container: true,
-        label: '$label: $value',
+        label: context.masked('$label: $value'),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,8 +111,9 @@ class _Body extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Semantics(
                   container: true,
-                  label:
-                      '${c.label}: ${c.ok ? 'без расхождений' : 'есть расхождения'}. ${c.detail}',
+                  label: context.masked(
+                    '${c.label}: ${c.ok ? 'без расхождений' : 'есть расхождения'}. ${c.detail}',
+                  ),
                   excludeSemantics: true,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,7 +168,9 @@ class _CoverageBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Semantics(
         container: true,
-        label: '${item.label}: ${item.count} из ${item.total}, $share',
+        label: context.masked(
+          '${item.label}: ${item.count} из ${item.total}, $share',
+        ),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

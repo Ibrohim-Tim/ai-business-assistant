@@ -11,6 +11,7 @@ void main() {
       SettingId.changePin,
       SettingId.faceId,
       SettingId.autoLock,
+      SettingId.hideAmounts,
       SettingId.about,
     ]);
     expect(ids('   '), ids(''));
@@ -47,7 +48,7 @@ void main() {
 
   test('нет совпадений: пусто', () {
     expect(ids('яяя'), isEmpty);
-    for (final later in ['суммы', 'уведомления', 'облако']) {
+    for (final later in ['уведомления', 'облако']) {
       expect(
         ids(later),
         isEmpty,
@@ -66,10 +67,13 @@ void main() {
     expect(ids('face'), [SettingId.faceId]);
     expect(ids('блокировка'), [SettingId.autoLock]);
     expect(ids('таймер'), [SettingId.autoLock]);
+    expect(ids('суммы'), [SettingId.hideAmounts]);
+    expect(ids('приватность'), [SettingId.hideAmounts]);
     expect(ids('безопасность'), [
       SettingId.changePin,
       SettingId.faceId,
       SettingId.autoLock,
+      SettingId.hideAmounts,
     ]);
   });
 

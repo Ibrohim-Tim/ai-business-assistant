@@ -24,6 +24,7 @@ import '../core/storage/settings_store.dart';
 import 'brand.dart';
 import 'brand/brand_motion.dart' show coverConfirmFrames;
 import 'cover_log.dart';
+import 'masked_text.dart' show AmountMaskScope;
 import 'privacy_cover_channel.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -285,14 +286,18 @@ class _AssistantAppState extends State<AssistantApp>
                     settings.textSize,
                   ),
                 ),
-                child: AnnotatedRegion<SystemUiOverlayStyle>(
-                  value: systemUiStyleFor(Theme.of(context).brightness),
-                  child: IntroLayer(
-                    auth: widget.auth,
-                    gate: _introGate,
-                    sceneActive: defaultSceneActive,
-                    splash: _splash,
-                    child: child ?? const SizedBox.shrink(),
+                child: AmountMaskScope(
+                  // «Скрывать суммы»: одно значение на всё приложение, суммы заменяются при показе (`Text` приложения)
+                  hidden: settings.hideAmounts,
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: systemUiStyleFor(Theme.of(context).brightness),
+                    child: IntroLayer(
+                      auth: widget.auth,
+                      gate: _introGate,
+                      sceneActive: defaultSceneActive,
+                      splash: _splash,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               );

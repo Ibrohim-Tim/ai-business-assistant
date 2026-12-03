@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/theme.dart';
@@ -61,7 +63,7 @@ class _Body extends StatelessWidget {
           children: [
             Semantics(
               container: true,
-              label: data.summaryText,
+              label: context.masked(data.summaryText),
               child: ExcludeSemantics(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,7 +192,7 @@ class _ItemRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     container: true,
-    label: '$title, $amount, $detail',
+    label: context.masked('$title, $amount, $detail'),
     excludeSemantics: true,
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
@@ -257,8 +259,9 @@ class MonthBars extends StatelessWidget {
             Expanded(
               child: Semantics(
                 container: true,
-                label:
-                    '${monthYearText(m.key)}${m.partial ? ' (неполный)' : ''}: ${formatKopecks(m.amountKopecks)}${m.selected ? ', выбранный период' : ''}',
+                label: context.masked(
+                  '${monthYearText(m.key)}${m.partial ? ' (неполный)' : ''}: ${formatKopecks(m.amountKopecks)}${m.selected ? ', выбранный период' : ''}',
+                ),
                 excludeSemantics: true,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,

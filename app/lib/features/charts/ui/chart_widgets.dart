@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart' show HapticFeedback;
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/theme.dart';
 import 'chart_colors.dart';
@@ -38,7 +40,7 @@ class ChartSemantics extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     identifier: chartSemanticsId,
     container: true,
-    label: spoken,
+    label: context.masked(spoken),
     excludeSemantics: true,
     child: child,
   );
@@ -155,6 +157,7 @@ class LineChartView extends StatelessWidget {
                     labelStyle: style,
                     palette: context.chartColors,
                     showEndValues: showEndValues,
+                    hideAmounts: AmountMaskScope.of(context),
                     showAxis: showAxis,
                     zeroBased: zeroBased,
                     selectedIndex: selectedIndex,
@@ -234,6 +237,7 @@ class BarChartView extends StatelessWidget {
                     labelStyle: style,
                     palette: context.chartColors,
                     showValues: showValues,
+                    hideAmounts: AmountMaskScope.of(context),
                     showAxis: showAxis,
                     selectedIndex: selectedIndex,
                   ),
@@ -596,7 +600,7 @@ class ChartCardFrame extends StatelessWidget {
       hint: openDetailHint,
       onTap: onOpen,
       excludeSemantics: true,
-      label: title,
+      label: context.masked(title),
       child: InkWell(
         key: openKey,
         onTap: onOpen,

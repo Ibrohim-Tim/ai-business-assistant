@@ -49,6 +49,46 @@ void main() {
     });
   });
 
+  group('Скрывать суммы', () {
+    test('по умолчанию суммы показаны', () async {
+      seed({});
+      expect((await store.read()).hideAmounts, isFalse);
+    });
+
+    test(
+      'включено только значением «on»; мусор и чужой тип — показаны',
+      () async {
+        for (final raw in <Object>['off', 'ON', 'true', '1', '', 7, true]) {
+          seed({PreferencesSettingsStore.hideAmountsKey: raw});
+          expect((await store.read()).hideAmounts, isFalse, reason: '$raw');
+        }
+        seed({PreferencesSettingsStore.hideAmountsKey: 'on'});
+        expect((await store.read()).hideAmounts, isTrue);
+      },
+    );
+
+    test('значение переживает чтение заново, ключ с версией', () async {
+      seed({});
+      await store.writeHideAmounts(true);
+      expect((await PreferencesSettingsStore().read()).hideAmounts, isTrue);
+      await store.writeHideAmounts(false);
+      expect((await PreferencesSettingsStore().read()).hideAmounts, isFalse);
+      expect(
+        PreferencesSettingsStore.hideAmountsKey,
+        'settings_hide_amounts_v1',
+      );
+    });
+
+    test('другие значения не затрагиваются записью', () async {
+      seed({});
+      await store.writeTheme(ThemeChoice.dark);
+      await store.writeHideAmounts(true);
+      final s = await store.read();
+      expect(s.theme, ThemeChoice.dark);
+      expect(s.hideAmounts, isTrue);
+    });
+  });
+
   group('запись и чтение', () {
     test('каждое значение тем и размеров переживает чтение заново', () async {
       for (final t in ThemeChoice.values) {

@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
@@ -87,7 +90,7 @@ class _OverviewBody extends StatelessWidget {
           children: [
             Semantics(
               container: true,
-              label: data.speechText,
+              label: context.masked(data.speechText),
               child: ExcludeSemantics(
                 child: Column(
                   children: [
@@ -169,7 +172,7 @@ class _Plaque extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: uncategorizedSpeech(share.shareBps),
+      label: context.masked(uncategorizedSpeech(share.shareBps)),
       excludeSemantics: true,
       onTap: () => context.push(expenseReviewUri(base)),
       child: Material(
@@ -243,7 +246,7 @@ class _CategoryTile extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: speech,
+      label: context.masked(speech),
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
@@ -348,7 +351,7 @@ class _OtherTile extends StatelessWidget {
     final share = formatPercentBps(other.shareBps);
     return Semantics(
       container: true,
-      label: '${otherLabel(other.count)}, $amount, $share',
+      label: context.masked('${otherLabel(other.count)}, $amount, $share'),
       excludeSemantics: true,
       child: ConstrainedBox(
         key: const Key('category-other'),

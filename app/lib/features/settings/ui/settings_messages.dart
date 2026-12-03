@@ -11,6 +11,9 @@ const String faceIdUnavailableNote =
 const String faceIdNotConfirmedText =
     'Face ID не включён: проверка не прошла. Попробуйте ещё раз.';
 
+const String hideAmountsNote =
+    'Суммы на экранах и в чате заменяются на «•••», в напоминаниях их нет.';
+
 const String autoLockTitle = 'Автоблокировка';
 const String autoLockSheetNote =
     'Через сколько после ухода из приложения снова нужен код.';

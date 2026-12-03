@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/brand/brand_gradient.dart';
 import '../../../app/brand/brand_motion.dart';
@@ -160,7 +162,7 @@ class OverviewHeroCard extends StatelessWidget {
           container: true,
           header: true,
           excludeSemantics: true,
-          label: _headerLabel(companyName, dateText),
+          label: context.masked(_headerLabel(companyName, dateText)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -564,7 +566,7 @@ class _TileView extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: _CountText(
                 textKey: Key('hero-value-${tile.id}'),
-                value: tile.value,
+                value: context.masked(tile.value),
                 progress: counter,
                 animate:
                     moneyLoaderAnimationsEnabled &&
@@ -637,7 +639,7 @@ class _TileView extends StatelessWidget {
     return Semantics(
       container: true,
       button: _tappable,
-      label: label,
+      label: context.masked(label),
       excludeSemantics: true,
       onTap: _tappable ? () => onOpen!(tile.target) : null,
       child: ConstrainedBox(

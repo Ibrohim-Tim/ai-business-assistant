@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
@@ -112,7 +114,7 @@ class ChatQuestionBubble extends StatelessWidget {
       alignment: Alignment.centerRight,
       child: Semantics(
         container: true,
-        label: questionSemantics(text),
+        label: context.masked(questionSemantics(text)),
         excludeSemantics: true,
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -179,7 +181,7 @@ class ChatTextBubble extends StatelessWidget {
     return _ReplyShell(
       child: Semantics(
         container: true,
-        label: semanticsLabel ?? text,
+        label: context.masked(semanticsLabel ?? text),
         excludeSemantics: true,
         child: Text(
           text,
@@ -216,7 +218,7 @@ class ChatAnswerBubble extends StatelessWidget {
     return _ReplyShell(
       child: Semantics(
         container: true,
-        label: answerSemantics(answerReadout(a)),
+        label: context.masked(answerSemantics(answerReadout(a))),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,7 +356,7 @@ class ChatErrorBubble extends StatelessWidget {
         children: [
           Semantics(
             container: true,
-            label: answerSemantics(text),
+            label: context.masked(answerSemantics(text)),
             excludeSemantics: true,
             child: Text(
               text,
@@ -431,7 +433,7 @@ class _ChipButton extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: chipSemantics(chip.label),
+      label: context.masked(chipSemantics(chip.label)),
       excludeSemantics: true,
       onTap: onTap,
       child: ConstrainedBox(

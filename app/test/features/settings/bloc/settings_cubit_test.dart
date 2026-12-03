@@ -7,6 +7,11 @@ class _FailingStore extends MemorySettingsStore {
   Future<void> writeTheme(ThemeChoice value) async => throw StateError('диск');
 }
 
+class _FailingHideStore extends MemorySettingsStore {
+  @override
+  Future<void> writeHideAmounts(bool value) async => throw StateError('диск');
+}
+
 void main() {
   test('restore читает сохранённые значения до первого кадра', () async {
     final store = MemorySettingsStore(
@@ -47,6 +52,38 @@ void main() {
     await cubit.setTheme(ThemeChoice.light);
     expect(cubit.state.theme, ThemeChoice.light);
   });
+
+  test(
+    '«Скрывать суммы»: применяется сразу, пишется один раз, повтор не пишет',
+    () async {
+      final store = MemorySettingsStore();
+      final cubit = SettingsCubit(store);
+      addTearDown(cubit.close);
+      final f = cubit.setHideAmounts(true);
+      expect(cubit.state.hideAmounts, isTrue, reason: 'до записи');
+      await f;
+      await cubit.setHideAmounts(true);
+      expect(store.writes, 1);
+      expect((await store.read()).hideAmounts, isTrue);
+      await cubit.setHideAmounts(false);
+      expect(cubit.state.hideAmounts, isFalse);
+    },
+  );
+
+  test(
+    '«Скрывать суммы»: restore читает сохранённое, сбой записи не откатывает',
+    () async {
+      final cubit = await SettingsCubit.restore(
+        MemorySettingsStore(const AppSettings(hideAmounts: true)),
+      );
+      addTearDown(cubit.close);
+      expect(cubit.state.hideAmounts, isTrue);
+      final failing = SettingsCubit(_FailingHideStore());
+      addTearDown(failing.close);
+      await failing.setHideAmounts(true);
+      expect(failing.state.hideAmounts, isTrue);
+    },
+  );
 
   test('тема и размер независимы', () async {
     final cubit = SettingsCubit(MemorySettingsStore());

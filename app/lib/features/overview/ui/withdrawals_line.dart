@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+
+import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/open_card.dart';

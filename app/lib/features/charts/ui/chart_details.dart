@@ -1,5 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../app/masked_text.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
@@ -195,7 +198,7 @@ class _BackButton extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: target.semanticLabel,
+      label: context.masked(target.semanticLabel),
       excludeSemantics: true,
       onTap: close,
       child: InkWell(
@@ -399,7 +402,7 @@ class DetailValueRow extends StatelessWidget {
         button: open != null,
         hint: open == null ? null : openListHint,
         onTap: open,
-        label: spoken,
+        label: context.masked(spoken),
         excludeSemantics: true,
         child: body,
       );
@@ -788,17 +791,19 @@ class _ExpensesDetailScreenState extends State<ExpensesDetailScreen> {
             children: [
               _MonthChoice(
                 key: const Key('month-last'),
-                label: expensesMonthChoiceLabel(previousKey),
+                label: context.masked(expensesMonthChoiceLabel(previousKey)),
                 selected: _lastMonth,
                 onTap: () => setState(() => _lastMonth = true),
               ),
               _MonthChoice(
                 key: const Key('month-this'),
-                label: expensesMonthChoiceLabel(
-                  period.key,
-                  from: period.from,
-                  to: period.to,
-                  partial: period.partial,
+                label: context.masked(
+                  expensesMonthChoiceLabel(
+                    period.key,
+                    from: period.from,
+                    to: period.to,
+                    partial: period.partial,
+                  ),
                 ),
                 selected: !_lastMonth,
                 onTap: () => setState(() => _lastMonth = false),
@@ -959,7 +964,7 @@ class _ExpensesDetailBody extends StatelessWidget {
                 key: const Key('detail-previous'),
                 label:
                     '$expensesPreviousLabel: ${formatDayMonth(previous.period.from)} — ${formatDayMonth(previous.period.to)}',
-                value: formatKopecks(previous.totalKopecks),
+                value: context.masked(formatKopecks(previous.totalKopecks)),
                 notes: [
                   '$expensesChangeLabel: ${formatSignedKopecks(previous.changeKopecks)}'
                       '${previous.changeBps == null ? '' : ' (${formatSignedPercentBps(previous.changeBps!)})'}',
@@ -986,8 +991,8 @@ class _ExpensesDetailBody extends StatelessWidget {
     ExpenseItem item,
   ) => DetailValueRow(
     key: Key('detail-row-$i'),
-    label: item.other ? otherCategoriesName : item.category,
-    value: formatKopecks(item.amountKopecks),
+    label: context.masked(item.other ? otherCategoriesName : item.category),
+    value: context.masked(formatKopecks(item.amountKopecks)),
     color: context.chartColors.category(i, other: item.other),
     bar: item.shareBps / 10000,
     notes: [
@@ -1077,8 +1082,8 @@ class _AgingDetailBody extends StatelessWidget {
             for (var i = 0; i < buckets.length; i++)
               DetailValueRow(
                 key: Key('detail-row-$i'),
-                label: agingBucketLabel(buckets[i].key),
-                value: formatKopecks(buckets[i].amountKopecks),
+                label: context.masked(agingBucketLabel(buckets[i].key)),
+                value: context.masked(formatKopecks(buckets[i].amountKopecks)),
                 color: colorOf(buckets[i].key),
                 notes: [countText(buckets[i].count)],
                 // в списке открывается только непустая корзина из шести известных; пустой строки с шевроном не бывает
@@ -1094,7 +1099,7 @@ class _AgingDetailBody extends StatelessWidget {
               DetailValueRow(
                 key: const Key('detail-overdue'),
                 label: receivablesOverdueLabel,
-                value: formatKopecks(overdue),
+                value: context.masked(formatKopecks(overdue)),
               ),
           ],
         ),
@@ -1191,7 +1196,7 @@ class _PaymentsDetailBody extends StatelessWidget {
                     groups: [
                       for (var i = 0; i < chart.weeks.length; i++)
                         BarGroup(
-                          label: labels[i],
+                          label: context.masked(labels[i]),
                           values: [chart.weeks[i].amountKopecks],
                           unknownAbove: chart.weeks[i].unknownAmountCount > 0,
                         ),
@@ -1219,9 +1224,12 @@ class _PaymentsDetailBody extends StatelessWidget {
             for (var i = 0; i < chart.weeks.length; i++)
               DetailValueRow(
                 key: Key('detail-row-$i'),
-                label:
-                    '${formatDayMonth(chart.weeks[i].from)} — ${formatDayMonth(chart.weeks[i].to)}',
-                value: formatKopecks(chart.weeks[i].amountKopecks),
+                label: context.masked(
+                  '${formatDayMonth(chart.weeks[i].from)} — ${formatDayMonth(chart.weeks[i].to)}',
+                ),
+                value: context.masked(
+                  formatKopecks(chart.weeks[i].amountKopecks),
+                ),
                 notes: [
                   if (chart.weeks[i].unknownAmountCount > 0) weekUnknownAmount,
                 ],
@@ -1239,21 +1247,21 @@ class _PaymentsDetailBody extends StatelessWidget {
                 DetailValueRow(
                   key: const Key('detail-overdue'),
                   label: paymentsOverdueLabel,
-                  value: formatKopecks(overdue),
+                  value: context.masked(formatKopecks(overdue)),
                   notes: [countText(chart.overdueCount)],
                 ),
               if (undated != null)
                 DetailValueRow(
                   key: const Key('detail-undated'),
                   label: paymentsUndatedLabel,
-                  value: formatKopecks(undated),
+                  value: context.masked(formatKopecks(undated)),
                   notes: [countText(chart.undatedCount)],
                 ),
               if (chart.unknownAmountCount > 0)
                 DetailValueRow(
                   key: const Key('detail-unknown'),
                   label: paymentsUnknownCountLabel,
-                  value: countText(chart.unknownAmountCount),
+                  value: context.masked(countText(chart.unknownAmountCount)),
                 ),
             ],
           ),

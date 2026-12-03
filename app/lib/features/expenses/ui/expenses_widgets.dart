@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+
+import '../../../app/masked_text.dart';
+
 import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
@@ -86,7 +89,7 @@ class OptionSwitch<T> extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
-      label: label,
+      label: context.masked(label),
       child: Container(
         decoration: BoxDecoration(
           color: p.card,
@@ -101,7 +104,7 @@ class OptionSwitch<T> extends StatelessWidget {
                 child: Semantics(
                   button: true,
                   selected: value == selected,
-                  label: text,
+                  label: context.masked(text),
                   excludeSemantics: true,
                   onTap: () => onSelect(value),
                   child: InkWell(

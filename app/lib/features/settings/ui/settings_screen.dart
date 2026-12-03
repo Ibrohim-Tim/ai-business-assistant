@@ -176,6 +176,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: () => _chooseAutoLock(context, s.autoLock),
         ),
       ),
+      SettingId.hideAmounts => SettingSwitchRow(
+        key: const Key('setting-hide-amounts'),
+        title: e.title,
+        value: settings.hideAmounts,
+        note: hideAmountsNote,
+        onChanged: context.read<SettingsCubit>().setHideAmounts,
+      ),
       SettingId.about => SettingRow(
         key: const Key('setting-about'),
         title: e.title,

@@ -59,8 +59,12 @@ class LineChartPainter extends CustomPainter {
     this.showAxis = true,
     this.zeroBased = false,
     this.selectedIndex,
+    this.hideAmounts = false,
     Color? color,
   }) : color = color ?? palette.line;
+
+  /// «Скрывать суммы»: подписи денежных значений (деления оси, значения концов линии) не рисуются; подписи месяцев остаются.
+  final bool hideAmounts;
 
   final List<int?> values;
   final List<String> labels;
@@ -123,7 +127,7 @@ class LineChartPainter extends CustomPainter {
       );
     }
     final axis = layout.scale;
-    if (axis != null) {
+    if (axis != null && !hideAmounts) {
       // подпись стоит над своей линией сетки, справа в левом поле: с подписями месяцев внизу не пересекается
       for (final i in layout.labelTicks) {
         _paintLabel(
@@ -212,7 +216,7 @@ class LineChartPainter extends CustomPainter {
       }
     }
 
-    if (showEndValues && firstIndex >= 0) {
+    if (showEndValues && !hideAmounts && firstIndex >= 0) {
       final endScale = axis ?? lineScaleOf(values, zeroBased: zeroBased);
       for (final i in {firstIndex, lastIndex}) {
         final p = geometry.points[i]!;
@@ -252,6 +256,7 @@ class LineChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LineChartPainter old) =>
+      old.hideAmounts != hideAmounts ||
       old.values != values ||
       old.labels != labels ||
       old.partialLast != partialLast ||
@@ -296,7 +301,11 @@ class BarChartPainter extends CustomPainter {
     this.showValues = false,
     this.showAxis = true,
     this.selectedIndex,
+    this.hideAmounts = false,
   });
+
+  /// «Скрывать суммы»: деления оси и значения над столбцами не рисуются.
+  final bool hideAmounts;
 
   final List<BarGroup> groups;
   final List<Color> colors;
@@ -358,7 +367,7 @@ class BarChartPainter extends CustomPainter {
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
     }
     final axis = layout.scale;
-    if (axis != null) {
+    if (axis != null && !hideAmounts) {
       for (final i in layout.labelTicks) {
         _paintLabel(
           canvas,
@@ -385,6 +394,7 @@ class BarChartPainter extends CustomPainter {
     );
     final valueFits =
         showValues &&
+        !hideAmounts &&
         geometry.slot >= estimatedLabelWidth(scale, chars: valueChars);
     for (var g = 0; g < groups.length; g++) {
       final group = groups[g];
@@ -480,6 +490,7 @@ class BarChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(BarChartPainter old) =>
+      old.hideAmounts != hideAmounts ||
       old.groups != groups ||
       old.colors != colors ||
       old.textScaler != textScaler ||
