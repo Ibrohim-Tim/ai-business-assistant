@@ -22,7 +22,7 @@ func (s *Service) SetFindingStatus(ctx context.Context, clientID uuid.UUID, key,
 	if status != control.StatusChecked && status != control.StatusHidden && status != control.StatusOpen {
 		return ErrInvalidStatus
 	}
-	keys, err := (&control.Service{DB: s.DB}).Keys(ctx, clientID)
+	keys, err := (&control.Service{DB: s.DB, Config: s.Control}).Keys(ctx, clientID)
 	if err != nil {
 		return err
 	}

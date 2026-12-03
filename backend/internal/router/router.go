@@ -116,7 +116,8 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	expensesGroup.POST("/category", decisionsHandler.ExpenseCategory)
 
 	// Контроль учёта: находки по таблицам клиента, статусы «проверено» и «скрыто», качество данных; за подпиской, клиент из токена.
-	controlHandler := &handlers.ControlHandler{Control: &control.Service{DB: db}, Decisions: &decisions.Service{DB: db}}
+	controlCfg := control.Config{MinDebtKopecks: cfg.Control.MinDebtKopecks}
+	controlHandler := &handlers.ControlHandler{Control: &control.Service{DB: db, Config: controlCfg}, Decisions: &decisions.Service{DB: db, Control: controlCfg}}
 	controlGroup := protected.Group("/control", requireSubscription)
 	controlGroup.GET("/findings", controlHandler.Findings)
 	controlGroup.GET("/finding", controlHandler.Finding)

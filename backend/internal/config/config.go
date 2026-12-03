@@ -30,6 +30,7 @@ type Config struct {
 	AuthTokenTTL   time.Duration
 	LLM            LLMConfig
 	ChatLLM        ChatLLMConfig
+	Control        ControlConfig
 	Payment        PaymentConfig
 }
 
@@ -206,6 +207,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	control, err := loadControl()
+	if err != nil {
+		return Config{}, err
+	}
+
 	payment, err := loadPayment()
 	if err != nil {
 		return Config{}, err
@@ -219,6 +225,7 @@ func Load() (Config, error) {
 		AuthTokenTTL:   time.Duration(ttlDays) * 24 * time.Hour,
 		LLM:            llm,
 		ChatLLM:        chatLLM,
+		Control:        control,
 		Payment:        payment,
 	}, nil
 }
@@ -326,6 +333,31 @@ func (c LLMConfig) ModelFor(name string) string {
 		return name
 	}
 	return "gpt://" + c.Project + "/" + name
+}
+
+// ControlConfig — настройки находок «Контроля учёта» (docs/design/control.md); пороги общие для всех клиентов.
+type ControlConfig struct {
+	// MinDebtKopecks — долг (покупателя или поставщика) меньше этой суммы не даёт отдельной находки и не определяет возраст просрочки
+	// в заголовке: такие долги группируются строкой «ещё N мелких долгов на X ₽». 0 — без минимума.
+	MinDebtKopecks int64
+}
+
+const (
+	defaultControlMinDebtRub = 1000
+	maxControlMinDebtRub     = 1_000_000_000
+)
+
+// loadControl читает CONTROL_MIN_DEBT_RUB (целые рубли, по умолчанию 1000). Текст ошибки значения не содержит.
+func loadControl() (ControlConfig, error) {
+	rub := int64(defaultControlMinDebtRub)
+	if raw := strings.TrimSpace(os.Getenv("CONTROL_MIN_DEBT_RUB")); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 || n > maxControlMinDebtRub {
+			return ControlConfig{}, fmt.Errorf("CONTROL_MIN_DEBT_RUB должен быть целым числом рублей от 0 до %d", maxControlMinDebtRub)
+		}
+		rub = n
+	}
+	return ControlConfig{MinDebtKopecks: rub * 100}, nil
 }
 
 // loadChatLLM читает CHAT_LLM_PLANNER_MODEL, CHAT_LLM_COMPOSER_MODEL, CHAT_LLM_DAILY_LIMIT, CHAT_LLM_BUDGET_DAILY_TOKENS и

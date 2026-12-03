@@ -277,3 +277,32 @@ func TestModelFor(t *testing.T) {
 		t.Errorf("без каталога имя остаётся как есть: %q", got)
 	}
 }
+
+func TestControlMinDebtDefaultsAndValues(t *testing.T) {
+	load := func(env map[string]string) ControlConfig {
+		t.Helper()
+		setEnv(t, env)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return cfg.Control
+	}
+	if c := load(nil); c.MinDebtKopecks != 1000*100 {
+		t.Errorf("по умолчанию 1000 ₽: %+v", c)
+	}
+	if c := load(map[string]string{"CONTROL_MIN_DEBT_RUB": "2500"}); c.MinDebtKopecks != 2500*100 {
+		t.Errorf("значение: %+v", c)
+	}
+	if c := load(map[string]string{"CONTROL_MIN_DEBT_RUB": "0"}); c.MinDebtKopecks != 0 {
+		t.Errorf("ноль это без минимума: %+v", c)
+	}
+	for name, v := range map[string]string{"не число": "много", "отрицательное": "-1", "слишком большое": "1000000001", "дробное": "10.5"} {
+		err := loadErr(t, map[string]string{"CONTROL_MIN_DEBT_RUB": v})
+		if err == nil {
+			t.Errorf("%s: ожидалась ошибка", name)
+		} else if strings.Contains(err.Error(), v) && v != "" {
+			t.Errorf("%s: в тексте ошибки значение %q", name, v)
+		}
+	}
+}

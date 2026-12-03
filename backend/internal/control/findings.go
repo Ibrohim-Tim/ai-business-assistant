@@ -66,15 +66,21 @@ type List struct {
 	Resolved      []Finding     `json:"resolved"`
 }
 
+// Config — настройки правил: долги меньше MinDebtKopecks не дают отдельной находки (группируются) и не определяют возраст просрочки.
+type Config struct{ MinDebtKopecks int64 }
+
 // Service считает находки по таблицам клиента.
-type Service struct{ DB *gorm.DB }
+type Service struct {
+	DB     *gorm.DB
+	Config Config
+}
 
 // Findings возвращает находки клиента. Скрытые и проверенные в Findings не входят, их число в ResolvedCount; с includeResolved они есть в
 // Resolved. Список полный, графика и фактов в нём нет (их читает Finding по ключу).
 func (s *Service) Findings(ctx context.Context, clientID uuid.UUID, includeResolved bool) (List, error) {
 	out := List{Findings: []Finding{}, Resolved: []Finding{}}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		asOf, all, err := compute(ctx, tx, clientID)
+		asOf, all, err := compute(ctx, tx, clientID, s.Config)
 		if err != nil {
 			return err
 		}
@@ -119,7 +125,7 @@ func (s *Service) Finding(ctx context.Context, clientID uuid.UUID, key string) (
 	var out Finding
 	found := false
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, all, err := compute(ctx, tx, clientID)
+		_, all, err := compute(ctx, tx, clientID, s.Config)
 		if err != nil {
 			return err
 		}
@@ -151,7 +157,7 @@ func (s *Service) Finding(ctx context.Context, clientID uuid.UUID, key string) (
 func (s *Service) Keys(ctx context.Context, clientID uuid.UUID) (map[string]bool, error) {
 	keys := map[string]bool{}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		_, all, err := compute(ctx, tx, clientID)
+		_, all, err := compute(ctx, tx, clientID, s.Config)
 		for _, f := range all {
 			keys[f.Key] = true
 		}
@@ -211,7 +217,16 @@ func pct(part, whole int64) string {
 	return format.Percent(int((part*10_000 + whole/2) / whole))
 }
 
-func compute(ctx context.Context, tx *gorm.DB, clientID uuid.UUID) (*reports.Date, []Finding, error) {
+// pct1 — доля с одним знаком после запятой («9,8%»): для сравнения долей разных периодов целого процента мало (9,8% и 10% читаются как разные числа).
+func pct1(part, whole int64) string {
+	if whole == 0 {
+		return "—"
+	}
+	tenths := (part*1000 + whole/2) / whole
+	return fmt.Sprintf("%d,%d%%", tenths/10, tenths%10)
+}
+
+func compute(ctx context.Context, tx *gorm.DB, clientID uuid.UUID, cfg Config) (*reports.Date, []Finding, error) {
 	var latest sql.NullTime // MAX по пустому набору это NULL
 	if err := tx.WithContext(ctx).Raw(`SELECT MAX(date) FROM balance_snapshots WHERE client_id = ?`, clientID).Scan(&latest).Error; err != nil {
 		return nil, nil, err
@@ -222,10 +237,10 @@ func compute(ctx context.Context, tx *gorm.DB, clientID uuid.UUID) (*reports.Dat
 	asOf := day(latest.Time)
 	asOfDate := reports.NewDate(asOf)
 	var all []Finding
-	for _, rule := range []func(context.Context, *gorm.DB, uuid.UUID, time.Time) ([]Finding, error){
+	for _, rule := range []func(context.Context, *gorm.DB, uuid.UUID, time.Time, Config) ([]Finding, error){
 		cashAccumulates, overduePayables, uncategorized, supplierAdvances, oldReceivables, negativeBalance, duplicateEntries, reconGaps,
 	} {
-		fs, err := rule(ctx, tx, clientID, asOf)
+		fs, err := rule(ctx, tx, clientID, asOf, cfg)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -267,7 +282,7 @@ func windowMonths(asOf time.Time) (first, last time.Time) {
 	return last.AddDate(0, -(WindowMonths - 1), 0), last
 }
 
-func cashAccumulates(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func cashAccumulates(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	first, last := windowMonths(asOf)
 	var cash int64
 	if err := tx.WithContext(ctx).Raw(`SELECT CAST(COALESCE(SUM(amount_kopecks), 0) AS bigint) FROM cash_withdrawals WHERE client_id = ? AND kind = ? AND month >= ? AND month <= ?`,
@@ -327,44 +342,62 @@ func cashAccumulates(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.T
 	}}, nil
 }
 
-func overduePayables(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func overduePayables(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	var r struct {
 		Overdue int64
 		Count   int
-		Oldest  *time.Time
 		Total   int64
 	}
 	if err := tx.WithContext(ctx).Raw(`
 		SELECT CAST(COALESCE(SUM(CASE WHEN due_date < ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS overdue,
 		       CAST(COALESCE(SUM(CASE WHEN due_date < ? THEN 1 ELSE 0 END), 0) AS int) AS count,
-		       MIN(CASE WHEN due_date < ? THEN due_date END) AS oldest,
 		       CAST(COALESCE(SUM(amount_kopecks), 0) AS bigint) AS total
-		FROM payables WHERE client_id = ? AND amount_kopecks > 0`, asOf, asOf, asOf, id).Scan(&r).Error; err != nil {
+		FROM payables WHERE client_id = ? AND amount_kopecks > 0`, asOf, asOf, id).Scan(&r).Error; err != nil {
 		return nil, err
 	}
-	if r.Overdue <= 0 || r.Oldest == nil {
+	if r.Overdue <= 0 {
 		return nil, nil
 	}
-	days := reports.DaysBetween(*r.Oldest, asOf)
+	// самый старый просроченный платёж берётся среди платежей не меньше минимума: возраст копеечного хвоста заголовок не определяет, а в
+	// заголовке возраст всегда с суммой этого платежа
+	var oldest []struct {
+		Due    time.Time
+		Amount int64
+	}
+	if err := tx.WithContext(ctx).Raw(`
+		SELECT due_date AS due, amount_kopecks AS amount FROM payables
+		WHERE client_id = ? AND amount_kopecks >= ? AND amount_kopecks > 0 AND due_date < ?
+		ORDER BY due_date, amount_kopecks DESC LIMIT 1`, id, cfg.MinDebtKopecks, asOf).Scan(&oldest).Error; err != nil {
+		return nil, err
+	}
 	imp := Attention
-	if days > OverduePayablesImportantDays || r.Overdue*100 >= r.Total*OverduePayablesImportantPct {
+	if r.Overdue*100 >= r.Total*OverduePayablesImportantPct {
 		imp = Important
+	}
+	headline := "Просрочено: " + format.Rubles(r.Overdue) + ", платежей " + fmt.Sprint(r.Count)
+	facts := []Fact{
+		{"Просрочено", format.Rubles(r.Overdue)},
+		{"Платежей с просрочкой", fmt.Sprint(r.Count)},
+		{"Доля всей кредиторки", pct(r.Overdue, r.Total)},
+	}
+	if len(oldest) == 1 {
+		days := reports.DaysBetween(oldest[0].Due, asOf)
+		if days > OverduePayablesImportantDays {
+			imp = Important
+		}
+		age := fmt.Sprintf("%s, %s", format.Rubles(oldest[0].Amount), format.Days(days))
+		headline += "; самый старый платёж " + age
+		facts = append(facts, Fact{"Самый старый платёж (сумма, просрочка)", age})
+	} else if cfg.MinDebtKopecks > 0 {
+		facts = append(facts, Fact{"Платежей не меньше " + format.Rubles(cfg.MinDebtKopecks), "нет"})
 	}
 	return []Finding{{
 		ID: RuleOverduePayables, Key: keyOf(RuleOverduePayables, "payables", asOf.Format("2006-01")), Importance: imp,
-		Title:    "Просроченная кредиторка",
-		Headline: "Просрочено: " + format.Rubles(r.Overdue) + ", самая старая " + format.Days(days),
-		Facts: []Fact{
-			{"Просрочено", format.Rubles(r.Overdue)},
-			{"Платежей с просрочкой", fmt.Sprint(r.Count)},
-			{"Самая старая просрочка", format.Days(days)},
-			{"Доля всей кредиторки", pct(r.Overdue, r.Total)},
-		},
-		amount: r.Overdue,
+		Title: "Просроченная кредиторка", Headline: headline, Facts: facts, amount: r.Overdue,
 	}}, nil
 }
 
-func uncategorized(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func uncategorized(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	first, last := windowMonths(asOf)
 	end := time.Date(last.Year(), last.Month()+1, 0, 0, 0, 0, 0, time.UTC)
 	var r struct{ Review, Total int64 }
@@ -381,6 +414,14 @@ func uncategorized(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Tim
 	imp := Attention
 	if r.Review*100 >= r.Total*UncategorizedImportantPct {
 		imp = Important
+	}
+	// те же расходы за всё время: это число видно на экране «Расходы» («Всё»), без него 33% за три месяца читаются как доля всех расходов
+	var all struct{ Review, Total int64 }
+	if err := tx.WithContext(ctx).Raw(`
+		SELECT CAST(COALESCE(SUM(CASE WHEN x.category = ? OR x.category = '' THEN x.amount_kopecks ELSE 0 END), 0) AS bigint) AS review,
+		       CAST(COALESCE(SUM(x.amount_kopecks), 0) AS bigint) AS total
+		FROM `+reports.EffectiveExpensesSQL+` x`, models.ExpenseNeedsReview, id).Scan(&all).Error; err != nil {
+		return nil, err
 	}
 	var rows []struct {
 		Month  string
@@ -407,21 +448,23 @@ func uncategorized(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Tim
 	}
 	chart.Speech = chart.Title + ". " + strings.Join(speech, "; ") + "."
 	share := pct(r.Review, r.Total)
+	period := windowText(first, last)
 	return []Finding{{
 		ID: RuleUncategorized, Key: keyOf(RuleUncategorized, "expenses", last.Format("2006-01")), Importance: imp,
 		Title:    "Расходы без категории",
-		Headline: share + " расходов за 3 месяца: " + format.Rubles(r.Review),
+		Headline: share + " расходов за " + period + ": " + format.Rubles(r.Review),
 		Facts: []Fact{
-			{"Период", windowText(first, last)},
-			{"Без категории", format.Rubles(r.Review)},
+			{"Период", period + " (три последних завершённых месяца)"},
+			{"Без категории за период", format.Rubles(r.Review)},
 			{"Все расходы за период", format.Rubles(r.Total)},
-			{"Доля расходов", share},
+			{"Доля расходов за период", share},
+			{"Доля за всё время (экран «Расходы», «Всё»)", pct1(all.Review, all.Total) + ": " + format.Rubles(all.Review) + " из " + format.Rubles(all.Total)},
 		},
 		Chart: chart, amount: r.Review,
 	}}, nil
 }
 
-func supplierAdvances(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func supplierAdvances(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	f, ok, err := fact(tx.WithContext(ctx), id, models.FactSupplierAdvances)
 	if err != nil || !ok || f.Count <= 0 || f.AmountKopecks <= 0 {
 		return nil, err
@@ -450,49 +493,111 @@ func pluralSuppliers(n int) string {
 	return "поставщиков"
 }
 
-func oldReceivables(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func oldReceivables(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	limit := asOf.AddDate(0, 0, -OldReceivableDays)
 	var total int64
 	if err := tx.WithContext(ctx).Raw(`SELECT CAST(COALESCE(SUM(amount_kopecks), 0) AS bigint) FROM receivables WHERE client_id = ? AND amount_kopecks > 0`, id).Scan(&total).Error; err != nil {
 		return nil, err
 	}
-	var rows []struct {
+	// старые счета покупателей по строкам: сумма покупателя и его самый старый счёт (сумма и срок вместе)
+	var lines []struct {
 		Name   string
 		Amount int64
-		Oldest time.Time
-		Count  int
+		Due    time.Time
 	}
 	if err := tx.WithContext(ctx).Raw(`
-		SELECT counterparty_name AS name, CAST(SUM(amount_kopecks) AS bigint) AS amount, MIN(due_date) AS oldest, CAST(COUNT(*) AS int) AS count
+		SELECT counterparty_name AS name, amount_kopecks AS amount, due_date AS due
 		FROM receivables WHERE client_id = ? AND amount_kopecks > 0 AND due_date < ?
-		GROUP BY counterparty_name`, id, limit).Scan(&rows).Error; err != nil {
+		ORDER BY counterparty_name, due_date, amount_kopecks DESC`, id, limit).Scan(&lines).Error; err != nil {
 		return nil, err
 	}
+	type debt struct {
+		name   string
+		sum    int64
+		oldAmt int64
+		oldDue time.Time
+		hasOld bool
+	}
+	var order []string
+	byName := map[string]*debt{}
+	for _, l := range lines {
+		name := strings.TrimSuffix(l.Name, models.DebtTermUnknownNote)
+		d, ok := byName[name]
+		if !ok {
+			d = &debt{name: name}
+			byName[name] = d
+			order = append(order, name)
+		}
+		d.sum += l.Amount
+		if !d.hasOld { // строки идут от самого старого срока
+			d.oldAmt, d.oldDue, d.hasOld = l.Amount, l.Due, true
+		}
+	}
 	var out []Finding
-	for _, r := range rows {
+	var smallCount int
+	var smallSum int64
+	var smallOld *debt
+	for _, name := range order {
+		d := byName[name]
+		if d.sum < cfg.MinDebtKopecks {
+			smallCount++
+			smallSum += d.sum
+			if smallOld == nil || d.oldDue.Before(smallOld.oldDue) {
+				smallOld = d
+			}
+			continue
+		}
 		imp := Attention
-		if r.Amount*100 >= total*OldReceivableImportantPct {
+		if d.sum*100 >= total*OldReceivableImportantPct {
 			imp = Important
 		}
-		name := strings.TrimSuffix(r.Name, models.DebtTermUnknownNote)
-		days := reports.DaysBetween(r.Oldest, asOf)
+		days := reports.DaysBetween(d.oldDue, asOf)
+		age := format.Rubles(d.oldAmt) + ", " + format.Days(days)
 		out = append(out, Finding{
-			ID: RuleOldReceivable, Key: keyOf(RuleOldReceivable, name, ""), Importance: imp,
+			ID: RuleOldReceivable, Key: keyOf(RuleOldReceivable, d.name, ""), Importance: imp,
 			Title:    "Старый долг покупателя",
-			Headline: name + ": " + format.Rubles(r.Amount) + ", просрочка до " + format.Days(days),
+			Headline: d.name + ": " + format.Rubles(d.sum) + "; самый старый счёт " + age,
 			Facts: []Fact{
-				{"Покупатель", name},
-				{"Долг старше " + format.Days(OldReceivableDays), format.Rubles(r.Amount)},
-				{"Самая старая просрочка", format.Days(days)},
-				{"Доля всей дебиторки", pct(r.Amount, total)},
+				{"Покупатель", d.name},
+				{"Долг старше " + format.Days(OldReceivableDays), format.Rubles(d.sum)},
+				{"Самый старый счёт (сумма, просрочка)", age},
+				{"Доля всей дебиторки", pct(d.sum, total)},
 			},
-			amount: r.Amount,
+			amount: d.sum,
+		})
+	}
+	if smallCount > 0 {
+		days := reports.DaysBetween(smallOld.oldDue, asOf)
+		age := format.Rubles(smallOld.oldAmt) + ", " + format.Days(days)
+		out = append(out, Finding{
+			ID: RuleOldReceivable, Key: keyOf(RuleOldReceivable, "small", ""), Importance: Info,
+			Title:    "Мелкие старые долги покупателей",
+			Headline: fmt.Sprintf("Ещё %d %s на %s", smallCount, pluralSmallDebts(smallCount), format.Rubles(smallSum)),
+			Facts: []Fact{
+				{"Мелких долгов старше " + format.Days(OldReceivableDays), fmt.Sprint(smallCount)},
+				{"Сумма мелких долгов", format.Rubles(smallSum)},
+				{"Порог мелкого долга", "меньше " + format.Rubles(cfg.MinDebtKopecks) + " у покупателя"},
+				{"Самый старый из них (сумма, просрочка)", age},
+			},
+			amount: smallSum,
 		})
 	}
 	return out, nil
 }
 
-func negativeBalance(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func pluralSmallDebts(n int) string {
+	switch {
+	case n%100 >= 11 && n%100 <= 14:
+		return "мелких долгов"
+	case n%10 == 1:
+		return "мелкий долг"
+	case n%10 >= 2 && n%10 <= 4:
+		return "мелких долга"
+	}
+	return "мелких долгов"
+}
+
+func negativeBalance(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	from := asOf.AddDate(0, -NegativeBalanceMonths, 0)
 	var r struct {
 		Min   int64
@@ -543,7 +648,7 @@ func negativeBalance(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.T
 	}}, nil
 }
 
-func duplicateEntries(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
+func duplicateEntries(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
 	f, ok, err := fact(tx.WithContext(ctx), id, models.FactDuplicateEntries)
 	if err != nil || !ok || f.Count <= 0 {
 		return nil, err
@@ -572,19 +677,41 @@ func pluralCopies(n int) string {
 	return "копий"
 }
 
-func reconGaps(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time) ([]Finding, error) {
-	f, ok, err := fact(tx.WithContext(ctx), id, models.FactReconOSV)
-	if err != nil || !ok || f.AmountKopecks <= 0 {
+// reconGaps — расхождения сверки загрузчика с отчётами 1С (оборотная ведомость, выписки банка, карточка и анализ счетов): сколько их и
+// сколько из них разобрано вручную. Находка «к сведению»: пока расхождения есть, их видно, даже если все разобраны.
+func reconGaps(ctx context.Context, tx *gorm.DB, id uuid.UUID, asOf time.Time, cfg Config) ([]Finding, error) {
+	var compared, gaps int64
+	for _, k := range reconKeys {
+		f, ok, err := fact(tx.WithContext(ctx), id, k)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			compared += int64(f.Count)
+			gaps += f.AmountKopecks
+		}
+	}
+	if gaps <= 0 {
+		return nil, nil
+	}
+	manual, hasManual, err := fact(tx.WithContext(ctx), id, models.FactReconManual)
+	if err != nil {
 		return nil, err
+	}
+	headline := fmt.Sprintf("Расхождений со сверкой: %d из %d сверенных значений", gaps, compared)
+	facts := []Fact{
+		{"Сверено значений", fmt.Sprint(compared)},
+		{"Расхождений", fmt.Sprint(gaps)},
+	}
+	if hasManual {
+		headline += fmt.Sprintf(", разобрано вручную %d", manual.Count)
+		facts = append(facts, Fact{"Разобрано вручную", fmt.Sprintf("%d из %d", manual.Count, gaps)})
 	}
 	return []Finding{{
 		ID: RuleReconGaps, Key: keyOf(RuleReconGaps, "recon", asOf.Format("2006-01")), Importance: Info,
-		Title:    "Расхождения сверки",
-		Headline: fmt.Sprintf("Расхождений: %d из %d сверенных значений", f.AmountKopecks, f.Count),
-		Facts: []Fact{
-			{"Сверено значений", fmt.Sprint(f.Count)},
-			{"Расхождений", fmt.Sprint(f.AmountKopecks)},
-		},
-		amount: f.AmountKopecks,
+		Title: "Расхождения сверки", Headline: headline, Facts: facts, amount: gaps,
 	}}, nil
 }
+
+// reconKeys — сведения о сверках с отчётами 1С; у каждого Count это сколько значений сверено, AmountKopecks сколько расхождений.
+var reconKeys = []string{models.FactReconOSV, models.FactReconBank, models.FactReconReports}

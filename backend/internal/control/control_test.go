@@ -11,6 +11,7 @@ import (
 
 	"assistant-backend/internal/format"
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/reports"
 	"assistant-backend/internal/testutil"
 )
 
@@ -472,11 +473,11 @@ func TestQuality(t *testing.T) {
 	if q.Source != "1С, выгрузка проводок" || q.UpdatedAt == nil || q.UpdatedAt.Time().Format("2006-01-02") != "2026-12-03" {
 		t.Errorf("источник и дата: %q %v", q.Source, q.UpdatedAt)
 	}
-	// «Вручную проверено N из M»: находок две (расходы без категории и дубли), одна из них помечена проверенной
+	// «Вручную проверено N из M»: находок три (расходы без категории, дубли и расхождения сверки), одна из них помечена проверенной
 	key := e.one(t, RuleDuplicateEntries).Key
 	e.db.Create(&models.FindingState{ClientID: e.id, Key: key, Status: StatusChecked})
 	q, _ = e.s.Quality(context.Background(), e.id)
-	if q.Manual != (ManualProgress{Checked: 1, Total: 2}) {
+	if q.Manual != (ManualProgress{Checked: 1, Total: 3}) {
 		t.Errorf("вручную проверено: %+v", q.Manual)
 	}
 }
@@ -529,5 +530,214 @@ func TestQualityShareIsRounded(t *testing.T) {
 	q, _ := e.s.Quality(context.Background(), e.id)
 	if len(q.Coverage) == 0 || q.Coverage[0].ShareBps != 6667 {
 		t.Errorf("две трети: %+v (ожидалось 6667, округление до ближайшего)", q.Coverage)
+	}
+}
+
+// ---- порог мелких долгов, сумма и возраст вместе
+
+func TestSmallOldReceivablesAreGroupedAndAgeComesWithAmount(t *testing.T) {
+	asOf := sep30
+	e := newEnv(t, asOf)
+	e.s.Config = Config{MinDebtKopecks: rubK(1000)}
+	mk := func(name string, kop int64, days int) {
+		due := asOf.AddDate(0, 0, -days)
+		e.db.Create(&models.Receivable{ClientID: e.id, CounterpartyName: name + models.DebtTermUnknownNote, AmountKopecks: kop, DueDate: &due})
+	}
+	mk("Покупатель 001", rubK(5000), 300) // старый счёт покупателя 001 на 2 000 ₽ и новее на 3 000 ₽
+	mk("Покупатель 001", rubK(2000), 400)
+	mk("Покупатель 002", rubK(999), 900)  // ровно ниже порога: мелкий
+	mk("Покупатель 003", rubK(1000), 250) // ровно порог: отдельная находка
+	mk("Покупатель 004", rubK(30), 700)
+	mk("Покупатель 004", rubK(20), 500)
+	mk("Покупатель 005", rubK(1), 800)
+	fs := e.find(t, RuleOldReceivable)
+	byKey := map[string]Finding{}
+	for _, f := range fs {
+		byKey[f.Key] = f
+	}
+	if len(fs) != 3 {
+		t.Fatalf("находок %d, ожидалось 3 (покупатели 001, 003 и группа мелких): %+v", len(fs), fs)
+	}
+	c1 := e.one2(t, byKey["old_receivable|Покупатель 001|"].Key)
+	// возраст самого старого счёта показан вместе с его суммой, а не отдельно
+	if want := "Покупатель 001: " + format.Rubles(rubK(7000)) + "; самый старый счёт " + format.Rubles(rubK(2000)) + ", " + format.Days(400); c1.Headline != want {
+		t.Errorf("заголовок %q, ожидалось %q", c1.Headline, want)
+	}
+	if _, ok := byKey["old_receivable|Покупатель 003|"]; !ok {
+		t.Error("ровно порог должен давать отдельную находку")
+	}
+	small, ok := byKey["old_receivable|small|"]
+	if !ok || small.Importance != Info {
+		t.Fatalf("группа мелких: %+v", small)
+	}
+	// 999 ₽, 50 ₽ и 1 ₽: три покупателя, 1 050 ₽
+	if want := "Ещё 3 мелких долга на " + format.Rubles(rubK(999)+rubK(50)+rubK(1)); small.Headline != want {
+		t.Errorf("группа: %q, ожидалось %q", small.Headline, want)
+	}
+	full := e.one2(t, small.Key)
+	var oldest string
+	for _, f := range full.Facts {
+		if strings.HasPrefix(f.Label, "Самый старый") {
+			oldest = f.Value
+		}
+	}
+	if want := format.Rubles(rubK(999)) + ", " + format.Days(900); oldest != want {
+		t.Errorf("самый старый мелкий долг: %q, ожидалось %q", oldest, want)
+	}
+	// без минимума мелких долгов нет, каждый покупатель даёт свою находку
+	e.s.Config = Config{}
+	if fs := e.find(t, RuleOldReceivable); len(fs) != 5 {
+		t.Errorf("без порога находок %d, ожидалось 5", len(fs))
+	}
+}
+
+func (e env) one2(t *testing.T, key string) Finding {
+	t.Helper()
+	f, err := e.s.Finding(context.Background(), e.id, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestOverduePayablesHeadlineShowsAmountWithAge(t *testing.T) {
+	asOf := sep30
+	db := testutil.NewDB(t)
+	mk := func(e env, name string, kop int64, days int) {
+		due := asOf.AddDate(0, 0, -days)
+		e.db.Create(&models.Payable{ClientID: e.id, CounterpartyName: name, AmountKopecks: kop, DueDate: &due})
+	}
+	// копеечный хвост старше всех не определяет заголовок и важность: возраст берётся у платежа не меньше минимума
+	e := envOn(t, db, "Хвост", asOf)
+	e.s.Config = Config{MinDebtKopecks: rubK(1000)}
+	mk(e, "П1", rubK(40), 900)
+	mk(e, "П2", rubK(5000), 10)
+	mk(e, "П3", rubK(100_000), 10)
+	f := e.one(t, RuleOverduePayables)
+	want := "Просрочено: " + format.Rubles(rubK(105_040)) + ", платежей 3; самый старый платёж " + format.Rubles(rubK(100_000)) + ", " + format.Days(10)
+	if f.Headline != want {
+		t.Errorf("заголовок %q, ожидалось %q", f.Headline, want)
+	}
+	if f.Importance != Important { // 105 040 из 105 040: доля больше 20%, но и по возрасту 10 дней не важно; важность от доли
+		t.Errorf("важность %s", f.Importance)
+	}
+	// копеечный хвост в 900 дней при остальном малом и свежем долге: не «важно» по возрасту
+	e2 := envOn(t, db, "Хвост-2", asOf)
+	e2.s.Config = Config{MinDebtKopecks: rubK(1000)}
+	mk(e2, "П1", rubK(40), 900)
+	mk(e2, "П2", rubK(1000), 10)
+	mk(e2, "П3", rubK(1_000_000), -5) // не просрочен
+	f2 := e2.one(t, RuleOverduePayables)
+	if f2.Importance != Attention || strings.Contains(f2.Headline, format.Days(900)) || !strings.Contains(f2.Headline, format.Days(10)) {
+		t.Errorf("хвост определил заголовок или важность: %+v", f2)
+	}
+	// все просроченные платежи мелкие: возраста в заголовке нет
+	e3 := envOn(t, db, "Хвост-3", asOf)
+	e3.s.Config = Config{MinDebtKopecks: rubK(1000)}
+	mk(e3, "П1", rubK(40), 900)
+	f3 := e3.one(t, RuleOverduePayables)
+	if strings.Contains(f3.Headline, "самый старый") || f3.Importance != Important /* 100% кредиторки */ {
+		t.Errorf("все платежи мелкие: %+v", f3)
+	}
+}
+
+// ---- согласованность находки «без категории» с экраном «Расходы»
+
+func TestUncategorizedFindingMatchesTheExpensesScreen(t *testing.T) {
+	e := newEnv(t, sep30)
+	e.expense(t, d(2026, 6, 10), "Аренда", rubK(900), "a0")
+	e.expense(t, d(2026, 6, 11), models.ExpenseNeedsReview, rubK(100), "u0") // июнь вне окна
+	e.expense(t, d(2026, 7, 10), "Аренда", rubK(400), "a1")
+	e.expense(t, d(2026, 7, 11), models.ExpenseNeedsReview, rubK(100), "u1")
+	e.expense(t, d(2026, 8, 10), "Аренда", rubK(300), "a2")
+	e.expense(t, d(2026, 8, 11), "", rubK(150), "u2")
+	e.expense(t, d(2026, 9, 10), "Аренда", rubK(200), "a3")
+	e.expense(t, d(2026, 9, 11), models.ExpenseNeedsReview, rubK(250), "u3")
+	f := e.one(t, RuleUncategorized)
+	// те же числа, что экран «Расходы» показывает по месяцам окна (июль, август, сентябрь)
+	rep := &reports.Service{DB: e.db}
+	var review, total int64
+	for _, month := range []string{"2026-07", "2026-08", "2026-09"} {
+		ov, err := rep.ExpensesOverview(context.Background(), e.id, "month", month)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += *ov.TotalKopecks
+		cat, err := rep.ExpensesCategory(context.Background(), e.id, models.ExpenseNeedsReview, "month", month, "suppliers")
+		if err != nil {
+			t.Fatal(err)
+		}
+		review += cat.TotalKopecks
+	}
+	if want := pct(review, total) + " расходов за июль 2026 — сентябрь 2026: " + format.Rubles(review); f.Headline != want {
+		t.Errorf("заголовок %q, по экрану ожидалось %q", f.Headline, want)
+	}
+	facts := map[string]string{}
+	for _, fa := range f.Facts {
+		facts[fa.Label] = fa.Value
+	}
+	if facts["Без категории за период"] != format.Rubles(review) || facts["Все расходы за период"] != format.Rubles(total) {
+		t.Errorf("факты %v, по экрану без категории %s из %s", facts, format.Rubles(review), format.Rubles(total))
+	}
+	// за всё время (экран «Всё»): та же сумма без ограничения окном
+	all, err := rep.ExpensesOverview(context.Background(), e.id, "all", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allCat, err := rep.ExpensesCategory(context.Background(), e.id, models.ExpenseNeedsReview, "all", "", "suppliers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := pct1(allCat.TotalKopecks, *all.TotalKopecks) + ": " + format.Rubles(allCat.TotalKopecks) + " из " + format.Rubles(*all.TotalKopecks)
+	if got := facts["Доля за всё время (экран «Расходы», «Всё»)"]; got != want {
+		t.Errorf("за всё время %q, по экрану ожидалось %q", got, want)
+	}
+	if facts["Период"] == "" || !strings.Contains(facts["Период"], "июль 2026") {
+		t.Errorf("период в фактах: %q", facts["Период"])
+	}
+}
+
+// ---- сверка: сведения загрузчика, находка и проверки
+
+func TestReconFactsFeedFindingAndChecks(t *testing.T) {
+	e := newEnv(t, sep30)
+	e.fact(t, models.FactReconOSV, 1000, 6, "")
+	e.fact(t, models.FactReconBank, 48, 3, "")
+	e.fact(t, models.FactReconReports, 200, 0, "")
+	e.fact(t, models.FactReconManual, 9, 0, "")
+	f := e.one(t, RuleReconGaps)
+	if want := "Расхождений со сверкой: 9 из 1248 сверенных значений, разобрано вручную 9"; f.Headline != want || f.Importance != Info {
+		t.Errorf("находка: %q %s", f.Headline, f.Importance)
+	}
+	q, err := e.s.Quality(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := map[string]Check{}
+	for _, c := range q.Checks {
+		checks[c.ID] = c
+	}
+	if len(q.Checks) != 4 || checks[models.FactReconOSV].Result != "issues" || checks[models.FactReconReports].Result != "ok" ||
+		checks[models.FactReconManual].Result != "ok" || checks[models.FactReconManual].Detail != "Разобрано 9 из 9 расхождений" {
+		t.Errorf("проверки: %+v", q.Checks)
+	}
+	// разобрано меньше, чем расхождений: проверка с замечанием
+	e.db.Model(&models.DataFact{}).Where("client_id = ? AND key = ?", e.id, models.FactReconManual).Update("count", 5)
+	q, _ = e.s.Quality(context.Background(), e.id)
+	for _, c := range q.Checks {
+		if c.ID == models.FactReconManual && (c.Result != "issues" || c.Detail != "Разобрано 5 из 9 расхождений") {
+			t.Errorf("не всё разобрано: %+v", c)
+		}
+	}
+}
+
+func TestPct1HasOneDecimal(t *testing.T) {
+	for _, c := range []struct {
+		part, whole int64
+		want        string
+	}{{98, 1000, "9,8%"}, {1, 3, "33,3%"}, {2, 3, "66,7%"}, {0, 5, "0,0%"}, {5, 5, "100,0%"}, {1, 0, "—"}} {
+		if got := pct1(c.part, c.whole); got != c.want {
+			t.Errorf("%d из %d: %q, ожидалось %q", c.part, c.whole, got, c.want)
+		}
 	}
 }

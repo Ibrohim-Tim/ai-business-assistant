@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"assistant-backend/internal/control"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 )
@@ -22,8 +23,11 @@ var (
 	ErrInvalidCategory = errors.New("decisions: неизвестная категория")
 )
 
-// Service пишет решения пользователя.
-type Service struct{ DB *gorm.DB }
+// Service пишет решения пользователя. Control — те же настройки находок, что у сервиса находок (по ним определяется набор ключей).
+type Service struct {
+	DB      *gorm.DB
+	Control control.Config
+}
 
 // ExpenseResult — итог назначения категории.
 type ExpenseResult struct {

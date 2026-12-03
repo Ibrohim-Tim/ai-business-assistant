@@ -13,6 +13,8 @@
 package demodata
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"math/rand"
@@ -119,6 +121,7 @@ func Generate() Dataset {
 	}
 	sort.SliceStable(g.ds.Incomes, func(i, j int) bool { return g.ds.Incomes[i].Date.Before(g.ds.Incomes[j].Date) })
 	sort.SliceStable(g.ds.Expenses, func(i, j int) bool { return g.ds.Expenses[i].Date.Before(g.ds.Expenses[j].Date) })
+	assignExpenseKeys(g.ds.Expenses)
 
 	g.balances()
 	g.receivables()
@@ -420,3 +423,17 @@ func ptr(t time.Time) *time.Time { return &t }
 // ptrInt возвращает указатель на копию: каждая строка получает свой *int64,
 // а не общий на несколько записей.
 func ptrInt(v int64) *int64 { return &v }
+
+// assignExpenseKeys даёт каждому демо-расходу стабильный ключ (хэш даты, статьи, суммы и порядкового номера среди одинаковых), чтобы демо-клиент
+// работал так же, как пилот: платёж с ключом можно найти и назначить ему категорию. Дата, статья, сумма и описание не меняются: отчёты и
+// эталонные кадры прежние (охрана TestDemoExpensesAreUnchangedByKeys).
+func assignExpenseKeys(es []models.Expense) {
+	seen := map[string]int{}
+	for i := range es {
+		base := fmt.Sprintf("demo|%s|%s|%d", es[i].Date.Format("2006-01-02"), es[i].Category, es[i].AmountKopecks)
+		n := seen[base]
+		seen[base]++
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", base, n)))
+		es[i].ExternalKey = hex.EncodeToString(sum[:])
+	}
+}

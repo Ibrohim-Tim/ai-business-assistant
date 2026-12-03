@@ -63,7 +63,7 @@ func share(count, total int) int {
 func (s *Service) Quality(ctx context.Context, clientID uuid.UUID) (Quality, error) {
 	out := Quality{Coverage: []CoverageItem{}, Checks: []Check{}}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		asOf, all, err := compute(ctx, tx, clientID)
+		asOf, all, err := compute(ctx, tx, clientID, s.Config)
 		if err != nil {
 			return err
 		}
@@ -131,14 +131,27 @@ func (s *Service) Quality(ctx context.Context, clientID uuid.UUID) (Quality, err
 			}
 			out.Checks = append(out.Checks, c)
 		}
-		for _, k := range []struct{ key, label string }{{models.FactReconOSV, "Сверка с оборотной ведомостью"}, {models.FactReconBank, "Сверка с выпиской банка"}} {
+		var gaps int64
+		for _, k := range []struct{ key, label string }{
+			{models.FactReconOSV, "Сверка с оборотной ведомостью"},
+			{models.FactReconBank, "Сверка с выпиской банка"},
+			{models.FactReconReports, "Сверка с карточкой счёта 51 и анализом счетов 90 и 44"},
+		} {
 			if f, ok := byKey[k.key]; ok {
+				gaps += f.AmountKopecks
 				c := Check{ID: k.key, Label: k.label, Result: "ok", Detail: fmt.Sprintf("Сверено значений: %d, расхождений: %d", f.Count, f.AmountKopecks)}
 				if f.AmountKopecks > 0 {
 					c.Result = "issues"
 				}
 				out.Checks = append(out.Checks, c)
 			}
+		}
+		if f, ok := byKey[models.FactReconManual]; ok {
+			c := Check{ID: models.FactReconManual, Label: "Расхождения разобраны вручную", Result: "ok", Detail: fmt.Sprintf("Разобрано %d из %d расхождений", f.Count, gaps)}
+			if int64(f.Count) < gaps {
+				c.Result = "issues"
+			}
+			out.Checks = append(out.Checks, c)
 		}
 		states, err := statesOf(tx, clientID)
 		if err != nil {

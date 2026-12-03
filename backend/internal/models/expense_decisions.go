@@ -45,6 +45,8 @@ const (
 	FactLoaderControl    = "loader_control"
 	FactReconOSV         = "recon_osv"
 	FactReconBank        = "recon_bank"
+	FactReconReports     = "recon_reports" // карточка счёта 51, анализ счетов 90 и 44
+	FactReconManual      = "recon_manual"  // Count: расхождений разобрано вручную (принятых исключений)
 )
 
 // DataFact — сведение, которое знает только загрузчик (авансы поставщикам, дубли проводок, результат сверок, источник). Нет строки: сведения нет.

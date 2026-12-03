@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/config"
 	"assistant-backend/internal/control"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/subscription"
@@ -189,5 +190,32 @@ func TestControl_StatusFlowValidationAndIsolation(t *testing.T) {
 	}
 	if got := mustBody(t, r, controlFindings+"?include=resolved", tokenB); got != before {
 		t.Errorf("возврат у клиента А вернул находку клиента Б")
+	}
+}
+
+// Порог мелких долгов приходит из настройки: список находок и запись статуса считают по одним и тем же ключам.
+func TestControl_MinDebtFromConfigGroupsSmallDebtsAndStatusUsesTheSameKeys(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Порог", "")
+	token := testutil.CreateToken(t, db, c.ID, time.Now().Add(time.Hour), false)
+	asOf := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	db.Create(&models.BalanceSnapshot{ClientID: c.ID, Date: asOf, BalanceKopecks: 1})
+	due := asOf.AddDate(0, 0, -300)
+	db.Create(&models.Receivable{ClientID: c.ID, CounterpartyName: "Покупатель 001", AmountKopecks: 500_00, DueDate: &due})
+	db.Create(&models.Receivable{ClientID: c.ID, CounterpartyName: "Покупатель 002", AmountKopecks: 5_000_00, DueDate: &due})
+	r := subRouter(db, newClock(time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)).now, func(cfg *config.Config) { cfg.Control = config.ControlConfig{MinDebtKopecks: 1000_00} })
+	l := mustOK(t, get(t, r, controlFindings, token), "findings")
+	keys := map[string]bool{}
+	for _, it := range l["findings"].([]any) {
+		keys[it.(map[string]any)["key"].(string)] = true
+	}
+	if !keys["old_receivable|small|"] || !keys["old_receivable|Покупатель 002|"] || keys["old_receivable|Покупатель 001|"] {
+		t.Fatalf("ключи находок: %v", keys)
+	}
+	if w := post(r, controlStatus, token, `{"key":"old_receivable|small|","status":"hidden"}`); w.Code != http.StatusOK {
+		t.Errorf("группа мелких: %d %s", w.Code, w.Body.String())
+	}
+	if w := post(r, controlStatus, token, `{"key":"old_receivable|Покупатель 001|","status":"hidden"}`); w.Code != http.StatusNotFound {
+		t.Errorf("отдельной находки на мелкий долг при пороге нет: %d %s", w.Code, w.Body.String())
 	}
 }
