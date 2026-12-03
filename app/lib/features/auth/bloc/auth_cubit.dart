@@ -12,6 +12,7 @@ import '../../../core/time/app_clock.dart';
 import '../data/auth_api.dart';
 import '../../subscription/data/subscription_models.dart';
 import '../data/biometrics.dart';
+import '../domain/auto_lock.dart';
 import '../domain/pin_hasher.dart';
 import '../domain/pin_rules.dart';
 import '../domain/welcome.dart';
@@ -63,6 +64,36 @@ enum PinCheck {
   ignored,
 }
 
+/// Итог переключения Face ID в настройках.
+enum FaceIdToggle {
+  /// Включён (проверка Face ID прошла) или выключен.
+  changed,
+
+  /// Проверка не прошла или отменена: Face ID остаётся выключенным.
+  notConfirmed,
+
+  /// На телефоне нет настроенного Face ID.
+  unavailable,
+
+  /// Признак не записался в Keychain: значение прежнее.
+  storageFailed,
+
+  /// Не то состояние (приложение заблокировано или идёт другая проверка).
+  ignored,
+}
+
+/// Итог сохранения нового кода при смене кода в настройках.
+enum ChangePinOutcome {
+  saved,
+  tooSimple,
+
+  /// Запись в Keychain не удалась: прежний код остался.
+  storageFailed,
+
+  /// Текущий код не подтверждён или состояние не то.
+  ignored,
+}
+
 /// Итог ввода нового кода.
 enum NewPinOutcome { accepted, tooSimple, ignored }
 
@@ -99,12 +130,23 @@ class AuthCubit extends Cubit<AuthState> {
     required this._biometrics,
     required this._api,
     DateTime Function()? clock,
-    this.relockAfter = const Duration(minutes: 5),
-  }) : _clock = clock ?? systemNow,
+    Duration? relockAfter,
+  }) : _relockOverride = relockAfter,
+       _clock = clock ?? systemNow,
        super(const AuthStarting());
 
-  /// Повторная блокировка: приложение было в фоне дольше этого срока.
-  final Duration relockAfter;
+  /// Срок повторной блокировки вместо настройки: только для тестов (без него действует [autoLock] из Keychain).
+  final Duration? _relockOverride;
+
+  /// Автоблокировка из настроек (Keychain рядом с кодом); пока код не создан или не читался, умолчание 5 минут.
+  AutoLock _autoLock = AutoLock.byDefault;
+  AutoLock get autoLock => _autoLock;
+
+  /// Нужна ли блокировка, если приложение было в фоне [away].
+  bool _locksAfter(Duration away) {
+    final override = _relockOverride;
+    return override != null ? away > override : _autoLock.locksAfter(away);
+  }
 
   final TokenStore _tokens;
   final FirstNameStore _names;
@@ -126,6 +168,9 @@ class AuthCubit extends Cubit<AuthState> {
   String? _pendingPin;
   bool _checkingPin = false;
   bool _savingPin = false;
+
+  /// Текущий код подтверждён для смены кода ([checkCurrentPin]); действует на один [saveChangedPin]. Только в памяти.
+  bool _currentPinVerified = false;
 
   /// Система заблокировала биометрию («слишком много попыток»): кнопка Face ID скрыта до следующей успешной разблокировки.
   bool _faceIdLockedOut = false;
@@ -235,11 +280,13 @@ class AuthCubit extends Cubit<AuthState> {
       _failures = 0;
       _pauseUntil = null;
       _faceId = false;
+      _autoLock = AutoLock.byDefault;
       return;
     }
     _failures = await _pins.readFailures();
     _pauseUntil = await _pins.readPauseUntil();
     _faceId = await _pins.readFaceId();
+    _autoLock = await _pins.readAutoLock();
   }
 
   void _forgetPinData() {
@@ -247,10 +294,12 @@ class AuthCubit extends Cubit<AuthState> {
     _failures = 0;
     _pauseUntil = null;
     _faceId = false;
+    _autoLock = AutoLock.byDefault;
     _pendingPin = null;
     _checkingPin = false;
     _savingPin = false;
     _faceIdLockedOut = false;
+    _currentPinVerified = false;
   }
 
   /// Остаток паузы на момент [now]: не больше [pinPauseDuration] (если часы телефона переводили назад, пауза не растягивается).
@@ -276,6 +325,7 @@ class AuthCubit extends Cubit<AuthState> {
   /// Блокировка: экран приветствия и кода. Face ID, если он включён, запрашивает слой приветствия (когда сцена активна).
   void _enterLocked() {
     _token = null;
+    _currentPinVerified = false;
     _firstName = null;
     _welcome = null;
     _emit(_lockedState());
@@ -326,24 +376,41 @@ class AuthCubit extends Cubit<AuthState> {
   /// подряд включает паузу [pinPauseDuration], десятый стирает все данные входа; шестой–девятый паузы не дают.
   Future<PinCheck> submitPin(String pin) async {
     final current = state;
-    final record = _record;
-    if (current is! AuthLocked ||
-        current.busy ||
-        _checkingPin ||
-        record == null ||
-        !isPinFormat(pin)) {
-      return PinCheck.ignored;
+    if (current is! AuthLocked || current.busy) return PinCheck.ignored;
+    final attempt = await _attemptPin(pin);
+    final stop = attempt.stop;
+    if (stop != null) return stop;
+    if (state is! AuthLocked) return PinCheck.ignored;
+    if (attempt.ok) {
+      await _resetFailures();
+      await _completeUnlock();
+      return PinCheck.correct;
     }
-    if (_pauseRemaining(_clock()) > Duration.zero) return PinCheck.paused;
+    final wrong = await _registerWrongPin(attempt.attempts);
+    if (wrong == PinCheck.wiped) return wrong;
+    _emit(_lockedState());
+    return wrong;
+  }
+
+  /// Одна попытка ввода кода: проверки до неё (формат, пауза, запись счётчика) и сама проверка. Общая для экрана блокировки и
+  /// подтверждения текущего кода при смене кода: счётчик неверных вводов у них один.
+  Future<({PinCheck? stop, bool ok, int attempts})> _attemptPin(
+    String pin,
+  ) async {
+    final record = _record;
+    if (_checkingPin || record == null || !isPinFormat(pin)) {
+      return (stop: PinCheck.ignored, ok: false, attempts: 0);
+    }
+    if (_pauseRemaining(_clock()) > Duration.zero) {
+      return (stop: PinCheck.paused, ok: false, attempts: 0);
+    }
     _checkingPin = true;
-    final bool ok;
-    final int attempts;
     try {
-      attempts = _failures + 1;
+      final attempts = _failures + 1;
       try {
         await _pins.writeFailures(attempts);
       } on Exception {
-        return PinCheck.storageError;
+        return (stop: PinCheck.storageError, ok: false, attempts: 0);
       }
       _failures = attempts;
       bool verified;
@@ -353,16 +420,14 @@ class AuthCubit extends Cubit<AuthState> {
         // расчёт не удался (изолят): код не подтверждён, попытка уже засчитана
         verified = false;
       }
-      ok = verified;
+      return (stop: null, ok: verified, attempts: attempts);
     } finally {
       _checkingPin = false;
     }
-    if (state is! AuthLocked) return PinCheck.ignored;
-    if (ok) {
-      await _resetFailures();
-      await _completeUnlock();
-      return PinCheck.correct;
-    }
+  }
+
+  /// Последствия неверного ввода: десятый стирает данные входа, пятый включает паузу. Возвращает `wiped` или `wrong`.
+  Future<PinCheck> _registerWrongPin(int attempts) async {
     if (attempts >= pinWipeAfterFailures) {
       await _wipeAfterTooManyFailures();
       return PinCheck.wiped;
@@ -376,8 +441,123 @@ class AuthCubit extends Cubit<AuthState> {
         // пауза действует в этом запуске; после перезапуска счётчик (уже записан) всё равно не даст больше пяти попыток до стирания
       }
     }
-    _emit(_lockedState());
     return PinCheck.wrong;
+  }
+
+  // ---- Настройки безопасности (приложение разблокировано) ----
+
+  /// Face ID включён (для экрана настроек).
+  bool get faceIdEnabled => _faceId;
+
+  /// Неверных вводов подряд: общий счётчик экрана блокировки и смены кода.
+  int get pinFailures => _failures;
+
+  /// Конец паузы после неверных вводов (по часам приложения); `null` — паузы нет.
+  DateTime? get pinPausedUntil {
+    final remaining = _pauseRemaining(_clock());
+    return remaining > Duration.zero ? _clock().add(remaining) : null;
+  }
+
+  /// На телефоне есть настроенный Face ID.
+  Future<bool> faceIdAvailable() => _canOfferFaceId();
+
+  /// Подтверждение ТЕКУЩЕГО кода перед сменой. Считается теми же попытками, что на экране блокировки: счётчик пишется до проверки,
+  /// пятый неверный ввод даёт паузу, десятый стирает данные входа (состояние станет [AuthNeedsCode]). Верный код разрешает один
+  /// вызов [saveChangedPin].
+  Future<PinCheck> checkCurrentPin(String pin) async {
+    if (state is! AuthAuthenticated || _token == null) return PinCheck.ignored;
+    final attempt = await _attemptPin(pin);
+    final stop = attempt.stop;
+    if (stop != null) return stop;
+    if (state is! AuthAuthenticated) return PinCheck.ignored;
+    if (attempt.ok) {
+      await _resetFailures();
+      _currentPinVerified = true;
+      return PinCheck.correct;
+    }
+    _currentPinVerified = false;
+    return _registerWrongPin(attempt.attempts);
+  }
+
+  /// Экран смены кода закрыт: подтверждение текущего кода больше не действует.
+  void cancelPinChange() => _currentPinVerified = false;
+
+  /// Сохраняет новый код после [checkCurrentPin]: хеш с новой солью, счётчик и пауза обнуляются, признак Face ID и автоблокировка
+  /// не меняются (в отличие от [confirmPin] первого входа). Токен не меняется. Не записалось — прежний код остаётся.
+  Future<ChangePinOutcome> saveChangedPin(String pin) async {
+    if (state is! AuthAuthenticated || !_currentPinVerified || _savingPin) {
+      return ChangePinOutcome.ignored;
+    }
+    final problem = checkNewPin(pin);
+    if (problem == PinProblem.tooSimple) return ChangePinOutcome.tooSimple;
+    if (problem != null) return ChangePinOutcome.ignored;
+    _savingPin = true;
+    try {
+      final PinRecord record;
+      try {
+        record = await _hasher.create(pin);
+      } on Object {
+        return ChangePinOutcome.storageFailed;
+      }
+      try {
+        await _pins.writeFailures(0);
+        await _pins.writePauseUntil(null);
+        await _pins.writeRecord(record);
+      } on Exception {
+        return ChangePinOutcome.storageFailed;
+      }
+      _record = record;
+      _failures = 0;
+      _pauseUntil = null;
+      _currentPinVerified = false;
+      return ChangePinOutcome.saved;
+    } finally {
+      _savingPin = false;
+    }
+  }
+
+  /// Face ID в настройках. Включение требует успешной проверки Face ID сейчас (системное окно), выключение проверки не требует.
+  Future<FaceIdToggle> setFaceId(bool enable) async {
+    if (state is! AuthAuthenticated || _savingPin) return FaceIdToggle.ignored;
+    if (!enable) {
+      if (!_faceId) return FaceIdToggle.changed;
+      try {
+        await _pins.writeFaceId(false);
+      } on Exception {
+        return FaceIdToggle.storageFailed;
+      }
+      _faceId = false;
+      return FaceIdToggle.changed;
+    }
+    if (_faceId) return FaceIdToggle.changed;
+    if (!await _canOfferFaceId()) return FaceIdToggle.unavailable;
+    final result = await _biometrics.authenticate(
+      reason: 'Включить вход по Face ID',
+    );
+    if (state is! AuthAuthenticated) return FaceIdToggle.ignored;
+    if (result == UnlockResult.unavailable) return FaceIdToggle.unavailable;
+    if (result != UnlockResult.success) return FaceIdToggle.notConfirmed;
+    try {
+      await _pins.writeFaceId(true);
+    } on Exception {
+      return FaceIdToggle.storageFailed;
+    }
+    _faceId = true;
+    _faceIdLockedOut = false;
+    return FaceIdToggle.changed;
+  }
+
+  /// Автоблокировка: значение пишется в Keychain, потом меняется в памяти. `false` — не записалось, прежнее значение осталось.
+  Future<bool> setAutoLock(AutoLock value) async {
+    if (state is! AuthAuthenticated) return false;
+    if (value == _autoLock) return true;
+    try {
+      await _pins.writeAutoLock(value);
+    } on Exception {
+      return false;
+    }
+    _autoLock = value;
+    return true;
   }
 
   /// Пауза кончилась (экран отсчитывает её сам и сообщает): снимает её с экрана. Ничего не делает, пока пауза идёт.
@@ -530,6 +710,7 @@ class AuthCubit extends Cubit<AuthState> {
       _failures = 0;
       _pauseUntil = null;
       _faceId = false;
+      _autoLock = AutoLock.byDefault;
       _pendingPin = null;
     } finally {
       _savingPin = false;
@@ -845,14 +1026,14 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   /// Самое раннее событие возврата из фона (`hidden` → `inactive`): решение о блокировке принимается здесь, а не на `resumed`.
-  /// Если в фоне было дольше [relockAfter], токен убирается из памяти и состояние сразу `AuthLocked` (экран кода рисуется в первом
+  /// Если в фоне было дольше срока автоблокировки ([autoLock]; у «сразу» любое время), токен убирается из памяти и состояние сразу `AuthLocked` (экран кода рисуется в первом
   /// же кадре возврата, данные «Обзора» не мелькают); Face ID запустит [onAppResumed]. Иначе только забывает время ухода. Пока
   /// идёт создание кода, повтор или предложение Face ID, блокировать нечем (кода ещё нет): ничего не меняется.
   void onAppReturning() {
     final pausedAt = _pausedAt;
     _pausedAt = null;
     if (_token == null || pausedAt == null || _inSetup) return;
-    if (_clock().difference(pausedAt) > relockAfter) _enterLocked();
+    if (_locksAfter(_clock().difference(pausedAt))) _enterLocked();
   }
 
   /// Приложение активно. Если решение о блокировке ещё не принято (события `inactive` не было), принимает его здесь; иначе на
@@ -861,7 +1042,7 @@ class AuthCubit extends Cubit<AuthState> {
     final pausedAt = _pausedAt;
     _pausedAt = null;
     if (_token == null || _inSetup) return;
-    if (pausedAt != null && _clock().difference(pausedAt) > relockAfter) {
+    if (pausedAt != null && _locksAfter(_clock().difference(pausedAt))) {
       _enterLocked();
       return;
     }

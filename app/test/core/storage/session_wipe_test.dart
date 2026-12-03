@@ -1,5 +1,6 @@
 import 'package:app/core/storage/session_wipe.dart';
 import 'package:app/core/storage/token_store.dart';
+import 'package:app/features/auth/domain/auto_lock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_first_name_store.dart';
@@ -31,22 +32,26 @@ void main() {
     failures: 6,
     pauseUntil: DateTime.utc(2026, 11, 3),
     faceId: true,
+    autoLock: AutoLock.fifteenMinutes,
   );
 
-  test('стирает токен, имя, запись кода, счётчик, паузу и Face ID', () async {
-    final log = <String>[];
-    final names = FakeFirstNameStore(value: 'Алексей');
-    final pins = filledPins();
-    final result = await wipeSessionData(
-      tokens: _Tokens(log),
-      names: names,
-      pins: pins,
-    );
-    expect(log, ['token']);
-    expect(names.value, isNull);
-    expect(pins.isEmpty, isTrue);
-    expect(result.pin && result.token && result.name, isTrue);
-  });
+  test(
+    'стирает токен, имя, запись кода, счётчик, паузу, Face ID и автоблокировку',
+    () async {
+      final log = <String>[];
+      final names = FakeFirstNameStore(value: 'Алексей');
+      final pins = filledPins();
+      final result = await wipeSessionData(
+        tokens: _Tokens(log),
+        names: names,
+        pins: pins,
+      );
+      expect(log, ['token']);
+      expect(names.value, isNull);
+      expect(pins.isEmpty, isTrue);
+      expect(result.pin && result.token && result.name, isTrue);
+    },
+  );
 
   test('порядок: сначала токен, потом имя, потом код (8В)', () async {
     final log = <String>[];

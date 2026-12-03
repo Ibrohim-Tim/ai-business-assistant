@@ -1,5 +1,6 @@
 import 'package:app/core/storage/pin_store.dart';
 import 'package:app/core/storage/token_store.dart';
+import 'package:app/features/auth/domain/auto_lock.dart';
 import 'package:app/features/auth/domain/pin_hasher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -41,9 +42,9 @@ void main() {
       );
     });
 
-    test('четыре отдельные записи со своими ключами, не совпадающими с токеном и именем', () {
-      expect(SecurePinStore.allKeys, hasLength(4));
-      expect(SecurePinStore.allKeys.toSet(), hasLength(4));
+    test('пять отдельных записей со своими ключами, не совпадающими с токеном и именем', () {
+      expect(SecurePinStore.allKeys, hasLength(5));
+      expect(SecurePinStore.allKeys.toSet(), hasLength(5));
       expect(
         SecurePinStore.allKeys,
         isNot(contains(SecureTokenStore.storageKey)),
@@ -53,6 +54,7 @@ void main() {
         'app_pin_failures_v1',
         'app_pin_pause_until_v1',
         'app_pin_face_id_v1',
+        'app_pin_autolock_v1',
       ]);
     });
   });
@@ -167,8 +169,47 @@ void main() {
     });
   });
 
+  group('автоблокировка', () {
+    test('пишется кодом значения', () async {
+      for (final v in AutoLock.values) {
+        await store.writeAutoLock(v);
+        verify(
+          () => storage.write(key: SecurePinStore.autoLockKey, value: v.code),
+        ).called(1);
+      }
+    });
+
+    test('читается; нет значения и мусор — 5 минут', () async {
+      when(() => storage.read(key: SecurePinStore.autoLockKey))
+          .thenAnswer((_) async => '15m');
+      expect(await store.readAutoLock(), AutoLock.fifteenMinutes);
+      for (final raw in [null, '', '0', 'never', '5M', '999']) {
+        when(() => storage.read(key: SecurePinStore.autoLockKey))
+            .thenAnswer((_) async => raw);
+        expect(
+          await store.readAutoLock(),
+          AutoLock.fiveMinutes,
+          reason: '$raw',
+        );
+      }
+    });
+
+    test('сбой записи — PinStoreException без текста платформы', () async {
+      when(
+        () => storage.write(
+          key: SecurePinStore.autoLockKey,
+          value: any(named: 'value'),
+        ),
+      ).thenThrow(PlatformException(code: 'x', message: 'MARKER-secret'));
+      await expectLater(
+        store.writeAutoLock(AutoLock.immediately),
+        throwsA(isA<PinStoreException>()),
+      );
+    });
+  });
+
   group('deleteAll', () {
-    test('стирает все четыре записи', () async {
+    test('стирает все записи, включая автоблокировку', () async {
       await store.deleteAll();
       for (final key in SecurePinStore.allKeys) {
         verify(() => storage.delete(key: key)).called(1);

@@ -120,10 +120,7 @@ class AuthFixture {
 
   DateTime now = DateTime.utc(2026, 11, 3, 12);
 
-  AuthCubit cubit({
-    AuthApi? realApi,
-    Duration relockAfter = const Duration(minutes: 5),
-  }) => AuthCubit(
+  AuthCubit cubit({AuthApi? realApi, Duration? relockAfter}) => AuthCubit(
     tokens: tokens,
     names: names,
     marker: marker,

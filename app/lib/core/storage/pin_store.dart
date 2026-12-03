@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../features/auth/domain/auto_lock.dart';
 import '../../features/auth/domain/pin_hasher.dart';
 import 'token_store.dart' show SecureTokenStore;
 
@@ -23,6 +24,10 @@ abstract interface class PinStore {
   /// Face ID включён.
   Future<bool> readFaceId();
   Future<void> writeFaceId(bool enabled);
+
+  /// Автоблокировка; не записана или нечитаемое значение — [AutoLock.byDefault].
+  Future<AutoLock> readAutoLock();
+  Future<void> writeAutoLock(AutoLock value);
 
   /// Стирает всё перечисленное. Пытается стереть каждый элемент, даже если предыдущий не стёрся; при любом сбое бросает
   /// [PinStoreException] в конце.
@@ -54,6 +59,7 @@ class SecurePinStore implements PinStore {
   static const String failuresKey = 'app_pin_failures_v1';
   static const String pauseKey = 'app_pin_pause_until_v1';
   static const String faceIdKey = 'app_pin_face_id_v1';
+  static const String autoLockKey = 'app_pin_autolock_v1';
 
   /// Все ключи, которые стирает [deleteAll].
   static const List<String> allKeys = [
@@ -61,6 +67,7 @@ class SecurePinStore implements PinStore {
     failuresKey,
     pauseKey,
     faceIdKey,
+    autoLockKey,
   ];
 
   final FlutterSecureStorage _storage;
@@ -128,6 +135,13 @@ class SecurePinStore implements PinStore {
   @override
   Future<void> writeFaceId(bool enabled) =>
       enabled ? _write(faceIdKey, 'on') : _delete(faceIdKey);
+
+  @override
+  Future<AutoLock> readAutoLock() async =>
+      AutoLock.fromCode(await _read(autoLockKey));
+
+  @override
+  Future<void> writeAutoLock(AutoLock value) => _write(autoLockKey, value.code);
 
   @override
   Future<void> deleteAll() async {
