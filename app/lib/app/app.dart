@@ -19,6 +19,7 @@ import '../features/expenses/data/expenses_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
 import '../features/settings/bloc/settings_cubit.dart';
+import '../features/settings/data/settings_api.dart';
 import '../features/settings/domain/text_scale.dart';
 import '../core/storage/settings_store.dart';
 import 'brand.dart';
@@ -41,6 +42,7 @@ class AssistantApp extends StatefulWidget {
     this.chat,
     this.expenses,
     this.control,
+    this.settingsApi,
     this.settings,
     this.readLabel = readDeviceLabel,
     this.confirmScreen = confirmCoverScreenShown,
@@ -67,6 +69,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы экранов «Контроль учёта» (из «Ещё» и с карточки «Обзора»). Пусто — экраны и карточка без данных (тесты других экранов).
   final ControlApi? control;
+
+  /// Запросы настроек на сервере (согласие на облако, срок оплаты); без них строки с сервером неактивны (тесты других экранов).
+  final SettingsApi? settingsApi;
 
   /// Настройки устройства (тема, размер текста), прочитанные до первого кадра. Без них приложение живёт на значениях по умолчанию
   /// и ничего не сохраняет (тесты других экранов); `main` их передаёт (страж `settings_main_wiring_test.dart`).
@@ -106,6 +111,7 @@ class _AssistantAppState extends State<AssistantApp>
     chatApi: widget.chat,
     expensesApi: widget.expenses,
     controlApi: widget.control,
+    settingsApi: widget.settingsApi,
     readLabel: widget.readLabel,
     introGate: _introGate,
     splash: _splash,

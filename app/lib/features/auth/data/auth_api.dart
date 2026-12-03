@@ -26,6 +26,38 @@ class ActivatedSession {
   String toString() => 'ActivatedSession(clientId: $clientId)';
 }
 
+/// Срок оплаты по умолчанию в днях (настройка клиента, общая для его устройств): отдельно для поставщиков и для покупателей.
+/// Без поля или с неподходящим значением (старый сервер, мусор) действует 14 и 14.
+class ClientSettings extends Equatable {
+  const ClientSettings({
+    this.paymentTermSuppliersDays = defaultPaymentTermDays,
+    this.paymentTermCustomersDays = defaultPaymentTermDays,
+  });
+
+  static const int defaultPaymentTermDays = 14;
+  static const int maxPaymentTermDays = 365;
+
+  final int paymentTermSuppliersDays;
+  final int paymentTermCustomersDays;
+
+  factory ClientSettings.fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return const ClientSettings();
+    int days(Object? v) => v is int && v >= 0 && v <= maxPaymentTermDays
+        ? v
+        : defaultPaymentTermDays;
+    return ClientSettings(
+      paymentTermSuppliersDays: days(json['payment_term_suppliers_days']),
+      paymentTermCustomersDays: days(json['payment_term_customers_days']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    paymentTermSuppliersDays,
+    paymentTermCustomersDays,
+  ];
+}
+
 /// Ответ `GET /v1/me`: название и сфера клиента, подписка и реквизиты оплаты. Подписки и реквизитов в ответе может не
 /// быть (старый сервер, поле не задано): тогда [subscription] пуст, [payment] пустой набор, и ничего не блокируется.
 class ClientProfile extends Equatable {
@@ -34,12 +66,14 @@ class ClientProfile extends Equatable {
     required this.industry,
     this.subscription,
     this.payment = PaymentInfo.empty,
+    this.settings = const ClientSettings(),
   });
 
   final String name;
   final String industry;
   final SubscriptionInfo? subscription;
   final PaymentInfo payment;
+  final ClientSettings settings;
 
   /// Подписка не действует: показывается «Оплата истекла» вместо основного приложения.
   bool get accessClosed => subscription?.status.closesAccess ?? false;
@@ -53,10 +87,11 @@ class ClientProfile extends Equatable {
             subscription?.withStatus(status) ??
             SubscriptionInfo(status: status),
         payment: payment,
+        settings: settings,
       );
 
   @override
-  List<Object?> get props => [name, industry, subscription, payment];
+  List<Object?> get props => [name, industry, subscription, payment, settings];
 }
 
 /// Вызовы авторизации. Ошибки — [ApiException] из [ApiClient]; для `activate` `401` означает неверный код.
@@ -118,6 +153,7 @@ class AuthApi {
       industry: industry is String ? industry : '',
       subscription: SubscriptionInfo.fromJson(json['subscription']),
       payment: PaymentInfo.fromJson(json['payment']),
+      settings: ClientSettings.fromJson(json['settings']),
     );
   }
 }

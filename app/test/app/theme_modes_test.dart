@@ -28,6 +28,7 @@ import '../support/expenses_fixture.dart';
 import '../support/logout_helpers.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
+import '../support/settings_fixture.dart';
 import '../support/theme_audit.dart';
 import '../support/wcag.dart';
 import 'chart_details_flow_test.dart' show openDetail;
@@ -64,6 +65,7 @@ Future<void> _shell(
   ChatFixture? chat,
   ExpensesFixture? expenses,
   ControlFixture? control,
+  SettingsFixture? settingsApi,
   bool stale = false,
   String? tab,
 }) async {
@@ -77,6 +79,7 @@ Future<void> _shell(
     chat: chat,
     expenses: expenses,
     control: control,
+    settingsFixture: settingsApi,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -348,6 +351,32 @@ final List<Scenario> scenarios = [
     await t.tap(find.byKey(const Key('setting-theme')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('theme-dark')), findsOneWidget);
+  }),
+  Scenario('настройки: лист автоблокировки', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('setting-auto-lock')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('auto-lock-immediately')), findsOneWidget);
+  }),
+  Scenario('настройки: лист согласия на облако', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', settingsApi: SettingsFixture());
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('setting-cloud')));
+    await t.tap(find.byKey(const Key('setting-cloud')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('cloud-sheet')), findsOneWidget);
+  }),
+  Scenario('настройки: лист поддержки', (t, b) async {
+    await _shell(t, b, tab: 'Ещё');
+    await t.tap(find.byKey(const Key('open-settings')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('setting-support')));
+    await t.tap(find.byKey(const Key('setting-support')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('support-sheet')), findsOneWidget);
   }),
   Scenario('настройки: «Ничего не найдено»', (t, b) async {
     await _shell(t, b, tab: 'Ещё');

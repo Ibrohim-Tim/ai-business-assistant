@@ -22,6 +22,7 @@ import 'features/expenses/data/expenses_api.dart';
 import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
 import 'features/settings/bloc/settings_cubit.dart';
+import 'features/settings/data/settings_api.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,6 +72,7 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       chat: ChatApi(client),
       expenses: ExpensesApi(client),
       control: ControlApi(client),
+      settingsApi: SettingsApi(client),
       settings: settings,
       clock: AppClock(now),
     ),

@@ -42,6 +42,7 @@ import '../features/expenses/ui/review_screen.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/settings/data/settings_api.dart';
 import '../features/settings/ui/change_pin_screen.dart';
 import '../features/settings/ui/settings_screen.dart';
 import '../features/subscription/ui/expired_screen.dart';
@@ -420,6 +421,7 @@ GoRouter buildRouter(
   ChatApi? chatApi,
   ExpensesApi? expensesApi,
   ControlApi? controlApi,
+  SettingsApi? settingsApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -600,7 +602,7 @@ GoRouter buildRouter(
                     path: 'settings',
                     pageBuilder: (_, state) => MaterialPage<void>(
                       key: state.pageKey,
-                      child: const SettingsScreen(),
+                      child: SettingsScreen(api: settingsApi),
                     ),
                     routes: [
                       GoRoute(

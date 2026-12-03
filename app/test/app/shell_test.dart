@@ -28,6 +28,7 @@ import '../support/expenses_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
+import '../support/settings_fixture.dart';
 import '../support/pin_ui.dart';
 
 // Оболочка с нижней навигацией: вкладки Обзор · Графики · ИИ · Сроки · Ещё, сохранение состояния вкладок, вид по макету,
@@ -56,6 +57,7 @@ Future<Harness> pumpShell(
   ChatFixture? chat,
   ExpensesFixture? expenses,
   ControlFixture? control,
+  SettingsFixture? settingsFixture,
   AppClock? clock,
   SettingsCubit? settings,
 }) async {
@@ -81,6 +83,7 @@ Future<Harness> pumpShell(
       chat: chat?.api,
       expenses: expenses?.api,
       control: control?.api,
+      settingsApi: settingsFixture?.api,
       settings: settings,
       clock: clock ?? testClock,
     ),

@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/auth_fixture.dart';
+import '../../../support/settings_fixture.dart';
 
 import 'package:app/features/subscription/data/subscription_models.dart';
 
@@ -24,6 +25,7 @@ Future<SettingsCubit> openSettings(
   double textScale = 1.0,
   SettingsCubit? settings,
   AuthFixture? auth,
+  SettingsFixture? settingsApi,
 }) async {
   final cubit = settings ?? SettingsCubit(MemorySettingsStore());
   addTearDown(cubit.close);
@@ -33,6 +35,7 @@ Future<SettingsCubit> openSettings(
     textScale: textScale,
     settings: cubit,
     authFixture: auth,
+    settingsFixture: settingsApi,
   );
   await openTab(tester, 'Ещё');
   await tester.tap(find.byKey(const Key('open-settings')));
@@ -81,6 +84,9 @@ void main() {
         expect(find.text('Внешний вид'), findsOneWidget);
         expect(find.text('Безопасность'), findsOneWidget);
         expect(find.text('Аккаунт'), findsOneWidget);
+        expect(find.text('Данные'), findsOneWidget);
+        expect(find.text('Свободные вопросы (облако)'), findsOneWidget);
+        expect(find.text('Поддержка'), findsOneWidget);
         expect(find.text('Код доступа'), findsOneWidget);
         expect(find.text('Face ID'), findsOneWidget);
         expect(find.text('Автоблокировка'), findsOneWidget);
@@ -89,7 +95,7 @@ void main() {
         expect(find.text('Размер текста'), findsOneWidget);
         expect(find.text('О приложении'), findsOneWidget);
         // настройки следующих этапов не показываются
-        for (final hidden in ['Данные', 'Уведомления']) {
+        for (final hidden in ['Уведомления']) {
           expect(find.text(hidden), findsNothing, reason: hidden);
         }
         expect(find.text('Как в системе'), findsNWidgets(2));
@@ -352,7 +358,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('about-sheet')), findsOneWidget);
       expect(find.text('1.0.0 (1)'), findsOneWidget);
-      expect(find.text('@support_example'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('about-sheet')),
+          matching: find.text('@support_example'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('без контакта поддержки строки «Поддержка» нет', (
@@ -363,7 +375,13 @@ void main() {
       await tester.tap(find.byKey(const Key('setting-about')));
       await tester.pumpAndSettle();
       expect(find.text('1.0.0 (1)'), findsOneWidget);
-      expect(find.text(aboutSupportLabel), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('about-sheet')),
+          matching: find.text(aboutSupportLabel),
+        ),
+        findsNothing,
+      );
     });
   });
 

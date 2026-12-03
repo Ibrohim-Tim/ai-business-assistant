@@ -68,6 +68,16 @@ class ApiClient {
     String? bearer,
   }) => _send('POST', path, body: body, bearer: bearer);
 
+  Future<Map<String, dynamic>> putJson(
+    String path, {
+    Map<String, Object?>? body,
+  }) => _send('PUT', path, body: body);
+
+  Future<Map<String, dynamic>> patchJson(
+    String path, {
+    Map<String, Object?>? body,
+  }) => _send('PATCH', path, body: body);
+
   void close() => _http.close();
 
   Future<Map<String, dynamic>> _send(

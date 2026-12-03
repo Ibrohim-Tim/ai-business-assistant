@@ -40,3 +40,27 @@ const String changePinRepeatHint = 'Введите новый код ещё ра
 const String changePinCancel = 'Отмена';
 const String changePinDone = 'Код изменён';
 const String changePinCancelSemantics = 'Отмена, закрыть смену кода';
+
+// Раздел «Данные»: свободные вопросы (облако).
+const String cloudTitle = 'Свободные вопросы (облако)';
+const String cloudOffNote = 'Выключено: вопросы понимаются по ключевым словам.';
+const String cloudLoadingNote = 'Загрузка…';
+const String cloudUnavailableNote = 'Недоступно в этой сборке.';
+const String cloudFailedValue = 'Не загрузилось, повторить';
+const String cloudSheetTitle = 'Включить свободные вопросы?';
+const String cloudDraftNote = 'Текст на проверке до договора с Яндексом.';
+const String cloudSheetBody =
+    'Чтобы отвечать на ваши вопросы своими словами, ассистент отправляет в облако Яндекса текст вопроса и нужные для ответа данные: '
+    'суммы, даты и названия статей расходов. Имена контрагентов и сотрудников заменяются номерами и в облако не уходят. '
+    'Яндекс не сохраняет эти запросы. Без согласия вопросы понимаются по ключевым словам, как раньше. Согласие можно отозвать в настройках.';
+const String cloudAgree = 'Согласен, включить';
+const String cloudCancel = 'Отмена';
+const String cloudSaveFailedText =
+    'Не удалось сохранить согласие. Проверьте связь и повторите.';
+const String cloudTextChangedText =
+    'Текст согласия изменился. Обновите приложение, чтобы его прочитать.';
+
+// Раздел «Аккаунт»: поддержка.
+const String supportTitle = 'Поддержка';
+const String supportNoContact = 'не указана';
+const String supportSheetNoContact = 'Контакт поддержки пока не указан.';

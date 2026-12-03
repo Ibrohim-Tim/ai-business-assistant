@@ -12,6 +12,8 @@ void main() {
       SettingId.faceId,
       SettingId.autoLock,
       SettingId.hideAmounts,
+      SettingId.cloud,
+      SettingId.support,
       SettingId.about,
     ]);
     expect(ids('   '), ids(''));
@@ -28,12 +30,12 @@ void main() {
     expect(ids('шрифт'), [SettingId.textSize]);
     expect(ids('размер'), [SettingId.textSize]);
     expect(ids('верс'), [SettingId.about]);
-    expect(ids('поддержка'), [SettingId.about]);
+    expect(ids('поддержка'), [SettingId.support, SettingId.about]);
   });
 
   test('раздел тоже ищется: «внешний» находит обе настройки внешнего вида', () {
     expect(ids('внешний'), [SettingId.theme, SettingId.textSize]);
-    expect(ids('аккаунт'), [SettingId.about]);
+    expect(ids('аккаунт'), [SettingId.support, SettingId.about]);
   });
 
   test('несколько слов: каждое должно начинать какое-то слово', () {
@@ -48,7 +50,7 @@ void main() {
 
   test('нет совпадений: пусто', () {
     expect(ids('яяя'), isEmpty);
-    for (final later in ['уведомления', 'облако']) {
+    for (final later in ['уведомления', 'напоминания']) {
       expect(
         ids(later),
         isEmpty,
@@ -75,6 +77,15 @@ void main() {
       SettingId.autoLock,
       SettingId.hideAmounts,
     ]);
+  });
+
+  test('облако и поддержка: названия и синонимы', () {
+    expect(ids('облако'), [SettingId.cloud]);
+    expect(ids('согласие'), [SettingId.cloud]);
+    expect(ids('яндекс'), [SettingId.cloud]);
+    expect(ids('связь'), [SettingId.support]);
+    expect(ids('контакт'), [SettingId.support, SettingId.about]);
+    expect(ids('данные'), [SettingId.cloud]);
   });
 
   test('знаки препинания в запросе не мешают', () {

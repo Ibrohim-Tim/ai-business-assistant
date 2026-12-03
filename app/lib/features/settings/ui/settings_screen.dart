@@ -12,7 +12,9 @@ import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';
 import '../../../app/router.dart' show settingsPinPath;
 import '../../auth/domain/auto_lock.dart';
+import '../bloc/consent_cubit.dart';
 import '../bloc/security_cubit.dart';
+import '../data/settings_api.dart';
 import '../bloc/settings_cubit.dart';
 import '../domain/settings_catalog.dart';
 import 'settings_messages.dart';
@@ -33,7 +35,10 @@ const String aboutSupportLabel = 'Поддержка';
 /// ([settingsCatalog]); поиск показывает подходящие строки и только те разделы, где они есть. Выбор значения открывается
 /// листом снизу, галочка на текущем. Запрос нигде не сохраняется.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.api});
+
+  /// Запросы настроек на сервере (согласие на облако); без него строка согласия неактивна (тесты других экранов).
+  final SettingsApi? api;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -43,11 +48,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _query = TextEditingController();
   late final SecurityCubit _security = SecurityCubit(context.read<AuthCubit>())
     ..load();
+  late final ConsentCubit? _consent = widget.api == null
+      ? null
+      : (ConsentCubit(widget.api!)..load());
 
   @override
   void dispose() {
     _query.dispose();
     _security.close();
+    _consent?.close();
     super.dispose();
   }
 
@@ -72,55 +81,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: BlocListener<SecurityCubit, SecuritySettings>(
         listenWhen: (a, b) => b.notice != null && a.notice != b.notice,
         listener: _showSecurityNotice,
-        child: Scaffold(
-          body: SafeArea(
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(
-                screenPadding,
-                8,
-                screenPadding,
-                24,
-              ),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _BackButton(onTap: _back),
+        child: _ConsentNotices(
+          cubit: _consent,
+          child: Scaffold(
+            body: SafeArea(
+              child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(
+                  screenPadding,
+                  8,
+                  screenPadding,
+                  24,
                 ),
-                const SizedBox(height: 4),
-                CappedScale(
-                  child: Semantics(
-                    container: true,
-                    header: true,
-                    child: Text(
-                      settingsTitle,
-                      key: const Key('settings-title'),
-                      style: theme.textTheme.headlineLarge,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _BackButton(onTap: _back),
+                  ),
+                  const SizedBox(height: 4),
+                  CappedScale(
+                    child: Semantics(
+                      container: true,
+                      header: true,
+                      child: Text(
+                        settingsTitle,
+                        key: const Key('settings-title'),
+                        style: theme.textTheme.headlineLarge,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: cardGap),
-                _SearchField(
-                  controller: _query,
-                  onChanged: (_) => setState(() {}),
-                  onClear: () => setState(_query.clear),
-                ),
-                const SizedBox(height: cardGap),
-                if (found.isEmpty)
-                  const _NothingFound()
-                else
-                  for (final section in sections) ...[
-                    _SectionLabel(section),
-                    const SizedBox(height: 6),
-                    _SectionCard(
-                      rows: [
-                        for (final e in found)
-                          if (e.section == section) _rowFor(context, e),
-                      ],
-                    ),
-                    const SizedBox(height: cardGap),
-                  ],
-              ],
+                  const SizedBox(height: cardGap),
+                  _SearchField(
+                    controller: _query,
+                    onChanged: (_) => setState(() {}),
+                    onClear: () => setState(_query.clear),
+                  ),
+                  const SizedBox(height: cardGap),
+                  if (found.isEmpty)
+                    const _NothingFound()
+                  else
+                    for (final section in sections) ...[
+                      _SectionLabel(section),
+                      const SizedBox(height: 6),
+                      _SectionCard(
+                        rows: [
+                          for (final e in found)
+                            if (e.section == section) _rowFor(context, e),
+                        ],
+                      ),
+                      const SizedBox(height: cardGap),
+                    ],
+                ],
+              ),
             ),
           ),
         ),
@@ -182,6 +195,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         value: settings.hideAmounts,
         note: hideAmountsNote,
         onChanged: context.read<SettingsCubit>().setHideAmounts,
+      ),
+      SettingId.cloud => _cloudRow(context, e),
+      SettingId.support => SettingRow(
+        key: const Key('setting-support'),
+        title: e.title,
+        value: _supportContact(context) ?? supportNoContact,
+        onTap: () => _showSupport(context),
       ),
       SettingId.about => SettingRow(
         key: const Key('setting-about'),
@@ -255,6 +275,109 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
     _security.noticeShown();
+  }
+
+  String? _supportContact(BuildContext context) {
+    final auth = context.read<AuthCubit>().state;
+    final contact = auth is AuthAuthenticated
+        ? auth.profile.payment.supportContact
+        : null;
+    return (contact == null || contact.isEmpty) ? null : contact;
+  }
+
+  Future<void> _showSupport(BuildContext context) {
+    final contact = _supportContact(context);
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              screenPadding,
+              16,
+              screenPadding,
+              24,
+            ),
+            child: Column(
+              key: const Key('support-sheet'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CappedScale(
+                  child: Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      supportTitle,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (contact == null)
+                  Text(supportSheetNoContact, style: theme.textTheme.bodyMedium)
+                else
+                  SupportContactText(
+                    contact: contact,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _cloudRow(BuildContext context, SettingEntry e) {
+    final cubit = _consent;
+    if (cubit == null) {
+      return SettingSwitchRow(
+        key: const Key('setting-cloud'),
+        title: e.title,
+        value: false,
+        note: cloudUnavailableNote,
+        onChanged: null,
+      );
+    }
+    return BlocBuilder<ConsentCubit, ConsentState>(
+      bloc: cubit,
+      builder: (context, s) {
+        if (s.status == ConsentStatus.failed) {
+          return SettingRow(
+            key: const Key('setting-cloud'),
+            title: e.title,
+            value: cloudFailedValue,
+            onTap: cubit.load,
+          );
+        }
+        final given = s.consent?.given ?? false;
+        return SettingSwitchRow(
+          key: const Key('setting-cloud'),
+          title: e.title,
+          value: given,
+          note: s.status == ConsentStatus.loading
+              ? cloudLoadingNote
+              : (given ? null : cloudOffNote),
+          onChanged: s.status != ConsentStatus.ready || s.busy
+              ? null
+              : (on) => on ? _askConsent(context, cubit) : cubit.set(false),
+        );
+      },
+    );
+  }
+
+  Future<void> _askConsent(BuildContext context, ConsentCubit cubit) async {
+    final agreed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _CloudConsentSheet(),
+    );
+    if (agreed == true) await cubit.set(true);
   }
 
   Future<void> _showAbout(BuildContext context) {
@@ -743,6 +866,92 @@ class _AboutSheet extends StatelessWidget {
                 style: theme.textTheme.bodyMedium,
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Показывает сообщения о согласии на облако (запись не удалась, текст сменился) один раз каждое.
+class _ConsentNotices extends StatelessWidget {
+  const _ConsentNotices({required this.cubit, required this.child});
+
+  final ConsentCubit? cubit;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = cubit;
+    if (c == null) return child;
+    return BlocListener<ConsentCubit, ConsentState>(
+      bloc: c,
+      listenWhen: (a, b) => b.notice != null && a.notice != b.notice,
+      listener: (context, s) {
+        final text = switch (s.notice) {
+          ConsentNotice.saveFailed => cloudSaveFailedText,
+          ConsentNotice.textChanged => cloudTextChangedText,
+          null => null,
+        };
+        if (text == null) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(text)));
+        c.noticeShown();
+      },
+      child: child,
+    );
+  }
+}
+
+/// Текст согласия на отправку данных в облако и две кнопки. Пометка «на проверке» остаётся, пока владелец не снял её.
+class _CloudConsentSheet extends StatelessWidget {
+  const _CloudConsentSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          screenPadding,
+          16,
+          screenPadding,
+          16,
+        ),
+        child: Column(
+          key: const Key('cloud-sheet'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CappedScale(
+              child: Semantics(
+                container: true,
+                header: true,
+                child: Text(cloudSheetTitle, style: theme.textTheme.titleLarge),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(cloudSheetBody, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            Text(
+              cloudDraftNote,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const Key('cloud-agree'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const ButtonLabel(cloudAgree),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              key: const Key('cloud-cancel'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const ButtonLabel(cloudCancel),
+            ),
           ],
         ),
       ),

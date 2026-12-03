@@ -33,6 +33,8 @@ import '../support/expenses_fixture.dart'
     show categoryJson, overviewJson, reviewJson;
 import '../support/roboto.dart';
 
+import 'package:app/features/settings/data/settings_api.dart';
+
 // Центральная реакция на ответы подписки через настоящие ApiClient, AuthCubit, роутер и экраны (сервер подменён): 403 и 503
 // на каждом запросе данных, исчезновение данных, «Проверить оплату», возврат из фона. Новый запрос данных обязан получить
 // строку в таблице `entryPoints` (страж в data_cubits_access_closed_test.dart сверяет список путей).
@@ -127,6 +129,22 @@ class Server {
       ..['/v1/control/summary'] = (
         status: 200,
         body: <String, Object?>{'important_count': 1},
+      )
+      ..['/v1/me/consents'] = (
+        status: 200,
+        body: <String, Object?>{
+          'cloud_llm': <String, Object?>{
+            'given': false,
+            'required_version': cloudConsentTextVersion,
+          },
+        },
+      )
+      ..['/v1/me/consents/cloud_llm'] = (
+        status: 200,
+        body: <String, Object?>{
+          'given': true,
+          'required_version': cloudConsentTextVersion,
+        },
       )
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
@@ -265,6 +283,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       chat: ChatApi(client),
       expenses: ExpensesApi(client),
       control: ControlApi(client),
+      settingsApi: SettingsApi(client),
       clock: testClock,
     ),
   );
@@ -291,9 +310,17 @@ const Set<String> expensesPaths = {
 };
 
 /// Признак «приложение на месте» после обычной ошибки секции: панель вкладок или (у подробностей) заголовок подробностей.
-Finder stayedInApp(String path) => expensesPaths.contains(path)
+Finder stayedInApp(String path) => settingsPaths.contains(path)
+    ? find.byKey(const Key('settings-title'))
+    : expensesPaths.contains(path)
     ? find.byKey(const Key('detail-title'))
     : navBar;
+
+/// Пути, которые запрашивает экран «Настройки»: он без панели вкладок.
+const Set<String> settingsPaths = {
+  '/v1/me/consents',
+  '/v1/me/consents/cloud_llm',
+};
 final retry = find.text('Повторить');
 const String oldBalance = '1${nb}500${nb}000$nb₽';
 const String newBalance = '2${nb}000${nb}000$nb₽';
@@ -307,6 +334,13 @@ Future<void> openTab(WidgetTester tester, String label) async {
 Future<void> openControl(WidgetTester tester) async {
   await openTab(tester, 'Ещё');
   await tester.tap(find.byKey(const Key('open-control')));
+  await tester.pumpAndSettle();
+}
+
+/// «Ещё» → «Настройки».
+Future<void> openSettings(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  await tester.tap(find.byKey(const Key('open-settings')));
   await tester.pumpAndSettle();
 }
 
@@ -374,6 +408,16 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   '/v1/control/quality': (tester) async {
     await openControl(tester);
     await tester.tap(find.byKey(const Key('control-quality')));
+    await tester.pumpAndSettle();
+  },
+  // «Настройки» из «Ещё»: согласие читается при открытии, даётся из листа согласия
+  '/v1/me/consents': (tester) => openSettings(tester),
+  '/v1/me/consents/cloud_llm': (tester) async {
+    await openSettings(tester);
+    await tester.ensureVisible(find.byKey(const Key('setting-cloud')));
+    await tester.tap(find.byKey(const Key('setting-cloud')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cloud-agree')));
     await tester.pumpAndSettle();
   },
   '/v1/assistant/chat': (tester) async {
@@ -445,6 +489,7 @@ void main() {
           if (path == '/v1/reports/deadlines' ||
               path == Server.chartsPath ||
               path == '/v1/assistant/chat' ||
+              settingsPaths.contains(path) ||
               expensesPaths.contains(path)) {
             expect(overviewTitle, findsOneWidget);
           } else {
@@ -464,6 +509,16 @@ void main() {
             '/v1/control/status' => <String, Object?>{'status': 'checked'},
             '/v1/control/quality' => qualityJson(),
             '/v1/control/summary' => <String, Object?>{'important_count': 1},
+            '/v1/me/consents' => <String, Object?>{
+              'cloud_llm': <String, Object?>{
+                'given': false,
+                'required_version': cloudConsentTextVersion,
+              },
+            },
+            '/v1/me/consents/cloud_llm' => <String, Object?>{
+              'given': true,
+              'required_version': cloudConsentTextVersion,
+            },
             _ => insightJson,
           });
           if (retry.evaluate().isNotEmpty) {

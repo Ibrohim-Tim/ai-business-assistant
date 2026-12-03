@@ -21,6 +21,8 @@ enum SettingId {
   faceId,
   autoLock,
   hideAmounts,
+  cloud,
+  support,
   about,
 }
 
@@ -36,6 +38,7 @@ class SettingEntry {
 
 const String sectionAppearance = 'Внешний вид';
 const String sectionSecurity = 'Безопасность';
+const String sectionData = 'Данные';
 const String sectionAccount = 'Аккаунт';
 
 /// Каталог работающих настроек в порядке показа. Новые пункты добавляются вместе с их реализацией (этапы S2 и дальше).
@@ -98,6 +101,23 @@ const List<SettingEntry> settingsCatalog = [
     'точки',
     'конфиденциальность',
     'безопасность',
+  ]),
+  SettingEntry(SettingId.cloud, sectionData, 'Свободные вопросы (облако)', [
+    'облако',
+    'модель',
+    'ии',
+    'согласие',
+    'яндекс',
+    'вопросы',
+    'отправка данных',
+    'чат',
+  ]),
+  SettingEntry(SettingId.support, sectionAccount, 'Поддержка', [
+    'связь',
+    'помощь',
+    'контакт',
+    'написать',
+    'проблема',
   ]),
   SettingEntry(SettingId.about, sectionAccount, 'О приложении', [
     'версия',
