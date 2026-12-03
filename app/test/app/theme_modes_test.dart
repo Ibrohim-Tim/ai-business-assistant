@@ -23,6 +23,7 @@ import '../support/charts_fixture.dart';
 import '../support/chat_fixture.dart';
 import '../support/clock_fixture.dart';
 import '../support/deadlines_fixture.dart';
+import '../support/expenses_fixture.dart';
 import '../support/logout_helpers.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
@@ -60,6 +61,7 @@ Future<void> _shell(
   DeadlinesFixture? deadlines,
   ChartsFixture? charts,
   ChatFixture? chat,
+  ExpensesFixture? expenses,
   bool stale = false,
   String? tab,
 }) async {
@@ -71,6 +73,7 @@ Future<void> _shell(
     deadlines: deadlines,
     charts: charts,
     chat: chat,
+    expenses: expenses,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -246,6 +249,25 @@ final List<Scenario> scenarios = [
         .element(find.byType(ChatScreen))
         .read<ChatCubit>()
         .sendQuestion('Сколько на счетах?');
+    await t.pumpAndSettle();
+  }),
+  Scenario('расходы: кольцо, плашка, список', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', expenses: ExpensesFixture());
+    await t.tap(find.byKey(const Key('open-expenses')));
+    await t.pumpAndSettle();
+  }),
+  Scenario('расходы: статья по поставщикам', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', expenses: ExpensesFixture());
+    await t.tap(find.byKey(const Key('open-expenses')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('category-Аренда')));
+    await t.pumpAndSettle();
+  }),
+  Scenario('расходы: требует проверки', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', expenses: ExpensesFixture());
+    await t.tap(find.byKey(const Key('open-expenses')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('expenses-plaque')));
     await t.pumpAndSettle();
   }),
   Scenario('сроки', (t, b) => _shell(t, b, tab: 'Сроки')),

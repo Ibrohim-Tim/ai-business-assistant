@@ -5,11 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
-import '../../../app/router.dart' show settingsPath;
+import '../../../app/router.dart' show expensesPath, settingsPath;
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/data/auth_api.dart';
+import '../../expenses/ui/expenses_messages.dart' show expensesMoreLabel;
 import '../../subscription/data/subscription_models.dart';
 import '../../subscription/ui/subscription_messages.dart';
 import '../../subscription/ui/support_contact.dart';
@@ -72,6 +73,17 @@ class _MoreScreenState extends State<MoreScreen> {
             BlocBuilder<AuthCubit, AuthState>(
               builder: (context, state) => _OrganizationCard(
                 profile: state is AuthAuthenticated ? state.profile : null,
+              ),
+            ),
+            const SizedBox(height: cardGap),
+            Container(
+              decoration: cardDecoration(context),
+              clipBehavior: Clip.antiAlias,
+              child: _ActionRow(
+                key: const Key('open-expenses'),
+                icon: Icons.pie_chart_outline_rounded,
+                label: expensesMoreLabel,
+                onTap: () => context.push(expensesPath),
               ),
             ),
             const SizedBox(height: cardGap),

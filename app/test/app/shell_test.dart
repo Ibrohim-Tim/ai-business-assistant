@@ -23,6 +23,7 @@ import 'package:mocktail/mocktail.dart';
 import '../support/auth_fixture.dart';
 import '../support/charts_fixture.dart';
 import '../support/chat_fixture.dart';
+import '../support/expenses_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
@@ -52,6 +53,7 @@ Future<Harness> pumpShell(
   DeadlinesFixture? deadlines,
   ChartsFixture? charts,
   ChatFixture? chat,
+  ExpensesFixture? expenses,
   AppClock? clock,
   SettingsCubit? settings,
 }) async {
@@ -75,6 +77,7 @@ Future<Harness> pumpShell(
       deadlines: d.api,
       charts: (charts ?? ChartsFixture()).api,
       chat: chat?.api,
+      expenses: expenses?.api,
       settings: settings,
       clock: clock ?? testClock,
     ),

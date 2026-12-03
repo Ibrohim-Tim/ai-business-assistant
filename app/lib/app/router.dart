@@ -25,6 +25,14 @@ import '../features/charts/ui/chart_details.dart';
 import '../features/charts/ui/debtors_screen.dart';
 import '../features/charts/ui/charts_screen.dart';
 import '../features/deadlines/bloc/deadlines_cubit.dart';
+import '../features/expenses/bloc/category_cubit.dart';
+import '../features/expenses/bloc/expenses_cubit.dart';
+import '../features/expenses/bloc/review_cubit.dart';
+import '../features/expenses/data/expenses_api.dart';
+import '../features/expenses/data/expenses_models.dart';
+import '../features/expenses/ui/category_screen.dart';
+import '../features/expenses/ui/expenses_screen.dart';
+import '../features/expenses/ui/review_screen.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
@@ -45,6 +53,23 @@ const String morePath = '/more';
 
 /// «Настройки» открываются из «Ещё» как подробности: без панели вкладок, «назад» на «Ещё».
 const String settingsPath = '/more/settings';
+
+/// «Расходы» открываются из «Ещё» как подробности: экран, статья (`name`, `range`, `period` в запросе) и «Требует проверки».
+const String expensesPath = '/more/expenses';
+const String expenseCategoryPath = '/more/expenses/category';
+const String expenseReviewPath = '/more/expenses/review';
+
+/// Адрес экрана статьи: название и период уходят в запросе, Cubit строится из них.
+String expenseCategoryUri(String name, String range, String? period) => Uri(
+  path: expenseCategoryPath,
+  queryParameters: {'name': name, 'range': range, 'period': ?period},
+).toString();
+
+const List<String> expensesPaths = [
+  expensesPath,
+  expenseCategoryPath,
+  expenseReviewPath,
+];
 const List<String> tabPaths = [
   '/home',
   '/charts',
@@ -103,6 +128,7 @@ bool isSignedInPath(String path) =>
 /// Подробности: панель вкладок на них скрыта.
 bool isDetailPath(String path) =>
     path == settingsPath ||
+    expensesPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
     chartsDebtorsPaths.contains(path) ||
@@ -290,6 +316,7 @@ GoRouter buildRouter(
   required DeadlinesApi deadlinesApi,
   required ChartsApi chartsApi,
   ChatApi? chatApi,
+  ExpensesApi? expensesApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -463,6 +490,64 @@ GoRouter buildRouter(
                       key: state.pageKey,
                       child: const SettingsScreen(),
                     ),
+                  ),
+                  GoRoute(
+                    path: 'expenses',
+                    pageBuilder: (_, state) => MaterialPage<void>(
+                      key: state.pageKey,
+                      // без ExpensesApi (только тесты других экранов) страница пуста; приложение его всегда передаёт
+                      child: expensesApi == null
+                          ? const SizedBox.shrink(key: Key('expenses-disabled'))
+                          : BlocProvider(
+                              create: (_) =>
+                                  ExpensesCubit(api: expensesApi)..load(),
+                              child: const ExpensesScreen(),
+                            ),
+                    ),
+                    routes: [
+                      GoRoute(
+                        path: 'category',
+                        pageBuilder: (_, state) {
+                          final name = state.uri.queryParameters['name'] ?? '';
+                          final range = ExpensesRange.values.firstWhere(
+                            (r) => r.key == state.uri.queryParameters['range'],
+                            orElse: () => ExpensesRange.month,
+                          );
+                          return MaterialPage<void>(
+                            key: state.pageKey,
+                            child: expensesApi == null || name.isEmpty
+                                ? const SizedBox.shrink(
+                                    key: Key('expenses-disabled'),
+                                  )
+                                : BlocProvider(
+                                    create: (_) => CategoryCubit(
+                                      api: expensesApi,
+                                      name: name,
+                                      range: range,
+                                      period:
+                                          state.uri.queryParameters['period'],
+                                    )..load(),
+                                    child: CategoryScreen(displayName: name),
+                                  ),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: 'review',
+                        pageBuilder: (_, state) => MaterialPage<void>(
+                          key: state.pageKey,
+                          child: expensesApi == null
+                              ? const SizedBox.shrink(
+                                  key: Key('expenses-disabled'),
+                                )
+                              : BlocProvider(
+                                  create: (_) =>
+                                      ReviewCubit(api: expensesApi)..load(),
+                                  child: const ReviewScreen(),
+                                ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

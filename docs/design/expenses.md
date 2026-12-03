@@ -16,12 +16,19 @@
 - Миграция: `AutoMigrate` добавляет столбцы и новые таблицы, существующие строки получают пустые значения. Отдельных миграционных скриптов нет.
 
 ## API (за подпиской, на закрытой группе, клиент из токена)
-- `GET /v1/reports/expenses` без изменений по умолчанию; дополнительно необязательные поля `uncategorized` (`{share_bps, total_kopecks}`). Существующие параметры и ответ прежние, чат и правила «Обзора» на нём не ломаются.
+- `GET /v1/reports/expenses` без изменений ответа и параметров; меняется только источник категории (эффективная категория с решениями пользователя), поэтому чат, правила «Обзора» и графики видят решения.
 - `GET /v1/reports/expenses/overview?range=month|year|all&period=YYYY-MM|YYYY` (без `period` текущий): `{as_of, range, period:{key,label,from,to,partial}, total_kopecks, comparison:{label,total_kopecks,change_kopecks,change_bps,phrase}|null, categories:[{name,color_rank,amount_kopecks,share_bps,change_kopecks,change_bps,direction}], other:{count,amount_kopecks,share_bps}|null, uncategorized:{share_bps,total_kopecks}|null, summary_text, speech_text}`. Год: сравнение с тем же сроком прошлого года (для неполного года те же месяцы); «Всё»: сравнения нет.
 - `GET /v1/reports/expenses/category?name=…&range=…&period=…&by=suppliers|payments`: `{name, total_kopecks, comparison, months:[{key,label,amount_kopecks,selected}], items:[{counterparty,share_bps,amount_kopecks}|{date,counterparty,doc_kind,amount_kopecks}], note}`.
 - `GET /v1/reports/expenses/review?offset=&limit=`: `{total_count, total_kopecks, items:[{key,date,counterparty,doc_kind,amount_kopecks}], categories:[названия для выбора]}`.
 - `POST /v1/expenses/category` тело `{"key":"…","category":"…","remember":true|false}`: пишет исправление платежа (`expense_fixes`) и при `remember=true` правило поставщика (`expense_rules`). Категория обязана быть из списка категорий клиента (иначе 400), ключ обязан принадлежать клиенту (иначе 404), поле `remember` без поставщика у платежа игнорируется. Идемпотентно. Повторное назначение другой категории заменяет решение.
 - Новые маршруты вписаны в `protectedRoutes`, `allRoutes`, проверку заголовков и подписку; запись проверена на изоляцию клиентов.
+
+## Что реализовано в этапе 2 (отличия от первого проекта)
+- Пакет `internal/decisions` пишет решения (`POST /v1/expenses/category`), пакет `reports` остаётся только на чтение. Ответ записи `{"remembered": bool}`.
+- Плашка «без категории» появляется от 1% расходов периода по точным копейкам (не по округлённой доле). «Остальное» считает платежи свёрнутых статей, `needs_review: true` у строки «Требует проверки» (в приложении «Без категории»).
+- Экран «Расходы» открывается из «Ещё» (`/more/expenses`, статья `/more/expenses/category?name=…&range=…&period=…`, проверка `/more/expenses/review`); с «Обзора» и из «Графиков» перехода пока нет (вопрос владельцу).
+- «Всё» это от первого расхода клиента до `as_of`, сравнения нет; год сравнивается с тем же сроком прошлого года.
+- Платежи без `external_key` (демо) в «Требует проверки» не назначаются: ключ пуст, запись вернёт 404.
 
 ## Правила расчёта (сервер)
 Категория за период: сумма эффективных категорий по дате оплаты. Изменение к прошлому периоду: месяц к срезу прошлого месяца той же длины (как у отчёта «расходы»), год к тому же сроку прошлого года. Доля: базисные пункты от итога периода, округление так, что сумма долей показанных строк плюс «Остальное» равна 100%. Фраза изменения («на 9% меньше, чем в октябре») собирается сервером из процента и названия прошлого периода, при изменении до 15% включительно «существенно не изменились» (как в чате).

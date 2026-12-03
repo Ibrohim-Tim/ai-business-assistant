@@ -180,4 +180,8 @@ const Set<String> protectedDataPaths = {
   '/v1/assistant/daily-insight',
   '/v1/assistant/highlights',
   '/v1/assistant/chat',
+  '/v1/reports/expenses/overview',
+  '/v1/reports/expenses/category',
+  '/v1/reports/expenses/review',
+  '/v1/expenses/category',
 };

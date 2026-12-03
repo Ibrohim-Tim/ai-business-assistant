@@ -10,6 +10,7 @@ import 'package:app/features/chat/bloc/chat_cubit.dart';
 import 'package:app/features/chat/data/chat_api.dart';
 import 'package:app/features/chat/ui/chat_screen.dart';
 import 'package:app/features/deadlines/data/deadlines_api.dart';
+import 'package:app/features/expenses/data/expenses_api.dart';
 import 'package:app/features/overview/data/overview_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,6 +26,8 @@ import '../features/subscription/bloc/data_cubits_access_closed_test.dart'
     show protectedDataPaths;
 import '../support/auth_fixture.dart';
 import '../support/charts_json.dart' as cj;
+import '../support/expenses_fixture.dart'
+    show categoryJson, overviewJson, reviewJson;
 import '../support/roboto.dart';
 
 // Центральная реакция на ответы подписки через настоящие ApiClient, AuthCubit, роутер и экраны (сервер подменён): 403 и 503
@@ -104,6 +107,13 @@ class Server {
         body: <String, Object?>{'tiles': <Object>[], 'as_of': null},
       )
       ..['/v1/assistant/chat'] = (status: 200, body: chatOkJson)
+      ..['/v1/reports/expenses/overview'] = (status: 200, body: overviewJson())
+      ..['/v1/reports/expenses/category'] = (status: 200, body: categoryJson())
+      ..['/v1/reports/expenses/review'] = (status: 200, body: reviewJson())
+      ..['/v1/expenses/category'] = (
+        status: 200,
+        body: <String, Object?>{'remembered': false},
+      )
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
       routes['$chartsPath?metric=$m'] = (status: 200, body: cj.chartJsonFor(m));
@@ -239,6 +249,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
       chat: ChatApi(client),
+      expenses: ExpensesApi(client),
       clock: testClock,
     ),
   );
@@ -251,12 +262,32 @@ final expiredTitle = find.byKey(const Key('expired-title'));
 final checkButton = find.byKey(const Key('check-payment'));
 final overviewTitle = find.byKey(const Key('overview-title'));
 final navBar = find.byKey(const Key('nav-Ещё'));
+
+/// Пути экранов «Расходы»: они подробности, панели вкладок на них нет.
+const Set<String> expensesPaths = {
+  '/v1/reports/expenses/overview',
+  '/v1/reports/expenses/category',
+  '/v1/reports/expenses/review',
+  '/v1/expenses/category',
+};
+
+/// Признак «приложение на месте» после обычной ошибки секции: панель вкладок или (у подробностей) заголовок подробностей.
+Finder stayedInApp(String path) => expensesPaths.contains(path)
+    ? find.byKey(const Key('detail-title'))
+    : navBar;
 final retry = find.text('Повторить');
 const String oldBalance = '1${nb}500${nb}000$nb₽';
 const String newBalance = '2${nb}000${nb}000$nb₽';
 
 Future<void> openTab(WidgetTester tester, String label) async {
   await tester.tap(find.byKey(Key('nav-$label')));
+  await tester.pumpAndSettle();
+}
+
+/// «Ещё» → «Расходы».
+Future<void> openExpenses(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  await tester.tap(find.byKey(const Key('open-expenses')));
   await tester.pumpAndSettle();
 }
 
@@ -273,6 +304,27 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   '/v1/reports/deadlines': (tester) => openTab(tester, 'Сроки'),
   '/v1/charts/series': (tester) => openTab(tester, 'Графики'),
   // чат: вопрос уходит из Cubit вкладки «ИИ» (экрана ввода ещё нет)
+  // «Расходы» открываются из «Ещё»; статья и «Требует проверки» из экрана «Расходы», запись категории с экрана «Требует проверки»
+  '/v1/reports/expenses/overview': (tester) => openExpenses(tester),
+  '/v1/reports/expenses/category': (tester) async {
+    await openExpenses(tester);
+    await tester.tap(find.byKey(const Key('category-Аренда')));
+    await tester.pumpAndSettle();
+  },
+  '/v1/reports/expenses/review': (tester) async {
+    await openExpenses(tester);
+    await tester.tap(find.byKey(const Key('expenses-plaque')));
+    await tester.pumpAndSettle();
+  },
+  '/v1/expenses/category': (tester) async {
+    await openExpenses(tester);
+    await tester.tap(find.byKey(const Key('expenses-plaque')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('assign-u0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('choose-Аренда')));
+    await tester.pumpAndSettle();
+  },
   '/v1/assistant/chat': (tester) async {
     await openTab(tester, 'ИИ');
     tester
@@ -341,7 +393,8 @@ void main() {
           // экран повтора ведёт в «Обзор», который снова упрётся в тот же 503 или (для «Сроков») откроется
           if (path == '/v1/reports/deadlines' ||
               path == Server.chartsPath ||
-              path == '/v1/assistant/chat') {
+              path == '/v1/assistant/chat' ||
+              expensesPaths.contains(path)) {
             expect(overviewTitle, findsOneWidget);
           } else {
             expect(retry, findsOneWidget);
@@ -351,6 +404,10 @@ void main() {
             '/v1/reports/deadlines' => deadlinesJson,
             Server.chartsPath => null, // set() подставит образцы по метрикам
             '/v1/assistant/chat' => chatOkJson,
+            '/v1/reports/expenses/overview' => overviewJson(),
+            '/v1/reports/expenses/category' => categoryJson(),
+            '/v1/reports/expenses/review' => reviewJson(),
+            '/v1/expenses/category' => <String, Object?>{'remembered': false},
             _ => insightJson,
           });
           if (retry.evaluate().isNotEmpty) {
@@ -370,7 +427,7 @@ void main() {
           await entryPoints[path]!(tester);
           await tester.pumpAndSettle();
           expect(expiredTitle, findsNothing);
-          expect(navBar, findsOneWidget);
+          expect(stayedInApp(path), findsOneWidget);
         },
       );
 
@@ -382,7 +439,7 @@ void main() {
           await entryPoints[path]!(tester);
           await tester.pumpAndSettle();
           expect(expiredTitle, findsNothing);
-          expect(navBar, findsOneWidget);
+          expect(stayedInApp(path), findsOneWidget);
         },
       );
     });

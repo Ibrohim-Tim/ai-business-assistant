@@ -261,7 +261,7 @@ void main() {
       () {
         Map<String, dynamic> body(Object? note) => {
           ...balanceJson(),
-          if (note != null) 'withdrawals_note': note,
+          'withdrawals_note': ?note,
         };
         expect(
           BalanceChart.fromJson(body({'total_kopecks': 5, 'text': 'Изъято'}))
