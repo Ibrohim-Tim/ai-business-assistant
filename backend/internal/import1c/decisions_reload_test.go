@@ -165,3 +165,20 @@ func TestDecisionsAreIsolatedBetweenClients(t *testing.T) {
 		t.Errorf("исправлений в базе %d после отказа", n)
 	}
 }
+
+// Настройки клиента (срок оплаты по умолчанию) переживают перезагрузку импорта: загрузчик обновляет у клиента только paid_until.
+func TestReloadKeepsClientSettings(t *testing.T) {
+	db := schemaDB(t)
+	id := loadReview(t, db)
+	if err := db.Model(&models.Client{}).Where("id = ?", id).Updates(map[string]any{"payment_term_suppliers_days": 30, "payment_term_customers_days": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	loadReview(t, db)
+	var c models.Client
+	if err := db.First(&c, "id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if c.PaymentTermSuppliersDays != 30 || c.PaymentTermCustomersDays != 0 {
+		t.Errorf("после перезагрузки: %d и %d, ожидалось 30 и 0", c.PaymentTermSuppliersDays, c.PaymentTermCustomersDays)
+	}
+}

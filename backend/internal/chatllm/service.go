@@ -84,6 +84,9 @@ type Service struct {
 	sem    chan struct{}
 	// Now — источник времени для суток (по Москве); пусто — time.Now.
 	Now func() time.Time
+	// ModeGate — разрешение клиента на режим full (согласие на облако): пусто — режим из настроек для всех; false или ошибка чтения закрывают
+	// клиента в planner (данных клиента модели нет).
+	ModeGate func(ctx context.Context, clientID uuid.UUID) (bool, error)
 }
 
 // NewService создаёт сервис. Режим по умолчанию planner: данных клиента модели нет.
@@ -209,7 +212,7 @@ func (s *Service) Ask(ctx context.Context, clientID uuid.UUID, question string, 
 		resolved, calls, names = append(resolved, r), append(calls, c), append(names, c.Tool)
 	}
 
-	full := s.cfg.Mode == ModeFull
+	full := s.cfg.Mode == ModeFull && s.fullAllowed(ctx, clientID)
 	nm := NewNamer()
 	outs, err := s.exec.Run(ctx, clientID, resolved, nm, full, today)
 	if err != nil {
@@ -265,4 +268,13 @@ func refusalOf(reason string) *chat.Result {
 		return refusalFixed(chat.WhatIf)
 	}
 	return unclearFixed()
+}
+
+// fullAllowed — режим full у этого клиента: настройка сервера и (если задан шлюз) согласие клиента. Сбой чтения согласия закрывает режим.
+func (s *Service) fullAllowed(ctx context.Context, clientID uuid.UUID) bool {
+	if s.ModeGate == nil {
+		return true
+	}
+	ok, err := s.ModeGate(ctx, clientID)
+	return err == nil && ok
 }

@@ -408,7 +408,7 @@ func keysOf(m map[string]any) []string {
 	return keys
 }
 
-// /me отдаёт ровно описанные поля: name, industry, subscription {status, paid_until}, payment (только заданные поля).
+// /me отдаёт ровно описанные поля: name, industry, subscription {status, paid_until}, payment (только заданные поля), settings (срок оплаты).
 func TestMe_SubscriptionAndPaymentFields(t *testing.T) {
 	db := testutil.NewDB(t)
 	client := testutil.CreateClient(t, db, "ООО Ромашка", "Розничная торговля")
@@ -421,7 +421,7 @@ func TestMe_SubscriptionAndPaymentFields(t *testing.T) {
 	t.Run("active, все реквизиты", func(t *testing.T) {
 		testutil.SetPaidUntil(t, db, client.ID, date("2026-12-05"))
 		got := meJSON(t, withPayment(full), token)
-		if k := strings.Join(keysOf(got), ","); k != "industry,name,payment,subscription" {
+		if k := strings.Join(keysOf(got), ","); k != "industry,name,payment,settings,subscription" {
 			t.Errorf("поля /me: %s", k)
 		}
 		if got["name"] != "ООО Ромашка" || got["industry"] != "Розничная торговля" {

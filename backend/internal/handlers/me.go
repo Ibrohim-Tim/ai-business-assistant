@@ -28,6 +28,7 @@ type meResponse struct {
 	Industry     string         `json:"industry"`
 	Subscription meSubscription `json:"subscription"`
 	Payment      mePayment      `json:"payment"`
+	Settings     ClientSettings `json:"settings"`
 }
 
 // meSubscription — статус подписки и дата «оплачено до» (YYYY-MM-DD, null, если подписка не оформлялась).
@@ -80,6 +81,7 @@ func (h *MeHandler) Me(c *gin.Context) {
 		Name:         client.Name,
 		Industry:     client.Industry,
 		Subscription: meSubscription{Status: info.Status, PaidUntil: paidUntil},
+		Settings:     settingsOf(client),
 		Payment: mePayment{
 			SBPPhone:       h.Payment.SBPPhone,
 			AmountRub:      h.Payment.AmountRub,

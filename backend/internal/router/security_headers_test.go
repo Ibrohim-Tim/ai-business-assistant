@@ -43,6 +43,7 @@ var allRoutes = []string{
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
 	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit", "GET /v1/reports/withdrawals",
 	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
+	"PATCH /v1/me/settings", "GET /v1/me/consents", "PUT /v1/me/consents/cloud_llm",
 	"GET /v1/control/findings", "GET /v1/control/finding", "POST /v1/control/status", "GET /v1/control/quality", "GET /v1/control/summary",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
@@ -58,6 +59,10 @@ func requestFor(route string) (method, target, body string) {
 		return method, path, `{"report":"balance"}`
 	case "GET /v1/reports/expenses/category":
 		return method, path + "?name=c", ""
+	case "PATCH /v1/me/settings":
+		return method, path, `{"payment_term_suppliers_days":20}`
+	case "PUT /v1/me/consents/cloud_llm":
+		return method, path, `{"given":false}`
 	case "GET /v1/control/finding":
 		return method, path + "?key=duplicate_entries%7Cledger%7C2026-09", ""
 	case "POST /v1/control/status":

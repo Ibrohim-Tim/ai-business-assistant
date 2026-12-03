@@ -10,6 +10,7 @@ import (
 
 	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/consent"
 	"assistant-backend/internal/control"
 	"assistant-backend/internal/decisions"
 	"assistant-backend/internal/handlers"
@@ -125,6 +126,14 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	controlGroup.GET("/quality", controlHandler.Quality)
 	controlGroup.GET("/summary", controlHandler.Summary)
 
+	// Настройки клиента и согласие на облако: за подпиской, клиент из токена. GET /v1/me выше подпиской не закрыт.
+	consentSvc := &consent.Service{DB: db, Now: now}
+	settingsHandler := &handlers.SettingsHandler{DB: db, Consent: consentSvc}
+	meGroup := protected.Group("/me", requireSubscription)
+	meGroup.PATCH("/settings", settingsHandler.Patch)
+	meGroup.GET("/consents", settingsHandler.Consents)
+	meGroup.PUT("/consents/cloud_llm", settingsHandler.SetCloudConsent)
+
 	// Графики: те же данные и тот же замок подписки, что у отчётов (за RequireAuth и requireSubscription). Лимитера нет:
 	// как у отчётов, это чтения БД без модели (лимит 30 в час стоит только на маршрутах ассистента).
 	chartsHandler := &handlers.ChartsHandler{Service: &reports.Service{DB: db}}
@@ -200,5 +209,9 @@ func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time) *chatllm
 		BudgetTokens:  cfg.ChatLLM.BudgetTokens,
 	})
 	svc.Now = now
+	if cfg.ChatLLM.ConsentRequired {
+		consentSvc := &consent.Service{DB: db, Now: now}
+		svc.ModeGate = consentSvc.Given
+	}
 	return svc
 }

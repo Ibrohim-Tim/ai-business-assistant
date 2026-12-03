@@ -530,3 +530,39 @@ func TestБДПозднийСрокСоставительНеВызываетс�
 		t.Errorf("%+v, вызовов модели %d", out, m.count())
 	}
 }
+
+// Согласие клиента на облако: режим full включается только при разрешении шлюза; отказ и сбой чтения закрывают клиента в planner.
+func TestБДШлюзРежимаFull(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		gate func(context.Context, uuid.UUID) (bool, error)
+		full bool
+	}{
+		{"нет шлюза: режим из настроек", nil, true},
+		{"согласие есть", func(context.Context, uuid.UUID) (bool, error) { return true, nil }, true},
+		{"согласия нет", func(context.Context, uuid.UUID) (bool, error) { return false, nil }, false},
+		{"сбой чтения согласия", func(context.Context, uuid.UUID) (bool, error) { return false, errors.New("база") }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := script(planBalance, "Текст составителя.")
+			svc, ind, id, today := newService(t, ModeFull, m)
+			svc.ModeGate = c.gate
+			out := svc.ask(t, id, "Как у нас с деньгами?", Context{}, ind, today)
+			if out.Fixed != nil || len(out.Outputs) != 1 {
+				t.Fatalf("результат: %+v", out)
+			}
+			calls := m.count()
+			if c.full && calls != 2 || !c.full && calls != 1 {
+				t.Errorf("вызовов модели %d при full=%v", calls, c.full)
+			}
+			for _, r := range m.calls {
+				if r.ClientData != (c.full && r.Schema == nil) {
+					t.Errorf("ClientData=%v у запроса %q при full=%v: данные клиента не должны уходить без согласия", r.ClientData, r.Model, c.full)
+				}
+			}
+			if !c.full && (out.Analysis != "" || out.Log.Analysis != LogAnalysisOff) {
+				t.Errorf("planner: текст модели не должен появиться: %+v", out.Log)
+			}
+		})
+	}
+}

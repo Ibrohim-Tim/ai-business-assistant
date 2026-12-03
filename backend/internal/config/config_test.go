@@ -306,3 +306,18 @@ func TestControlMinDebtDefaultsAndValues(t *testing.T) {
 		}
 	}
 }
+
+func TestChatLLMConsentRequired(t *testing.T) {
+	if c := loadChat(t, nil); !c.ConsentRequired {
+		t.Error("по умолчанию согласие нужно")
+	}
+	if c := loadChat(t, map[string]string{"CHAT_LLM_CONSENT_REQUIRED": "false"}); c.ConsentRequired {
+		t.Error("false выключает требование")
+	}
+	if c := loadChat(t, map[string]string{"CHAT_LLM_CONSENT_REQUIRED": "TRUE"}); !c.ConsentRequired {
+		t.Error("TRUE оставляет требование")
+	}
+	if err := loadErr(t, map[string]string{"CHAT_LLM_CONSENT_REQUIRED": "может"}); err == nil {
+		t.Error("непонятное значение: ожидалась ошибка")
+	}
+}

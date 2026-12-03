@@ -18,5 +18,6 @@ func AllModels() []interface{} {
 		&ExpenseRule{},
 		&FindingState{},
 		&DataFact{},
+		&ClientConsent{},
 	}
 }

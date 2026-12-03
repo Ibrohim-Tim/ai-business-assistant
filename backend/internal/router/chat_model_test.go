@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/consent"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/format"
 	"assistant-backend/internal/testutil"
@@ -201,5 +202,78 @@ func TestChatModel_DeadlineSettingIsHonored(t *testing.T) {
 	out, p, _ := askFree(t, func(c *config.Config) { c.ChatLLM.Deadline = time.Second }, "не должен быть запрошен", freeQuestion)
 	if out.Status != "ok" || out.Analysis != nil || out.Headline == nil || p.count() != 1 {
 		t.Errorf("%+v, запросов к провайдеру %d", out, p.count())
+	}
+}
+
+// Согласие на облако через весь роутер: при включённом требовании без согласия составитель не вызывается (данные клиента не уходят), после
+// согласия вопрос идёт как в режиме full; отзыв закрывает снова.
+func TestChatModel_ConsentGatesFullMode(t *testing.T) {
+	n := independentDemo()
+	text := "На счетах " + format.Rubles(n.balance) + ", данные на " + format.LongDate(time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)) + "."
+	p := &provider{analyse: text}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// планировщик (запрос со схемой ответа) получает план, составитель текст: порядок вызовов не важен
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		p.mu.Lock()
+		p.bodies = append(p.bodies, body)
+		p.mu.Unlock()
+		content := text
+		if body["response_format"] != nil {
+			content = `{"kind":"tools","calls":[{"tool":"get_balance","args":{}}]}`
+		}
+		reply, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 300, "completion_tokens": 40},
+		})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(reply)
+	}))
+	t.Cleanup(srv.Close)
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	r := subRouter(db, newClock(noon).now, func(c *config.Config) {
+		c.LLM = config.LLMConfig{
+			Provider: config.ProviderOpenAICompat, APIKey: "ключ-проверки-1234", BaseURL: srv.URL + "/v1", Model: "gpt://folder/aliceai-llm", Project: "folder",
+			AuthScheme: "Bearer", Timeout: 3 * time.Second, DataMode: config.DataModeFull,
+		}
+		c.ChatLLM = config.ChatLLMConfig{DailyLimit: 20, BudgetTokens: 100_000, Deadline: 10 * time.Second, ConsentRequired: true}
+	})
+	ask := func() int {
+		t.Helper()
+		before := p.count()
+		if w := post(r, chatURL, token, questionBody(freeQuestion)); w.Code != http.StatusOK {
+			t.Fatalf("статус %d, тело %s", w.Code, w.Body.String())
+		}
+		return p.count() - before
+	}
+	if got := ask(); got != 1 {
+		t.Fatalf("без согласия запросов к модели %d, ожидался один (планировщик без данных клиента)", got)
+	}
+	if w := call(t, r, http.MethodPut, "/v1/me/consents/cloud_llm", `{"given":true,"text_version":"`+consent.CloudTextVersion+`"}`, token); w.Code != http.StatusOK {
+		t.Fatalf("согласие: %d %s", w.Code, w.Body.String())
+	}
+	if got := ask(); got != 2 {
+		t.Errorf("с согласием запросов к модели %d, ожидалось два (планировщик и составитель)", got)
+	}
+	if w := call(t, r, http.MethodPut, "/v1/me/consents/cloud_llm", `{"given":false}`, token); w.Code != http.StatusOK {
+		t.Fatalf("отзыв: %d", w.Code)
+	}
+	if got := ask(); got != 1 {
+		t.Errorf("после отзыва запросов к модели %d, ожидался один", got)
+	}
+	composers := 0
+	for _, b := range p.bodies {
+		raw, _ := json.Marshal(b)
+		if b["response_format"] != nil && strings.Contains(string(raw), "₽") {
+			t.Error("в запросе планировщика данные клиента")
+		}
+		if b["response_format"] == nil {
+			composers++
+		}
+	}
+	if composers != 1 {
+		t.Errorf("запросов составителя %d, ожидался один (только с согласием)", composers)
 	}
 }
