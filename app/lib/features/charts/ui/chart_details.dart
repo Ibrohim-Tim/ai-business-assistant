@@ -563,6 +563,14 @@ class _BalanceDetailBody extends StatelessWidget {
             ]),
           ],
         ),
+        if (chart.withdrawalsNote case final note?) ...[
+          _gap,
+          DetailCard(
+            key: const Key('withdrawals-note'),
+            title: withdrawalsCardTitle,
+            children: [ChartCaption(note)],
+          ),
+        ],
         // график (при крупном шрифте карточка с ним не показывается: значения в таблице ниже)
         ChartOrList(
           points: values.length,

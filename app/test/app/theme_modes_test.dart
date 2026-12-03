@@ -188,6 +188,36 @@ final List<Scenario> scenarios = [
       ),
     ),
   ),
+  Scenario(
+    'обзор: строка «Изъято из кассы»',
+    (t, b) => _shell(
+      t,
+      b,
+      overview: OverviewFixture(
+        highlightsValue: Highlights(
+          asOf: CalendarDate(2026, 11, 14),
+          tiles: const [
+            HighlightTile(
+              id: 'balance',
+              value: '1 200 000 ₽',
+              caption: 'на счёте',
+              target: HighlightTarget.balance,
+            ),
+            HighlightTile(
+              id: 'profit_month',
+              value: '410 000 ₽',
+              caption: 'прибыль за месяц',
+              target: HighlightTarget.profit,
+            ),
+          ],
+          withdrawals: const WithdrawalsLine(
+            headline: 'Изъято из кассы за 3\u00A0месяца: 550\u00A0тыс.\u00A0₽',
+            explanation: 'Прибыль и остаток различаются: часть выручки поступила в кассу и в остаток на счетах не вошла.',
+          ),
+        ),
+      ),
+    ),
+  ),
   Scenario('обзор: ошибка секции', (t, b) {
     final o = OverviewFixture()..insightThrows(const ApiNetworkError());
     return _shell(t, b, overview: o);

@@ -26,6 +26,7 @@ import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
 import 'balance_view.dart';
 import '../data/highlights_models.dart';
+import 'withdrawals_line.dart';
 import 'hero_card.dart';
 import 'insight_target.dart';
 import 'insight_view.dart';
@@ -131,6 +132,16 @@ class _Body extends StatelessWidget {
         ),
         if (sharedDate != null)
           CascadeItem(index: 1, child: _Freshness(sharedDate)),
+        if (state.highlights.data?.withdrawals case final line?) ...[
+          const SizedBox(height: cardGap),
+          CascadeItem(
+            index: 1,
+            child: WithdrawalsLineCard(
+              line: line,
+              onOpen: () => _openHighlight(context, HighlightTarget.balance),
+            ),
+          ),
+        ],
         const SizedBox(height: cardGap),
         CascadeItem(
           index: 2,

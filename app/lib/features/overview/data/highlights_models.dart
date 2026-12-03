@@ -138,9 +138,34 @@ class HighlightTile extends Equatable {
   List<Object?> get props => [id, value, caption, trend, tone, target];
 }
 
+/// Строка «Изъято из кассы» под карточкой компании (`withdrawals` в ответе highlights): готовые тексты сервера. Ключа нет,
+/// пока сумма за три месяца равна нулю.
+class WithdrawalsLine extends Equatable {
+  const WithdrawalsLine({required this.headline, required this.explanation});
+
+  final String headline;
+  final String explanation;
+
+  /// Строка из тела ответа; нечитаемая или пустая даёт `null` (строка просто не показывается).
+  static WithdrawalsLine? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final headline = raw['headline'];
+    final explanation = raw['explanation'];
+    if (headline is! String || headline.trim().isEmpty) return null;
+    if (explanation is! String) return null;
+    return WithdrawalsLine(headline: headline, explanation: explanation);
+  }
+
+  @override
+  List<Object?> get props => [headline, explanation];
+}
+
 /// Ответ `GET /v1/assistant/highlights`: дата самых старых показанных данных и плитки.
 class Highlights extends Equatable {
-  const Highlights({this.asOf, this.tiles = const []});
+  const Highlights({this.asOf, this.tiles = const [], this.withdrawals});
+
+  /// Строка «Изъято из кассы» (необязательна, только при ненулевой сумме).
+  final WithdrawalsLine? withdrawals;
 
   /// Пустая карточка: только шапка.
   static const Highlights none = Highlights();
@@ -177,9 +202,10 @@ class Highlights extends Equatable {
     return Highlights(
       asOf: asOf is String ? CalendarDate.tryParse(asOf) : null,
       tiles: List.unmodifiable(tiles),
+      withdrawals: WithdrawalsLine.parse(json['withdrawals']),
     );
   }
 
   @override
-  List<Object?> get props => [asOf, tiles];
+  List<Object?> get props => [asOf, tiles, withdrawals];
 }

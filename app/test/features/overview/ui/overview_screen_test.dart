@@ -96,6 +96,7 @@ Finder get insightSkeleton => find.byKey(const Key('insight-skeleton'));
 Finder get balanceSkeleton => find.byKey(const Key('balance-skeleton'));
 
 void main() {
+  withdrawalsOnOverviewTests();
   setUpAll(() => registerFallbackValue(''));
 
   group('шапка', () {
@@ -1236,4 +1237,73 @@ void expectSingleLine(WidgetTester tester, String text) {
     lessThanOrEqualTo(oneLine + 0.5),
     reason: 'сумма «$text» разорвана переносом',
   );
+}
+
+// Строка «Изъято из кассы» на «Обзоре» (docs/design/cash-withdrawals.md): есть только когда сервер прислал `withdrawals`,
+// лежит под карточкой компании, нажатие ведёт в «Остаток»; при масштабах 1,0 / 2,0 / 3,1 ничего не обрезано.
+void withdrawalsOnOverviewTests() {
+  group('строка «Изъято из кассы»', () {
+    const line = WithdrawalsLine(
+      headline: 'Изъято из кассы за 3 месяца: 550 тыс. ₽',
+      explanation: 'Прибыль и остаток различаются: часть выручки поступила в кассу и в остаток на счетах не вошла.',
+    );
+    const tiles = [
+      HighlightTile(
+        id: 'balance',
+        value: '1 200 000 ₽',
+        caption: 'на счёте',
+        target: HighlightTarget.balance,
+      ),
+      HighlightTile(
+        id: 'income_7d',
+        value: '620 тыс. ₽',
+        caption: 'поступило за 7 дней',
+        target: HighlightTarget.profit,
+      ),
+    ];
+
+    testWidgets('без withdrawals строки нет', (tester) async {
+      await pumpScreen(
+        tester,
+        OverviewFixture(
+          highlightsValue: Highlights(
+            asOf: CalendarDate(2026, 9, 29),
+            tiles: tiles,
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('withdrawals-line')), findsNothing);
+    });
+
+    for (final scale in const [1.0, 2.0, 3.1176]) {
+      testWidgets(
+        'со строкой, масштаб $scale: под карточкой, ничего не обрезано',
+        (tester) async {
+          await pumpScreen(
+            tester,
+            OverviewFixture(
+              highlightsValue: Highlights(
+                asOf: CalendarDate(2026, 9, 29),
+                tiles: tiles,
+                withdrawals: line,
+              ),
+            ),
+            size: const Size(320, 10000),
+            textScale: scale,
+          );
+          expect(tester.takeException(), isNull);
+          final row = find.byKey(const Key('withdrawals-line'));
+          expect(row, findsOneWidget);
+          expect(find.text(line.headline), findsOneWidget);
+          expect(
+            tester.getTopLeft(row).dy,
+            greaterThan(
+              tester.getBottomLeft(find.byKey(const Key('hero-card'))).dy,
+            ),
+          );
+          expectNothingClipped(tester, 320);
+        },
+      );
+    }
+  });
 }

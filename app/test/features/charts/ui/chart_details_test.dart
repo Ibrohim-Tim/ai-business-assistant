@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/charts_fixture.dart';
+import '../../../support/charts_json.dart';
 import '../../../support/roboto.dart';
 import '../../../support/scroll_checks.dart';
 import '../../../support/word_checks.dart';
@@ -234,6 +235,47 @@ void main() {
       expect(find.byType(ChartSemantics), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('изъятия из кассы: без примечания сервера карточки нет', (
+      tester,
+    ) async {
+      await pumpDetail(tester, const BalanceDetailScreen(), ChartsFixture());
+      expect(find.byKey(const Key('withdrawals-note')), findsNothing);
+      expect(find.text('Изъято из кассы'), findsNothing);
+    });
+
+    testWidgets('изъятия из кассы: карточка с текстом сервера', (tester) async {
+      const note =
+          'Изъято из кассы за период ряда: 550\u00A0тыс.\u00A0₽. Прибыль и остаток различаются: часть выручки поступила в кассу и в остаток на счетах не вошла.';
+      final f = ChartsFixture()
+        ..returnsBalance(sampleBalance(withdrawalsNote: note));
+      await pumpDetail(tester, const BalanceDetailScreen(), f);
+      expect(find.byKey(const Key('withdrawals-note')), findsOneWidget);
+      expect(find.text('Изъято из кассы'), findsOneWidget);
+      expect(find.text(note), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test(
+      'разбор withdrawals_note: текст, нет ключа, пустой текст, не объект',
+      () {
+        Map<String, dynamic> body(Object? note) => {
+          ...balanceJson(),
+          if (note != null) 'withdrawals_note': note,
+        };
+        expect(
+          BalanceChart.fromJson(body({'total_kopecks': 5, 'text': 'Изъято'}))
+              .withdrawalsNote,
+          'Изъято',
+        );
+        expect(BalanceChart.fromJson(body(null)).withdrawalsNote, isNull);
+        expect(
+          BalanceChart.fromJson(body({'text': ' '})).withdrawalsNote,
+          isNull,
+        );
+        expect(BalanceChart.fromJson(body('x')).withdrawalsNote, isNull);
+      },
+    );
 
     testWidgets('график с осью: подпись единицы и отсутствие слова «прогноз»', (
       tester,

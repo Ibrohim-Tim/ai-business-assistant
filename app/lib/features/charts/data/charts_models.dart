@@ -55,10 +55,14 @@ class BalanceChart extends Equatable {
     required this.points,
     required this.summaryText,
     required this.speechText,
+    this.withdrawalsNote,
   });
 
   final CalendarDate? asOf;
   final ChartPeriod? period;
+
+  /// Изъятия из кассы за месяцы ряда и пояснение (`withdrawals_note`); `null`, пока сумма равна нулю.
+  final String? withdrawalsNote;
 
   /// Остаток на `as_of`; `null`, пока снимков нет.
   final int? balanceKopecks;
@@ -79,6 +83,7 @@ class BalanceChart extends Equatable {
     points,
     summaryText,
     speechText,
+    withdrawalsNote,
   ];
 
   factory BalanceChart.fromJson(Map<String, dynamic> json) {
@@ -91,7 +96,16 @@ class BalanceChart extends Equatable {
       points: _list(json, 'points', _balancePoint),
       summaryText: _text(json, 'summary_text'),
       speechText: _text(json, 'speech_text'),
+      withdrawalsNote: _withdrawalsNote(json),
     );
+  }
+
+  /// Текст примечания; нет ключа, не объект или пустой текст дают `null` (примечание не показывается, остальное не ломается).
+  static String? _withdrawalsNote(Map<String, dynamic> json) {
+    final raw = json['withdrawals_note'];
+    if (raw is! Map) return null;
+    final text = raw['text'];
+    return text is String && text.trim().isNotEmpty ? text : null;
   }
 
   static BalancePoint _balancePoint(Map<String, dynamic> p) {

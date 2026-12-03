@@ -153,6 +153,9 @@ String debtorSpeechText(
 }
 
 const String balanceChartTitle = 'Остаток на конец месяца';
+
+/// Заголовок карточки с изъятиями из кассы на экране «Остаток» (показывается, только если сервер прислал `withdrawals_note`).
+const String withdrawalsCardTitle = 'Изъято из кассы';
 const String profitChartTitle = 'Прибыль по месяцам';
 const String valuesByMonthTitle = 'Значения по месяцам';
 
