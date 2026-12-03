@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"assistant-backend/internal/models"
 	"assistant-backend/internal/testutil"
 )
 
@@ -41,6 +42,7 @@ var allRoutes = []string{
 	"GET /v1/me",
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
 	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit", "GET /v1/reports/withdrawals",
+	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
 }
@@ -53,6 +55,10 @@ func requestFor(route string) (method, target, body string) {
 		return method, path + "?metric=balance", ""
 	case "POST /v1/assistant/ask":
 		return method, path, `{"report":"balance"}`
+	case "GET /v1/reports/expenses/category":
+		return method, path + "?name=c", ""
+	case "POST /v1/expenses/category":
+		return method, path, `{"key":"k","category":"c"}`
 	case "POST /v1/assistant/chat":
 		return method, path, `{"chip":{"intent":"balance_now"}}`
 	case "POST /v1/auth/activate":
@@ -80,6 +86,10 @@ func serve(r http.Handler, method, target, body, token string) *httptest.Respons
 func TestSecurityHeadersOnEveryRegisteredRoute(t *testing.T) {
 	db := testutil.NewDB(t)
 	client := testutil.CreateClient(t, db, "ООО Заголовки", "Торговля")
+	// платёж с ключом и статьёй: запись категории проходит до конца (успех 200)
+	if err := db.Create(&models.Expense{ClientID: client.ID, Category: "c", AmountKopecks: 100, Date: time.Now(), ExternalKey: "k"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	r := newRouter(db)
 
 	var registered []string

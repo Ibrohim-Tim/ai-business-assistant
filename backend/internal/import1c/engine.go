@@ -3,6 +3,7 @@ package import1c
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,6 +23,21 @@ type Flow struct {
 	Category string
 	Amount   int64 // со знаком: возврат даёт отрицательную сумму
 	Source   string
+	Ref      payRef // откуда платёж: ключ, вид документа, контрагент (нужны строкам расходов по платежам)
+}
+
+// payRef — происхождение платежа: исходные поля проводки (Base, из них строится стабильный ключ платежа), вид документа без цифр и имён и
+// ключ контрагента счёта 60 (NormName). Пусто у потоков без своей проводки.
+type payRef struct{ Base, Doc, CP string }
+
+func refOf(e Entry, cp string) payRef {
+	return payRef{Base: entryBase(e), Doc: DocKind(e.Doc), CP: cp}
+}
+
+// entryBase — исходные поля проводки (до сдвига дат): документ, дата, счета и сумма. Номер строки выгрузки сюда не входит: он меняется,
+// когда выгрузка пересобрана.
+func entryBase(e Entry) string {
+	return strings.Join([]string{deref(e.Doc), e.Date, e.DtCode(), e.KtCode(), strconv.FormatInt(e.Amt(), 10)}, "|")
 }
 
 // Excl — движение денег, которое не доход и не расход (займы, взносы собственника, основные средства). Effect: влияние на деньги 50+51+57.
@@ -86,6 +102,7 @@ type advance struct {
 	date time.Time
 	amt  int64
 	cash bool
+	ref  payRef
 }
 
 type cpState struct {
@@ -151,11 +168,11 @@ func (g *engine) inWindow(d time.Time) bool {
 	return !d.Before(g.o.WindowStart) && !d.After(g.o.Cutoff)
 }
 
-func (g *engine) flow(d time.Time, income bool, cat string, amt int64, src string) {
+func (g *engine) flow(d time.Time, income bool, cat string, amt int64, src string, ref payRef) {
 	if amt == 0 || !g.inWindow(d) {
 		return
 	}
-	g.res.Flows = append(g.res.Flows, Flow{Date: d, Income: income, Category: cat, Amount: amt, Source: src})
+	g.res.Flows = append(g.res.Flows, Flow{Date: d, Income: income, Category: cat, Amount: amt, Source: src, Ref: ref})
 }
 
 func (g *engine) excl(d time.Time, cls string, effect int64) {
@@ -315,7 +332,7 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 	day := e.Day
 	switch k {
 	case "90":
-		g.flow(day, true, IncomeCategory(e.Sub('k', 0)), a, "direct")
+		g.flow(day, true, IncomeCategory(e.Sub('k', 0)), a, "direct", refOf(e, ""))
 	case "66", "67":
 		g.excl(day, ExLoanIn, a)
 	case "75", "80", "84":
@@ -323,11 +340,11 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 	case "58":
 		g.excl(day, ExInvest, a)
 	case "68", "69":
-		g.flow(day, false, CatTaxes, -a, "direct")
+		g.flow(day, false, CatTaxes, -a, "direct", refOf(e, ""))
 	case "70":
-		g.flow(day, false, CatSalary, -a, "direct")
+		g.flow(day, false, CatSalary, -a, "direct", refOf(e, ""))
 	case "71":
-		g.flow(day, false, CatCheck, -a, "direct")
+		g.flow(day, false, CatCheck, -a, "direct", refOf(e, ""))
 	case "01", "08":
 		g.excl(day, ExCapex, a)
 	case "41", "42", "10", "44", "20", "23", "25", "26", "97":
@@ -335,14 +352,14 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 		if c.excl != "" {
 			g.excl(day, c.excl, a)
 		} else {
-			g.flow(day, false, c.cat, -a, "direct")
+			g.flow(day, false, c.cat, -a, "direct", refOf(e, ""))
 		}
 	default:
 		if e.KtKind == KindOpening || e.KtKind == KindEmpty || e.KtKind == KindOffBalance {
 			g.excl(day, ExOpening, a)
 			return
 		}
-		g.flow(day, true, IncOther, a, "direct")
+		g.flow(day, true, IncOther, a, "direct", refOf(e, ""))
 	}
 }
 
@@ -351,7 +368,7 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 	switch d {
 	case "66", "67":
 		if interest(e.DtCode()) {
-			g.flow(day, false, CatOther, a, "direct")
+			g.flow(day, false, CatOther, a, "direct", refOf(e, ""))
 		} else {
 			g.excl(day, ExLoanOut, -a)
 		}
@@ -362,20 +379,20 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 	case "01", "08":
 		g.excl(day, ExCapex, -a)
 	case "71", "76":
-		g.flow(day, false, CatCheck, a, "direct")
+		g.flow(day, false, CatCheck, a, "direct", refOf(e, ""))
 	case "91":
 		// прочие расходы: банковские услуги и эквайринг (статья счёта 91) выделены в свою категорию, остальное «Прочее»
 		cat := CategoryByText(e.Sub('d', 0))
 		if cat != CatBank {
 			cat = CatOther
 		}
-		g.flow(day, false, cat, a, "direct")
+		g.flow(day, false, cat, a, "direct", refOf(e, ""))
 	case "70", "68", "69", "19", "41", "42", "10", "44", "20", "23", "25", "26", "97":
 		c := classOfDebit(e)
 		if c.excl != "" {
 			g.excl(day, c.excl, -a)
 		} else {
-			g.flow(day, false, c.cat, a, "direct")
+			g.flow(day, false, c.cat, a, "direct", refOf(e, ""))
 			if c.cat == CatCheck {
 				g.unrec(day, c.unrec, a)
 			}
@@ -385,7 +402,7 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 			g.excl(day, ExOpening, -a)
 			return
 		}
-		g.flow(day, false, CatCheck, a, "direct")
+		g.flow(day, false, CatCheck, a, "direct", refOf(e, ""))
 		g.unrec(day, "(счёт "+e.DtCode()+")", a)
 	}
 }
@@ -424,19 +441,19 @@ func (f *fifo) state(name string) *cpState {
 }
 
 // emitPaid — кусок оплаты, сопоставленный со счётом класса c: расход (счёт 60) или доход (счёт 62) на дату платежа.
-func (f *fifo) emitPaid(date time.Time, c class, amt int64, src string) {
+func (f *fifo) emitPaid(date time.Time, c class, amt int64, src string, ref payRef) {
 	if amt == 0 {
 		return
 	}
 	if f.income {
-		f.g.flow(date, true, c.cat, amt, src)
+		f.g.flow(date, true, c.cat, amt, src, ref)
 		return
 	}
 	if c.excl != "" {
 		f.g.excl(date, c.excl, -amt)
 		return
 	}
-	f.g.flow(date, false, c.cat, amt, src)
+	f.g.flow(date, false, c.cat, amt, src, ref)
 	if c.cat == CatCheck {
 		f.g.unrec(date, c.unrec, amt)
 	}
@@ -454,7 +471,7 @@ func (f *fifo) charge(e Entry, a int64, name string, c class) {
 	for left > 0 && len(s.advs) > 0 {
 		t := min64(s.advs[0].amt, left)
 		if s.advs[0].cash {
-			f.emitPaid(s.advs[0].date, c, t, "advance")
+			f.emitPaid(s.advs[0].date, c, t, "advance", s.advs[0].ref)
 		}
 		s.advs[0].amt -= t
 		left -= t
@@ -503,7 +520,7 @@ func (f *fifo) payment(e Entry, a int64, name string) {
 	left := a
 	for left > 0 && len(s.queue) > 0 {
 		t := min64(s.queue[0].amt, left)
-		f.emitPaid(e.Day, s.queue[0].cls, t, "fifo")
+		f.emitPaid(e.Day, s.queue[0].cls, t, "fifo", refOf(e, NormName(name)))
 		s.queue[0].amt -= t
 		left -= t
 		if s.queue[0].amt == 0 {
@@ -511,7 +528,7 @@ func (f *fifo) payment(e Entry, a int64, name string) {
 		}
 	}
 	if left > 0 {
-		s.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true})
+		s.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true, ref: refOf(e, NormName(name))})
 	}
 }
 
@@ -537,7 +554,7 @@ func (f *fifo) refund(e Entry, a int64, name string) {
 			t := min64(s.advs[i].amt, rem)
 			s.advs[i].amt -= t
 			rem -= t
-			f.returnedAdvance(e.Day, s.advs[i].date, t)
+			f.returnedAdvance(e, NormName(name), s.advs[i], t)
 		}
 	}
 	left := rem
@@ -564,11 +581,11 @@ func (f *fifo) refund(e Entry, a int64, name string) {
 	}
 	switch {
 	case f.income:
-		f.g.flow(e.Day, true, c.cat, -rem, "refund")
+		f.g.flow(e.Day, true, c.cat, -rem, "refund", refOf(e, NormName(name)))
 	case c.excl != "":
 		f.g.excl(e.Day, c.excl, rem)
 	default:
-		f.g.flow(e.Day, false, c.cat, -rem, "refund")
+		f.g.flow(e.Day, false, c.cat, -rem, "refund", refOf(e, NormName(name)))
 	}
 	if left > 0 {
 		s.queue = append(s.queue, invoice{date: e.Day, amt: left, cls: c})
@@ -576,14 +593,15 @@ func (f *fifo) refund(e Entry, a int64, name string) {
 }
 
 // returnedAdvance: аванс, платёж по которому вернулся деньгами до счёта. Платёж и возврат остаются строками своих дат (деньги за месяц сходятся).
-func (f *fifo) returnedAdvance(refundDay, payDay time.Time, amt int64) {
+func (f *fifo) returnedAdvance(e Entry, cp string, ad advance, amt int64) {
+	back := refOf(e, cp)
 	if f.income {
-		f.g.flow(payDay, true, IncOther, amt, "advance")
-		f.g.flow(refundDay, true, IncOther, -amt, "refund")
+		f.g.flow(ad.date, true, IncOther, amt, "advance", ad.ref)
+		f.g.flow(e.Day, true, IncOther, -amt, "refund", back)
 		return
 	}
-	f.g.flow(payDay, false, CatCheck, amt, "advance")
-	f.g.flow(refundDay, false, CatCheck, -amt, "refund")
+	f.g.flow(ad.date, false, CatCheck, amt, "advance", ad.ref)
+	f.g.flow(e.Day, false, CatCheck, -amt, "refund", back)
 }
 
 func min64(a, b int64) int64 {
@@ -621,9 +639,9 @@ func (g *engine) finish() {
 			for _, ad := range s.advs {
 				if ad.cash {
 					if f.income {
-						f.g.flow(ad.date, true, IncOther, ad.amt, "advance")
+						f.g.flow(ad.date, true, IncOther, ad.amt, "advance", ad.ref)
 					} else {
-						f.g.flow(ad.date, false, CatCheck, ad.amt, "advance")
+						f.g.flow(ad.date, false, CatCheck, ad.amt, "advance", ad.ref)
 						f.g.unrec(ad.date, "аванс поставщику без счёта", ad.amt)
 					}
 				}

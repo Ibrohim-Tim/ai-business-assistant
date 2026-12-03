@@ -128,13 +128,10 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		d   time.Time
 		cat string
 	}
-	inc, exp := map[key]int64{}, map[key]int64{}
+	inc := map[key]int64{}
 	for _, f := range r.Flows {
-		k := key{ShiftDate(f.Date, o.ShiftYears), f.Category}
 		if f.Income {
-			inc[k] += f.Amount
-		} else {
-			exp[k] += f.Amount
+			inc[key{ShiftDate(f.Date, o.ShiftYears), f.Category}] += f.Amount
 		}
 	}
 	sortedKeys := func(m map[key]int64) []key {
@@ -155,9 +152,33 @@ func BuildRows(r *Result, al *Aliases) Rows {
 	for _, k := range sortedKeys(inc) {
 		rows.Incomes = append(rows.Incomes, models.Income{Category: k.cat, AmountKopecks: inc[k], Date: k.d})
 	}
-	for _, k := range sortedKeys(exp) {
-		rows.Expenses = append(rows.Expenses, models.Expense{Category: k.cat, AmountKopecks: exp[k], Date: k.d})
+	// расходы по одному платежу: сумма, категория, дата сдвинута, поставщик псевдонимом, вид документа, стабильный ключ платежа
+	seen := map[string]int{}
+	for _, f := range r.Flows {
+		if f.Income || f.Amount == 0 {
+			continue
+		}
+		n := seen[f.Ref.Base]
+		seen[f.Ref.Base]++
+		ex := models.Expense{Category: f.Category, AmountKopecks: f.Amount, Date: ShiftDate(f.Date, o.ShiftYears), DocKind: f.Ref.Doc}
+		if f.Ref.Base != "" {
+			ex.ExternalKey = ExpenseKey(f.Ref.Base, n)
+		}
+		if _, ok := al.Payables[f.Ref.CP]; ok && f.Ref.CP != "" {
+			ex.Counterparty = al.PayableName(f.Ref.CP)
+		}
+		rows.Expenses = append(rows.Expenses, ex)
 	}
+	sort.SliceStable(rows.Expenses, func(i, j int) bool {
+		a, b := rows.Expenses[i], rows.Expenses[j]
+		if !a.Date.Equal(b.Date) {
+			return a.Date.Before(b.Date)
+		}
+		if a.Category != b.Category {
+			return a.Category < b.Category
+		}
+		return a.ExternalKey < b.ExternalKey
+	})
 	due := func(d time.Time) *time.Time {
 		x := ShiftDate(d, o.ShiftYears).AddDate(0, 0, o.DebtTermDays)
 		return &x

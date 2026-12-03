@@ -100,7 +100,7 @@ func ReadRows(tx *gorm.DB, clientID uuid.UUID) (Rows, error) {
 		dst   any
 		order string
 	}{
-		{&r.Balances, "date"}, {&r.Incomes, "date, category"}, {&r.Expenses, "date, category"},
+		{&r.Balances, "date"}, {&r.Incomes, "date, category"}, {&r.Expenses, "date, category, external_key, id"},
 		{&r.Receivables, "due_date, amount_kopecks"}, {&r.Payables, "due_date, amount_kopecks"}, {&r.Deadlines, "due_date, title"}, {&r.Withdrawals, "month, kind"},
 	} {
 		if err := tx.Where("client_id = ?", clientID).Order(q.order).Find(q.dst).Error; err != nil {

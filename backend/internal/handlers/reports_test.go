@@ -29,6 +29,8 @@ var reportPaths = []string{
 	"/v1/reports/expenses",
 	"/v1/reports/profit",
 	"/v1/reports/withdrawals",
+	"/v1/reports/expenses/overview",
+	"/v1/reports/expenses/review",
 }
 
 // period не должен иметь значения: проверка client_id в serve идёт раньше
@@ -53,6 +55,9 @@ func newEngine(t *testing.T, before ...gin.HandlerFunc) *gin.Engine {
 	r.GET("/v1/reports/expenses", h.Expenses)
 	r.GET("/v1/reports/profit", h.Profit)
 	r.GET("/v1/reports/withdrawals", h.Withdrawals)
+	r.GET("/v1/reports/expenses/overview", h.ExpensesOverview)
+	r.GET("/v1/reports/expenses/category", h.ExpensesCategory)
+	r.GET("/v1/reports/expenses/review", h.ExpensesReview)
 	return r
 }
 

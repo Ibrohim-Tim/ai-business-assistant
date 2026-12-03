@@ -10,6 +10,7 @@ import (
 
 	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/decisions"
 	"assistant-backend/internal/handlers"
 	"assistant-backend/internal/insights"
 	"assistant-backend/internal/llm"
@@ -102,8 +103,16 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	reportsGroup.GET("/payables", reportsHandler.Payables)
 	reportsGroup.GET("/deadlines", reportsHandler.Deadlines)
 	reportsGroup.GET("/expenses", reportsHandler.Expenses)
+	reportsGroup.GET("/expenses/overview", reportsHandler.ExpensesOverview)
+	reportsGroup.GET("/expenses/category", reportsHandler.ExpensesCategory)
+	reportsGroup.GET("/expenses/review", reportsHandler.ExpensesReview)
 	reportsGroup.GET("/profit", reportsHandler.Profit)
 	reportsGroup.GET("/withdrawals", reportsHandler.Withdrawals)
+
+	// Решения пользователя (категория платежа): запись в отдельные таблицы, тот же замок подписки; клиент только из токена.
+	decisionsHandler := &handlers.DecisionsHandler{Service: &decisions.Service{DB: db}}
+	expensesGroup := protected.Group("/expenses", requireSubscription)
+	expensesGroup.POST("/category", decisionsHandler.ExpenseCategory)
 
 	// Графики: те же данные и тот же замок подписки, что у отчётов (за RequireAuth и requireSubscription). Лимитера нет:
 	// как у отчётов, это чтения БД без модели (лимит 30 в час стоит только на маршрутах ассистента).

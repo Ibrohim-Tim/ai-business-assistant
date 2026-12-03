@@ -23,6 +23,9 @@ import (
 // реальным роутером: восьмой отчёт без тестов уронит тест.
 var reportNames = []string{"balance", "receivables", "payables", "deadlines", "expenses", "profit", "withdrawals"}
 
+// expenseScreenPaths — маршруты экранов «Расходы»: GET, за подпиской; свои тесты в expenses_screens_test.go.
+var expenseScreenPaths = []string{"/v1/reports/expenses/overview", "/v1/reports/expenses/category", "/v1/reports/expenses/review"}
+
 func reportPath(name string) string { return "/v1/reports/" + name }
 
 // ---- вспомогательное ------------------------------------------------------
@@ -131,6 +134,7 @@ func TestReportRoutesAreExactlyTheKnownSeven(t *testing.T) {
 	for i, name := range reportNames {
 		want[i] = reportPath(name)
 	}
+	want = append(want, expenseScreenPaths...) // экраны «Расходов» (свои тесты в expenses_screens_test.go)
 	sort.Strings(want)
 
 	if !reflect.DeepEqual(got, want) {
