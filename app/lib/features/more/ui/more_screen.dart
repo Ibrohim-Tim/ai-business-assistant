@@ -10,7 +10,10 @@ import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/data/auth_api.dart';
-import '../../control/ui/control_messages.dart' show controlMoreLabel;
+import '../../../core/state/section.dart';
+import '../../control/bloc/control_cubit.dart';
+import '../../control/ui/control_messages.dart'
+    show controlMoreLabel, summaryCardText;
 import '../../expenses/ui/expenses_messages.dart' show expensesMoreLabel;
 import '../../subscription/data/subscription_models.dart';
 import '../../subscription/ui/subscription_messages.dart';
@@ -25,7 +28,10 @@ const String settingsLabel = 'Настройки';
 /// контакт поддержки: что пришло, то и показывается, пустых строк нет) и «Выйти». «Финансов» здесь пока нет: ждут
 /// следующего этапа.
 class MoreScreen extends StatefulWidget {
-  const MoreScreen({super.key});
+  const MoreScreen({super.key, this.controlCounter = false});
+
+  /// У строки «Контроль учёта» показывать число важных находок (общий `ControlSummaryCubit` оболочки); только когда он есть.
+  final bool controlCounter;
 
   @override
   State<MoreScreen> createState() => _MoreScreenState();
@@ -91,12 +97,25 @@ class _MoreScreenState extends State<MoreScreen> {
             Container(
               decoration: cardDecoration(context),
               clipBehavior: Clip.antiAlias,
-              child: _ActionRow(
-                key: const Key('open-control'),
-                icon: Icons.fact_check_outlined,
-                label: controlMoreLabel,
-                onTap: () => context.push(controlPath),
-              ),
+              child: widget.controlCounter
+                  ? BlocBuilder<ControlSummaryCubit, Section<int>>(
+                      builder: (context, state) => _ActionRow(
+                        key: const Key('open-control'),
+                        icon: Icons.fact_check_outlined,
+                        label: controlMoreLabel,
+                        badge: (state.data ?? 0) > 0 ? '${state.data}' : null,
+                        badgeSpeech: (state.data ?? 0) > 0
+                            ? summaryCardText(state.data!)
+                            : null,
+                        onTap: () => context.push(controlPath),
+                      ),
+                    )
+                  : _ActionRow(
+                      key: const Key('open-control'),
+                      icon: Icons.fact_check_outlined,
+                      label: controlMoreLabel,
+                      onTap: () => context.push(controlPath),
+                    ),
             ),
             const SizedBox(height: cardGap),
             Container(
@@ -355,11 +374,17 @@ class _ActionRow extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.busy = false,
+    this.badge,
+    this.badgeSpeech,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+
+  /// Число справа от названия (важные находки); `null` — без числа. [badgeSpeech] — как оно читается с экрана.
+  final String? badge;
+  final String? badgeSpeech;
 
   /// Действие идёт: вместо стрелки индикатор [MoneyLoader].
   final bool busy;
@@ -373,7 +398,7 @@ class _ActionRow extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: onTap != null,
-      label: label,
+      label: badgeSpeech == null ? label : '$label. $badgeSpeech',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
@@ -395,6 +420,30 @@ class _ActionRow extends StatelessWidget {
                     child: ButtonLabel(label, alignment: Alignment.centerLeft),
                   ),
                 ),
+                if (badge != null) ...[
+                  Container(
+                    key: const Key('control-count'),
+                    constraints: const BoxConstraints(minWidth: 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.palette.alertBackground,
+                      border: Border.all(color: context.palette.alertBorder),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      badge!,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: context.palette.alertText,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (busy)
                   const MoneyLoader.inButton()
                 else

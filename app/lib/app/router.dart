@@ -60,21 +60,33 @@ const String morePath = '/more';
 /// «Настройки» открываются из «Ещё» как подробности: без панели вкладок, «назад» на «Ещё».
 const String settingsPath = '/more/settings';
 
-/// «Расходы» открываются из «Ещё» как подробности: экран, статья (`name`, `range`, `period` в запросе) и «Требует проверки».
+/// «Расходы» открываются из «Ещё» (`/more/expenses`) и из подробностей расходов на «Графиках» и «Обзоре» (`/charts/expenses/all`,
+/// `/home/expenses/all`): экран, статья (`name`, `range`, `period` в запросе) и «Требует проверки» лежат под своим корнем.
 const String expensesPath = '/more/expenses';
-const String expenseCategoryPath = '/more/expenses/category';
-const String expenseReviewPath = '/more/expenses/review';
+const String chartsExpensesAllPath = '/charts/expenses/all';
+const String homeExpensesAllPath = '/home/expenses/all';
+const List<String> expensesRoots = [
+  expensesPath,
+  chartsExpensesAllPath,
+  homeExpensesAllPath,
+];
 
-/// Адрес экрана статьи: название и период уходят в запросе, Cubit строится из них.
-String expenseCategoryUri(String name, String range, String? period) => Uri(
-  path: expenseCategoryPath,
+/// Адрес экрана статьи под корнем [base] (путь экрана «Расходы»): название и период уходят в запросе, Cubit строится из них.
+String expenseCategoryUri(
+  String base,
+  String name,
+  String range,
+  String? period,
+) => Uri(
+  path: '$base/category',
   queryParameters: {'name': name, 'range': range, 'period': ?period},
 ).toString();
 
-const List<String> expensesPaths = [
-  expensesPath,
-  expenseCategoryPath,
-  expenseReviewPath,
+/// Адрес «Требует проверки» под корнем [base].
+String expenseReviewUri(String base) => '$base/review';
+
+final List<String> expensesPaths = [
+  for (final root in expensesRoots) ...[root, '$root/category', '$root/review'],
 ];
 
 /// «Контроль учёта» открывается из «Ещё» и с карточки «Обзора»: список находок, находка (`key` в запросе) и «Качество данных».
@@ -254,8 +266,63 @@ Page<void> _debtorsPage(GoRouterState state, ChartsApi chartsApi) {
   );
 }
 
+/// Экраны «Расходы» (сам экран, статья и «Требует проверки») по пути [path]: открываются из «Ещё» (`/more/expenses`) и из подробностей
+/// расходов на «Графиках» и «Обзоре» (`…/expenses/all`), чтобы «назад» возвращало туда, откуда пришли. Без ExpensesApi (только тесты других
+/// экранов) страницы пусты; приложение его всегда передаёт.
+GoRoute _expensesRoute(String path, ExpensesApi? expensesApi) => GoRoute(
+  path: path,
+  pageBuilder: (_, state) => MaterialPage<void>(
+    key: state.pageKey,
+    // без ExpensesApi (только тесты других экранов) страница пуста; приложение его всегда передаёт
+    child: expensesApi == null
+        ? const SizedBox.shrink(key: Key('expenses-disabled'))
+        : BlocProvider(
+            create: (_) => ExpensesCubit(api: expensesApi)..load(),
+            child: const ExpensesScreen(),
+          ),
+  ),
+  routes: [
+    GoRoute(
+      path: 'category',
+      pageBuilder: (_, state) {
+        final name = state.uri.queryParameters['name'] ?? '';
+        final range = ExpensesRange.values.firstWhere(
+          (r) => r.key == state.uri.queryParameters['range'],
+          orElse: () => ExpensesRange.month,
+        );
+        return MaterialPage<void>(
+          key: state.pageKey,
+          child: expensesApi == null || name.isEmpty
+              ? const SizedBox.shrink(key: Key('expenses-disabled'))
+              : BlocProvider(
+                  create: (_) => CategoryCubit(
+                    api: expensesApi,
+                    name: name,
+                    range: range,
+                    period: state.uri.queryParameters['period'],
+                  )..load(),
+                  child: CategoryScreen(displayName: name),
+                ),
+        );
+      },
+    ),
+    GoRoute(
+      path: 'review',
+      pageBuilder: (_, state) => MaterialPage<void>(
+        key: state.pageKey,
+        child: expensesApi == null
+            ? const SizedBox.shrink(key: Key('expenses-disabled'))
+            : BlocProvider(
+                create: (_) => ReviewCubit(api: expensesApi)..load(),
+                child: const ReviewScreen(),
+              ),
+      ),
+    ),
+  ],
+);
+
 /// Дочерние маршруты подробностей: одни и те же пять экранов под `/charts` и под `/home`; у дебиторки ещё список должников корзины.
-List<GoRoute> _detailRoutes(ChartsApi chartsApi) => [
+List<GoRoute> _detailRoutes(ChartsApi chartsApi, ExpensesApi? expensesApi) => [
   GoRoute(
     path: 'balance',
     pageBuilder: (_, state) => _detailPage(state, const BalanceDetailScreen()),
@@ -263,6 +330,7 @@ List<GoRoute> _detailRoutes(ChartsApi chartsApi) => [
   GoRoute(
     path: 'expenses',
     pageBuilder: (_, state) => _detailPage(state, const ExpensesDetailScreen()),
+    routes: [_expensesRoute('all', expensesApi)],
   ),
   GoRoute(
     path: 'receivables',
@@ -289,8 +357,15 @@ List<GoRoute> _detailRoutes(ChartsApi chartsApi) => [
 /// «прошлый месяц» расходов. Стоят над оболочкой, поэтому «Обзор» и «Графики» читают одни и те же. Создаются лениво: Cubit
 /// появляется и грузится, когда его первый раз прочитал экран (вкладка «Графики» читает все пять, подробности из «Обзора» — только
 /// свой). Закрываются вместе с оболочкой: блокировка, выход и «Оплата истекла» уводят из неё, данные пропадают.
-Widget _withChartCubits(ChartsApi chartsApi, Widget child) => MultiBlocProvider(
+Widget _withChartCubits(
+  ChartsApi chartsApi,
+  Widget child, {
+  ControlApi? controlApi,
+}) => MultiBlocProvider(
   providers: [
+    // число важных находок «Контроля учёта»: одно на карточку «Обзора» и строку «Ещё»; создаётся, когда его первый раз прочитал экран
+    if (controlApi != null)
+      BlocProvider(create: (_) => ControlSummaryCubit(api: controlApi)..load()),
     BlocProvider(
       create: (_) =>
           ChartCubit<BalanceChart>(loader: (m) => chartsApi.balance(months: m))
@@ -444,6 +519,7 @@ GoRouter buildRouter(
               navigationShell: shell,
               showNavBar: !isDetailPath(state.uri.path),
             ),
+            controlApi: controlApi,
           ),
         ),
         branches: [
@@ -462,18 +538,14 @@ GoRouter buildRouter(
                     stage: gate.stage,
                     controlCard: controlApi == null
                         ? null
-                        : BlocProvider(
-                            create: (_) =>
-                                ControlSummaryCubit(api: controlApi)..load(),
-                            child: Builder(
-                              builder: (context) => ControlSummaryCard(
-                                onOpen: () => context.go(controlPath),
-                              ),
+                        : Builder(
+                            builder: (context) => ControlSummaryCard(
+                              onOpen: () => context.go(controlPath),
                             ),
                           ),
                   ),
                 ),
-                routes: _detailRoutes(chartsApi),
+                routes: _detailRoutes(chartsApi, expensesApi),
               ),
             ],
           ),
@@ -482,7 +554,7 @@ GoRouter buildRouter(
               GoRoute(
                 path: chartsPathRoot,
                 builder: (_, _) => const ChartsScreen(),
-                routes: _detailRoutes(chartsApi),
+                routes: _detailRoutes(chartsApi, expensesApi),
               ),
             ],
           ),
@@ -516,7 +588,8 @@ GoRouter buildRouter(
             routes: [
               GoRoute(
                 path: morePath,
-                builder: (_, _) => const MoreScreen(),
+                builder: (_, _) =>
+                    MoreScreen(controlCounter: controlApi != null),
                 routes: [
                   GoRoute(
                     path: 'settings',
@@ -575,64 +648,7 @@ GoRouter buildRouter(
                       ),
                     ],
                   ),
-                  GoRoute(
-                    path: 'expenses',
-                    pageBuilder: (_, state) => MaterialPage<void>(
-                      key: state.pageKey,
-                      // без ExpensesApi (только тесты других экранов) страница пуста; приложение его всегда передаёт
-                      child: expensesApi == null
-                          ? const SizedBox.shrink(key: Key('expenses-disabled'))
-                          : BlocProvider(
-                              create: (_) =>
-                                  ExpensesCubit(api: expensesApi)..load(),
-                              child: const ExpensesScreen(),
-                            ),
-                    ),
-                    routes: [
-                      GoRoute(
-                        path: 'category',
-                        pageBuilder: (_, state) {
-                          final name = state.uri.queryParameters['name'] ?? '';
-                          final range = ExpensesRange.values.firstWhere(
-                            (r) => r.key == state.uri.queryParameters['range'],
-                            orElse: () => ExpensesRange.month,
-                          );
-                          return MaterialPage<void>(
-                            key: state.pageKey,
-                            child: expensesApi == null || name.isEmpty
-                                ? const SizedBox.shrink(
-                                    key: Key('expenses-disabled'),
-                                  )
-                                : BlocProvider(
-                                    create: (_) => CategoryCubit(
-                                      api: expensesApi,
-                                      name: name,
-                                      range: range,
-                                      period:
-                                          state.uri.queryParameters['period'],
-                                    )..load(),
-                                    child: CategoryScreen(displayName: name),
-                                  ),
-                          );
-                        },
-                      ),
-                      GoRoute(
-                        path: 'review',
-                        pageBuilder: (_, state) => MaterialPage<void>(
-                          key: state.pageKey,
-                          child: expensesApi == null
-                              ? const SizedBox.shrink(
-                                  key: Key('expenses-disabled'),
-                                )
-                              : BlocProvider(
-                                  create: (_) =>
-                                      ReviewCubit(api: expensesApi)..load(),
-                                  child: const ReviewScreen(),
-                                ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  _expensesRoute('expenses', expensesApi),
                 ],
               ),
             ],

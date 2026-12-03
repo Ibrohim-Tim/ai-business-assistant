@@ -15,6 +15,9 @@ const String balanceCardTitle = 'Деньги на счёте';
 const String incomeExpensesCardTitle = 'Доходы и расходы по месяцам';
 const String profitCardTitle = 'Прибыль';
 const String expensesCardTitle = 'Расходы по статьям';
+
+/// Строка внизу подробностей расходов: переход на экран «Расходы» (статьи, поставщики, платежи без категории).
+const String expensesScreenLinkLabel = 'Статьи, поставщики и платежи';
 const String receivablesCardTitle = 'Кто должен';
 const String paymentsCardTitle = 'Платежи на 30 дней';
 

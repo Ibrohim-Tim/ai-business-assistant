@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -6,8 +8,8 @@ import '../../../app/capped_scale.dart';
 import '../../../app/router.dart' show controlFindingUri, controlQualityPath;
 import '../../../app/theme.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
-import '../../expenses/ui/expenses_screen.dart' show moreBack;
+import '../../expenses/ui/expenses_widgets.dart'
+    show expensesRootBack, sectionBody;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';
@@ -25,7 +27,7 @@ class ControlScreen extends StatelessWidget {
       builder: (context, state) => ChartDetailPage(
         title: controlTitle,
         subtitle: state.section.data?.asOf == null ? null : null,
-        back: moreBack,
+        back: expensesRootBack('/more/control'),
         onRefresh: cubit.refresh,
         children: [
           sectionBody<ControlList>(
@@ -287,10 +289,12 @@ class _ResolvedTile extends StatelessWidget {
             key: Key('restore-${finding.key}'),
             style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () async {
+              final summary = context.read<ControlSummaryCubit>();
               final r = await context.read<ControlListCubit>().setStatus(
                 finding.key,
                 FindingStatus.open,
               );
+              if (r == StatusResult.saved) unawaited(summary.refresh());
               if (r == StatusResult.failed && context.mounted) {
                 ScaffoldMessenger.of(
                   context,

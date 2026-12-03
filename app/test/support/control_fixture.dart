@@ -180,6 +180,9 @@ class ControlFixture {
   void qualityThrows(Object error) =>
       when(api.quality).thenAnswer((_) async => throw error);
 
+  /// Сколько раз запрошена сводка важных.
+  int get summaryCalls => verify(api.importantCount).callCount;
+
   void summaryReturns(int n) =>
       when(api.importantCount).thenAnswer((_) async => n);
 

@@ -1,14 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/router.dart'
+    show chartsExpensesPath, homeExpensesPath, morePath;
 import '../../../app/section_problem.dart';
 import '../../../app/skeleton_layouts.dart';
 import '../../../app/theme.dart';
 import '../../../core/state/section.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart' show DetailCard;
+import '../../charts/ui/chart_details.dart' show DetailBack, DetailCard;
 import '../data/expenses_models.dart';
 
 /// Цвет статьи по рангу (ранг приходит с сервера: самая крупная статья 0). Дальше шести цветов палитры круг не нужен: сервер сворачивает
@@ -301,3 +304,40 @@ class SplitRow extends StatelessWidget {
     );
   }
 }
+
+/// Путь экрана «Расходы», под которым лежат статья и «Требует проверки»: у самого экрана это его путь, у статьи и проверки путь без
+/// последнего сегмента. Экраны одни и те же из «Ещё» и из подробностей расходов на «Графиках» и «Обзоре»; корень берётся из адреса.
+String expensesBaseOf(BuildContext context, {required bool isRoot}) {
+  final path = GoRouterState.of(context).uri.path;
+  return isRoot ? path : path.substring(0, path.lastIndexOf('/'));
+}
+
+/// Кнопка «назад» экрана «Расходы» по корню: из «Ещё» ведёт в «Ещё», из подробностей расходов на «Графиках» и «Обзоре» к ним же.
+DetailBack expensesRootBack(String base) {
+  if (base.startsWith('/charts/')) {
+    return const DetailBack(
+      label: 'Расходы по статьям',
+      semanticLabel: 'Назад к расходам по статьям',
+      fallbackPath: chartsExpensesPath,
+    );
+  }
+  if (base.startsWith('/home/')) {
+    return const DetailBack(
+      label: 'Расходы по статьям',
+      semanticLabel: 'Назад к расходам по статьям',
+      fallbackPath: homeExpensesPath,
+    );
+  }
+  return const DetailBack(
+    label: 'Ещё',
+    semanticLabel: 'Назад к разделу «Ещё»',
+    fallbackPath: morePath,
+  );
+}
+
+/// «Назад» из статьи и «Требует проверки» к экрану «Расходы» по корню [base].
+DetailBack expensesChildBack(String base) => DetailBack(
+  label: 'Расходы',
+  semanticLabel: 'Назад к расходам',
+  fallbackPath: base,
+);

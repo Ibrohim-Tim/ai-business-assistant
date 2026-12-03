@@ -3,23 +3,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
-import '../../../app/router.dart'
-    show expenseCategoryUri, expenseReviewPath, morePath;
+import '../../../app/router.dart' show expenseCategoryUri, expenseReviewUri;
 import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart'
-    show ChartDetailPage, DetailBack, DetailCard;
+import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../bloc/expenses_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
-
-const DetailBack moreBack = DetailBack(
-  label: moreBackLabel,
-  semanticLabel: moreBackSemantics,
-  fallbackPath: morePath,
-);
 
 /// Экран «Расходы»: переключатель Месяц / Год / Всё, кольцо долей с суммой и сравнением, плашка «без категории» и список статей.
 /// Числа, доли и фразы приходят готовыми с сервера. Открывается из «Ещё».
@@ -29,11 +21,12 @@ class ExpensesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ExpensesCubit>();
+    final base = expensesBaseOf(context, isRoot: true);
     return BlocBuilder<ExpensesCubit, ExpensesState>(
       builder: (context, state) => ChartDetailPage(
         title: expensesTitle,
         subtitle: state.section.data?.periodLabel,
-        back: moreBack,
+        back: expensesRootBack(base),
         onRefresh: cubit.refresh,
         children: [
           OptionSwitch<ExpensesRange>(
@@ -47,7 +40,8 @@ class ExpensesScreen extends StatelessWidget {
           sectionBody<ExpensesOverview>(
             state.section,
             onRetry: cubit.load,
-            builder: (data) => _OverviewBody(data: data, range: state.range),
+            builder: (data) =>
+                _OverviewBody(data: data, range: state.range, base: base),
           ),
         ],
       ),
@@ -56,10 +50,17 @@ class ExpensesScreen extends StatelessWidget {
 }
 
 class _OverviewBody extends StatelessWidget {
-  const _OverviewBody({required this.data, required this.range});
+  const _OverviewBody({
+    required this.data,
+    required this.range,
+    required this.base,
+  });
 
   final ExpensesOverview data;
   final ExpensesRange range;
+
+  /// Путь экрана «Расходы»: статья и «Требует проверки» лежат под ним.
+  final String base;
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +130,7 @@ class _OverviewBody extends StatelessWidget {
         ),
         if (data.uncategorized != null) ...[
           const SizedBox(height: cardGap),
-          _Plaque(share: data.uncategorized!),
+          _Plaque(share: data.uncategorized!, base: base),
         ],
         const SizedBox(height: cardGap),
         DetailCard(
@@ -146,19 +147,20 @@ class _OverviewBody extends StatelessWidget {
 
   void _open(BuildContext context, ExpenseCategoryRow row) {
     if (row.needsReview) {
-      context.push(expenseReviewPath);
+      context.push(expenseReviewUri(base));
       return;
     }
     final period = range == ExpensesRange.all ? null : data.periodKey;
-    context.push(expenseCategoryUri(row.name, range.key, period));
+    context.push(expenseCategoryUri(base, row.name, range.key, period));
   }
 }
 
 /// Жёлтая плашка «N% расходов без категории · Проверить»: ведёт на «Требует проверки». Смысл несут слова и значок, не цвет.
 class _Plaque extends StatelessWidget {
-  const _Plaque({required this.share});
+  const _Plaque({required this.share, required this.base});
 
   final ExpenseUncategorized share;
+  final String base;
 
   @override
   Widget build(BuildContext context) {
@@ -169,14 +171,14 @@ class _Plaque extends StatelessWidget {
       button: true,
       label: uncategorizedSpeech(share.shareBps),
       excludeSemantics: true,
-      onTap: () => context.push(expenseReviewPath),
+      onTap: () => context.push(expenseReviewUri(base)),
       child: Material(
         color: p.warnBackground,
         borderRadius: BorderRadius.circular(cardRadius),
         child: InkWell(
           key: const Key('expenses-plaque'),
           borderRadius: BorderRadius.circular(cardRadius),
-          onTap: () => context.push(expenseReviewPath),
+          onTap: () => context.push(expenseReviewUri(base)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(

@@ -9,7 +9,6 @@ import '../../../core/state/section.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../bloc/review_cubit.dart';
 import '../data/expenses_models.dart';
-import 'category_screen.dart' show expensesBack;
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
 
@@ -62,7 +61,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     return BlocBuilder<ReviewCubit, Section<ExpenseReview>>(
       builder: (context, state) => ChartDetailPage(
         title: reviewTitle,
-        back: expensesBack,
+        back: expensesChildBack(expensesBaseOf(context, isRoot: false)),
         onRefresh: cubit.refresh,
         children: [
           sectionBody<ExpenseReview>(

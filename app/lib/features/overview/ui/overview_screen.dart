@@ -95,6 +95,9 @@ class _Header extends StatelessWidget {
   );
 }
 
+/// Слот карточки «Контроль учёта» в расписании проявления блоков «Обзора» (после плиток и строки изъятий, перед карточкой дня).
+const int controlSlot = 2;
+
 class _Body extends StatelessWidget {
   const _Body({
     required this.state,
@@ -122,6 +125,7 @@ class _Body extends StatelessWidget {
         ? insightDate
         : null;
 
+    final slotShift = controlCard == null ? 0 : 1;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       // Пока поверх «Обзора» подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
@@ -155,10 +159,12 @@ class _Body extends StatelessWidget {
           ),
         ],
         const SizedBox(height: cardGap),
-        // карточка «Контроль учёта» сама рисует нижний отступ и только когда есть важные находки
-        if (controlCard != null) CascadeItem(index: 2, child: controlCard!),
+        // карточка «Контроль учёта» сама рисует нижний отступ и только когда есть важные находки; у неё свой слот расписания проявления
+        // (индекс 2), блоки ниже сдвигаются на один слот; без карточки расписание прежнее
+        if (controlCard != null)
+          CascadeItem(index: controlSlot, child: controlCard!),
         CascadeItem(
-          index: 2,
+          index: 2 + slotShift,
           child: _InsightSection(
             section: state.insight,
             showDate: sharedDate == null,
@@ -166,7 +172,7 @@ class _Body extends StatelessWidget {
         ),
         const SizedBox(height: cardGap),
         CascadeItem(
-          index: 3,
+          index: 3 + slotShift,
           child: _BalanceSection(
             section: state.balance,
             showDate: sharedDate == null,

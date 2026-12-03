@@ -2,24 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/capped_scale.dart';
-import '../../../app/router.dart' show expensesPath;
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart'
-    show ChartDetailPage, DetailBack, DetailCard;
+import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../../charts/ui/charts_messages.dart' show monthYearText;
 import '../bloc/category_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
-
-const DetailBack expensesBack = DetailBack(
-  label: expensesBackLabel,
-  semanticLabel: expensesBackSemantics,
-  fallbackPath: expensesPath,
-);
 
 /// Экран статьи: сумма за период и изменение, столбцы по 12 месяцам с выделением выбранных, переключатель «По поставщикам / По платежам»
 /// и список с псевдонимами. Примечание про кассовый метод приходит с сервера.
@@ -36,7 +28,7 @@ class CategoryScreen extends StatelessWidget {
       builder: (context, state) => ChartDetailPage(
         title: displayName,
         subtitle: state.section.data?.periodLabel,
-        back: expensesBack,
+        back: expensesChildBack(expensesBaseOf(context, isRoot: false)),
         onRefresh: cubit.refresh,
         children: [
           sectionBody<ExpenseCategoryDetail>(

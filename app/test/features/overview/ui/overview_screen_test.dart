@@ -13,6 +13,7 @@ import 'package:app/features/overview/data/highlights_models.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/insight_view.dart';
 import 'package:app/features/overview/ui/overview_messages.dart';
+import 'package:app/app/brand/hero_stage.dart' show CascadeItem;
 import 'package:app/features/overview/ui/overview_screen.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -53,6 +54,7 @@ Future<Screen> pumpScreen(
   bool load = true,
   AppClock? clock,
   String? companyName,
+  Widget? controlCard,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -79,7 +81,10 @@ Future<Screen> pumpScreen(
                 .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-          home: OverviewScreen(companyName: companyName),
+          home: OverviewScreen(
+            companyName: companyName,
+            controlCard: controlCard,
+          ),
         ),
       ),
     ),
@@ -97,6 +102,7 @@ Finder get balanceSkeleton => find.byKey(const Key('balance-skeleton'));
 
 void main() {
   withdrawalsOnOverviewTests();
+  controlSlotTests();
   setUpAll(() => registerFallbackValue(''));
 
   group('шапка', () {
@@ -1305,5 +1311,52 @@ void withdrawalsOnOverviewTests() {
         },
       );
     }
+  });
+}
+
+// Слот карточки «Контроль учёта» в расписании проявления блоков «Обзора» (docs: приветствие): у карточки свой индекс, блоки ниже сдвинуты
+// на один слот; без карточки расписание прежнее.
+void controlSlotTests() {
+  List<int> indices(WidgetTester tester) => [
+    for (final w in tester.widgetList<CascadeItem>(find.byType(CascadeItem)))
+      w.index,
+  ];
+
+  testWidgets(
+    'без карточки индексы прежние: заголовок 0, дата 1, карточка дня 2, баланс 3',
+    (tester) async {
+      await pumpScreen(tester, OverviewFixture());
+      expect(indices(tester), [0, 1, 2, 3]);
+    },
+  );
+
+  testWidgets('с карточкой свой слот 2, карточка дня 3, баланс 4', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      OverviewFixture(),
+      controlCard: const SizedBox(key: Key('card-stub'), height: 40),
+    );
+    expect(indices(tester), [0, 1, 2, 3, 4]);
+    final card = tester.widget<CascadeItem>(
+      find.ancestor(
+        of: find.byKey(const Key('card-stub')),
+        matching: find.byType(CascadeItem),
+      ),
+    );
+    expect(card.index, controlSlot);
+  });
+
+  test('слоты расписания идут подряд: карточка проявляется раньше следующих блоков и после плиток', () {
+    final times = [for (var i = 0; i <= 4; i++) CascadeItem.progress(i, 0.5)];
+    for (var i = 2; i < times.length; i++) {
+      expect(
+        times[i],
+        lessThanOrEqualTo(times[i - 1]),
+        reason: 'слот $i не должен начинаться раньше слота ${i - 1}',
+      );
+    }
+    expect(controlSlot, 2);
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -39,6 +41,7 @@ class _FindingScreenState extends State<FindingScreen> {
     setState(() => _saving = false);
     switch (result) {
       case StatusResult.saved:
+        unawaited(context.read<ControlSummaryCubit>().refresh());
         if (status != FindingStatus.open && context.canPop()) context.pop();
       case StatusResult.failed:
         ScaffoldMessenger.of(context)

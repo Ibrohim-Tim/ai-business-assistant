@@ -817,7 +817,59 @@ class _ExpensesDetailScreenState extends State<ExpensesDetailScreen> {
             builder: (_, chart) => _ExpensesDetailBody(chart: chart),
             skeleton: const DetailSkeleton(areaHeight: 300, rows: 20),
           ),
+        _gap,
+        const _ExpensesScreenLink(),
       ],
+    );
+  }
+}
+
+/// Строка «Статьи, поставщики и платежи»: ведёт на экран «Расходы» (кольцо долей, статьи, платежи без категории). Экран лежит под этим же
+/// корнем (`…/expenses/all`), поэтому «назад» возвращает на подробности диаграммы.
+class _ExpensesScreenLink extends StatelessWidget {
+  const _ExpensesScreenLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = context.palette;
+    // `go`, а не `push`: «Расходы» лежат дочерним маршрутом этих подробностей, и «назад» возвращает на них по стопке страниц
+    void open() => context.go('${GoRouterState.of(context).uri.path}/all');
+    return Semantics(
+      container: true,
+      button: true,
+      label: expensesScreenLinkLabel,
+      excludeSemantics: true,
+      onTap: open,
+      child: Container(
+        decoration: cardDecoration(context),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('open-expenses-screen'),
+          onTap: open,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.pie_chart_outline_rounded, color: p.accent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: CappedScale(
+                      child: Text(
+                        expensesScreenLinkLabel,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, color: p.textSecondary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
