@@ -62,7 +62,7 @@ func TestWithdrawalsPeriodWindowAndSeries(t *testing.T) {
 	if len(rep.Months) != 12 || rep.Months[11].Key != "2026-06" || rep.Months[11].AmountKopecks != 350_00 || rep.Months[8].Key != "2026-03" || rep.Months[8].AmountKopecks != 7_000_00 {
 		t.Errorf("ряд: %+v", rep.Months)
 	}
-	if want := "Изъято из кассы за 3 месяца: 3\u00a0тыс.\u00a0\u20bd"; rep.Headline != want {
+	if want := "Изъято из кассы за 3\u00a0месяца: 3\u00a0тыс.\u00a0\u20bd"; rep.Headline != want {
 		t.Errorf("строка %q, ожидалось %q", rep.Headline, want)
 	}
 	if rep.Explanation != WithdrawalsExplanation {
@@ -77,7 +77,7 @@ func TestWithdrawalsNegativeNetIsPaidIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Shown || rep.WindowTotalKopecks != -2_000_00 || !strings.HasPrefix(rep.Headline, "Внесено в кассу за 3 месяца: ") || strings.Contains(rep.Headline, "-") || strings.Contains(rep.Headline, "−") {
+	if !rep.Shown || rep.WindowTotalKopecks != -2_000_00 || !strings.HasPrefix(rep.Headline, "Внесено в кассу за 3\u00a0месяца: ") || strings.Contains(rep.Headline, "-") || strings.Contains(rep.Headline, "−") {
 		t.Errorf("нетто со знаком минус: %+v", rep)
 	}
 }

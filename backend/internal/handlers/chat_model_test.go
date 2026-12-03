@@ -39,6 +39,9 @@ func (chatBackend) ChartReceivablesAgingSeries(context.Context, uuid.UUID) (repo
 func (chatBackend) ChartPayments30dSeries(context.Context, uuid.UUID) (reports.PaymentsChart, error) {
 	return reports.PaymentsChart{}, nil
 }
+func (chatBackend) Withdrawals(context.Context, uuid.UUID, string) (reports.WithdrawalsReport, error) {
+	return reports.WithdrawalsReport{}, nil
+}
 func (chatBackend) ChartReceivablesDebtorsSeries(context.Context, uuid.UUID, string) (reports.DebtorsChart, error) {
 	return reports.DebtorsChart{}, nil
 }

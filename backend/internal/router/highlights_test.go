@@ -388,7 +388,7 @@ func TestHighlights_WithdrawalsLine(t *testing.T) {
 	if raw.Withdrawals == nil {
 		t.Fatalf("строки изъятий нет: %s", w.Body.String())
 	}
-	if want := "Изъято из кассы за 3 месяца: 550" + nb + "тыс." + nb + rubSign; raw.Withdrawals.Headline != want {
+	if want := "Изъято из кассы за 3" + nb + "месяца: 550" + nb + "тыс." + nb + rubSign; raw.Withdrawals.Headline != want {
 		t.Errorf("строка %q, ожидалось %q", raw.Withdrawals.Headline, want)
 	}
 	if raw.Withdrawals.Target != "balance" || raw.Withdrawals.Explanation == "" {

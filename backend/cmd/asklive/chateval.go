@@ -1,6 +1,6 @@
 package main
 
-// Режим --chat-eval: живая оценка чата с моделью набором из 75 вопросов (chatllm.EvalCases) на пилотной базе assistant_pilot. Запускается
+// Режим --chat-eval: живая оценка чата с моделью набором из 76 вопросов (chatllm.EvalCases) на пилотной базе assistant_pilot. Запускается
 // только вручную владельцем: платные вызовы, подтверждение, потолок вызовов. Ключ и настройки только из окружения и .env
 // (config.Load), как у сервера: `set -a; . ~/ClientData/work/pilot.env; set +a; DATABASE_URL="$PILOT_DATABASE_URL" go run ./cmd/asklive --chat-eval`.
 //

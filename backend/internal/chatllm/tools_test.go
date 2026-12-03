@@ -8,10 +8,10 @@ import (
 
 var rc = ResolveContext{Ref: time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC), Text: "как прошёл август?"}
 
-func TestТринадцатьИнструментов(t *testing.T) {
+func TestЧетырнадцатьИнструментов(t *testing.T) {
 	names := ToolNames()
-	if len(names) != 13 {
-		t.Fatalf("инструментов %d, ждали 13 (без forecast)", len(names))
+	if len(names) != 14 {
+		t.Fatalf("инструментов %d, ждали 14 (без forecast)", len(names))
 	}
 	seen := map[string]bool{}
 	for _, tl := range Tools() {
@@ -33,8 +33,9 @@ func TestКаждыйИнструментКаталогаРазбирается(
 		ToolBalance: {}, ToolDeadlines: {}, ToolRunway: {}, ToolOverview: {},
 		ToolBalanceSeries: {Months: 6}, ToolCashflow: {Months: 12}, ToolExpenses: {PeriodArg: PeriodArg{Period: "last_month"}},
 		ToolIncome: {}, ToolProfit: {}, ToolReceivables: {Focus: "overdue"}, ToolPayables: {Focus: "due_week"},
-		ToolCompare: {Metric: "expenses", A: &PeriodArg{Period: "this_month"}, B: &PeriodArg{Period: "last_month"}},
-		ToolChart:   {Metric: "cashflow"},
+		ToolCompare:     {Metric: "expenses", A: &PeriodArg{Period: "this_month"}, B: &PeriodArg{Period: "last_month"}},
+		ToolChart:       {Metric: "cashflow"},
+		ToolWithdrawals: {PeriodArg: PeriodArg{Period: "last_month"}},
 	}
 	for _, name := range ToolNames() {
 		args, ok := typical[name]

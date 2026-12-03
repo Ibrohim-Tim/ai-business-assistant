@@ -13,7 +13,7 @@ import (
 	"assistant-backend/internal/reports"
 )
 
-// Backend — всё, что читают инструменты: шесть отчётов и ряды графиков. *reports.Service удовлетворяет интерфейсу целиком.
+// Backend — всё, что читают инструменты: шесть отчётов, изъятия из кассы и ряды графиков. *reports.Service удовлетворяет интерфейсу целиком.
 type Backend interface {
 	insights.Reports
 	ChartBalanceSeries(ctx context.Context, clientID uuid.UUID, period string, months int) (reports.BalanceChart, error)
@@ -22,6 +22,7 @@ type Backend interface {
 	ChartReceivablesAgingSeries(ctx context.Context, clientID uuid.UUID) (reports.AgingChart, error)
 	ChartPayments30dSeries(ctx context.Context, clientID uuid.UUID) (reports.PaymentsChart, error)
 	ChartReceivablesDebtorsSeries(ctx context.Context, clientID uuid.UUID, bucket string) (reports.DebtorsChart, error)
+	Withdrawals(ctx context.Context, clientID uuid.UUID, period string) (reports.WithdrawalsReport, error)
 }
 
 var _ Backend = (*reports.Service)(nil)
@@ -114,6 +115,8 @@ func (e *Executor) one(ctx context.Context, id uuid.UUID, c Resolved, nm *Namer,
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(chat.BalanceRunway, "")}, nm, lines, false, today)
 	case ToolOverview:
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(chat.Overview, "")}, nm, lines, false, today)
+	case ToolWithdrawals:
+		return e.withdrawals(ctx, id, c, nm, lines, today)
 	case ToolBalanceSeries, ToolCashflow, ToolChart:
 		return e.chart(ctx, id, c, nm, lines, today)
 	case ToolCompare:

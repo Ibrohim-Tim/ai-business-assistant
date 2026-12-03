@@ -9,7 +9,7 @@ import (
 	"assistant-backend/internal/reports"
 )
 
-// Каталог инструментов: 13 штук, все только читают данные клиента из существующих отчётов. Клиент берётся из токена вызывающего,
+// Каталог инструментов: 14 штук, все только читают данные клиента из существующих отчётов. Клиент берётся из токена вызывающего,
 // ни одного аргумента с именем клиента, контрагента или идентификатором нет.
 
 // Имена инструментов.
@@ -27,6 +27,7 @@ const (
 	ToolOverview      = "get_overview"
 	ToolCompare       = "compare_periods"
 	ToolChart         = "show_chart"
+	ToolWithdrawals   = "get_withdrawals"
 )
 
 // Tool — описание инструмента для планировщика.
@@ -48,6 +49,7 @@ var catalogTools = []Tool{
 	{ToolRunway, "на сколько дней хватит денег при нынешних расходах и есть ли кассовый разрыв по известным платежам"},
 	{ToolOverview, "общая картина: что важно сейчас (карточка «Обзора»)"},
 	{ToolCompare, "сравнить два месяца по расходам, выручке или прибыли (metric: expenses, income, profit; a и b: периоды)"},
+	{ToolWithdrawals, "изъято из кассы за месяц: деньги, которые поступили в кассу и не дошли до остатка на счетах, это не расход (аргументы: period или month)"},
 	{ToolChart, "показать график (metric: balance, cashflow, expenses_by_category, receivables_aging, payments_30d, receivables_debtors; параметры как у метрики)"},
 }
 
@@ -201,7 +203,7 @@ func Resolve(c Call, rc ResolveContext) (Resolved, error) {
 		}
 		r.Category = strings.TrimSpace(a.Category)
 		return r, period()
-	case ToolIncome, ToolProfit:
+	case ToolIncome, ToolProfit, ToolWithdrawals:
 		if err := onlyArgs(a, "period", "month", "year"); err != nil {
 			return r, err
 		}

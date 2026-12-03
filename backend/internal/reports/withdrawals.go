@@ -18,6 +18,9 @@ const (
 	WithdrawalsWindowMonths = 3
 	withdrawalsSeriesMonths = 12
 
+	// withdrawalsWindowSpan — «за 3 месяца» с неразрывным пробелом после числа.
+	withdrawalsWindowSpan = "за 3\u00a0месяца"
+
 	// WithdrawalsExplanation — фиксированное пояснение (без совета), почему прибыль и остаток различаются.
 	WithdrawalsExplanation = "Прибыль и остаток различаются: часть выручки поступила в кассу и в остаток на счетах не вошла."
 )
@@ -122,7 +125,7 @@ func (s *Service) withdrawals(ctx context.Context, clientID uuid.UUID, rawPeriod
 	rep.AsOf, rep.Period = datePtr(asOf), &view
 	rep.Shown = rep.WindowTotalKopecks != 0
 	if rep.Shown {
-		rep.Headline = withdrawalsHeadline(rep.WindowTotalKopecks, "за 3 месяца")
+		rep.Headline = withdrawalsHeadline(rep.WindowTotalKopecks, withdrawalsWindowSpan)
 	}
 	return rep, nil
 }

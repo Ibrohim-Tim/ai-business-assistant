@@ -253,3 +253,45 @@ func (e *Executor) chart(ctx context.Context, id uuid.UUID, c Resolved, nm *Name
 	}
 	return out, nil
 }
+
+const noWithdrawalsText = "Изъятий из кассы за этот месяц в данных нет."
+
+// withdrawals — изъятия из кассы за месяц и за три месяца: суммы из таблицы изъятий, не расход и не часть прибыли. Нет строк за месяц и за
+// окно — сообщение «изъятий нет», а не ноль: у клиента, у которого загрузчик кассу не ведёт, ноль был бы неправдой.
+func (e *Executor) withdrawals(ctx context.Context, id uuid.UUID, c Resolved, nm *Namer, lines bool, today time.Time) (Output, error) {
+	rep, err := e.B.Withdrawals(ctx, id, c.Period)
+	if errors.Is(err, reports.ErrInvalidPeriod) {
+		return emptyOutput(c.Tool, noPeriodMessage, nm, lines), nil
+	}
+	if err != nil {
+		return Output{}, err
+	}
+	if rep.AsOf == nil || rep.Period == nil {
+		return emptyOutput(c.Tool, noDataMessage, nm, lines), nil
+	}
+	if rep.TotalKopecks == 0 && !rep.Shown {
+		return emptyOutput(c.Tool, noWithdrawalsText, nm, lines), nil
+	}
+	out := Output{Tool: c.Tool, Title: "Показываю: изъято из кассы"}
+	dataInfo(&out, rep.AsOf, today)
+	period := chat.ActualPeriod(*rep.Period)
+	label, value := "Изъято из кассы "+period, format.Rubles(rep.TotalKopecks)
+	if rep.TotalKopecks < 0 {
+		label, value = "Внесено в кассу "+period, format.Rubles(-rep.TotalKopecks)
+	}
+	var notes []string
+	for _, k := range rep.Kinds {
+		notes = append(notes, k.Label+": "+format.Rubles(k.AmountKopecks)+".")
+	}
+	if rep.Headline != "" {
+		notes = append(notes, rep.Headline+".")
+	}
+	notes = append(notes, rep.Explanation)
+	head := Block{Type: "headline", Label: label, Value: value}
+	out.Blocks = []Block{head, {Type: "notes", Notes: notes}}
+	if lines {
+		out.Lines = maskLines(nm, append([]string{head.Label + ": " + head.Value}, notes...), true)
+		out.Lines = append(out.Lines, nm.Mask(out.DataLine))
+	}
+	return out, nil
+}

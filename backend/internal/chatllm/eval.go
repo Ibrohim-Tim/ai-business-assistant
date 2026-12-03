@@ -21,7 +21,7 @@ type EvalCase struct {
 	Fixed  bool
 }
 
-// EvalCases — 75 вопросов: 25 роутера, 46 к модели и 4 без ответа данными.
+// EvalCases — 76 вопросов: 25 роутера, 47 к модели и 4 без ответа данными.
 var EvalCases = []EvalCase{
 	{Q: "Сколько на счетах?", Path: EvalRouter, Intent: "balance_now", Period: ""},
 	{Q: "Какой сейчас остаток?", Path: EvalRouter, Intent: "balance_now", Period: ""},
@@ -92,6 +92,7 @@ var EvalCases = []EvalCase{
 	{Q: "Объясни, откуда взялась просрочка клиентов", Path: EvalModel, Tools: []string{"get_receivables"}},
 	{Q: "Сравни выручку этого месяца с прошлым", Path: EvalModel, Tools: []string{"compare_periods"}},
 	{Q: "Сравни расходы июля и этого месяца", Path: EvalModel, Tools: []string{"compare_periods"}},
+	{Q: "Сколько изъято из кассы в этом месяце?", Path: EvalModel, Tools: []string{"get_withdrawals"}},
 	{Q: "Проанализируй график платежей", Path: EvalModel, Tools: []string{"show_chart"}},
 	{Q: "Мне нужен анализ возраста долгов клиентов", Path: EvalModel, Tools: []string{"show_chart"}},
 	{Q: "Придумай мне слоган для компании", Path: EvalModel, Fixed: true},

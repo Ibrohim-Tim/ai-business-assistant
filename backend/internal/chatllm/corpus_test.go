@@ -9,6 +9,7 @@ import (
 	"assistant-backend/internal/chat"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/format"
+	"assistant-backend/internal/models"
 )
 
 // Набор из 70+ вопросов на русском. Ожидания считаются НЕЗАВИСИМО от кода отчётов: по строкам генератора демо-данных
@@ -259,6 +260,7 @@ var modelCases = []modelCase{
 		func(m indep) []string { return []string{rub(monthInc(m, 0)), rub(monthInc(m, -1))} }, nil},
 	{"Сравни расходы июля и этого месяца", plan1("compare_periods", `{"metric":"expenses","a":{"month":7},"b":{"period":"this_month"}}`), []string{ToolCompare},
 		func(m indep) []string { return []string{rub(monthExp(m, -2)), rub(monthExp(m, 0))} }, nil},
+	{"Сколько изъято из кассы в этом месяце?", plan1("get_withdrawals", `{"period":"this_month"}`), []string{ToolWithdrawals}, func(m indep) []string { return []string{rub(corpusWithdrawalKopecks)} }, nil},
 	{"Проанализируй график платежей", plan1("show_chart", `{"metric":"payments_30d"}`), []string{ToolChart}, nil, nil},
 	{"Мне нужен анализ возраста долгов клиентов", plan1("show_chart", `{"metric":"receivables_aging"}`), []string{ToolChart}, nil, nil},
 }
@@ -285,9 +287,15 @@ func corrupt(text, money string) string {
 	return strings.Replace(text, money, string(rs), 1)
 }
 
+// corpusWithdrawalKopecks — изъятие за текущий месяц, которое набор добавляет демо-клиенту (в демо-данных изъятий нет).
+const corpusWithdrawalKopecks = 120_000_00
+
 func TestБДКорпусМодель(t *testing.T) {
 	db, id, ds := seedDemo(t)
 	m := newIndep(ds)
+	if err := db.Create(&models.CashWithdrawal{ClientID: id, Month: time.Date(m.asOf.Year(), m.asOf.Month(), 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: corpusWithdrawalKopecks}).Error; err != nil {
+		t.Fatal(err)
+	}
 	today := m.asOf.AddDate(0, 0, 1)
 	for i, c := range modelCases {
 		// вопрос действительно уходит к модели: роутер его не узнал или узнал, но он просит график, разбор или сравнение
@@ -424,8 +432,8 @@ func TestНаборДляЖивойОценкиСовпадаетСТаблиц�
 	for _, q := range []string{"Придумай мне слоган для компании", "Расскажи анекдот про бухгалтера", "Как нам лучше переоформить договор аренды в целом?", "Хм, ну ты понял"} {
 		want = append(want, EvalCase{Q: q, Path: EvalModel, Fixed: true})
 	}
-	if len(EvalCases) != len(want) || len(want) != 75 {
-		t.Fatalf("в списке %d вопросов, в таблицах %d, ждали 75", len(EvalCases), len(want))
+	if len(EvalCases) != len(want) || len(want) != 76 {
+		t.Fatalf("в списке %d вопросов, в таблицах %d, ждали 76", len(EvalCases), len(want))
 	}
 	for i, w := range want {
 		g := EvalCases[i]

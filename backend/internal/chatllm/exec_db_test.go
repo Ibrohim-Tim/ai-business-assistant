@@ -6,10 +6,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"assistant-backend/internal/format"
+	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 	"assistant-backend/internal/testutil"
 )
@@ -397,5 +399,71 @@ func TestБДПараметрыГрафиковВБлоке(t *testing.T) {
 				t.Errorf("%s: параметр %s=%q, ждали %q", o.Tool, k, got[k], v)
 			}
 		}
+	}
+}
+
+// Изъятия из кассы: у демо-клиента строк нет (ответ «в данных нет», не ноль); при строках суммы месяца и окна и пояснение берутся из таблицы,
+// прочие движения и чужой клиент в ответ не попадают; отрицательное нетто это «внесено».
+func TestБДИнструментИзъятий(t *testing.T) {
+	db, id, ds := seedDemo(t)
+	m := newIndep(ds)
+	ex := NewExecutor(backendOf(db))
+	today := m.asOf.AddDate(0, 0, 1)
+	run := func(c Resolved) Output {
+		t.Helper()
+		outs, err := ex.Run(context.Background(), id, []Resolved{c}, NewNamer(), true, today)
+		if err != nil || len(outs) != 1 {
+			t.Fatalf("%v %v", outs, err)
+		}
+		return outs[0]
+	}
+	if o := run(Resolved{Tool: ToolWithdrawals, Period: "this_month"}); !o.Empty || o.Message != noWithdrawalsText {
+		t.Errorf("у демо-клиента изъятий нет: %+v", o)
+	}
+	// клиент без снимков остатка: «данных пока нет», а не «изъятий нет»
+	fresh := testutil.CreateClient(t, db, "Без данных", "")
+	if outs, err := ex.Run(context.Background(), fresh.ID, []Resolved{{Tool: ToolWithdrawals, Period: "this_month"}}, NewNamer(), true, today); err != nil || len(outs) != 1 || !outs[0].Empty || outs[0].Message != noDataMessage {
+		t.Errorf("клиент без данных: %+v %v", outs, err)
+	}
+	other := testutil.CreateClient(t, db, "Чужой", "")
+	first := time.Date(m.asOf.Year(), m.asOf.Month(), 1, 0, 0, 0, 0, time.UTC)
+	rows := []models.CashWithdrawal{
+		{ClientID: id, Month: first, Kind: models.WithdrawalCashNotBooked, AmountKopecks: 250_000_00},
+		{ClientID: id, Month: first.AddDate(0, -1, 0), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 100_000_00},
+		{ClientID: id, Month: first, Kind: models.WithdrawalOtherMovement, AmountKopecks: 9_000_000_00},
+		{ClientID: other.ID, Month: first, Kind: models.WithdrawalCashNotBooked, AmountKopecks: 7_000_000_00},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	o := run(Resolved{Tool: ToolWithdrawals, Period: "this_month"})
+	text := strings.Join(o.Lines, "\n")
+	for _, want := range []string{"Изъято из кассы", format.Rubles(250_000_00), "Касса, не оформлено: " + format.Rubles(250_000_00), "за 3" + "\u00a0" + "месяца", reports.WithdrawalsExplanation} {
+		if !strings.Contains(text, want) {
+			t.Errorf("в строках нет %q:\n%s", want, text)
+		}
+	}
+	for _, bad := range []string{format.Rubles(9_000_000_00), format.Rubles(7_000_000_00)} {
+		if strings.Contains(text, bad) {
+			t.Errorf("в ответ попала чужая или прочая сумма %q", bad)
+		}
+	}
+	if o.Empty || len(o.Blocks) != 2 || o.Blocks[0].Value != format.Rubles(250_000_00) {
+		t.Errorf("блоки: %+v", o.Blocks)
+	}
+	if err := db.Model(&models.CashWithdrawal{}).Where("client_id = ? AND month = ? AND kind = ?", id, first, models.WithdrawalCashNotBooked).Update("amount_kopecks", -40_000_00).Error; err != nil {
+		t.Fatal(err)
+	}
+	o = run(Resolved{Tool: ToolWithdrawals, Period: "this_month"})
+	if !strings.Contains(strings.Join(o.Lines, "\n"), "Внесено в кассу") || o.Blocks[0].Value != format.Rubles(40_000_00) {
+		t.Errorf("отрицательное нетто: %+v", o.Blocks)
+	}
+	// в месяце периода изъятий нет, но в окне из трёх месяцев есть: ответ не пустой, месяц показан нулём, окно названо
+	if err := db.Where("client_id = ? AND month = ?", id, first).Delete(&models.CashWithdrawal{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	o = run(Resolved{Tool: ToolWithdrawals, Period: "this_month"})
+	if o.Empty || o.Blocks[0].Value != format.Rubles(0) || !strings.Contains(strings.Join(o.Lines, "\n"), format.RublesShort(100_000_00)) || !strings.HasPrefix(o.Blocks[0].Label, "Изъято из кассы") {
+		t.Errorf("месяц пуст, окно нет: %+v", o)
 	}
 }
