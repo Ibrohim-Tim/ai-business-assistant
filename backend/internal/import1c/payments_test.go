@@ -164,3 +164,53 @@ func TestAdvancePaymentKeepsItsOrigin(t *testing.T) {
 		t.Errorf("расход по авансу: %+v", e)
 	}
 }
+
+// Сведения загрузчика для «Контроля учёта»: источник, авансы поставщикам, дубли проводок.
+func TestFactsOfTheLoader(t *testing.T) {
+	es := book(
+		ent{date: "2022-12-31", dt: "51", kt: "000", kop: rub(50000)},
+		// аванс поставщику без счёта на отсечку
+		ent{date: "2023-01-10", dt: "60.01", kt: "51", kop: rub(200), sd: [3]string{supB, "Д", "С2"}, doc: "Списание с расчетного счета 21 от 10.01.2023"},
+		// точная копия проводки: лишняя запись
+		ent{date: "2023-01-12", dt: "44.01", kt: "51", kop: rub(30), sd: [3]string{"Аренда"}, doc: "Списание с расчетного счета 22 от 12.01.2023"},
+		ent{date: "2023-01-12", dt: "44.01", kt: "51", kop: rub(30), sd: [3]string{"Аренда"}, doc: "Списание с расчетного счета 22 от 12.01.2023"},
+		// то же без документа: дублем не считается
+		ent{date: "2023-01-13", dt: "44.01", kt: "51", kop: rub(40), sd: [3]string{"Аренда"}},
+		ent{date: "2023-01-13", dt: "44.01", kt: "51", kop: rub(40), sd: [3]string{"Аренда"}},
+		// та же сумма, другой номер документа: другая операция
+		ent{date: "2023-01-14", dt: "44.01", kt: "51", kop: rub(50), sd: [3]string{"Аренда"}, doc: "Списание с расчетного счета 23 от 14.01.2023"},
+		ent{date: "2023-01-14", dt: "44.01", kt: "51", kop: rub(50), sd: [3]string{"Аренда"}, doc: "Списание с расчетного счета 24 от 14.01.2023"},
+	)
+	rows, _ := buildPayments(t, es)
+	got := map[string]models.DataFact{}
+	for _, f := range rows.Facts {
+		got[f.Key] = f
+	}
+	if f := got[models.FactSource]; f.Note != SourceNote {
+		t.Errorf("источник: %+v", f)
+	}
+	if f := got[models.FactSupplierAdvances]; f.Count != 1 || f.AmountKopecks != rub(200) {
+		t.Errorf("авансы поставщикам: %+v", f)
+	}
+	if f := got[models.FactDuplicateEntries]; f.Count != 1 || f.AmountKopecks != rub(30) {
+		t.Errorf("дубли проводок: %+v, ожидалась одна копия на 30 ₽", f)
+	}
+	rows.Facts = WithLoadedAt(rows.Facts, Day(2026, 12, 3))
+	rows.Facts = append(rows.Facts, ControlFact(ControlResult{Compared: map[string]int{"С6": 10, "С9": 3}, Findings: []Finding{{}}}))
+	byKey := map[string]models.DataFact{}
+	for _, f := range rows.Facts {
+		byKey[f.Key] = f
+	}
+	if byKey[models.FactLoadedAt].Note != "2026-12-03" || byKey[models.FactLoaderControl].Count != 13 || byKey[models.FactLoaderControl].AmountKopecks != 1 {
+		t.Errorf("дата загрузки и сверка: %+v %+v", byKey[models.FactLoadedAt], byKey[models.FactLoaderControl])
+	}
+}
+
+func TestFactAdvancesCountOnlyPositiveBalances(t *testing.T) {
+	f := BuildFacts(&Result{AdvancePaid: map[string]int64{"a": 0, "b": 500, "c": -5, "d": 300}})
+	for _, x := range f {
+		if x.Key == models.FactSupplierAdvances && (x.Count != 2 || x.AmountKopecks != 800) {
+			t.Errorf("авансы: %+v, ожидалось 2 поставщика на 800", x)
+		}
+	}
+}

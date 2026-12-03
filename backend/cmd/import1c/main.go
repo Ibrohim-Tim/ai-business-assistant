@@ -199,6 +199,9 @@ func run(args []string, out, errw io.Writer) int {
 	}
 	al.Assign(res)
 	rows := import1c.BuildRows(res, al)
+	// сведения для «Контроля учёта»: дата загрузки и итог сверки загрузчика на строках в памяти (после записи контроль идёт ещё раз по базе)
+	rows.Facts = import1c.WithLoadedAt(rows.Facts, today)
+	rows.Facts = append(rows.Facts, import1c.ControlFact(import1c.Control(entries, opts, res, al, rows)))
 
 	in := import1c.ReportInput{Run: today, DryRun: *dry, LedgerRows: len(entries), LedgerSHA: sha, Res: res, Rows: rows, Counts: import1c.CountsOf(rows)}
 	var runErr error

@@ -2,6 +2,7 @@ package reports
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
@@ -17,7 +18,7 @@ import (
 
 // Блок «Расходы» (docs/design/expenses.md): экран «Расходы» (кольцо долей и список статей за месяц, год или всё время), экран статьи
 // (12 месяцев и разбивка по поставщикам или платежам) и список «Требует проверки». Все числа, доли и фразы считает сервер; категории
-// берутся через effectiveExpensesSQL, то есть с решениями пользователя.
+// берутся через EffectiveExpensesSQL, то есть с решениями пользователя.
 
 // Диапазоны экрана «Расходы».
 const (
@@ -121,12 +122,12 @@ func (s *Service) windowFor(ctx context.Context, clientID uuid.UUID, rng, raw st
 			return window{}, nil, ErrInvalidPeriod
 		}
 		from := asOf
-		var first *time.Time
+		var first sql.NullTime // MIN по пустому набору это NULL
 		if err := s.DB.WithContext(ctx).Raw(`SELECT MIN(date) FROM expenses WHERE client_id = ?`, clientID).Scan(&first).Error; err != nil {
 			return window{}, nil, err
 		}
-		if first != nil && first.Before(from) {
-			from = day(*first)
+		if first.Valid && first.Time.Before(from) {
+			from = day(first.Time)
 		}
 		return window{Key: "all", Label: "Всё время", From: from, To: asOf}, nil, nil
 	}
@@ -207,7 +208,7 @@ func (s *Service) sumsByCategory(ctx context.Context, clientID uuid.UUID, cur wi
 		SELECT category,
 		       CAST(COALESCE(SUM(CASE WHEN date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS cur,
 		       CAST(COALESCE(SUM(CASE WHEN ? AND date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS prev
-		FROM `+effectiveExpensesSQL+` x
+		FROM `+EffectiveExpensesSQL+` x
 		WHERE x.date >= ? AND x.date <= ?
 		GROUP BY category`,
 		cur.From, cur.To, prev != nil, pFrom, pTo, clientID, from, to,

@@ -12,7 +12,7 @@ import (
 )
 
 // DebtSuffix — подпись у долгов: срока оплаты в выгрузке нет, срок взят по умолчанию (решение В9).
-const DebtSuffix = " (срок по договору неизвестен)"
+const DebtSuffix = models.DebtTermUnknownNote
 
 // Aliases — псевдонимы контрагентов («Поставщик 017», «Покупатель 003»). Ключ это NormName имени; таблица лежит вне репозитория (права 600)
 // и стабильна между запусками: новые контрагенты получают следующие номера.
@@ -103,6 +103,8 @@ type Rows struct {
 	Receivables []models.Receivable
 	Payables    []models.Payable
 	Deadlines   []models.Deadline
+	// Facts — сведения загрузчика для экрана «Контроль учёта» (docs/design/control.md); значение известно всегда, поэтому строка есть и при нуле.
+	Facts []models.DataFact
 	// Withdrawals — месячные суммы изъятий и прочих движений денег (docs/design/cash-withdrawals.md); нулевые месяцы строк не дают.
 	Withdrawals []models.CashWithdrawal
 }
@@ -191,6 +193,7 @@ func BuildRows(r *Result, al *Aliases) Rows {
 	}
 	rows.Deadlines = BuildDeadlines(AsOf(o), r.TaxCredit)
 	rows.Withdrawals = BuildWithdrawals(r)
+	rows.Facts = BuildFacts(r)
 	return rows
 }
 
@@ -290,4 +293,39 @@ func WriteJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", " ")
 	return enc.Encode(v)
+}
+
+// SourceNote — подпись источника данных на экране «Качество данных».
+const SourceNote = "1С, выгрузка проводок"
+
+// BuildFacts — сведения загрузчика, известные по книге: источник, дата загрузки (дата в UTC, её ставит вызывающий через WithLoadedAt), авансы
+// поставщикам на отсечку и дубли проводок. Сверку загрузчика добавляет ControlFact после контроля.
+func BuildFacts(r *Result) []models.DataFact {
+	var advCount int
+	var advSum int64
+	for _, v := range r.AdvancePaid {
+		if v > 0 {
+			advCount++
+			advSum += v
+		}
+	}
+	return []models.DataFact{
+		{Key: models.FactSource, Note: SourceNote},
+		{Key: models.FactSupplierAdvances, Count: advCount, AmountKopecks: advSum},
+		{Key: models.FactDuplicateEntries, Count: r.DuplicateEntries, AmountKopecks: r.DuplicateAmount},
+	}
+}
+
+// WithLoadedAt добавляет сведение «когда загружено» (дата в Note, ГГГГ-ММ-ДД).
+func WithLoadedAt(facts []models.DataFact, loadedAt time.Time) []models.DataFact {
+	return append(facts, models.DataFact{Key: models.FactLoadedAt, Note: loadedAt.Format("2006-01-02")})
+}
+
+// ControlFact — итог сверки загрузчика (С6–С9): Count это сколько значений сравнено, AmountKopecks число расхождений.
+func ControlFact(c ControlResult) models.DataFact {
+	var compared int
+	for _, n := range c.Compared {
+		compared += n
+	}
+	return models.DataFact{Key: models.FactLoaderControl, Count: compared, AmountKopecks: int64(len(c.Findings))}
 }

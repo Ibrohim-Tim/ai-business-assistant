@@ -100,7 +100,7 @@ func (s *Service) expenses(ctx context.Context, clientID uuid.UUID, rawPeriod st
 		SELECT category,
 		       CAST(COALESCE(SUM(CASE WHEN date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS current_kopecks,
 		       CAST(COALESCE(SUM(CASE WHEN date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS previous_kopecks
-		FROM `+effectiveExpensesSQL+` x
+		FROM `+EffectiveExpensesSQL+` x
 		WHERE x.date >= ? AND x.date <= ?
 		GROUP BY category`,
 		period.From, period.To,

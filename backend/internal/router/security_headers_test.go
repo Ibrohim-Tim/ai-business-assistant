@@ -43,6 +43,7 @@ var allRoutes = []string{
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
 	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit", "GET /v1/reports/withdrawals",
 	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
+	"GET /v1/control/findings", "GET /v1/control/finding", "POST /v1/control/status", "GET /v1/control/quality", "GET /v1/control/summary",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
 }
@@ -57,6 +58,10 @@ func requestFor(route string) (method, target, body string) {
 		return method, path, `{"report":"balance"}`
 	case "GET /v1/reports/expenses/category":
 		return method, path + "?name=c", ""
+	case "GET /v1/control/finding":
+		return method, path + "?key=duplicate_entries%7Cledger%7C2026-09", ""
+	case "POST /v1/control/status":
+		return method, path, `{"key":"duplicate_entries|ledger|2026-09","status":"checked"}`
 	case "POST /v1/expenses/category":
 		return method, path, `{"key":"k","category":"c"}`
 	case "POST /v1/assistant/chat":
@@ -88,6 +93,13 @@ func TestSecurityHeadersOnEveryRegisteredRoute(t *testing.T) {
 	client := testutil.CreateClient(t, db, "ООО Заголовки", "Торговля")
 	// платёж с ключом и статьёй: запись категории проходит до конца (успех 200)
 	if err := db.Create(&models.Expense{ClientID: client.ID, Category: "c", AmountKopecks: 100, Date: time.Now(), ExternalKey: "k"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// находка «дубли проводок»: сведение загрузчика и снимок остатка (для маршрутов контроля учёта успех 200)
+	if err := db.Create(&models.BalanceSnapshot{ClientID: client.ID, Date: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), BalanceKopecks: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.DataFact{ClientID: client.ID, Key: models.FactDuplicateEntries, Count: 1, AmountKopecks: 100}).Error; err != nil {
 		t.Fatal(err)
 	}
 	r := newRouter(db)

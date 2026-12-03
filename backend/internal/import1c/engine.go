@@ -84,6 +84,10 @@ type Result struct {
 	Order60 []string
 	Order62 []string
 	Entries int // проводок до отсечки
+	// DuplicateEntries и DuplicateAmount — лишние копии проводок, совпавших во всех полях (документ, дата, счета, субконто, сумма); у проводок
+	// без документа дублей не ищут.
+	DuplicateEntries int
+	DuplicateAmount  int64
 }
 
 type class struct {
@@ -151,6 +155,7 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	})
 	g := &engine{o: o, delta: map[time.Time][2]int64{}, taxCredit: map[string]int64{}}
 	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, Entries: len(sorted)}
+	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
 	g.f62 = &fifo{g: g, income: true, cps: map[string]*cpState{}}
 	for _, e := range sorted {
@@ -664,4 +669,25 @@ func (g *engine) finish() {
 	g.res.Order60, g.res.Order62 = g.f60.order, g.f62.order
 	g.res.TaxCredit = g.taxCredit
 	sort.SliceStable(g.res.Flows, func(i, j int) bool { return g.res.Flows[i].Date.Before(g.res.Flows[j].Date) })
+}
+
+// countDuplicates считает лишние копии проводок, совпавших во всех полях, включая субконто. Одна и та же запись, выгруженная дважды, это
+// признак ошибки учёта или выгрузки; проводки без документа не сравниваются (у них нет опоры для «той же операции»).
+func countDuplicates(es []Entry) (extra int, amount int64) {
+	seen := map[string]int{}
+	for _, e := range es {
+		if deref(e.Doc) == "" || e.Amt() == 0 {
+			continue
+		}
+		key := strings.Join([]string{
+			entryBase(e), deref(e.SubDt), deref(e.SubKt), deref(e.Note),
+			deref(e.SDt[0]), deref(e.SDt[1]), deref(e.SDt[2]), deref(e.SKt[0]), deref(e.SKt[1]), deref(e.SKt[2]),
+		}, "\x1f")
+		seen[key]++
+		if seen[key] > 1 {
+			extra++
+			amount += e.Amt()
+		}
+	}
+	return extra, amount
 }

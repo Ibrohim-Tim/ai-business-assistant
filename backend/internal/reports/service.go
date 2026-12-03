@@ -91,6 +91,9 @@ func (d Date) Time() time.Time { return time.Time(d) }
 
 func newDate(t time.Time) Date { return Date(day(t)) }
 
+// NewDate — дата без времени для ответов других пакетов (контроль учёта).
+func NewDate(t time.Time) Date { return newDate(t) }
+
 func datePtr(t time.Time) *Date {
 	d := newDate(t)
 	return &d

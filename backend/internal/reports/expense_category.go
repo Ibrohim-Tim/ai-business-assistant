@@ -9,7 +9,7 @@ import "assistant-backend/internal/models"
 //
 // Единственный параметр подзапроса — id клиента. Соединения не размножают строки: у исправления уникальна пара (клиент, ключ платежа), у
 // правила пара (клиент, поставщик).
-const effectiveExpensesSQL = `(
+const EffectiveExpensesSQL = `(
 	SELECT e.id, e.date, e.amount_kopecks, e.counterparty, e.doc_kind, e.external_key,
 	       COALESCE(f.category,
 	                CASE WHEN r.category IS NOT NULL AND (e.category = '` + models.ExpenseNeedsReview + `' OR e.category = '') THEN r.category END,

@@ -397,3 +397,11 @@ func TestCategoryScreenSelectedMonthsFollowTheWindowAndSuppliersAddUpToExactly10
 		t.Errorf("итог %d, поставщики %+v: доли 1 и 2 копейки из 3 должны быть 6667 и 3333", y.TotalKopecks, y.Suppliers)
 	}
 }
+
+func TestOverviewAllTimeWithoutAnyExpenses(t *testing.T) {
+	db, id := overviewClient(t)
+	o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), id, "all", "")
+	if err != nil || o.TotalKopecks == nil || *o.TotalKopecks != 0 || o.Comparison != nil || len(o.Categories) != 0 {
+		t.Errorf("«Всё» без расходов: %+v %v", o, err)
+	}
+}
