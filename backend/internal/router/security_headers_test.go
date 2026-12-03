@@ -40,7 +40,7 @@ var allRoutes = []string{
 	"POST /v1/auth/logout",
 	"GET /v1/me",
 	"GET /v1/reports/balance", "GET /v1/reports/receivables", "GET /v1/reports/payables",
-	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit",
+	"GET /v1/reports/deadlines", "GET /v1/reports/expenses", "GET /v1/reports/profit", "GET /v1/reports/withdrawals",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
 }

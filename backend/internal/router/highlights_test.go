@@ -353,3 +353,45 @@ func TestHighlights_IncomeWindowEndsAtDataDate(t *testing.T) {
 		t.Errorf("поступления окна: %+v", income)
 	}
 }
+
+// Строка «Изъято из кассы»: появляется только при ненулевой сумме за три месяца (у демо ключа нет, это проверяет
+// TestHighlights_DemoClient), считает только строки этого клиента и не ломает плитки.
+func TestHighlights_WithdrawalsLine(t *testing.T) {
+	db := testutil.NewDB(t)
+	client, token := seedDemo(t, db)
+	other := testutil.CreateClient(t, db, "Чужой клиент", "")
+	rows := []models.CashWithdrawal{
+		{ClientID: client.ID, Month: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 400_000_00},
+		{ClientID: client.ID, Month: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 150_000_00},
+		{ClientID: client.ID, Month: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalOtherMovement, AmountKopecks: 77_000_000_00},
+		{ClientID: client.ID, Month: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 88_000_000_00}, // вне окна
+		{ClientID: other.ID, Month: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 99_000_000_00},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, w := getHighlights(t, db, token)
+	var raw struct {
+		Tiles       []highlightTile `json:"tiles"`
+		Withdrawals *struct {
+			Headline    string `json:"headline"`
+			Explanation string `json:"explanation"`
+			Target      string `json:"target"`
+		} `json:"withdrawals"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Tiles) != 4 {
+		t.Errorf("плиток %d, ожидалось 4", len(raw.Tiles))
+	}
+	if raw.Withdrawals == nil {
+		t.Fatalf("строки изъятий нет: %s", w.Body.String())
+	}
+	if want := "Изъято из кассы за 3 месяца: 550" + nb + "тыс." + nb + rubSign; raw.Withdrawals.Headline != want {
+		t.Errorf("строка %q, ожидалось %q", raw.Withdrawals.Headline, want)
+	}
+	if raw.Withdrawals.Target != "balance" || raw.Withdrawals.Explanation == "" {
+		t.Errorf("цель или пояснение: %+v", raw.Withdrawals)
+	}
+}

@@ -103,6 +103,8 @@ type Rows struct {
 	Receivables []models.Receivable
 	Payables    []models.Payable
 	Deadlines   []models.Deadline
+	// Withdrawals — месячные суммы изъятий и прочих движений денег (docs/design/cash-withdrawals.md); нулевые месяцы строк не дают.
+	Withdrawals []models.CashWithdrawal
 }
 
 // AsOf — as_of пилота: отсечка, сдвинутая на ShiftYears.
@@ -167,7 +169,48 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		rows.Payables = append(rows.Payables, models.Payable{CounterpartyName: al.PayableName(it.Key) + DebtSuffix, AmountKopecks: it.Amount, DueDate: due(it.Date)})
 	}
 	rows.Deadlines = BuildDeadlines(AsOf(o), r.TaxCredit)
+	rows.Withdrawals = BuildWithdrawals(r)
 	return rows
+}
+
+// BuildWithdrawals считает по месяцам прирост кассы 50 (cash_not_booked: деньги ушли из остатка 51+57 в кассу) и прочие движения денег
+// (other_movement: займы, взносы собственника, основные средства; влияние на 50+51+57). Месяц это месяц оригинала, год сдвинут на ShiftYears.
+// Прирост кассы за месяц это Cash50 на последний день месяца в окне минус Cash50 на последний день предыдущего (для первого месяца минус
+// Cash50 до окна). Нулевые суммы строк не дают: у клиента без изъятий таблица пуста.
+func BuildWithdrawals(r *Result) []models.CashWithdrawal {
+	o := r.Opts
+	monthStart := func(d time.Time) time.Time { return Day(d.Year()+o.ShiftYears, d.Month(), 1) }
+	cash := map[time.Time]int64{}
+	prev := r.OpeningCash50
+	var months []time.Time
+	var cur time.Time
+	for _, b := range r.Balances {
+		m := monthStart(b.Date)
+		if !m.Equal(cur) {
+			months = append(months, m)
+			cur = m
+		}
+		cash[m] = b.Cash50 // последний день месяца в окне перезаписывает предыдущие
+	}
+	for _, m := range months {
+		c := cash[m]
+		cash[m] = c - prev
+		prev = c
+	}
+	other := map[time.Time]int64{}
+	for _, x := range r.Excluded {
+		other[monthStart(x.Date)] += x.Effect
+	}
+	var out []models.CashWithdrawal
+	for _, m := range months {
+		if v := cash[m]; v != 0 {
+			out = append(out, models.CashWithdrawal{Month: m, Kind: models.WithdrawalCashNotBooked, AmountKopecks: v})
+		}
+		if v := other[m]; v != 0 {
+			out = append(out, models.CashWithdrawal{Month: m, Kind: models.WithdrawalOtherMovement, AmountKopecks: v})
+		}
+	}
+	return out
 }
 
 // BuildDeadlines строит сроки налогов и отчётности на 120 дней вперёд от as_of по календарю правил. Суммы: остаток соответствующего счёта 68 или 69 на

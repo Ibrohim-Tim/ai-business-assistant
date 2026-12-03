@@ -103,6 +103,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	reportsGroup.GET("/deadlines", reportsHandler.Deadlines)
 	reportsGroup.GET("/expenses", reportsHandler.Expenses)
 	reportsGroup.GET("/profit", reportsHandler.Profit)
+	reportsGroup.GET("/withdrawals", reportsHandler.Withdrawals)
 
 	// Графики: те же данные и тот же замок подписки, что у отчётов (за RequireAuth и requireSubscription). Лимитера нет:
 	// как у отчётов, это чтения БД без модели (лимит 30 в час стоит только на маршрутах ассистента).
@@ -118,10 +119,11 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 		panic(fmt.Sprintf("router: настройка LLM: %v", err))
 	}
 	assistantHandler := &handlers.AssistantHandler{
-		Reports:         &reports.Service{DB: db},
-		HighlightSource: &reports.Service{DB: db},
-		Narrator:        insights.NewNarrator(formulator),
-		ModelDeadline:   AssistantModelDeadline,
+		Reports:          &reports.Service{DB: db},
+		HighlightSource:  &reports.Service{DB: db},
+		WithdrawalSource: &reports.Service{DB: db},
+		Narrator:         insights.NewNarrator(formulator),
+		ModelDeadline:    AssistantModelDeadline,
 	}
 	// У каждого маршрута своя корзина квоты: исчерпанная у одного не блокирует другой.
 	// Квота считается по клиенту из токена и хранится в памяти процесса: сервер

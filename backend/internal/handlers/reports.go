@@ -103,6 +103,14 @@ func (h *ReportsHandler) Expenses(c *gin.Context) {
 	})
 }
 
+// Withdrawals — GET /v1/reports/withdrawals?period=... (period как у Expenses): изъятия из кассы за месяц и за три месяца.
+func (h *ReportsHandler) Withdrawals(c *gin.Context) {
+	period := c.Query("period")
+	serve(c, "withdrawals", func(ctx context.Context, clientID uuid.UUID) (reports.WithdrawalsReport, error) {
+		return h.Service.Withdrawals(ctx, clientID, period)
+	})
+}
+
 // Profit — GET /v1/reports/profit?period=... (period как у Expenses).
 func (h *ReportsHandler) Profit(c *gin.Context) {
 	period := c.Query("period")

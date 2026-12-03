@@ -82,15 +82,15 @@ func EnsureDatabase(ctx context.Context, dsn string) (bool, error) {
 }
 
 // Counts — число строк по таблицам данных.
-type Counts struct{ Balances, Incomes, Expenses, Receivables, Payables, Deadlines int }
+type Counts struct{ Balances, Incomes, Expenses, Receivables, Payables, Deadlines, Withdrawals int }
 
 func (c Counts) String() string {
-	return fmt.Sprintf("balance_snapshots %d, incomes %d, expenses %d, receivables %d, payables %d, deadlines %d", c.Balances, c.Incomes, c.Expenses, c.Receivables, c.Payables, c.Deadlines)
+	return fmt.Sprintf("balance_snapshots %d, incomes %d, expenses %d, receivables %d, payables %d, deadlines %d, cash_withdrawals %d", c.Balances, c.Incomes, c.Expenses, c.Receivables, c.Payables, c.Deadlines, c.Withdrawals)
 }
 
 // CountsOf — число строк набора.
 func CountsOf(r Rows) Counts {
-	return Counts{len(r.Balances), len(r.Incomes), len(r.Expenses), len(r.Receivables), len(r.Payables), len(r.Deadlines)}
+	return Counts{len(r.Balances), len(r.Incomes), len(r.Expenses), len(r.Receivables), len(r.Payables), len(r.Deadlines), len(r.Withdrawals)}
 }
 
 // ReadRows читает данные клиента из базы (в том числе из транзакции).
@@ -101,7 +101,7 @@ func ReadRows(tx *gorm.DB, clientID uuid.UUID) (Rows, error) {
 		order string
 	}{
 		{&r.Balances, "date"}, {&r.Incomes, "date, category"}, {&r.Expenses, "date, category"},
-		{&r.Receivables, "due_date, amount_kopecks"}, {&r.Payables, "due_date, amount_kopecks"}, {&r.Deadlines, "due_date, title"},
+		{&r.Receivables, "due_date, amount_kopecks"}, {&r.Payables, "due_date, amount_kopecks"}, {&r.Deadlines, "due_date, title"}, {&r.Withdrawals, "month, kind"},
 	} {
 		if err := tx.Where("client_id = ?", clientID).Order(q.order).Find(q.dst).Error; err != nil {
 			return Rows{}, err
@@ -111,7 +111,7 @@ func ReadRows(tx *gorm.DB, clientID uuid.UUID) (Rows, error) {
 }
 
 func dataModels() []any {
-	return []any{&models.BalanceSnapshot{}, &models.Income{}, &models.Expense{}, &models.Receivable{}, &models.Payable{}, &models.Deadline{}}
+	return []any{&models.BalanceSnapshot{}, &models.Income{}, &models.Expense{}, &models.Receivable{}, &models.Payable{}, &models.Deadline{}, &models.CashWithdrawal{}}
 }
 
 func findOrCreateClient(tx *gorm.DB, paidUntil time.Time) (models.Client, error) {
@@ -188,6 +188,9 @@ func insertAll(tx *gorm.DB, clientID uuid.UUID, r Rows) error {
 	}
 	if err := createAll(tx, r.Deadlines, func(x *models.Deadline) { x.ClientID = clientID }); err != nil {
 		return fmt.Errorf("deadlines: %w", err)
+	}
+	if err := createAll(tx, r.Withdrawals, func(x *models.CashWithdrawal) { x.ClientID = clientID }); err != nil {
+		return fmt.Errorf("cash_withdrawals: %w", err)
 	}
 	return nil
 }

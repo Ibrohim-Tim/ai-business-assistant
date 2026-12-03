@@ -13,5 +13,10 @@ func AllModels() []interface{} {
 		&Income{},
 		&Expense{},
 		&Deadline{},
+		&CashWithdrawal{},
+		&ExpenseFix{},
+		&ExpenseRule{},
+		&FindingState{},
+		&DataFact{},
 	}
 }

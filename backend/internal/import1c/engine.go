@@ -47,12 +47,14 @@ type OpenItem struct {
 
 // Result — всё, что движок получил из книги.
 type Result struct {
-	Opts        Options
-	Balances    []DayBalance
-	Flows       []Flow
-	Excluded    []Excl
-	Payables    []OpenItem
-	Receivables []OpenItem
+	Opts     Options
+	Balances []DayBalance
+	// OpeningMoney и OpeningCash50 — 51+57 и касса 50 на конец дня перед началом окна (нужны месячному приросту кассы первого месяца).
+	OpeningMoney, OpeningCash50 int64
+	Flows                       []Flow
+	Excluded                    []Excl
+	Payables                    []OpenItem
+	Receivables                 []OpenItem
 	// Авансы на отсечку по ключу контрагента: поставщикам (мы заплатили вперёд) и от покупателей (нам заплатили вперёд). В списки долгов не входят.
 	AdvancePaid     map[string]int64
 	AdvanceReceived map[string]int64
@@ -606,6 +608,7 @@ func (g *engine) finish() {
 			cash50 += v[1]
 		}
 	}
+	g.res.OpeningMoney, g.res.OpeningCash50 = money, cash50
 	for d := g.o.WindowStart; !d.After(g.o.Cutoff); d = d.AddDate(0, 0, 1) {
 		v := g.delta[d]
 		money += v[0]

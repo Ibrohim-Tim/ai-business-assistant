@@ -81,6 +81,15 @@ func TestReplaceIsIdempotentAndDoesNotTouchOtherClients(t *testing.T) {
 			t.Fatalf("расход %d изменился между загрузками", i)
 		}
 	}
+	// изъятия записаны, не удвоились при повторной загрузке и чужому клиенту строк не добавили
+	if len(second.Withdrawals) != len(rows.Withdrawals) || len(rows.Withdrawals) == 0 || len(first.Withdrawals) != len(second.Withdrawals) {
+		t.Errorf("изъятия: в базе %d и %d, в наборе %d", len(first.Withdrawals), len(second.Withdrawals), len(rows.Withdrawals))
+	}
+	var foreign int64
+	db.Model(&models.CashWithdrawal{}).Where("client_id = ?", other.ID).Count(&foreign)
+	if foreign != 0 {
+		t.Errorf("у чужого клиента появились строки изъятий: %d", foreign)
+	}
 	var n int64
 	db.Model(&models.Income{}).Where("client_id = ?", other.ID).Count(&n)
 	var m int64

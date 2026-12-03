@@ -1,6 +1,7 @@
 package import1c
 
 import (
+	"assistant-backend/internal/models"
 	"fmt"
 	"sort"
 	"strings"
@@ -61,6 +62,7 @@ func Control(entries []Entry, o Options, res *Result, al *Aliases, db Rows) Cont
 	}
 	c.balances(live, o, db)
 	c.flows(live, o, res, db)
+	c.withdrawals(db)
 	c.debts(live, res, al, db)
 	c.accounting(live, o, db)
 	return c
@@ -366,5 +368,41 @@ func (c *ControlResult) accounting(live []Entry, o Options, db Rows) {
 	for _, y := range ys {
 		a := c.Accrual[y]
 		c.Info = append(c.Info, fmt.Sprintf("год оригинала %s: выручка по счёту 90.01 %s ₽, результат 90→99 за полные месяцы %s ₽, прибыль приложения (кассовый метод, база) %s ₽", y, Rub(a[0]), Rub(a[2]), Rub(profit[y])))
+	}
+}
+
+// С9: по строкам базы, без движка и книги: изменение остатка 51+57 за месяц равно доходам минус расходам плюс прочие движения денег минус
+// прирост кассы 50 (строки cash_withdrawals). Первый месяц окна не проверяется: остаток перед окном в базе не хранится.
+func (c *ControlResult) withdrawals(db Rows) {
+	if len(db.Balances) == 0 {
+		return
+	}
+	last := map[string]int64{} // остаток на последний снимок месяца
+	var order []string
+	for _, b := range db.Balances { // снимки идут по возрастанию даты
+		k := MonthKey(b.Date)
+		if _, ok := last[k]; !ok {
+			order = append(order, k)
+		}
+		last[k] = b.BalanceKopecks
+	}
+	inc, exp, other, cash := map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}
+	for _, r := range db.Incomes {
+		inc[MonthKey(r.Date)] += r.AmountKopecks
+	}
+	for _, r := range db.Expenses {
+		exp[MonthKey(r.Date)] += r.AmountKopecks
+	}
+	for _, w := range db.Withdrawals {
+		switch w.Kind {
+		case models.WithdrawalOtherMovement:
+			other[MonthKey(w.Month)] += w.AmountKopecks
+		default:
+			cash[MonthKey(w.Month)] += w.AmountKopecks
+		}
+	}
+	for i := 1; i < len(order); i++ {
+		m := order[i]
+		c.cmp("С9 сходимость остатка, дохода, расхода и изъятий", m, inc[m]-exp[m]+other[m]-cash[m], last[m]-last[order[i-1]], "(доходы − расходы + прочие движения − прирост кассы = изменение 51+57)")
 	}
 }

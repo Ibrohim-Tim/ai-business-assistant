@@ -15,4 +15,10 @@ type Expense struct {
 	AmountKopecks int64     `gorm:"not null" json:"amount_kopecks"`
 	Date          time.Time `gorm:"type:date;not null;index:idx_expense_client_date,priority:2" json:"date"`
 	Description   string    `gorm:"type:varchar(500)" json:"description,omitempty"`
+	// Counterparty — псевдоним поставщика («Поставщик 017»); пусто у прямых платежей и у демо-данных.
+	Counterparty string `gorm:"type:varchar(255)" json:"counterparty,omitempty"`
+	// DocKind — вид документа без цифр и дат («Списание с расчётного счёта»); других сведений из назначения платежа не хранится.
+	DocKind string `gorm:"type:varchar(120)" json:"doc_kind,omitempty"`
+	// ExternalKey — стабильный ключ платежа (хэш исходных полей проводки): по нему исправления категории переживают перезагрузку импорта.
+	ExternalKey string `gorm:"type:varchar(64);index:idx_expense_client_key,priority:1" json:"external_key,omitempty"`
 }

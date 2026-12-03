@@ -18,10 +18,10 @@ import (
 	"assistant-backend/internal/testutil"
 )
 
-// Шесть отчётов; маршруты — /v1/reports/<имя>. Этот список — единый источник
-// для тестов ниже, а TestReportRoutesAreExactlyTheKnownSix сверяет его с
-// реальным роутером: седьмой отчёт без тестов уронит тест.
-var reportNames = []string{"balance", "receivables", "payables", "deadlines", "expenses", "profit"}
+// Семь отчётов; маршруты — /v1/reports/<имя>. Этот список — единый источник
+// для тестов ниже, а TestReportRoutesAreExactlyTheKnownSeven сверяет его с
+// реальным роутером: восьмой отчёт без тестов уронит тест.
+var reportNames = []string{"balance", "receivables", "payables", "deadlines", "expenses", "profit", "withdrawals"}
 
 func reportPath(name string) string { return "/v1/reports/" + name }
 
@@ -110,9 +110,9 @@ func list(t *testing.T, m map[string]any, key string) []any {
 // ---- набор маршрутов ------------------------------------------------------
 
 // Мета-тест: множество маршрутов /v1/reports/* в роутере совпадает с
-// известным списком шести отчётов, и все они — GET. Добавленный без тестов
+// известным списком семи отчётов, и все они — GET. Добавленный без тестов
 // седьмой отчёт (или маршрут, зарегистрированный не там) уронит этот тест.
-func TestReportRoutesAreExactlyTheKnownSix(t *testing.T) {
+func TestReportRoutesAreExactlyTheKnownSeven(t *testing.T) {
 	db := testutil.NewDB(t)
 	r := newRouter(db)
 
@@ -287,7 +287,7 @@ func TestReportsPeriodParameter(t *testing.T) {
 
 	// Неверный period — 400 invalid_period на expenses и profit, тело строго
 	// такое, и no-store стоит и на ошибке.
-	for _, name := range []string{"expenses", "profit"} {
+	for _, name := range []string{"expenses", "profit", "withdrawals"} {
 		for _, raw := range []string{"garbage", "2026-10", "2026-9", "last-month", "this_month%20", "THIS_MONTH"} {
 			target := reportPath(name) + "?period=" + raw
 			t.Run(target, func(t *testing.T) {
@@ -319,7 +319,7 @@ func TestReportsPeriodParameter(t *testing.T) {
 
 	// Отсутствие параметра, пустой параметр и this_month — один и тот же
 	// отчёт: дефолт живёт в ParsePeriod, хендлер ничего не подставляет.
-	for _, name := range []string{"expenses", "profit"} {
+	for _, name := range []string{"expenses", "profit", "withdrawals"} {
 		t.Run("дефолт: "+name, func(t *testing.T) {
 			absent := get(t, r, reportPath(name), token).Body.String()
 			empty := get(t, r, reportPath(name)+"?period=", token).Body.String()

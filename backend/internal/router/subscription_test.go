@@ -37,6 +37,7 @@ var protectedRoutes = []struct {
 	{"deadlines", http.MethodGet, "/v1/reports/deadlines", ""},
 	{"expenses", http.MethodGet, "/v1/reports/expenses", ""},
 	{"profit", http.MethodGet, "/v1/reports/profit", ""},
+	{"withdrawals", http.MethodGet, "/v1/reports/withdrawals", ""},
 	{"charts balance", http.MethodGet, "/v1/charts/series?metric=balance", ""},
 	{"charts cashflow", http.MethodGet, "/v1/charts/series?metric=cashflow", ""},
 	{"charts expenses_by_category", http.MethodGet, "/v1/charts/series?metric=expenses_by_category", ""},

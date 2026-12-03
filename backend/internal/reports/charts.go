@@ -99,6 +99,8 @@ type BalanceChart struct {
 	Points         []BalanceChartPoint `json:"points"`
 	SummaryText    string              `json:"summary_text"`
 	SpeechText     string              `json:"speech_text"`
+	// WithdrawalsNote — изъятия из кассы за месяцы ряда и пояснение, почему прибыль и остаток различаются; ключа нет при нулевой сумме.
+	WithdrawalsNote *WithdrawalsNote `json:"withdrawals_note,omitempty"`
 }
 
 // ChartBalanceSeries считает ряд остатка на конец каждого из months месяцев, заканчивающийся на period (как у отчётов:
@@ -185,6 +187,13 @@ func (s *Service) chartBalance(ctx context.Context, clientID uuid.UUID, rawPerio
 		chart.DataFrom = datePtr(dataFrom)
 	}
 	chart.SummaryText, chart.SpeechText = balanceChartTexts(chart, months)
+	net, err := s.withdrawalsNetBetween(ctx, clientID, months[0].From, months[len(months)-1].From)
+	if err != nil {
+		return BalanceChart{}, err
+	}
+	if net != 0 {
+		chart.WithdrawalsNote = &WithdrawalsNote{TotalKopecks: net, Text: withdrawalsHeadline(net, "за период ряда") + ". " + WithdrawalsExplanation}
+	}
 	return chart, nil
 }
 

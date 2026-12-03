@@ -30,6 +30,13 @@ type AssistantHandler struct {
 	// ModelDeadline — сколько этот маршрут ждёт модель. Короче клиентского таймаута
 	// (там верхняя граница для остальных маршрутов): по истечении берётся шаблон.
 	ModelDeadline time.Duration
+	// WithdrawalSource — источник строки «Изъято из кассы» в ответе highlights; nil: строки нет. Сбой чтения строку убирает, плитки остаются.
+	WithdrawalSource WithdrawalSource
+}
+
+// WithdrawalSource читает отчёт об изъятиях из кассы.
+type WithdrawalSource interface {
+	Withdrawals(ctx context.Context, clientID uuid.UUID, period string) (reports.WithdrawalsReport, error)
 }
 
 // DailyInsightResponse — карточка «Обзора». Только готовые тексты и закрытые

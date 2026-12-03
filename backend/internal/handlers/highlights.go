@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -33,6 +34,15 @@ type TileReply struct {
 type HighlightsResponse struct {
 	AsOf  *string     `json:"as_of"`
 	Tiles []TileReply `json:"tiles"`
+	// Withdrawals — строка «Изъято из кассы» под карточкой; ключа нет, пока сумма за три месяца равна нулю (docs/design/cash-withdrawals.md).
+	Withdrawals *WithdrawalsLine `json:"withdrawals,omitempty"`
+}
+
+// WithdrawalsLine — готовая строка и пояснение; нажатие ведёт на «Остаток» (target из закрытого списка плиток).
+type WithdrawalsLine struct {
+	Headline    string `json:"headline"`
+	Explanation string `json:"explanation"`
+	Target      string `json:"target"`
 }
 
 // Highlights — GET /v1/assistant/highlights. Модель не вызывается: плитки строит код по тем же отчётам, что daily-insight. Клиент
@@ -46,7 +56,17 @@ func (h *AssistantHandler) Highlights(c *gin.Context) {
 		if err != nil {
 			return HighlightsResponse{}, err
 		}
-		return highlightsResponseOf(hl), nil
+		resp := highlightsResponseOf(hl)
+		if h.WithdrawalSource != nil {
+			rep, err := h.WithdrawalSource.Withdrawals(ctx, clientID, "")
+			switch {
+			case err != nil:
+				log.Printf("highlights: строка изъятий не прочитана: %v", err)
+			case rep.Shown:
+				resp.Withdrawals = &WithdrawalsLine{Headline: rep.Headline, Explanation: rep.Explanation, Target: string(insights.TargetBalance)}
+			}
+		}
+		return resp, nil
 	})
 }
 
