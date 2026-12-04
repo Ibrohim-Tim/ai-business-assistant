@@ -1,7 +1,5 @@
 import 'package:app/app/router.dart';
 import 'package:app/core/storage/settings_store.dart';
-import 'package:app/features/charts/data/charts_models.dart'
-    show agingBucketKeys;
 import 'package:app/features/settings/bloc/settings_cubit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsNode;
@@ -10,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../support/chat_fixture.dart';
 import '../support/control_fixture.dart';
+import '../support/debts_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/roboto.dart';
 import 'shell_test.dart' show pumpShell;
@@ -91,8 +90,12 @@ final List<(String, Future<void> Function(WidgetTester))> screens = [
   ('Чат', askChat),
   for (final p in chartDetailPaths) ('Графики: $p', (t) => go(t, p)),
   for (final p in homeDetailPaths) ('Обзор: $p', (t) => go(t, p)),
-  for (final k in agingBucketKeys)
-    ('Должники $k', (t) => go(t, chartsDebtorsPath(k))),
+  ('Долги', (t) => go(t, debtsUri('/more/debts', 'customers'))),
+  ('Долги: поставщики', (t) => go(t, debtsUri('/more/debts', 'suppliers'))),
+  (
+    'Долги: карточка',
+    (t) => go(t, debtCardUri('/more/debts', 'customers', 'Покупатель 001')),
+  ),
   ('Расходы', (t) => go(t, expensesPath)),
   (
     'Расходы: статья',
@@ -116,6 +119,7 @@ void main() {
       chat: ChatFixture(),
       expenses: ExpensesFixture(),
       control: ControlFixture(),
+      debts: DebtsFixture(),
       settings: SettingsCubit(
         MemorySettingsStore(),
         AppSettings(hideAmounts: hide),
@@ -134,6 +138,8 @@ void main() {
         if (amountsOnScreen(tester).isNotEmpty) withAmounts.add(name);
       }
       for (final must in [
+        'Долги',
+        'Долги: карточка',
         'Обзор',
         'Графики',
         'Сроки',

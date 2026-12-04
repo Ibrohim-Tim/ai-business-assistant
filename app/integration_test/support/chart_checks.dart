@@ -584,10 +584,10 @@ class ChartReader {
 
 /// Ключи деталей: открывающие кнопки на карточках и элементы самой детали. Только здесь; в слоях их нет (охрана:
 /// test/integration_support/chart_reveal_guard_test.dart).
+// «Кто должен» (receivables) с 2026-12-04 открывает экран «Долги», а не деталь графиков: в список деталей не входит.
 const List<String> chartDetailIds = [
   'balance',
   'expenses',
-  'receivables',
   'payments',
   'profit',
 ];

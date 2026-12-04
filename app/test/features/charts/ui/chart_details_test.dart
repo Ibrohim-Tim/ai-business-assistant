@@ -95,7 +95,6 @@ Future<void> pumpDetail(
 const Map<String, Widget> screens = {
   'balance': BalanceDetailScreen(),
   'expenses': ExpensesDetailScreen(),
-  'receivables': ReceivablesDetailScreen(),
   'payments': PaymentsDetailScreen(),
   'profit': ProfitDetailScreen(),
 };
@@ -103,7 +102,6 @@ const Map<String, Widget> screens = {
 const Map<String, String> titles = {
   'balance': 'Деньги на счёте',
   'expenses': 'Расходы по статьям',
-  'receivables': 'Кто должен',
   'payments': 'Платежи на 30 дней',
   'profit': 'Прибыль',
 };
@@ -111,7 +109,6 @@ const Map<String, String> titles = {
 final Map<String, String> speeches = {
   'balance': sampleBalance().speechText,
   'expenses': sampleExpenses().speechText,
-  'receivables': sampleAging().speechText,
   'payments': samplePayments().speechText,
   'profit': sampleCashflow().speechText,
 };
@@ -467,28 +464,7 @@ void main() {
     });
   });
 
-  group('«Кто должен» и «Платежи на 30 дней»', () {
-    testWidgets('«Кто должен»: все корзины с суммой сходятся с итогом', (
-      tester,
-    ) async {
-      await pumpDetail(
-        tester,
-        const ReceivablesDetailScreen(),
-        ChartsFixture(),
-      );
-      final chart = sampleAging();
-      final shown = chart.buckets.where((b) => b.amountKopecks > 0).toList();
-      expect(shown.length, 4);
-      for (var i = 0; i < shown.length; i++) {
-        expect(find.byKey(Key('detail-row-$i')), findsOneWidget);
-      }
-      expect(find.byKey(Key('detail-row-${shown.length}')), findsNothing);
-      expect(
-        shown.fold<int>(0, (s, b) => s + b.amountKopecks),
-        chart.totalKopecks,
-      );
-    });
-
+  group('«Платежи на 30 дней»', () {
     testWidgets(
       '«Платежи»: неделя с неизвестной суммой помечена, просрочка и «без срока» отдельно',
       (tester) async {
@@ -669,7 +645,7 @@ void main() {
     testWidgets(
       'подзаголовок «Данные на …» на остатке, расходах и долгах, окно на платежах',
       (tester) async {
-        for (final id in ['balance', 'expenses', 'receivables']) {
+        for (final id in ['balance', 'expenses']) {
           await pumpDetail(tester, screens[id]!, ChartsFixture());
           expect(
             tester.widget<Text>(find.byKey(const Key('detail-subtitle'))).data,
@@ -687,7 +663,6 @@ void main() {
       final expected = {
         'balance': sampleBalance().balanceKopecks!,
         'expenses': sampleExpenses().totalKopecks!,
-        'receivables': sampleAging().totalKopecks,
         'payments': samplePayments().totalKopecks!,
         'profit': 25841400,
       };
@@ -1005,12 +980,6 @@ const Map<String, Set<String>> detailsKnownBroken = {
     '«Зарплата»:',
   },
   'payments|320|3.12': {'1\u00A0149\u00A0000\u00A0₽.'},
-  // «Просрочка» (2026-11-14): шеврон строки корзины («Открыть список») отнимает у названия 32 pt из 234, слово 209 pt при колонке 202
-  'receivables|320|3.12': {
-    '1\u00A0800\u00A0000\u00A0₽,',
-    'просрочено',
-    'Просрочка',
-  },
   // «Прибыль» (2026-11-14): те же слова строки сервера («С 1 по 29 сентября: доходы …, расходы …»), что и у остатка и платежей
   'profit|320|3.12': {
     '29\u00A0сентября:',

@@ -43,9 +43,28 @@ Future<SettingsCubit> openSettings(
     reminders: reminders,
   );
   await openTab(tester, 'Ещё');
+  // на узком экране при крупном шрифте строка настроек ниже видимой части «Ещё»
+  await tester.scrollUntilVisible(
+    find.byKey(const Key('open-settings')),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(find.byKey(const Key('open-settings')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('open-settings')));
   await tester.pumpAndSettle();
   return cubit;
+}
+
+/// Прокручивает ленивый список настроек до строки [key]: строки ниже экрана не построены, пока их не показали.
+Future<void> revealSetting(WidgetTester t, String key) async {
+  await t.scrollUntilVisible(
+    find.byKey(Key(key)),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.ensureVisible(find.byKey(Key(key)));
+  await t.pumpAndSettle();
 }
 
 MaterialApp appWidget(WidgetTester t) =>
@@ -85,7 +104,8 @@ void main() {
     testWidgets(
       'разделы «Внешний вид», «Безопасность» и «Аккаунт», только работающие строки',
       (tester) async {
-        await openSettings(tester);
+        // высокий экран: строки ниже видимой части ленивого списка не строятся
+        await openSettings(tester, size: const Size(402, 3000));
         expect(find.text('Внешний вид'), findsOneWidget);
         expect(find.text('Безопасность'), findsOneWidget);
         expect(find.text('Аккаунт'), findsOneWidget);
@@ -146,7 +166,7 @@ void main() {
     testWidgets('очистка возвращает всё; кнопка очистки только при тексте', (
       tester,
     ) async {
-      await openSettings(tester);
+      await openSettings(tester, size: const Size(402, 3000));
       expect(find.byKey(const Key('settings-search-clear')), findsNothing);
       await search(tester, 'яяя');
       await tester.tap(find.byKey(const Key('settings-search-clear')));
@@ -160,7 +180,7 @@ void main() {
     testWidgets('запрос не сохраняется: после выхода с экрана поле пусто', (
       tester,
     ) async {
-      await openSettings(tester);
+      await openSettings(tester, size: const Size(402, 3000));
       await search(tester, 'тема');
       await tester.tap(find.byKey(const Key('settings-back')));
       await tester.pumpAndSettle();
@@ -359,8 +379,7 @@ void main() {
       final f = AuthFixture()
         ..meReturns(profileWith(SubscriptionStatus.active));
       await openSettings(tester, auth: f);
-      await tester.ensureVisible(find.byKey(const Key('setting-about')));
-      await tester.pumpAndSettle();
+      await revealSetting(tester, 'setting-about');
       await tester.tap(find.byKey(const Key('setting-about')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('about-sheet')), findsOneWidget);
@@ -379,8 +398,7 @@ void main() {
     ) async {
       final f = AuthFixture()..meReturns(testProfile);
       await openSettings(tester, auth: f);
-      await tester.ensureVisible(find.byKey(const Key('setting-about')));
-      await tester.pumpAndSettle();
+      await revealSetting(tester, 'setting-about');
       await tester.tap(find.byKey(const Key('setting-about')));
       await tester.pumpAndSettle();
       expect(find.text('1.0.0 (1)'), findsOneWidget);
@@ -479,8 +497,7 @@ void main() {
           80,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.ensureVisible(find.byKey(const Key('setting-text-size')));
-        await tester.pumpAndSettle();
+        await revealSetting(tester, 'setting-text-size');
         await tester.tap(find.byKey(const Key('setting-text-size')));
         await tester.pumpAndSettle();
         for (final v in TextSizeChoice.values) {

@@ -446,6 +446,14 @@ class AuthCubit extends Cubit<AuthState> {
 
   // ---- Настройки безопасности (приложение разблокировано) ----
 
+  /// Настройки клиента с сервера (срок оплаты по умолчанию) обновились: профиль в состоянии заменяется, остальное не меняется.
+  void applyClientSettings(ClientSettings settings) {
+    final current = state;
+    if (current is AuthAuthenticated && current.profile.settings != settings) {
+      _emit(AuthAuthenticated(current.profile.withSettings(settings)));
+    }
+  }
+
   /// Face ID включён (для экрана настроек).
   bool get faceIdEnabled => _faceId;
 

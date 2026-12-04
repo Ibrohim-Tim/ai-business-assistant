@@ -7,12 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/memory_reminder_scheduler.dart';
 import '../../../support/roboto.dart';
-import 'settings_screen_test.dart' show openSettings;
+import 'settings_screen_test.dart' show openSettings, revealSetting;
 
 // «Напоминания о сроках» (этап S4): выбор за сколько дней, разрешение системы, расписание следует за выбором.
 
 Future<void> choose(WidgetTester tester, String key) async {
-  await tester.ensureVisible(find.byKey(const Key('setting-reminders')));
+  await revealSetting(tester, 'setting-reminders');
   await tester.tap(find.byKey(const Key('setting-reminders')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(Key(key)));
@@ -32,7 +32,7 @@ void main() {
     'по умолчанию выключены; лист предлагает четыре значения и поясняет время и суммы',
     (tester) async {
       await openSettings(tester, reminders: MemoryReminderScheduler());
-      await tester.ensureVisible(find.byKey(const Key('setting-reminders')));
+      await revealSetting(tester, 'setting-reminders');
       expect(value('Выключены'), findsOneWidget);
       await tester.tap(find.byKey(const Key('setting-reminders')));
       await tester.pumpAndSettle();
@@ -131,7 +131,7 @@ void main() {
   testWidgets('читается «подпись, значение»', (tester) async {
     final handle = tester.ensureSemantics();
     await openSettings(tester, reminders: MemoryReminderScheduler());
-    await tester.ensureVisible(find.byKey(const Key('setting-reminders')));
+    await revealSetting(tester, 'setting-reminders');
     expect(
       tester.getSemantics(find.byKey(const Key('setting-reminders'))).label,
       'Напоминания о сроках, Выключены',

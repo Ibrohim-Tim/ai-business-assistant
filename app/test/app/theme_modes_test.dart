@@ -27,12 +27,12 @@ import '../support/control_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/logout_helpers.dart';
 import '../support/overview_fixture.dart';
+import '../support/debts_fixture.dart';
 import '../support/roboto.dart';
 import '../support/settings_fixture.dart';
 import '../support/theme_audit.dart';
 import '../support/wcag.dart';
 import 'chart_details_flow_test.dart' show openDetail;
-import 'debtors_flow_test.dart' show openReceivables, tapRow;
 import 'shell_test.dart' show openTab, pumpShell;
 
 // Ключевые экраны в обеих темах через платформенную тему (`platformBrightnessTestValue`), как это делает телефон: система переключает
@@ -66,6 +66,7 @@ Future<void> _shell(
   ExpensesFixture? expenses,
   ControlFixture? control,
   SettingsFixture? settingsApi,
+  DebtsFixture? debts,
   bool stale = false,
   String? tab,
 }) async {
@@ -80,9 +81,21 @@ Future<void> _shell(
     expenses: expenses,
     control: control,
     settingsFixture: settingsApi,
+    debts: debts,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
+}
+
+/// Прокручивает ленивый список настроек до строки [key] и ждёт конца прокрутки.
+Future<void> _reveal(WidgetTester t, String key) async {
+  await t.scrollUntilVisible(
+    find.byKey(Key(key)),
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.ensureVisible(find.byKey(Key(key)));
+  await t.pumpAndSettle();
 }
 
 /// Экран «нет связи»: идёт по палитре темы, поэтому на нём проверяется следование за системной темой.
@@ -321,15 +334,50 @@ final List<Scenario> scenarios = [
     final d = DeadlinesFixture()..throws(const ApiNetworkError());
     await _shell(t, b, deadlines: d, tab: 'Сроки');
   }),
-  for (final id in ['balance', 'profit', 'expenses', 'receivables', 'payments'])
+  for (final id in ['balance', 'profit', 'expenses', 'payments'])
     Scenario('деталь «$id»', (t, b) async {
       await _shell(t, b, tab: 'Графики');
       await openDetail(t, id);
     }),
-  Scenario('должники: список корзины', (t, b) async {
-    await _shell(t, b);
-    await openReceivables(t);
-    await tapRow(t, 0);
+  Scenario('долги: список', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', debts: DebtsFixture());
+    await t.tap(find.byKey(const Key('open-debts')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('debts-total')), findsOneWidget);
+  }),
+  Scenario('долги: лист «Сортировка и фильтры»', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', debts: DebtsFixture());
+    await t.tap(find.byKey(const Key('open-debts')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('debts-filters')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('debts-filters')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('debts-filters-sheet')), findsOneWidget);
+  }),
+  Scenario('долги: карточка контрагента', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', debts: DebtsFixture());
+    await t.tap(find.byKey(const Key('open-debts')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('debt-Покупатель 001')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('debt-Покупатель 001')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('card-amount')), findsOneWidget);
+  }),
+  Scenario('долги: лист срока оплаты', (t, b) async {
+    await _shell(t, b, tab: 'Ещё', debts: DebtsFixture());
+    await t.tap(find.byKey(const Key('open-debts')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('debt-Покупатель 001')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('debt-Покупатель 001')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('card-term-change')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('card-term-change')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('term-30')), findsOneWidget);
   }),
   Scenario('ещё', (t, b) => _shell(t, b, tab: 'Ещё')),
   Scenario('ещё: диалог «Выйти из аккаунта?»', (t, b) async {
@@ -364,7 +412,7 @@ final List<Scenario> scenarios = [
     await _shell(t, b, tab: 'Ещё', settingsApi: SettingsFixture());
     await t.tap(find.byKey(const Key('open-settings')));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const Key('setting-cloud')));
+    await _reveal(t, 'setting-cloud');
     await t.tap(find.byKey(const Key('setting-cloud')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('cloud-sheet')), findsOneWidget);
@@ -373,7 +421,7 @@ final List<Scenario> scenarios = [
     await _shell(t, b, tab: 'Ещё');
     await t.tap(find.byKey(const Key('open-settings')));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const Key('setting-support')));
+    await _reveal(t, 'setting-support');
     await t.tap(find.byKey(const Key('setting-support')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('support-sheet')), findsOneWidget);
@@ -382,7 +430,7 @@ final List<Scenario> scenarios = [
     await _shell(t, b, tab: 'Ещё');
     await t.tap(find.byKey(const Key('open-settings')));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.byKey(const Key('setting-reminders')));
+    await _reveal(t, 'setting-reminders');
     await t.tap(find.byKey(const Key('setting-reminders')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('reminders-threeDays')), findsOneWidget);

@@ -45,7 +45,6 @@ void main() {
   const titles = {
     'balance': 'Деньги на счёте',
     'expenses': 'Расходы по статьям',
-    'receivables': 'Кто должен',
     'payments': 'Платежи на 30 дней',
     'profit': 'Прибыль',
   };
@@ -186,123 +185,6 @@ void main() {
   );
 
   group(
-    'список должников: строка корзины, второй уровень, возврат на родителя',
-    () {
-      testWidgets(
-        'rowHasChevron, rowSemantics, openRow, titleText, backToParent',
-        (tester) async {
-          final handle = tester.ensureSemantics();
-          final d = await openCharts(tester);
-          await d.open('receivables');
-          expect(await d.rowHasChevron(0), isTrue);
-          final sem = await d.rowSemantics(0);
-          expect(sem.isButton, isTrue);
-          expect(sem.hint, 'Открыть список');
-          expect(sem.label, contains('Не просрочено'));
-          await d.openRow(0);
-          expect(await d.titleText(), 'Не просрочено');
-          expect(await d.backLabelText(), 'Кто должен');
-          // строки списка должников без шеврона и не кнопки
-          expect(await d.rowHasChevron(0), isFalse);
-          expect((await d.rowSemantics(0)).isButton, isFalse);
-          await d.backToParent();
-          expect(await d.titleText(), 'Кто должен');
-          expect(await d.backLabelText(), 'Графики');
-          await d.back();
-          handle.dispose();
-        },
-      );
-
-      // Родитель после «назад» стоит там, где его оставили: прокрученным вниз, и его заголовок в ленивом списке не построен.
-      Future<DetailReader> openScrolledParent(WidgetTester tester) async {
-        final d = await openCharts(
-          tester,
-          scale: 2.0,
-          size: const Size(402, 360),
-        );
-        await d.open('receivables');
-        await d.bottom();
-        expect(
-          find.byKey(const Key('detail-title')),
-          findsNothing,
-          reason: 'предусловие: заголовок «Кто должен» прокручен и не построен',
-        );
-        await d.openRow(2);
-        return d;
-      }
-
-      testWidgets(
-        'предусловие: без помощника после «назад» родитель прокручен вниз, заголовка нет',
-        (tester) async {
-          await openScrolledParent(tester);
-          await tester.tap(find.byKey(const Key('detail-back')));
-          await tester.pumpAndSettle();
-          expect(
-            find.byKey(const Key('detail-title')),
-            findsNothing,
-            reason: 'так выглядел сбой слоёв 1 и 5: родитель вернулся, но заголовок не построен',
-          );
-        },
-      );
-
-      testWidgets(
-        'backToParent: родитель восстановлен прокрученным вниз — показывает его и проверяет, что это «Кто должен»',
-        (tester) async {
-          final d = await openScrolledParent(tester);
-          await d.backToParent(parentTitle: 'Кто должен');
-          expect(await d.titleText(), 'Кто должен');
-          expect(await d.backLabelText(), 'Графики');
-        },
-      );
-
-      testWidgets(
-        'backToParent падает, если показана не та деталь (ожидался другой заголовок)',
-        (tester) async {
-          final d = await openScrolledParent(tester);
-          Object? error;
-          try {
-            await d.backToParent(parentTitle: 'Платежи на 30 дней');
-          } on TestFailure catch (e) {
-            error = e;
-          }
-          expect(error, isNotNull);
-          expect(error.toString(), contains('не та деталь'));
-        },
-      );
-
-      testWidgets(
-        'openRow падает на строке без перехода, backToParent — когда родителя нет',
-        (tester) async {
-          final d = await openCharts(tester);
-          await d.open('payments');
-          Object? error;
-          try {
-            await d.openRow(0);
-          } on TestFailure catch (e) {
-            error = e;
-          }
-          expect(
-            error,
-            isNotNull,
-            reason: 'строка недели платежей никуда не ведёт',
-          );
-          error = null;
-          try {
-            await d.backToParent();
-          } on TestFailure catch (e) {
-            error = e;
-          }
-          expect(
-            error,
-            isNotNull,
-            reason: 'с платежей «назад» уводит на вкладку, а не в родительскую деталь',
-          );
-        },
-      );
-    },
-  );
-
-  group(
     'backToParent на выдуманных экранах: каждое условие проверки ловится',
     () {
       Widget detail(String title, String backTo) => ChartDetailPage(
@@ -439,28 +321,6 @@ void main() {
           );
           final wrong = await d.check(title: 'Деньги на счёте');
           expect(wrong.single, contains('Назад к графикам'));
-          handle.dispose();
-        },
-      );
-
-      testWidgets(
-        'список должников: «Назад к «Кто должен»» проходит, остальные подписи — замечание',
-        (tester) async {
-          final handle = tester.ensureSemantics();
-          final d = await openCharts(tester);
-          await d.open('receivables');
-          await d.openRow(0);
-          expect(
-            await d.check(
-              title: 'Не просрочено',
-              backLabel: 'Назад к «Кто должен»',
-            ),
-            isEmpty,
-          );
-          expect(
-            (await d.check(title: 'Не просрочено')).single,
-            contains('Назад к графикам'),
-          );
           handle.dispose();
         },
       );

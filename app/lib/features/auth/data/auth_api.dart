@@ -78,6 +78,15 @@ class ClientProfile extends Equatable {
   /// Подписка не действует: показывается «Оплата истекла» вместо основного приложения.
   bool get accessClosed => subscription?.status.closesAccess ?? false;
 
+  /// Тот же клиент с новыми настройками.
+  ClientProfile withSettings(ClientSettings next) => ClientProfile(
+    name: name,
+    industry: industry,
+    subscription: subscription,
+    payment: payment,
+    settings: next,
+  );
+
   /// Тот же клиент с подпиской в статусе [status] (дата сохраняется): так профиль отражает `403 subscription_inactive`.
   ClientProfile withSubscriptionStatus(SubscriptionStatus status) =>
       ClientProfile(

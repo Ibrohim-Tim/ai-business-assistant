@@ -28,6 +28,7 @@ import '../support/control_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
+import '../support/debts_fixture.dart';
 import '../support/roboto.dart';
 import '../support/settings_fixture.dart';
 import '../support/pin_ui.dart';
@@ -59,6 +60,7 @@ Future<Harness> pumpShell(
   ExpensesFixture? expenses,
   ControlFixture? control,
   SettingsFixture? settingsFixture,
+  DebtsFixture? debts,
   ReminderScheduler? reminders,
   AppClock? clock,
   SettingsCubit? settings,
@@ -86,6 +88,7 @@ Future<Harness> pumpShell(
       expenses: expenses?.api,
       control: control?.api,
       settingsApi: settingsFixture?.api,
+      debts: debts?.api,
       reminders: reminders ?? const NoReminderScheduler(),
       settings: settings,
       clock: clock ?? testClock,

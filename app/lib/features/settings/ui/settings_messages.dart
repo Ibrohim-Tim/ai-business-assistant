@@ -81,3 +81,35 @@ String reminderLabel(ReminderChoice v) => switch (v) {
   ReminderChoice.threeDays => 'За 3 дня',
   ReminderChoice.sevenDays => 'За 7 дней',
 };
+
+// Раздел «Данные»: сортировка списков и срок оплаты по умолчанию.
+const String listSortTitle = 'Сортировка списков';
+const String termSuppliersTitle = 'Срок оплаты: поставщики';
+const String termCustomersTitle = 'Срок оплаты: покупатели';
+const String termSheetNote =
+    'Нужен там, где срок оплаты по договору неизвестен: по нему считается просрочка долга. Срок можно задать и для одного контрагента.';
+const String termSaveFailedText =
+    'Не удалось сохранить срок оплаты. Проверьте связь и повторите.';
+const String termUnavailableText = 'Срок оплаты недоступен в этой сборке.';
+
+String listSortLabel(ListSortChoice v) => switch (v) {
+  ListSortChoice.amount => 'По сумме',
+  ListSortChoice.date => 'По дате',
+  ListSortChoice.name => 'По имени',
+};
+
+/// «1 день», «2 дня», «5 дней», «21 день».
+String termDaysLabel(int n) {
+  final mod100 = n.abs() % 100;
+  final mod10 = n.abs() % 10;
+  final word = (mod100 >= 11 && mod100 <= 14)
+      ? 'дней'
+      : mod10 == 1
+      ? 'день'
+      : (mod10 >= 2 && mod10 <= 4)
+      ? 'дня'
+      : 'дней';
+  return '$n $word';
+}
+
+const List<int> termChoices = [0, 7, 14, 30, 45, 60, 90, 120];

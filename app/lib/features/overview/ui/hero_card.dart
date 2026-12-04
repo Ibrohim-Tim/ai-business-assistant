@@ -42,6 +42,7 @@ const double heroDateAlpha = 1.0;
 const Set<HighlightTarget> heroDefaultOpenable = {
   HighlightTarget.balance,
   HighlightTarget.receivables,
+  HighlightTarget.payables,
   HighlightTarget.deadlines,
   HighlightTarget.expenses,
   HighlightTarget.profit,
@@ -75,7 +76,7 @@ class OverviewHeroCard extends StatelessWidget {
   final void Function(HighlightTarget target)? onOpen;
   final HeroStage? stage;
 
-  /// Цели, у которых плитка нажимаема; остальные (в том числе незнакомая и `payables`, пока для неё нет экрана) без нажатия и
+  /// Цели, у которых плитка нажимаема; остальные (в том числе незнакомая) без нажатия и
   /// не выглядят нажимаемыми.
   final Set<HighlightTarget> openable;
 

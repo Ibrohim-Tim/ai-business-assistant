@@ -17,17 +17,10 @@ import 'shell_test.dart' show maxIosScale, nav, openTab, pumpShell;
 // Детали вкладки «Графики» (макеты 2–5): переходы из карточек и назад, панель вкладок скрыта, положение списка сохраняется,
 // Cubit общие с карточками (открытие детали запросов не даёт), допустимые пути, переключатель месяца расходов, таблица значений.
 
-const List<String> detailIds = [
-  'balance',
-  'expenses',
-  'receivables',
-  'payments',
-  'profit',
-];
+const List<String> detailIds = ['balance', 'expenses', 'payments', 'profit'];
 const Map<String, String> detailPath = {
   'balance': chartsBalancePath,
   'expenses': chartsExpensesPath,
-  'receivables': chartsReceivablesPath,
   'payments': chartsPaymentsPath,
   'profit': chartsProfitPath,
 };
@@ -271,12 +264,12 @@ void main() {
       (tester) async {
         // панель на детали скрыта, но ветка хранит стек: переход на другую вкладку извне (роутер) и обратно возвращает деталь
         await openChartsTab(tester);
-        await openDetail(tester, 'receivables');
+        await openDetail(tester, 'payments');
         final router = routerOf(tester);
         router.go('/deadlines');
         await tester.pumpAndSettle();
         expect(find.byType(AppNavBar), findsOneWidget);
-        router.go('/charts/receivables');
+        router.go('/charts/payments');
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('detail-title')), findsOneWidget);
         expect(find.byType(AppNavBar), findsNothing);
@@ -439,17 +432,7 @@ void main() {
     );
   });
 
-  group('«Кто должен» и «Платежи на 30 дней»', () {
-    testWidgets('все корзины с суммой, просрочка отдельной строкой', (
-      tester,
-    ) async {
-      await openChartsTab(tester);
-      await openDetail(tester, 'receivables');
-      expect(find.byKey(const Key('detail-row-0')), findsOneWidget);
-      expect(find.byKey(const Key('detail-overdue')), findsOneWidget);
-      expect(find.text('Не просрочено'), findsOneWidget);
-    });
-
+  group('«Платежи на 30 дней»', () {
     testWidgets('платежи: недели, окно в подзаголовке, отдельные числа', (
       tester,
     ) async {

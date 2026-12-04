@@ -31,8 +31,10 @@ import '../support/control_fixture.dart'
     show findingJson, listJson, qualityJson;
 import '../support/expenses_fixture.dart'
     show categoryJson, overviewJson, reviewJson;
+import '../support/debts_fixture.dart' as dj;
 import '../support/roboto.dart';
 
+import 'package:app/features/debts/data/debts_api.dart';
 import 'package:app/features/settings/data/settings_api.dart';
 import 'package:app/features/settings/ui/settings_screen.dart';
 
@@ -146,6 +148,19 @@ class Server {
           'given': true,
           'required_version': cloudConsentTextVersion,
         },
+      )
+      ..['/v1/me/settings'] = (
+        status: 200,
+        body: <String, Object?>{
+          'payment_term_suppliers_days': 30,
+          'payment_term_customers_days': 14,
+        },
+      )
+      ..['/v1/debts'] = (status: 200, body: dj.overviewJson())
+      ..['/v1/debts/counterparty'] = (status: 200, body: dj.cardJson())
+      ..['/v1/debts/term'] = (
+        status: 200,
+        body: dj.cardJson(source: 'counterparty', term: 30),
       )
       ..['/v1/auth/logout'] = (status: 204, body: null);
     for (final m in cj.chartMetrics) {
@@ -285,6 +300,7 @@ Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
       expenses: ExpensesApi(client),
       control: ControlApi(client),
       settingsApi: SettingsApi(client),
+      debts: DebtsApi(client),
       clock: testClock,
     ),
   );
@@ -300,6 +316,9 @@ final navBar = find.byKey(const Key('nav-Ещё'));
 
 /// Пути экранов «Расходы»: они подробности, панели вкладок на них нет.
 const Set<String> expensesPaths = {
+  '/v1/debts',
+  '/v1/debts/counterparty',
+  '/v1/debts/term',
   '/v1/reports/expenses/overview',
   '/v1/reports/expenses/category',
   '/v1/reports/expenses/review',
@@ -321,6 +340,7 @@ Finder stayedInApp(String path) => settingsPaths.contains(path)
 const Set<String> settingsPaths = {
   '/v1/me/consents',
   '/v1/me/consents/cloud_llm',
+  '/v1/me/settings',
 };
 final retry = find.text('Повторить');
 const String oldBalance = '1${nb}500${nb}000$nb₽';
@@ -335,6 +355,13 @@ Future<void> openTab(WidgetTester tester, String label) async {
 Future<void> openControl(WidgetTester tester) async {
   await openTab(tester, 'Ещё');
   await tester.tap(find.byKey(const Key('open-control')));
+  await tester.pumpAndSettle();
+}
+
+/// «Ещё» → «Долги».
+Future<void> openDebts(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  await tester.tap(find.byKey(const Key('open-debts')));
   await tester.pumpAndSettle();
 }
 
@@ -413,9 +440,38 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   },
   // «Настройки» из «Ещё»: согласие читается при открытии, даётся из листа согласия
   '/v1/me/consents': (tester) => openSettings(tester),
+  // «Долги»: из «Ещё»; карточка из списка; срок контрагента из карточки; срок клиента из настроек
+  '/v1/debts': (tester) => openDebts(tester),
+  '/v1/debts/counterparty': (tester) async {
+    await openDebts(tester);
+    await tester.tap(find.byKey(const Key('debt-Покупатель 001')));
+    await tester.pumpAndSettle();
+  },
+  '/v1/debts/term': (tester) async {
+    await openDebts(tester);
+    await tester.tap(find.byKey(const Key('debt-Покупатель 001')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('card-term-change')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-term-change')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('term-30')));
+    await tester.pumpAndSettle();
+  },
+  '/v1/me/settings': (tester) async {
+    await openSettings(tester);
+    final row = find.byKey(const Key('setting-term-customers'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('term-customers-30')));
+    await tester.pumpAndSettle();
+  },
   '/v1/me/consents/cloud_llm': (tester) async {
     await openSettings(tester);
     await tester.ensureVisible(find.byKey(const Key('setting-cloud')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('setting-cloud')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('cloud-agree')));
@@ -510,6 +566,13 @@ void main() {
             '/v1/control/status' => <String, Object?>{'status': 'checked'},
             '/v1/control/quality' => qualityJson(),
             '/v1/control/summary' => <String, Object?>{'important_count': 1},
+            '/v1/debts' => dj.overviewJson(),
+            '/v1/debts/counterparty' => dj.cardJson(),
+            '/v1/debts/term' => dj.cardJson(source: 'counterparty', term: 30),
+            '/v1/me/settings' => <String, Object?>{
+              'payment_term_suppliers_days': 30,
+              'payment_term_customers_days': 14,
+            },
             '/v1/me/consents' => <String, Object?>{
               'cloud_llm': <String, Object?>{
                 'given': false,
@@ -803,8 +866,8 @@ void main() {
         final s = Server();
         await pumpFlow(tester, s);
         await openTab(tester, 'Графики');
-        await openDetail(tester, 'receivables');
-        s.unavailableMetric('receivables_aging');
+        await openDetail(tester, 'balance');
+        s.unavailableMetric('balance');
         await pullToRefresh(tester);
         expect(
           find.text('Сервер временно недоступен. Повторите чуть позже.'),
@@ -883,7 +946,6 @@ void main() {
 
     // правило → метрика его экрана
     const entries = {
-      'receivable_overdue': 'receivables_aging',
       'cash_gap_30d': 'payments_30d',
       'runway': 'balance',
       'profit_decline': 'cashflow',
@@ -1010,123 +1072,6 @@ void main() {
         await tester.tap(balanceCard);
         await tester.pumpAndSettle();
         expect(s.hits, ['/v1/charts/series']);
-      },
-    );
-  });
-
-  // Списки должников корзин «Кто должен» (/charts/receivables/<корзина>): свой запрос на каждое открытие, закрывается так же, как
-  // остальные данные: 403 → «Оплата истекла», 503 → «Нет связи», 401 → экран кода.
-  group('списки должников корзин: вход и после открытия', () {
-    final detailTitle = find.byKey(const Key('detail-title'));
-    final firstBucket = find.byKey(const Key('detail-row-0'));
-
-    Future<void> openReceivablesDetail(WidgetTester tester) async {
-      await openTab(tester, 'Графики');
-      final open = find.byKey(const Key('detail-open-receivables'));
-      await tester.scrollUntilVisible(
-        open,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await Scrollable.ensureVisible(
-        tester.element(open),
-        alignment: 0.2,
-        duration: Duration.zero,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(open);
-      await tester.pumpAndSettle();
-      expect(detailTitle, findsOneWidget);
-      expect(firstBucket, findsOneWidget);
-    }
-
-    testWidgets(
-      '403 subscription_inactive при открытии списка: «Оплата истекла», ни панели, ни подробностей',
-      (tester) async {
-        final s = Server();
-        await pumpFlow(tester, s);
-        await openReceivablesDetail(tester);
-        s.setDebtors('current', 403, {'error': 'subscription_inactive'});
-        s.set('/v1/me', 200, Server.meJson('expired'));
-        await tester.tap(firstBucket);
-        await tester.pumpAndSettle();
-        expect(expiredTitle, findsOneWidget);
-        expect(navBar, findsNothing);
-        expect(detailTitle, findsNothing);
-        expect(retry, findsNothing);
-      },
-    );
-
-    testWidgets(
-      '503 subscription_unavailable при открытии списка: «Нет связи» с «Повторить», не экран оплаты',
-      (tester) async {
-        final s = Server();
-        await pumpFlow(tester, s);
-        await openReceivablesDetail(tester);
-        s.setDebtors('current', 503, {'error': 'subscription_unavailable'});
-        await tester.tap(firstBucket);
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Сервер временно недоступен. Повторите чуть позже.'),
-          findsOneWidget,
-        );
-        expect(retry, findsOneWidget);
-        expect(expiredTitle, findsNothing);
-        expect(detailTitle, findsNothing);
-        expect(navBar, findsNothing);
-      },
-    );
-
-    testWidgets('401 при открытии списка: выход на экран кода', (tester) async {
-      final s = Server();
-      await pumpFlow(tester, s);
-      await openReceivablesDetail(tester);
-      s.setDebtors('current', 401, {'error': 'unauthorized'});
-      await tester.tap(firstBucket);
-      await tester.pumpAndSettle();
-      expect(detailTitle, findsNothing);
-      expect(navBar, findsNothing);
-      expect(find.byKey(const Key('detail-back')), findsNothing);
-    });
-
-    testWidgets(
-      '403 приходит на уже открытый список при обновлении (как E8): «Оплата истекла», списка нет',
-      (tester) async {
-        final s = Server();
-        await pumpFlow(tester, s);
-        await openReceivablesDetail(tester);
-        await tester.tap(firstBucket);
-        await tester.pumpAndSettle();
-        expect(detailTitle, findsOneWidget);
-        expect(find.text('ООО «Меридиан»'), findsOneWidget);
-        s.setDebtors('current', 403, {'error': 'subscription_inactive'});
-        s.set('/v1/me', 200, Server.meJson('expired'));
-        await pullToRefresh(tester);
-        expect(expiredTitle, findsOneWidget);
-        expect(detailTitle, findsNothing);
-        expect(navBar, findsNothing);
-        expect(
-          find.text('ООО «Меридиан»'),
-          findsNothing,
-          reason: 'данных из памяти нет',
-        );
-      },
-    );
-
-    testWidgets(
-      'каждое открытие списка — один запрос /v1/charts/series (путь прежний, метрика receivables_debtors)',
-      (tester) async {
-        final s = Server();
-        await pumpFlow(tester, s);
-        await openReceivablesDetail(tester);
-        s.hits.clear();
-        await tester.tap(firstBucket);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('detail-back')));
-        await tester.pumpAndSettle();
-        await tester.tap(firstBucket);
-        await tester.pumpAndSettle();
-        expect(s.hits, ['/v1/charts/series', '/v1/charts/series']);
       },
     );
   });

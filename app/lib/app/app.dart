@@ -19,6 +19,7 @@ import '../features/expenses/data/expenses_api.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/overview/data/overview_api.dart';
 import '../core/notifications/reminder_scheduler.dart';
+import '../features/debts/data/debts_api.dart';
 import '../features/settings/bloc/reminder_sync.dart';
 import '../features/settings/bloc/settings_cubit.dart';
 import '../features/settings/data/settings_api.dart';
@@ -45,6 +46,7 @@ class AssistantApp extends StatefulWidget {
     this.expenses,
     this.control,
     this.settingsApi,
+    this.debts,
     this.reminders = const NoReminderScheduler(),
     this.settings,
     this.readLabel = readDeviceLabel,
@@ -75,6 +77,9 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы настроек на сервере (согласие на облако, срок оплаты); без них строки с сервером неактивны (тесты других экранов).
   final SettingsApi? settingsApi;
+
+  /// Запросы экрана «Долги»; без них экран пуст (тесты других экранов).
+  final DebtsApi? debts;
 
   /// Локальные уведомления телефона (напоминания о сроках); по умолчанию их нет.
   final ReminderScheduler reminders;
@@ -118,6 +123,7 @@ class _AssistantAppState extends State<AssistantApp>
     expensesApi: widget.expenses,
     controlApi: widget.control,
     settingsApi: widget.settingsApi,
+    debtsApi: widget.debts,
     readLabel: widget.readLabel,
     introGate: _introGate,
     splash: _splash,

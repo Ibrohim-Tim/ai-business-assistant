@@ -12,10 +12,8 @@ import '../../../app/pull_to_refresh.dart';
 import '../../../app/router.dart'
     show
         DetailOrigin,
-        chartsDebtorsPath,
         chartsPathRoot,
         chartsReceivablesPath,
-        homeDebtorsPath,
         homePathRoot,
         homeReceivablesPath;
 import '../../../app/section_problem.dart';
@@ -1003,109 +1001,6 @@ class _ExpensesDetailBody extends StatelessWidget {
           '${item.changeBps == null ? '' : ' (${formatSignedPercentBps(item.changeBps!)})'}',
     ],
   );
-}
-
-// ---- Кто должен (макет 4)
-
-class ReceivablesDetailScreen extends StatelessWidget {
-  const ReceivablesDetailScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) => ChartDetailPage(
-    title: receivablesCardTitle,
-    subtitle: _asOfSubtitle(
-      context.watch<ChartCubit<AgingChart>>().state.data?.asOf,
-    ),
-    onRefresh: context.read<ChartCubit<AgingChart>>().refresh,
-    children: [
-      DetailData<ChartCubit<AgingChart>, AgingChart>(
-        builder: (_, chart) => _AgingDetailBody(chart: chart),
-        skeleton: const DetailSkeleton(areaHeight: 200, rows: 5),
-      ),
-    ],
-  );
-}
-
-/// Строка корзины ведёт в список должников: известный ключ и в корзине что-то есть. Пустая корзина и неизвестный ключ без нажатия.
-bool _opensDebtors(AgingBucket b) =>
-    agingBucketKeys.contains(b.key) && b.amountKopecks > 0 && b.count > 0;
-
-class _AgingDetailBody extends StatelessWidget {
-  const _AgingDetailBody({required this.chart});
-
-  final AgingChart chart;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!chart.hasValues) {
-      return DetailCard(
-        children: [
-          ChartSemantics(
-            speech: chart.speechText,
-            child: ChartCaption(chart.summaryText),
-          ),
-        ],
-      );
-    }
-    Color colorOf(String key) =>
-        context.chartColors.aging[key] ?? context.chartColors.otherCategory;
-    // все корзины отчёта, включая «не просрочено», «без срока» и «неизвестно»: сумма сходится с итогом
-    final buckets = [
-      for (final b in chart.buckets)
-        if (b.amountKopecks > 0) b,
-    ];
-    final overdue = chart.overdueKopecks;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        DetailCard(
-          children: [
-            _spoken(chart.speechText, [
-              ChartCaption(receivablesTotalLabel, secondary: true),
-              ChartBigNumber(formatKopecks(chart.totalKopecks)),
-              const SizedBox(height: 4),
-              ChartCaption(chart.summaryText),
-              const SizedBox(height: 12),
-              SegmentedBar(
-                segments: scaleSegments([
-                  for (final b in buckets)
-                    BarSegment(b.amountKopecks, colorOf(b.key)),
-                ]),
-              ),
-            ]),
-          ],
-        ),
-        _gap,
-        DetailCard(
-          title: receivablesByAgeTitle,
-          children: [
-            for (var i = 0; i < buckets.length; i++)
-              DetailValueRow(
-                key: Key('detail-row-$i'),
-                label: context.masked(agingBucketLabel(buckets[i].key)),
-                value: context.masked(formatKopecks(buckets[i].amountKopecks)),
-                color: colorOf(buckets[i].key),
-                notes: [countText(buckets[i].count)],
-                // в списке открывается только непустая корзина из шести известных; пустой строки с шевроном не бывает
-                onOpen: _opensDebtors(buckets[i])
-                    ? () => context.go(
-                        DetailOriginScope.of(context) == DetailOrigin.overview
-                            ? homeDebtorsPath(buckets[i].key)
-                            : chartsDebtorsPath(buckets[i].key),
-                      )
-                    : null,
-              ),
-            if (overdue != null)
-              DetailValueRow(
-                key: const Key('detail-overdue'),
-                label: receivablesOverdueLabel,
-                value: context.masked(formatKopecks(overdue)),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
 }
 
 // ---- Платежи на 30 дней (макет 5)

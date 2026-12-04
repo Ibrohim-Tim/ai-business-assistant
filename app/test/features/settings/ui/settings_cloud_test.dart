@@ -10,12 +10,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../support/auth_fixture.dart';
 import '../../../support/roboto.dart';
 import '../../../support/settings_fixture.dart';
-import 'settings_screen_test.dart' show openSettings;
+import 'settings_screen_test.dart' show openSettings, revealSetting;
 
 // «Свободные вопросы (облако)» и «Поддержка» (этап S5): согласие живёт на сервере, даётся после показа текста, отзывается сразу.
 
 Future<void> tapRow(WidgetTester tester, String key) async {
-  await tester.ensureVisible(find.byKey(Key(key)));
+  await revealSetting(tester, key);
   await tester.tap(find.byKey(Key(key)));
   await tester.pumpAndSettle();
 }
@@ -174,7 +174,7 @@ void main() {
       final handle = tester.ensureSemantics();
       final api = SettingsFixture(initial: consentOn);
       await openSettings(tester, settingsApi: api);
-      await tester.ensureVisible(find.byKey(const Key('setting-cloud')));
+      await revealSetting(tester, 'setting-cloud');
       final node = tester.getSemantics(find.byKey(const Key('setting-cloud')));
       expect(node.label, contains('Свободные вопросы (облако)'));
       handle.dispose();
@@ -223,7 +223,7 @@ void main() {
         final f = AuthFixture()
           ..meReturns(profileWith(SubscriptionStatus.active));
         await openSettings(tester, auth: f);
-        await tester.ensureVisible(find.byKey(const Key('setting-support')));
+        await revealSetting(tester, 'setting-support');
         expect(
           find.descendant(
             of: find.byKey(const Key('setting-support')),
@@ -240,7 +240,7 @@ void main() {
     testWidgets('без контакта: «не указана» и пояснение', (tester) async {
       final f = AuthFixture()..meReturns(testProfile);
       await openSettings(tester, auth: f);
-      await tester.ensureVisible(find.byKey(const Key('setting-support')));
+      await revealSetting(tester, 'setting-support');
       expect(find.text('не указана'), findsOneWidget);
       await tapRow(tester, 'setting-support');
       expect(find.text('Контакт поддержки пока не указан.'), findsOneWidget);

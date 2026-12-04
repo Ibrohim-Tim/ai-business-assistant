@@ -191,4 +191,8 @@ const Set<String> protectedDataPaths = {
   '/v1/control/summary',
   '/v1/me/consents',
   '/v1/me/consents/cloud_llm',
+  '/v1/me/settings',
+  '/v1/debts',
+  '/v1/debts/counterparty',
+  '/v1/debts/term',
 };

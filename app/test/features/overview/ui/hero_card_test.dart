@@ -552,7 +552,7 @@ void main() {
 
   group('нажатия', () {
     testWidgets(
-      'нажимаемые цели отдают target; payables и незнакомая — без нажатия и без вида кнопки',
+      'нажимаемые цели отдают target; незнакомая — без нажатия и без вида кнопки',
       (tester) async {
         final opened = <HighlightTarget>[];
         final tiles = [
@@ -602,7 +602,7 @@ void main() {
         await pumpCard(
           tester,
           loaded([
-            tile('a', target: HighlightTarget.payables),
+            tile('a', target: HighlightTarget.unknown),
             tile('b', target: HighlightTarget.unknown),
           ]),
           onOpen: (_) => called++,
@@ -690,7 +690,7 @@ void main() {
           tile('a', target: HighlightTarget.balance),
           tile(
             'b',
-            target: HighlightTarget.payables,
+            target: HighlightTarget.unknown,
             value: '9 ₽',
             caption: 'долг',
           ),

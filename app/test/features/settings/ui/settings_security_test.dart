@@ -14,7 +14,7 @@ import '../../../app/shell_test.dart' show openTab;
 import '../../../support/auth_fixture.dart';
 import '../../../support/pin_ui.dart';
 import '../../../support/roboto.dart';
-import 'settings_screen_test.dart' show openSettings;
+import 'settings_screen_test.dart' show openSettings, revealSetting;
 
 // Раздел «Безопасность» настроек (этап S2): строки, автоблокировка, переключатель Face ID, смена кода. Коды выдуманные.
 
@@ -347,10 +347,7 @@ void main() {
             200,
             scrollable: find.byType(Scrollable).first,
           );
-          await tester.ensureVisible(
-            find.byKey(const Key('setting-change-pin')),
-          );
-          await tester.pumpAndSettle();
+          await revealSetting(tester, 'setting-change-pin');
           await tester.tap(find.byKey(const Key('setting-change-pin')));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);

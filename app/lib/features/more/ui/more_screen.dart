@@ -5,7 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
-import '../../../app/router.dart' show controlPath, expensesPath, settingsPath;
+import '../../../app/router.dart'
+    show controlPath, debtsUri, expensesPath, settingsPath;
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -23,6 +24,7 @@ import 'logout_dialog.dart';
 const String moreTitle = 'Ещё';
 const String logoutLabel = logoutConfirmLabel;
 const String settingsLabel = 'Настройки';
+const String debtsMoreLabel = 'Долги';
 
 /// Экран «Ещё»: организация, сфера и подписка из `GET /v1/me` (статус, дата следующей оплаты, номер для СБП и сумма,
 /// контакт поддержки: что пришло, то и показывается, пустых строк нет) и «Выйти». «Финансов» здесь пока нет: ждут
@@ -80,6 +82,17 @@ class _MoreScreenState extends State<MoreScreen> {
             BlocBuilder<AuthCubit, AuthState>(
               builder: (context, state) => _OrganizationCard(
                 profile: state is AuthAuthenticated ? state.profile : null,
+              ),
+            ),
+            const SizedBox(height: cardGap),
+            Container(
+              decoration: cardDecoration(context),
+              clipBehavior: Clip.antiAlias,
+              child: _ActionRow(
+                key: const Key('open-debts'),
+                icon: Icons.account_balance_wallet_outlined,
+                label: debtsMoreLabel,
+                onTap: () => context.push(debtsUri('/more/debts', 'customers')),
               ),
             ),
             const SizedBox(height: cardGap),

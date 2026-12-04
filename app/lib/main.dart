@@ -22,6 +22,7 @@ import 'features/control/data/control_api.dart';
 import 'features/expenses/data/expenses_api.dart';
 import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
+import 'features/debts/data/debts_api.dart';
 import 'features/settings/bloc/settings_cubit.dart';
 import 'features/settings/data/settings_api.dart';
 
@@ -74,6 +75,7 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       expenses: ExpensesApi(client),
       control: ControlApi(client),
       settingsApi: SettingsApi(client),
+      debts: DebtsApi(client),
       reminders: MethodChannelReminderScheduler(),
       settings: settings,
       clock: AppClock(now),

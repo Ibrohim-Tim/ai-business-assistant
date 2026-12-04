@@ -13,6 +13,9 @@ void main() {
       SettingId.autoLock,
       SettingId.hideAmounts,
       SettingId.reminders,
+      SettingId.listSort,
+      SettingId.termSuppliers,
+      SettingId.termCustomers,
       SettingId.cloud,
       SettingId.support,
       SettingId.about,
@@ -87,13 +90,30 @@ void main() {
     expect(ids('сроки'), [SettingId.reminders]);
   });
 
+  test('данные: сортировка и срок оплаты', () {
+    expect(ids('сортировка'), [SettingId.listSort]);
+    expect(ids('отсрочка'), [SettingId.termSuppliers, SettingId.termCustomers]);
+    expect(ids('кредиторка'), [SettingId.termSuppliers]);
+    expect(ids('дебиторка'), [SettingId.termCustomers]);
+    expect(ids('долги'), [
+      SettingId.listSort,
+      SettingId.termSuppliers,
+      SettingId.termCustomers,
+    ]);
+  });
+
   test('облако и поддержка: названия и синонимы', () {
     expect(ids('облако'), [SettingId.cloud]);
     expect(ids('согласие'), [SettingId.cloud]);
     expect(ids('яндекс'), [SettingId.cloud]);
     expect(ids('связь'), [SettingId.support]);
     expect(ids('контакт'), [SettingId.support, SettingId.about]);
-    expect(ids('данные'), [SettingId.cloud]);
+    expect(ids('данные'), [
+      SettingId.listSort,
+      SettingId.termSuppliers,
+      SettingId.termCustomers,
+      SettingId.cloud,
+    ]);
   });
 
   test('знаки препинания в запросе не мешают', () {

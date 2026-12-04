@@ -73,6 +73,11 @@ class ApiClient {
     Map<String, Object?>? body,
   }) => _send('PUT', path, body: body);
 
+  Future<Map<String, dynamic>> deleteJson(
+    String path, {
+    Map<String, String>? query,
+  }) => _send('DELETE', path, query: query);
+
   Future<Map<String, dynamic>> patchJson(
     String path, {
     Map<String, Object?>? body,

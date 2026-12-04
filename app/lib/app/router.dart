@@ -22,7 +22,6 @@ import '../features/chat/bloc/chat_cubit.dart';
 import '../features/chat/data/chat_api.dart';
 import '../features/chat/ui/chat_screen.dart';
 import '../features/charts/ui/chart_details.dart';
-import '../features/charts/ui/debtors_screen.dart';
 import '../features/charts/ui/charts_screen.dart';
 import '../features/control/bloc/control_cubit.dart';
 import '../features/control/data/control_api.dart';
@@ -30,6 +29,11 @@ import '../features/control/ui/control_screen.dart';
 import '../features/control/ui/control_summary_card.dart';
 import '../features/control/ui/finding_screen.dart';
 import '../features/control/ui/quality_screen.dart';
+import '../features/debts/bloc/debts_cubit.dart';
+import '../features/debts/data/debts_api.dart';
+import '../features/debts/data/debts_models.dart';
+import '../features/debts/ui/debt_card_screen.dart';
+import '../features/debts/ui/debts_screen.dart';
 import '../features/deadlines/bloc/deadlines_cubit.dart';
 import '../features/expenses/bloc/category_cubit.dart';
 import '../features/expenses/bloc/expenses_cubit.dart';
@@ -42,6 +46,7 @@ import '../features/expenses/ui/review_screen.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/settings/bloc/settings_cubit.dart';
 import '../features/settings/data/settings_api.dart';
 import '../features/settings/ui/change_pin_screen.dart';
 import '../features/settings/ui/settings_screen.dart';
@@ -93,6 +98,29 @@ String expenseReviewUri(String base) => '$base/review';
 final List<String> expensesPaths = [
   for (final root in expensesRoots) ...[root, '$root/category', '$root/review'],
 ];
+
+/// «Долги» (экран, заменивший «Кто должен») открываются из «Ещё» (`/more/debts`), из «Графиков» (`/charts/debts`) и из «Обзора»
+/// (`/home/debts`): «назад» возвращает туда, откуда пришли. Карточка контрагента лежит под своим корнем (`<корень>/card`). Старые пути
+/// дебиторки (`…/receivables`, список корзины) ведут на тот же экран.
+const List<String> debtsRoots = ['/more/debts', '/charts/debts', '/home/debts'];
+final List<String> debtsPaths = [
+  for (final r in debtsRoots) ...[r, '$r/card'],
+];
+
+/// Корень «Долгов» по пути, с которого открывают экран: `/home/…` — «Обзор», `/charts/…` — «Графики», иначе «Ещё».
+String debtsRootFor(String path) => path.startsWith('/home/')
+    ? '/home/debts'
+    : (path.startsWith('/charts/') ? '/charts/debts' : '/more/debts');
+
+/// Адрес карточки контрагента под корнем [root]; сторона и имя уходят в запросе.
+String debtCardUri(String root, String side, String name) => Uri(
+  path: '$root/card',
+  queryParameters: {'side': side, 'name': name},
+).toString();
+
+/// Адрес списка «Долги» стороны [side] под корнем [root].
+String debtsUri(String root, String side) =>
+    Uri(path: root, queryParameters: {'side': side}).toString();
 
 /// «Контроль учёта» открывается из «Ещё» и с карточки «Обзора»: список находок, находка (`key` в запросе) и «Качество данных».
 const String controlPath = '/more/control';
@@ -168,6 +196,7 @@ bool isDetailPath(String path) =>
     path == settingsPath ||
     path == settingsPinPath ||
     expensesPaths.contains(path) ||
+    debtsPaths.contains(path) ||
     controlPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
@@ -259,18 +288,63 @@ Page<void> _detailPage(GoRouterState state, Widget child) => MaterialPage<void>(
 );
 
 /// Страница списка должников корзины: свой Cubit на каждое открытие (один запрос), закрывается вместе со страницей.
-Page<void> _debtorsPage(GoRouterState state, ChartsApi chartsApi) {
-  final bucket = state.pathParameters['bucket'] ?? '';
-  return _detailPage(
-    state,
-    BlocProvider(
-      create: (_) => ChartCubit<DebtorsChart>(
-        loader: (_) => chartsApi.receivablesDebtors(bucket),
-      )..load(),
-      child: DebtorsScreen(bucket: bucket),
-    ),
+/// Экран «Долги»: сторона из запроса (по умолчанию «Мне должны»), фильтр запоминается; старые корзины просрочки открывают его с
+/// фильтром «Просроченные». Без DebtsApi (только тесты других экранов) страница пуста; приложение его всегда передаёт.
+Page<void> _debtsPage(
+  GoRouterState state,
+  DebtsApi? api, {
+  DebtSide? side,
+  DebtFilter? filter,
+}) {
+  final root = debtsRootFor(state.uri.path);
+  return MaterialPage<void>(
+    key: state.pageKey,
+    child: api == null
+        ? const SizedBox.shrink(key: Key('debts-disabled'))
+        : BlocProvider(
+            create: (context) => DebtsCubit(
+              api: api,
+              query: debtQueryFromSettings(
+                context.read<SettingsCubit>(),
+                side ??
+                    DebtSide.fromCode(state.uri.queryParameters['side']) ??
+                    DebtSide.customers,
+                filter: filter,
+              ),
+            )..load(),
+            child: DebtsScreen(root: root),
+          ),
   );
 }
+
+/// Карточка контрагента «Долгов».
+Page<void> _debtCardPage(GoRouterState state, DebtsApi? api) {
+  final root = debtsRootFor(state.uri.path);
+  final name = state.uri.queryParameters['name'] ?? '';
+  final side = DebtSide.fromCode(state.uri.queryParameters['side']);
+  return MaterialPage<void>(
+    key: state.pageKey,
+    child: api == null || name.isEmpty || side == null
+        ? const SizedBox.shrink(key: Key('debts-disabled'))
+        : BlocProvider(
+            create: (_) =>
+                DebtCardCubit(api: api, side: side, name: name)..load(),
+            child: DebtCardScreen(root: root, name: name),
+          ),
+  );
+}
+
+/// Маршруты «Долгов» под корнем [path] (без начального слэша не нужен: корень задаёт родитель).
+GoRoute _debtsRoute(String path, DebtsApi? debtsApi) => GoRoute(
+  path: path,
+  pageBuilder: (_, state) => _debtsPage(state, debtsApi),
+  routes: [
+    GoRoute(
+      path: 'card',
+      pageBuilder: (_, state) => _debtCardPage(state, debtsApi),
+    ),
+  ],
+);
 
 /// Экраны «Расходы» (сам экран, статья и «Требует проверки») по пути [path]: открываются из «Ещё» (`/more/expenses`) и из подробностей
 /// расходов на «Графиках» и «Обзоре» (`…/expenses/all`), чтобы «назад» возвращало туда, откуда пришли. Без ExpensesApi (только тесты других
@@ -328,7 +402,11 @@ GoRoute _expensesRoute(String path, ExpensesApi? expensesApi) => GoRoute(
 );
 
 /// Дочерние маршруты подробностей: одни и те же пять экранов под `/charts` и под `/home`; у дебиторки ещё список должников корзины.
-List<GoRoute> _detailRoutes(ChartsApi chartsApi, ExpensesApi? expensesApi) => [
+List<GoRoute> _detailRoutes(
+  ChartsApi chartsApi,
+  ExpensesApi? expensesApi,
+  DebtsApi? debtsApi,
+) => [
   GoRoute(
     path: 'balance',
     pageBuilder: (_, state) => _detailPage(state, const BalanceDetailScreen()),
@@ -338,14 +416,23 @@ List<GoRoute> _detailRoutes(ChartsApi chartsApi, ExpensesApi? expensesApi) => [
     pageBuilder: (_, state) => _detailPage(state, const ExpensesDetailScreen()),
     routes: [_expensesRoute('all', expensesApi)],
   ),
+  _debtsRoute('debts', debtsApi),
   GoRoute(
     path: 'receivables',
     pageBuilder: (_, state) =>
-        _detailPage(state, const ReceivablesDetailScreen()),
+        _debtsPage(state, debtsApi, side: DebtSide.customers),
     routes: [
       GoRoute(
         path: ':bucket',
-        pageBuilder: (_, state) => _debtorsPage(state, chartsApi),
+        pageBuilder: (_, state) {
+          final bucket = state.pathParameters['bucket'] ?? '';
+          return _debtsPage(
+            state,
+            debtsApi,
+            side: DebtSide.customers,
+            filter: bucket.startsWith('overdue') ? DebtFilter.overdue : null,
+          );
+        },
       ),
     ],
   ),
@@ -422,6 +509,7 @@ GoRouter buildRouter(
   ExpensesApi? expensesApi,
   ControlApi? controlApi,
   SettingsApi? settingsApi,
+  DebtsApi? debtsApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -552,7 +640,7 @@ GoRouter buildRouter(
                           ),
                   ),
                 ),
-                routes: _detailRoutes(chartsApi, expensesApi),
+                routes: _detailRoutes(chartsApi, expensesApi, debtsApi),
               ),
             ],
           ),
@@ -561,7 +649,7 @@ GoRouter buildRouter(
               GoRoute(
                 path: chartsPathRoot,
                 builder: (_, _) => const ChartsScreen(),
-                routes: _detailRoutes(chartsApi, expensesApi),
+                routes: _detailRoutes(chartsApi, expensesApi, debtsApi),
               ),
             ],
           ),
@@ -598,6 +686,17 @@ GoRouter buildRouter(
                 builder: (_, _) =>
                     MoreScreen(controlCounter: controlApi != null),
                 routes: [
+                  GoRoute(
+                    path: 'debts',
+                    pageBuilder: (_, state) => _debtsPage(state, debtsApi),
+                    routes: [
+                      GoRoute(
+                        path: 'card',
+                        pageBuilder: (_, state) =>
+                            _debtCardPage(state, debtsApi),
+                      ),
+                    ],
+                  ),
                   GoRoute(
                     path: 'settings',
                     pageBuilder: (_, state) => MaterialPage<void>(

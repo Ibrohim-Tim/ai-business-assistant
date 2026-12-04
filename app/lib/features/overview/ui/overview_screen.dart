@@ -11,6 +11,7 @@ import '../../../app/pull_to_refresh.dart';
 import '../../../app/brand/hero_stage.dart';
 import '../../../app/router.dart'
     show
+        debtsUri,
         homeBalancePath,
         homeExpensesPath,
         homePaymentsPath,
@@ -186,8 +187,7 @@ class _Body extends StatelessWidget {
   }
 }
 
-/// Куда ведёт плитка с целью [target]: путь подробностей под `/home/…` или вкладка «Сроки»; `null` — перехода нет (`payables`, пока
-/// для него нет экрана, и незнакомая цель). Плитки без перехода не нажимаются и в карточке (`heroDefaultOpenable`), это второй замок.
+/// Куда ведёт плитка с целью [target]: путь подробностей под `/home/…` или вкладка «Сроки»; `null` — перехода нет (незнакомая цель). Плитки без перехода не нажимаются и в карточке (`heroDefaultOpenable`), это второй замок.
 String? highlightPath(HighlightTarget target) => switch (target) {
   HighlightTarget.balance => homeBalancePath,
   HighlightTarget.expenses => homeExpensesPath,
@@ -195,7 +195,8 @@ String? highlightPath(HighlightTarget target) => switch (target) {
   HighlightTarget.payments => homePaymentsPath,
   HighlightTarget.profit => homeProfitPath,
   HighlightTarget.deadlines => deadlinesPath,
-  HighlightTarget.payables || HighlightTarget.unknown => null,
+  HighlightTarget.payables => debtsUri('/home/debts', 'suppliers'),
+  HighlightTarget.unknown => null,
 };
 
 /// Нажатие по плитке карточки: переход по [highlightPath].

@@ -19,6 +19,7 @@ import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
 import '../support/wcag.dart';
 import '../support/pin_ui.dart';
+import '../support/debts_fixture.dart';
 import 'shell_test.dart' show maxIosScale, nav, openTab, pumpShell;
 
 // «Обзор» нажимаемый (решение владельца 2026-11-14): карточка «Главное сегодня» ведёт по правилу флага, «Остаток денег» — на
@@ -27,7 +28,7 @@ import 'shell_test.dart' show maxIosScale, nav, openTab, pumpShell;
 
 /// Правило → (путь, заголовок экрана, какой запрос ожидается). Записано здесь литералами, независимо от кода.
 const rows = <(InsightRule, String, String, String)>[
-  (InsightRule.receivableOverdue, '/home/receivables', 'Кто должен', 'aging'),
+  (InsightRule.receivableOverdue, '/home/receivables', 'Долги', 'debts'),
   (InsightRule.cashGap30d, '/home/payments', 'Платежи на 30 дней', 'payments'),
   (InsightRule.runway, '/home/balance', 'Деньги на счёте', 'balance'),
   (InsightRule.profitDecline, '/home/profit', 'Прибыль', 'cashflow'),
@@ -131,6 +132,7 @@ void main() {
             tester,
             overview: OverviewFixture(insight: finding(rule)),
             charts: charts,
+            debts: DebtsFixture(),
           );
           // «Обзор» сам запросов графиков не делает
           verifyZeroInteractions(charts.api);
@@ -703,7 +705,7 @@ void main() {
     testWidgets(
       'панель вкладок скрыта на всех пяти путях /home/…, на «Обзоре» на месте',
       (tester) async {
-        await pumpShell(tester);
+        await pumpShell(tester, debts: DebtsFixture());
         expect(nav('Обзор'), findsOneWidget);
         for (final path in [
           '/home/balance',

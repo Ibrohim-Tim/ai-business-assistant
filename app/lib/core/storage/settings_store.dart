@@ -37,6 +37,39 @@ enum TextSizeChoice {
   );
 }
 
+/// Сортировка списков по умолчанию («Долги»): по сумме, по дате (возрасту счёта) или по имени.
+enum ListSortChoice {
+  amount('amount'),
+  date('date'),
+  name('name');
+
+  const ListSortChoice(this.code);
+
+  final String code;
+
+  static ListSortChoice fromCode(Object? code) => values.firstWhere(
+    (v) => v.code == code,
+    orElse: () => ListSortChoice.amount,
+  );
+}
+
+/// Какие долги показывать на экране «Долги»: все, просроченные, старше 30 дней, крупные (от 100 тыс. ₽). Выбор запоминается.
+enum DebtsFilterChoice {
+  all('all'),
+  overdue('overdue'),
+  over30('over30'),
+  large('large');
+
+  const DebtsFilterChoice(this.code);
+
+  final String code;
+
+  static DebtsFilterChoice fromCode(Object? code) => values.firstWhere(
+    (v) => v.code == code,
+    orElse: () => DebtsFilterChoice.all,
+  );
+}
+
 /// Напоминания о сроках: выключены или за 1, 3, 7 дней. Локальные уведомления телефона, сервер о них не знает.
 enum ReminderChoice {
   off('off', 0),
@@ -66,6 +99,10 @@ class AppSettings extends Equatable {
     this.textSize = TextSizeChoice.system,
     this.hideAmounts = false,
     this.reminders = ReminderChoice.off,
+    this.listSort = ListSortChoice.amount,
+    this.debtsFilter = DebtsFilterChoice.all,
+    this.debtsHideSmall = false,
+    this.debtsHideAdvances = false,
   });
 
   static const AppSettings defaults = AppSettings();
@@ -79,20 +116,45 @@ class AppSettings extends Equatable {
   /// «Напоминания о сроках»; по умолчанию выключены (включение просит разрешение системы).
   final ReminderChoice reminders;
 
+  /// Сортировка списков по умолчанию; экран «Долги» берёт её и меняет в листе «Сортировка и фильтры».
+  final ListSortChoice listSort;
+
+  /// «Долги»: запомненные фильтр и два переключателя («не показывать до 1 000 ₽», «не показывать авансы поставщикам»).
+  final DebtsFilterChoice debtsFilter;
+  final bool debtsHideSmall;
+  final bool debtsHideAdvances;
+
   AppSettings copyWith({
     ThemeChoice? theme,
     TextSizeChoice? textSize,
     bool? hideAmounts,
     ReminderChoice? reminders,
+    ListSortChoice? listSort,
+    DebtsFilterChoice? debtsFilter,
+    bool? debtsHideSmall,
+    bool? debtsHideAdvances,
   }) => AppSettings(
     theme: theme ?? this.theme,
     textSize: textSize ?? this.textSize,
     hideAmounts: hideAmounts ?? this.hideAmounts,
     reminders: reminders ?? this.reminders,
+    listSort: listSort ?? this.listSort,
+    debtsFilter: debtsFilter ?? this.debtsFilter,
+    debtsHideSmall: debtsHideSmall ?? this.debtsHideSmall,
+    debtsHideAdvances: debtsHideAdvances ?? this.debtsHideAdvances,
   );
 
   @override
-  List<Object?> get props => [theme, textSize, hideAmounts, reminders];
+  List<Object?> get props => [
+    theme,
+    textSize,
+    hideAmounts,
+    reminders,
+    listSort,
+    debtsFilter,
+    debtsHideSmall,
+    debtsHideAdvances,
+  ];
 }
 
 /// Хранилище настроек устройства. Секретов в нём нет (настройки защиты живут в Keychain рядом с кодом, этап S2).
@@ -103,6 +165,10 @@ abstract interface class SettingsStore {
   Future<void> writeTextSize(TextSizeChoice value);
   Future<void> writeHideAmounts(bool value);
   Future<void> writeReminders(ReminderChoice value);
+  Future<void> writeListSort(ListSortChoice value);
+  Future<void> writeDebtsFilter(DebtsFilterChoice value);
+  Future<void> writeDebtsHideSmall(bool value);
+  Future<void> writeDebtsHideAdvances(bool value);
 }
 
 /// `shared_preferences` (UserDefaults на iOS). Ключи с версией: переименование ключа это миграция (читается старый, пишется новый).
@@ -111,6 +177,10 @@ class PreferencesSettingsStore implements SettingsStore {
   static const String textSizeKey = 'settings_text_size_v1';
   static const String hideAmountsKey = 'settings_hide_amounts_v1';
   static const String remindersKey = 'settings_reminders_v1';
+  static const String listSortKey = 'settings_list_sort_v1';
+  static const String debtsFilterKey = 'settings_debts_filter_v1';
+  static const String debtsHideSmallKey = 'settings_debts_hide_small_v1';
+  static const String debtsHideAdvancesKey = 'settings_debts_hide_advances_v1';
 
   @override
   Future<AppSettings> read() async {
@@ -122,6 +192,10 @@ class PreferencesSettingsStore implements SettingsStore {
         // только «on» включает скрытие: нечитаемое значение даёт умолчание (суммы показаны)
         hideAmounts: _string(prefs, hideAmountsKey) == 'on',
         reminders: ReminderChoice.fromCode(_string(prefs, remindersKey)),
+        listSort: ListSortChoice.fromCode(_string(prefs, listSortKey)),
+        debtsFilter: DebtsFilterChoice.fromCode(_string(prefs, debtsFilterKey)),
+        debtsHideSmall: _string(prefs, debtsHideSmallKey) == 'on',
+        debtsHideAdvances: _string(prefs, debtsHideAdvancesKey) == 'on',
       );
     } on Object {
       return AppSettings.defaults;
@@ -156,6 +230,30 @@ class PreferencesSettingsStore implements SettingsStore {
   Future<void> writeReminders(ReminderChoice value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(remindersKey, value.code);
+  }
+
+  @override
+  Future<void> writeListSort(ListSortChoice value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(listSortKey, value.code);
+  }
+
+  @override
+  Future<void> writeDebtsFilter(DebtsFilterChoice value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(debtsFilterKey, value.code);
+  }
+
+  @override
+  Future<void> writeDebtsHideSmall(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(debtsHideSmallKey, value ? 'on' : 'off');
+  }
+
+  @override
+  Future<void> writeDebtsHideAdvances(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(debtsHideAdvancesKey, value ? 'on' : 'off');
   }
 }
 
@@ -194,5 +292,29 @@ class MemorySettingsStore implements SettingsStore {
   Future<void> writeReminders(ReminderChoice value) async {
     writes++;
     _value = _value.copyWith(reminders: value);
+  }
+
+  @override
+  Future<void> writeListSort(ListSortChoice value) async {
+    writes++;
+    _value = _value.copyWith(listSort: value);
+  }
+
+  @override
+  Future<void> writeDebtsFilter(DebtsFilterChoice value) async {
+    writes++;
+    _value = _value.copyWith(debtsFilter: value);
+  }
+
+  @override
+  Future<void> writeDebtsHideSmall(bool value) async {
+    writes++;
+    _value = _value.copyWith(debtsHideSmall: value);
+  }
+
+  @override
+  Future<void> writeDebtsHideAdvances(bool value) async {
+    writes++;
+    _value = _value.copyWith(debtsHideAdvances: value);
   }
 }

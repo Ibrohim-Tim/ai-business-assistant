@@ -12,7 +12,9 @@ import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';
 import '../../../app/router.dart' show settingsPinPath;
 import '../../auth/domain/auto_lock.dart';
+import '../../../core/network/api_error.dart';
 import '../../../core/notifications/reminder_scheduler.dart';
+import '../../auth/data/auth_api.dart' show ClientSettings;
 import '../bloc/consent_cubit.dart';
 import '../bloc/reminder_sync.dart';
 import '../bloc/security_cubit.dart';
@@ -204,6 +206,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
         value: reminderLabel(settings.reminders),
         onTap: () => _chooseReminders(context, settings.reminders),
       ),
+      SettingId.listSort => SettingRow(
+        key: const Key('setting-list-sort'),
+        title: e.title,
+        value: listSortLabel(settings.listSort),
+        onTap: () => _chooseListSort(context, settings.listSort),
+      ),
+      SettingId.termSuppliers ||
+      SettingId.termCustomers => BlocBuilder<AuthCubit, AuthState>(
+        builder: (context, auth) {
+          final suppliers = e.id == SettingId.termSuppliers;
+          final cs = auth is AuthAuthenticated
+              ? auth.profile.settings
+              : const ClientSettings();
+          final days = suppliers
+              ? cs.paymentTermSuppliersDays
+              : cs.paymentTermCustomersDays;
+          return SettingRow(
+            key: Key(
+              suppliers ? 'setting-term-suppliers' : 'setting-term-customers',
+            ),
+            title: e.title,
+            value: termDaysLabel(days),
+            onTap: () =>
+                _chooseTerm(context, suppliers: suppliers, current: days),
+          );
+        },
+      ),
       SettingId.cloud => _cloudRow(context, e),
       SettingId.support => SettingRow(
         key: const Key('setting-support'),
@@ -386,6 +415,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (_) => const _CloudConsentSheet(),
     );
     if (agreed == true) await cubit.set(true);
+  }
+
+  Future<void> _chooseListSort(
+    BuildContext context,
+    ListSortChoice current,
+  ) async {
+    final cubit = context.read<SettingsCubit>();
+    final picked = await showChoiceSheet<ListSortChoice>(
+      context,
+      title: listSortTitle,
+      options: ListSortChoice.values,
+      current: current,
+      labelOf: listSortLabel,
+      keyPrefix: 'list-sort',
+    );
+    if (picked != null) await cubit.setListSort(picked);
+  }
+
+  Future<void> _chooseTerm(
+    BuildContext context, {
+    required bool suppliers,
+    required int current,
+  }) async {
+    final api = widget.api;
+    final auth = context.read<AuthCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+    final options = {...termChoices, current}.toList()..sort();
+    final picked = await showChoiceSheet<int>(
+      context,
+      title: suppliers ? termSuppliersTitle : termCustomersTitle,
+      note: termSheetNote,
+      options: options,
+      current: current,
+      labelOf: termDaysLabel,
+      keyPrefix: suppliers ? 'term-suppliers' : 'term-customers',
+    );
+    if (picked == null || picked == current) return;
+    void say(String text) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+    if (api == null) {
+      say(termUnavailableText);
+      return;
+    }
+    try {
+      final next = await api.setPaymentTerms(
+        suppliersDays: suppliers ? picked : null,
+        customersDays: suppliers ? null : picked,
+      );
+      auth.applyClientSettings(next);
+    } on ApiAccessClosed {
+      // экран данных уже уходит
+    } on Object {
+      say(termSaveFailedText);
+    }
   }
 
   Future<void> _chooseReminders(

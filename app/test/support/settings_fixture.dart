@@ -1,3 +1,4 @@
+import 'package:app/features/auth/data/auth_api.dart' show ClientSettings;
 import 'package:app/features/settings/data/settings_api.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -26,7 +27,31 @@ class SettingsFixture {
           );
           return consent;
         });
+    when(
+      () => api.setPaymentTerms(
+        suppliersDays: any(named: 'suppliersDays'),
+        customersDays: any(named: 'customersDays'),
+      ),
+    ).thenAnswer((i) async {
+      final s = i.namedArguments[#suppliersDays] as int?;
+      final c = i.namedArguments[#customersDays] as int?;
+      terms.add((s, c));
+      return ClientSettings(
+        paymentTermSuppliersDays: s ?? 14,
+        paymentTermCustomersDays: c ?? 14,
+      );
+    });
   }
+
+  /// Срок оплаты, отправленный в настройки: (поставщики, покупатели), `null` — поле не отправлено.
+  final List<(int?, int?)> terms = [];
+
+  void termsThrow(Object error) => when(
+    () => api.setPaymentTerms(
+      suppliersDays: any(named: 'suppliersDays'),
+      customersDays: any(named: 'customersDays'),
+    ),
+  ).thenAnswer((_) async => throw error);
 
   final MockSettingsApi api = MockSettingsApi();
   CloudConsent consent;

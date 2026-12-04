@@ -43,6 +43,45 @@ class SettingsCubit extends Cubit<AppSettings> {
     }
   }
 
+  Future<void> setListSort(ListSortChoice value) async {
+    if (state.listSort == value) return;
+    emit(state.copyWith(listSort: value));
+    try {
+      await _store.writeListSort(value);
+    } on Object {
+      // значение действует до закрытия приложения
+    }
+  }
+
+  /// Фильтр и два переключателя экрана «Долги» одним действием (лист «Сортировка и фильтры»): одно применение, до трёх записей.
+  Future<void> setDebtsView({
+    DebtsFilterChoice? filter,
+    bool? hideSmall,
+    bool? hideAdvances,
+  }) async {
+    final next = state.copyWith(
+      debtsFilter: filter,
+      debtsHideSmall: hideSmall,
+      debtsHideAdvances: hideAdvances,
+    );
+    if (next == state) return;
+    final old = state;
+    emit(next);
+    try {
+      if (next.debtsFilter != old.debtsFilter) {
+        await _store.writeDebtsFilter(next.debtsFilter);
+      }
+      if (next.debtsHideSmall != old.debtsHideSmall) {
+        await _store.writeDebtsHideSmall(next.debtsHideSmall);
+      }
+      if (next.debtsHideAdvances != old.debtsHideAdvances) {
+        await _store.writeDebtsHideAdvances(next.debtsHideAdvances);
+      }
+    } on Object {
+      // значения действуют до закрытия приложения
+    }
+  }
+
   Future<void> setTextSize(TextSizeChoice value) async {
     if (state.textSize == value) return;
     emit(state.copyWith(textSize: value));

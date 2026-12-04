@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../auth/data/auth_api.dart' show ClientSettings;
 
 /// Версия текста согласия на облако, которую показывает ЭТО приложение. Сервер принимает согласие только на свою действующую версию
 /// (иначе `409`): если текст на сервере сменился, приложение просит обновиться, а не отправляет согласие на текст, которого не видело.
@@ -70,5 +71,20 @@ class SettingsApi {
       if (e.status == 409) throw const ConsentVersionMismatch();
       rethrow;
     }
+  }
+
+  /// Срок оплаты по умолчанию: одно или оба значения (`PATCH /v1/me/settings`); ответ — настройки клиента целиком.
+  Future<ClientSettings> setPaymentTerms({
+    int? suppliersDays,
+    int? customersDays,
+  }) async {
+    final json = await _client.patchJson(
+      '/v1/me/settings',
+      body: {
+        'payment_term_suppliers_days': ?suppliersDays,
+        'payment_term_customers_days': ?customersDays,
+      },
+    );
+    return ClientSettings.fromJson(json);
   }
 }

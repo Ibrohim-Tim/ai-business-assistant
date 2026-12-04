@@ -143,8 +143,8 @@ void main() {
             (w.decoration! as BoxDecoration).borderRadius ==
                 BorderRadius.circular(16),
       );
-      // организация, «Расходы», «Контроль учёта», «Настройки» и «Выйти»
-      expect(boxes, findsNWidgets(5));
+      // организация, «Долги», «Расходы», «Контроль учёта», «Настройки» и «Выйти»
+      expect(boxes, findsNWidgets(6));
     });
   });
 
@@ -322,6 +322,16 @@ void main() {
               reason: 'название организации ниже экрана',
             );
             final logout = find.byKey(const Key('logout'));
+            // шесть строк («Долги» добавлены 2026-12-04) на самом узком экране при максимальном шрифте не помещаются: «Выйти» там
+            // достижима прокруткой, на остальных размерах видна без неё
+            final squeezed = size.height < 600 && scale > 3;
+            if (squeezed) {
+              await tester.scrollUntilVisible(
+                logout,
+                200,
+                scrollable: find.byType(Scrollable).first,
+              );
+            }
             expect(
               logout,
               findsOneWidget,
