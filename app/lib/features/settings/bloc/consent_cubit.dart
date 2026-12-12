@@ -45,7 +45,7 @@ class ConsentState extends Equatable {
   List<Object?> get props => [status, consent, busy, notice];
 }
 
-/// Согласие на отправку данных в облако («Свободные вопросы»): читается с сервера при открытии настроек, даётся и отзывается там же.
+/// Согласие компании читается с сервера. Его дают в настройках, отзывают в настройках или на экране оплаты.
 /// Закрытие доступа (401, подписка) ошибок не рисует: экран уже уходит.
 class ConsentCubit extends Cubit<ConsentState> {
   ConsentCubit(this._api) : super(const ConsentState());

@@ -321,7 +321,7 @@ func TestБДКорпусМодель(t *testing.T) {
 			}
 			return Reply{Text: say, Tokens: 100}, nil
 		}}
-		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000})
+		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000}, allowTestModel)
 		svc.Now = func() time.Time { return today.Add(12 * time.Hour) }
 		out, err := svc.Ask(context.Background(), id, c.q, Context{}, m.asOf, today)
 		if err != nil || out.Fixed != nil || len(out.Outputs) != len(c.tools) {
@@ -351,7 +351,7 @@ func TestБДКорпусМодель(t *testing.T) {
 				}
 				return Reply{Text: bad, Tokens: 100}, nil
 			}}
-			svc2 := NewService(backendOf(db), fm2, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000})
+			svc2 := NewService(backendOf(db), fm2, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000}, allowTestModel)
 			svc2.Now = svc.Now
 			out2, err := svc2.Ask(context.Background(), id, c.q, Context{}, m.asOf, today)
 			if err != nil || out2.Analysis != "" || out2.Log.Analysis != string(ReasonNumber) || len(out2.Outputs) != len(c.tools) {
@@ -377,7 +377,7 @@ func TestБДКорпусОтказыМодели(t *testing.T) {
 		{"Хм, ну ты понял", `{"kind":"clarify"}`, chat.StatusUnclear, chat.Unclear},
 	} {
 		fm := script(c.reply, "не должен быть запрошен")
-		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 1_000_000})
+		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 1_000_000}, allowTestModel)
 		svc.Now = func() time.Time { return today.Add(12 * time.Hour) }
 		out, err := svc.Ask(context.Background(), id, c.q, Context{}, m.asOf, today)
 		if err != nil || out.Fixed == nil || out.Fixed.Status != c.status || out.Fixed.Intent != c.intent || fm.count() != 1 || fm.calls[0].ClientData {

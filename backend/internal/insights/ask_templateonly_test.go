@@ -3,6 +3,7 @@ package insights
 import (
 	"context"
 	"fmt"
+	"github.com/google/uuid"
 	"testing"
 )
 
@@ -21,7 +22,7 @@ func TestNoOverdueAndDeadlineAmountsNeverCallTheModel(t *testing.T) {
 			t.Errorf("%s: TemplateOnly = false", name)
 		}
 		fm := &txFormulator{out: "ответ, который не должен быть использован"}
-		text, src := NewNarrator(fm).phrase(context.Background(), p)
+		text, src := NewNarrator(fm).phrase(context.Background(), p, uuid.Nil)
 		if fm.calls() != 0 || src != SourceTemplate || text != p.Text() {
 			t.Errorf("%s: вызовов модели %d, источник %s, текст %q", name, fm.calls(), src, text)
 		}

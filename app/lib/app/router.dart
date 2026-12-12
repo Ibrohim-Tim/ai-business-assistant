@@ -593,7 +593,10 @@ GoRouter buildRouter(
       ),
       GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
       // «Оплата истекла» вне оболочки вкладок: без нижней панели, а Cubit вкладок закрываются вместе с оболочкой.
-      GoRoute(path: '/expired', builder: (_, _) => const ExpiredScreen()),
+      GoRoute(
+        path: '/expired',
+        builder: (_, _) => ExpiredScreen(settingsApi: settingsApi),
+      ),
       // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit «Обзора» и
       // «Сроков» живут ровно столько, сколько их ветка; Cubit графиков стоят над оболочкой (см. [_withChartCubits]). При
       // блокировке или выходе роутер уводит из оболочки, все Cubit закрываются и данные пропадают, после разблокировки

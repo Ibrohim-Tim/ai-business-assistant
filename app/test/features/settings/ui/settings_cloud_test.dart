@@ -10,13 +10,23 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../support/auth_fixture.dart';
 import '../../../support/roboto.dart';
 import '../../../support/settings_fixture.dart';
-import 'settings_screen_test.dart' show openSettings, revealSetting;
+import 'settings_screen_test.dart'
+    show maxIosScale, openSettings, revealSetting;
 
-// «Свободные вопросы (облако)» и «Поддержка» (этап S5): согласие живёт на сервере, даётся после показа текста, отзывается сразу.
+// «Облачная обработка» и «Поддержка» (этап S5): согласие живёт на сервере, даётся после показа текста, отзывается сразу.
 
 Future<void> tapRow(WidgetTester tester, String key) async {
   await revealSetting(tester, key);
   await tester.tap(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapCloudAction(WidgetTester tester, String key) async {
+  final action = find.byKey(Key(key));
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  expect(action.hitTestable(), findsOneWidget);
+  await tester.tap(action);
   await tester.pumpAndSettle();
 }
 
@@ -53,10 +63,17 @@ void main() {
         await openSettings(tester, settingsApi: api);
         await tapRow(tester, 'setting-cloud');
         expect(find.byKey(const Key('cloud-sheet')), findsOneWidget);
+        expect(find.text('Включить облачную обработку?'), findsOneWidget);
         expect(
-          find.textContaining(
-            'Имена контрагентов и сотрудников заменяются номерами',
-          ),
+          find.textContaining('для всей компании на всех её устройствах'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('отключить в настройках или на экране оплаты'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('имена контрагентов заменяются метками'),
           findsOneWidget,
         );
         expect(
@@ -68,8 +85,7 @@ void main() {
           isEmpty,
           reason: 'пока не нажато «Согласен», ничего не отправлено',
         );
-        await tester.tap(find.byKey(const Key('cloud-agree')));
-        await tester.pumpAndSettle();
+        await tapCloudAction(tester, 'cloud-agree');
         expect(api.sets, [true]);
         expect(api.consent.given, isTrue);
         expect(
@@ -79,12 +95,36 @@ void main() {
       },
     );
 
+    testWidgets(
+      'крупный шрифт на узком экране: отмена и выдача согласия после прокрутки',
+      (tester) async {
+        final api = SettingsFixture();
+        await openSettings(
+          tester,
+          size: const Size(320, 568),
+          textScale: maxIosScale,
+          settingsApi: api,
+        );
+        await tapRow(tester, 'setting-cloud');
+        expect(find.text('Включить облачную обработку?'), findsOneWidget);
+        expect(api.sets, isEmpty);
+        await tapCloudAction(tester, 'cloud-cancel');
+        expect(find.byKey(const Key('cloud-sheet')), findsNothing);
+        expect(api.sets, isEmpty);
+        await tapRow(tester, 'setting-cloud');
+        await tapCloudAction(tester, 'cloud-agree');
+        expect(find.byKey(const Key('cloud-sheet')), findsNothing);
+        expect(api.sets, [true]);
+        expect(api.consent.given, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('«Отмена» и закрытие листа согласия не дают', (tester) async {
       final api = SettingsFixture();
       await openSettings(tester, settingsApi: api);
       await tapRow(tester, 'setting-cloud');
-      await tester.tap(find.byKey(const Key('cloud-cancel')));
-      await tester.pumpAndSettle();
+      await tapCloudAction(tester, 'cloud-cancel');
       expect(api.sets, isEmpty);
       await tapRow(tester, 'setting-cloud');
       await tester.tapAt(const Offset(10, 10));
@@ -121,8 +161,7 @@ void main() {
       await openSettings(tester, settingsApi: api);
       api.setThrows(const ApiNetworkError());
       await tapRow(tester, 'setting-cloud');
-      await tester.tap(find.byKey(const Key('cloud-agree')));
-      await tester.pumpAndSettle();
+      await tapCloudAction(tester, 'cloud-agree');
       expect(
         find.text(
           'Не удалось сохранить согласие. Проверьте связь и повторите.',
@@ -142,8 +181,7 @@ void main() {
       await openSettings(tester, settingsApi: api);
       api.setThrows(const ConsentVersionMismatch());
       await tapRow(tester, 'setting-cloud');
-      await tester.tap(find.byKey(const Key('cloud-agree')));
-      await tester.pumpAndSettle();
+      await tapCloudAction(tester, 'cloud-agree');
       expect(
         find.text(
           'Текст согласия изменился. Обновите приложение, чтобы его прочитать.',
@@ -163,8 +201,7 @@ void main() {
         );
         await openSettings(tester, settingsApi: api);
         await tapRow(tester, 'setting-cloud');
-        await tester.tap(find.byKey(const Key('cloud-agree')));
-        await tester.pumpAndSettle();
+        await tapCloudAction(tester, 'cloud-agree');
         expect(api.sets, isEmpty);
         expect(find.textContaining('Текст согласия изменился'), findsOneWidget);
       },
@@ -176,7 +213,7 @@ void main() {
       await openSettings(tester, settingsApi: api);
       await revealSetting(tester, 'setting-cloud');
       final node = tester.getSemantics(find.byKey(const Key('setting-cloud')));
-      expect(node.label, contains('Свободные вопросы (облако)'));
+      expect(node.label, contains('Облачная обработка'));
       handle.dispose();
     });
   });

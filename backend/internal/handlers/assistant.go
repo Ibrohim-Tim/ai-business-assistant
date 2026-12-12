@@ -82,7 +82,7 @@ func (h *AssistantHandler) DailyInsight(c *gin.Context) {
 		}
 		modelCtx, cancel := context.WithTimeout(ctx, deadline)
 		defer cancel()
-		card := h.Narrator.Card(modelCtx, ev)
+		card := h.Narrator.CardForClient(modelCtx, clientID, ev)
 
 		resp := DailyInsightResponse{
 			Status:  string(card.Status),

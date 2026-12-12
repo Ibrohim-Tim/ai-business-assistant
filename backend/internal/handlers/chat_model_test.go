@@ -84,9 +84,35 @@ func TestСвободныйВопросТестовНеУзнаётсяРоут�
 }
 
 func modelHandler(fake *chatFake, m chatllm.Model, mode string) *ChatHandler {
-	svc := chatllm.NewService(chatBackend{fake}, m, chatllm.Config{Mode: mode, PlannerModel: "p", ComposerModel: "c", DailyLimit: 50, BudgetTokens: 1_000_000})
+	svc := chatllm.NewService(chatBackend{fake}, m, chatllm.Config{Mode: mode, PlannerModel: "p", ComposerModel: "c", DailyLimit: 50, BudgetTokens: 1_000_000}, func(context.Context, uuid.UUID) (bool, error) { return true, nil })
 	svc.Now = clockAt(chatNoon)
 	return &ChatHandler{Reports: fake, Now: clockAt(chatNoon), Model: svc}
+}
+
+type revokeWhileReadingBalance struct {
+	chatBackend
+	revoke func()
+}
+
+func (b revokeWhileReadingBalance) Balance(ctx context.Context, id uuid.UUID) (reports.BalanceReport, error) {
+	b.revoke()
+	return b.chatBackend.Balance(ctx, id)
+}
+
+func TestChatRevokedAfterPlanningKeepsComputedAnswer(t *testing.T) {
+	fake := newChatFake()
+	given := true
+	m := replies(planBalance)
+	executorBackend := revokeWhileReadingBalance{chatBackend{fake}, func() { given = false }}
+	svc := chatllm.NewService(executorBackend, m,
+		chatllm.Config{Mode: chatllm.ModeFull, DailyLimit: 1, BudgetTokens: 1000},
+		func(context.Context, uuid.UUID) (bool, error) { return given, nil })
+	r := chatEngine(&ChatHandler{Reports: fake, Now: clockAt(chatNoon), Model: svc})
+	resp := decodeChat(t, postChat(r, chatClientA, `{"question":"`+freeQuestion+`"}`))
+	if resp.Status != "ok" || resp.Source != "tools" || resp.Analysis != nil ||
+		resp.Headline == nil || resp.Headline.Value != format.Rubles(41_230_000) || len(resp.Blocks) == 0 || m.count() != 1 {
+		t.Fatalf("ответ %+v, вызовов модели %d", resp, m.count())
+	}
 }
 
 func TestЧатСвободныйВопросСТекстомМодели(t *testing.T) {

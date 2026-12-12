@@ -354,7 +354,9 @@ func TestSubscription_ModelIsNotCalledWhenInactive(t *testing.T) {
 	askBody := `{"report":"receivables"}`
 
 	testutil.SetPaidUntil(t, db, client.ID, date("2026-12-31"))
-	if w := call(t, fresh(), http.MethodGet, insightURL, "", token); w.Code != http.StatusOK {
+	active := fresh()
+	grantCloudConsent(t, active, token)
+	if w := call(t, active, http.MethodGet, insightURL, "", token); w.Code != http.StatusOK {
 		t.Fatalf("daily-insight при активной подписке: %d", w.Code)
 	}
 	if modelCalls.Load() == 0 {

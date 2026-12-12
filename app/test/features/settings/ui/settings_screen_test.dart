@@ -110,7 +110,7 @@ void main() {
         expect(find.text('Безопасность'), findsOneWidget);
         expect(find.text('Аккаунт'), findsOneWidget);
         expect(find.text('Данные'), findsOneWidget);
-        expect(find.text('Свободные вопросы (облако)'), findsOneWidget);
+        expect(find.text('Облачная обработка'), findsOneWidget);
         expect(find.text('Поддержка'), findsOneWidget);
         expect(find.text('Код доступа'), findsOneWidget);
         expect(find.text('Face ID'), findsOneWidget);

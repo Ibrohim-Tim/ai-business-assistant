@@ -15,7 +15,18 @@ import (
 
 // CloudTextVersion — версия текста согласия на облако (docs/chat-llm.md, раздел 14). Пока текст «на проверке до договора с Яндексом», в версии
 // слово draft; согласие, данное на другую версию, не считается данным (после правки текста его нужно дать заново).
-const CloudTextVersion = "2026-12-03-draft"
+const CloudTextVersion = "2026-12-12-v2-draft"
+
+// Check разрешает облачный вызов только при подтверждённом согласии клиента.
+type Check func(context.Context, uuid.UUID) (bool, error)
+
+func (check Check) Allows(ctx context.Context, clientID uuid.UUID) bool {
+	if check == nil || clientID == uuid.Nil || ctx.Err() != nil {
+		return false
+	}
+	allowed, err := check(ctx, clientID)
+	return err == nil && allowed && ctx.Err() == nil
+}
 
 // ErrVersionMismatch — клиент прислал не ту версию текста, которую сервер сейчас показывает.
 var ErrVersionMismatch = errors.New("consent: версия текста не совпадает")
@@ -55,7 +66,7 @@ func (s *Service) Cloud(ctx context.Context, clientID uuid.UUID) (State, error) 
 	return st, nil
 }
 
-// Given — согласие дано на действующую версию текста. Сбой чтения даёт ошибку, вызывающий закрывается (режим planner).
+// Given — согласие дано на действующую версию текста. При сбое чтения облачный вызов запрещён.
 func (s *Service) Given(ctx context.Context, clientID uuid.UUID) (bool, error) {
 	st, err := s.Cloud(ctx, clientID)
 	return st.Given, err

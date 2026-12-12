@@ -215,13 +215,13 @@ func (n *Narrator) Ask(ctx context.Context, src Reports, clientID uuid.UUID, rep
 		answer.Findings = []AnswerFinding{{Kind: FindingNone, Text: StatusText(ev)}}
 		return answer, nil
 	}
-	n.fillFindings(ctx, &answer, b.findings, modelDeadline)
+	n.fillFindings(ctx, clientID, &answer, b.findings, modelDeadline)
 	return answer, nil
 }
 
 // fillFindings кладёт в ответ не больше maxFindings находок: первую формулирует модель (со
 // своим дедлайном), остальные берутся из шаблонов.
-func (n *Narrator) fillFindings(ctx context.Context, answer *Answer, findings []finding, modelDeadline time.Duration) {
+func (n *Narrator) fillFindings(ctx context.Context, clientID uuid.UUID, answer *Answer, findings []finding, modelDeadline time.Duration) {
 	if len(findings) > maxFindings {
 		findings = findings[:maxFindings]
 	}
@@ -231,7 +231,7 @@ func (n *Narrator) fillFindings(ctx context.Context, answer *Answer, findings []
 				modelDeadline = time.Second
 			}
 			modelCtx, cancel := context.WithTimeout(ctx, modelDeadline)
-			text, source := n.phrase(modelCtx, f.phrase)
+			text, source := n.phrase(modelCtx, f.phrase, clientID)
 			cancel()
 			answer.Findings = append(answer.Findings, AnswerFinding{Kind: f.kind, Text: text})
 			answer.Source = source

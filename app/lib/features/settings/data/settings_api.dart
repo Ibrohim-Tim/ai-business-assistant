@@ -6,7 +6,7 @@ import '../../auth/data/auth_api.dart' show ClientSettings;
 
 /// Версия текста согласия на облако, которую показывает ЭТО приложение. Сервер принимает согласие только на свою действующую версию
 /// (иначе `409`): если текст на сервере сменился, приложение просит обновиться, а не отправляет согласие на текст, которого не видело.
-const String cloudConsentTextVersion = '2026-12-03-draft';
+const String cloudConsentTextVersion = '2026-12-12-v2-draft';
 
 /// Состояние согласия клиента на отправку данных в облако (`GET /v1/me/consents`).
 class CloudConsent extends Equatable {

@@ -20,8 +20,14 @@ const maxSettingsBody = 2 << 10
 
 // SettingsHandler — настройки клиента, общие для всех его устройств (срок оплаты по умолчанию) и согласие на облако. Клиент только из токена.
 type SettingsHandler struct {
-	DB      *gorm.DB
-	Consent *consent.Service
+	DB                  *gorm.DB
+	Consent             cloudConsents
+	RequireSubscription gin.HandlerFunc
+}
+
+type cloudConsents interface {
+	Cloud(context.Context, uuid.UUID) (consent.State, error)
+	SetCloud(context.Context, uuid.UUID, bool, string) error
 }
 
 // ClientSettings — настройки клиента в ответах.
@@ -98,10 +104,16 @@ type consentBody struct {
 }
 
 // SetCloudConsent — PUT /v1/me/consents/cloud_llm, тело {"given":bool,"text_version":"…"}; при даче версия обязана совпасть с действующей
-// (иначе 409 version_mismatch). Отзыв версии не требует.
+// (иначе 409 version_mismatch). Выдача требует активную подписку, отзыв доступен по токену.
 func (h *SettingsHandler) SetCloudConsent(c *gin.Context) {
 	var in consentBody
 	bodyErr := strictBody(c, maxSettingsBody, &in)
+	if bodyErr == nil && in.Given != nil && *in.Given {
+		h.RequireSubscription(c)
+		if c.IsAborted() {
+			return
+		}
+	}
 	serve(c, "me_consent_put", func(ctx context.Context, id uuid.UUID) (consent.State, error) {
 		if bodyErr != nil || in.Given == nil {
 			return consent.State{}, badRequest("invalid_request")

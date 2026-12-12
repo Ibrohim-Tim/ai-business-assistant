@@ -75,7 +75,7 @@ func (n *Narrator) askProfit(ctx context.Context, src Reports, clientID uuid.UUI
 	if len(findings) > maxFindings {
 		findings = findings[:maxFindings]
 	}
-	n.fillFindings(ctx, &answer, findings, modelDeadline)
+	n.fillFindings(ctx, clientID, &answer, findings, modelDeadline)
 	return answer, nil
 }
 

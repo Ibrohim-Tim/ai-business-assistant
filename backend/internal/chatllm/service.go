@@ -43,6 +43,7 @@ const (
 	LogNoData       = "no_data"
 	LogLate         = "deadline"
 	LogComposeError = "compose_error"
+	LogConsent      = "consent_unavailable"
 )
 
 // Config — настройки сервиса.
@@ -76,21 +77,19 @@ type Log struct {
 
 // Service — свободные вопросы с моделью.
 type Service struct {
-	cfg    Config
-	exec   *Executor
-	model  Model
-	limits *Limits
-	budget *Budget
-	sem    chan struct{}
+	cfg          Config
+	exec         *Executor
+	model        Model
+	limits       *Limits
+	budget       *Budget
+	sem          chan struct{}
+	checkConsent func(context.Context, uuid.UUID) (bool, error)
 	// Now — источник времени для суток (по Москве); пусто — time.Now.
 	Now func() time.Time
-	// ModeGate — разрешение клиента на режим full (согласие на облако): пусто — режим из настроек для всех; false или ошибка чтения закрывают
-	// клиента в planner (данных клиента модели нет).
-	ModeGate func(ctx context.Context, clientID uuid.UUID) (bool, error)
 }
 
 // NewService создаёт сервис. Режим по умолчанию planner: данных клиента модели нет.
-func NewService(b Backend, m Model, cfg Config) *Service {
+func NewService(b Backend, m Model, cfg Config, checkConsent func(context.Context, uuid.UUID) (bool, error)) *Service {
 	if cfg.Mode != ModeFull {
 		cfg.Mode = ModePlanner
 	}
@@ -100,7 +99,15 @@ func NewService(b Backend, m Model, cfg Config) *Service {
 	if cfg.Deadline <= 0 {
 		cfg.Deadline = 12 * time.Second
 	}
-	return &Service{cfg: cfg, exec: NewExecutor(b), model: m, limits: NewLimits(cfg.DailyLimit), budget: NewBudget(cfg.BudgetTokens), sem: make(chan struct{}, cfg.MaxParallel)}
+	return &Service{cfg: cfg, exec: NewExecutor(b), model: m, limits: NewLimits(cfg.DailyLimit), budget: NewBudget(cfg.BudgetTokens), sem: make(chan struct{}, cfg.MaxParallel), checkConsent: checkConsent}
+}
+
+func (s *Service) hasConsent(ctx context.Context, clientID uuid.UUID) bool {
+	if s.checkConsent == nil || clientID == uuid.Nil || ctx.Err() != nil {
+		return false
+	}
+	allowed, err := s.checkConsent(ctx, clientID)
+	return err == nil && allowed && ctx.Err() == nil
 }
 
 func (s *Service) now() time.Time {
@@ -163,6 +170,9 @@ func estimateTokens(r Request, reply string) int {
 // сбой модели это фиксированный ответ, а не ошибка.
 func (s *Service) Ask(ctx context.Context, clientID uuid.UUID, question string, qc Context, ref, today time.Time) (Outcome, error) {
 	started := time.Now()
+	if !s.hasConsent(ctx, clientID) {
+		return fixed(unclearFixed(), LogConsent, nil, 0), nil
+	}
 	now := s.now()
 	if s.budget.Left(now) <= 0 {
 		return fixed(unclearFixed(), LogBudget, nil, 0), nil
@@ -212,7 +222,7 @@ func (s *Service) Ask(ctx context.Context, clientID uuid.UUID, question string, 
 		resolved, calls, names = append(resolved, r), append(calls, c), append(names, c.Tool)
 	}
 
-	full := s.cfg.Mode == ModeFull && s.fullAllowed(ctx, clientID)
+	full := s.cfg.Mode == ModeFull
 	nm := NewNamer()
 	outs, err := s.exec.Run(ctx, clientID, resolved, nm, full, today)
 	if err != nil {
@@ -232,6 +242,10 @@ func (s *Service) Ask(ctx context.Context, clientID uuid.UUID, question string, 
 		return out, nil
 	case time.Since(started) > s.cfg.Deadline-minComposerLeft:
 		out.Log.Analysis = LogLate
+		return out, nil
+	}
+	if !s.hasConsent(ctx, clientID) {
+		out.Log.Analysis = LogConsent
 		return out, nil
 	}
 	left := min(composerTimeout, s.cfg.Deadline-time.Since(started))
@@ -268,13 +282,4 @@ func refusalOf(reason string) *chat.Result {
 		return refusalFixed(chat.WhatIf)
 	}
 	return unclearFixed()
-}
-
-// fullAllowed — режим full у этого клиента: настройка сервера и (если задан шлюз) согласие клиента. Сбой чтения согласия закрывает режим.
-func (s *Service) fullAllowed(ctx context.Context, clientID uuid.UUID) bool {
-	if s.ModeGate == nil {
-		return true
-	}
-	ok, err := s.ModeGate(ctx, clientID)
-	return err == nil && ok
 }

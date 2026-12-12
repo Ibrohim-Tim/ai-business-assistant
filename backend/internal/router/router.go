@@ -135,11 +135,11 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	debtsGroup.PUT("/term", debtsHandler.SetTerm)
 	debtsGroup.DELETE("/term", debtsHandler.ClearTerm)
 
-	// Настройки клиента и согласие на облако: за подпиской, клиент из токена. GET /v1/me выше подпиской не закрыт.
+	// Настройки и выдача согласия требуют подписку. Состояние согласия и отзыв доступны по токену.
 	consentSvc := &consent.Service{DB: db, Now: now}
-	settingsHandler := &handlers.SettingsHandler{DB: db, Consent: consentSvc}
-	meGroup := protected.Group("/me", requireSubscription)
-	meGroup.PATCH("/settings", settingsHandler.Patch)
+	settingsHandler := &handlers.SettingsHandler{DB: db, Consent: consentSvc, RequireSubscription: requireSubscription}
+	meGroup := protected.Group("/me")
+	meGroup.PATCH("/settings", requireSubscription, settingsHandler.Patch)
 	meGroup.GET("/consents", settingsHandler.Consents)
 	meGroup.PUT("/consents/cloud_llm", settingsHandler.SetCloudConsent)
 
@@ -160,7 +160,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 		Reports:          &reports.Service{DB: db},
 		HighlightSource:  &reports.Service{DB: db},
 		WithdrawalSource: &reports.Service{DB: db},
-		Narrator:         insights.NewNarrator(formulator),
+		Narrator:         insights.NewConsentNarrator(formulator, consentSvc.Given),
 		ModelDeadline:    AssistantModelDeadline,
 	}
 	// У каждого маршрута своя корзина квоты: исчерпанная у одного не блокирует другой.
@@ -174,7 +174,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
 	// Чат: вопрос текстом или чип, ответ собирает код из отчётов; свободные вопросы разбирает модель (если она включена), своя корзина
 	// квоты.
-	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now, Model: newChatModel(db, cfg, now)}
+	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now, Model: newChatModel(db, cfg, now, consentSvc)}
 	assistantGroup.POST("/chat", middleware.RateLimitPerClient(chatLimiter), chatHandler.Chat)
 	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
 	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
@@ -201,7 +201,7 @@ func rateLimitAuthFailures(limiter *ratelimit.FailureLimiter) gin.HandlerFunc {
 
 // newChatModel собирает чат с моделью: нужен ключ модели, непустой суточный лимит клиента и непустой бюджет токенов. Без этого чат
 // работает без модели. Режим данных (LLM_DATA_MODE) по умолчанию planner: результаты инструментов модели не уходят.
-func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time) *chatllm.Service {
+func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentSvc *consent.Service) *chatllm.Service {
 	client, err := llm.ClientFromConfig(cfg.LLM)
 	if err != nil {
 		panic(fmt.Sprintf("router: настройка LLM: %v", err))
@@ -216,11 +216,7 @@ func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time) *chatllm
 		Deadline:      cfg.ChatLLM.Deadline,
 		DailyLimit:    cfg.ChatLLM.DailyLimit,
 		BudgetTokens:  cfg.ChatLLM.BudgetTokens,
-	})
+	}, consentSvc.Given)
 	svc.Now = now
-	if cfg.ChatLLM.ConsentRequired {
-		consentSvc := &consent.Service{DB: db, Now: now}
-		svc.ModeGate = consentSvc.Given
-	}
 	return svc
 }

@@ -139,7 +139,7 @@ const List<SettingEntry> settingsCatalog = [
     'Срок оплаты: покупатели',
     ['срок', 'оплата', 'отсрочка', 'просрочка', 'долги', 'дебиторка', 'дней'],
   ),
-  SettingEntry(SettingId.cloud, sectionData, 'Свободные вопросы (облако)', [
+  SettingEntry(SettingId.cloud, sectionData, 'Облачная обработка', [
     'облако',
     'модель',
     'ии',

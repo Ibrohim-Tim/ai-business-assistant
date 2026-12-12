@@ -11,6 +11,10 @@ import (
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"assistant-backend/internal/consent"
 )
 
 // maxCardRunes — предел главного предложения карточки после подстановки.
@@ -430,6 +434,7 @@ const phraseCacheMax = 512
 // формулировка безопасно переиспользуется между клиентами.
 type Narrator struct {
 	formulator Formulator // nil — только шаблоны
+	allowModel func(context.Context, uuid.UUID) bool
 
 	mu    sync.Mutex
 	cache map[[32]byte]string // проверенный текст с плейсхолдерами
@@ -438,6 +443,17 @@ type Narrator struct {
 // NewNarrator создаёт Narrator; f == nil — режим «только шаблоны».
 func NewNarrator(f Formulator) *Narrator {
 	return &Narrator{formulator: f, cache: map[[32]byte]string{}}
+}
+
+// NewConsentNarrator проверяет согласие перед использованием облачной формулировки, в том числе из кэша.
+func NewConsentNarrator(f Formulator, check consent.Check) *Narrator {
+	n := NewNarrator(f)
+	n.allowModel = check.Allows
+	return n
+}
+
+func (n *Narrator) modelAllowed(ctx context.Context, clientID uuid.UUID) bool {
+	return n.allowModel == nil || n.allowModel(ctx, clientID)
 }
 
 func (n *Narrator) cacheGet(key [32]byte) (string, bool) {
@@ -458,8 +474,8 @@ func (n *Narrator) cachePut(key [32]byte, text string) {
 
 // phrase выдаёт главное предложение: формулировку LLM, если она есть и прошла
 // проверку, иначе шаблон. Сбой LLM не ошибка: ответ всё равно есть.
-func (n *Narrator) phrase(ctx context.Context, p Phrase) (string, Source) {
-	if n.formulator == nil || p.TemplateOnly {
+func (n *Narrator) phrase(ctx context.Context, p Phrase, clientID uuid.UUID) (string, Source) {
+	if n.formulator == nil || p.TemplateOnly || !n.modelAllowed(ctx, clientID) {
 		return p.Text(), SourceTemplate
 	}
 	req := BuildRequest(p.Meaning, p.Template, p.Anchors)
@@ -467,6 +483,9 @@ func (n *Narrator) phrase(ctx context.Context, p Phrase) (string, Source) {
 
 	if cached, ok := n.cacheGet(key); ok {
 		return substitute(cached, p.Values), SourceLLM
+	}
+	if !n.modelAllowed(ctx, clientID) {
+		return p.Text(), SourceTemplate
 	}
 	out, err := n.formulator.Formulate(ctx, req)
 	if err != nil {
@@ -514,13 +533,18 @@ type CardText struct {
 // Card собирает тексты карточки. LLM участвует только в главном предложении
 // карточки с флагом; всё остальное пишет код.
 func (n *Narrator) Card(ctx context.Context, ev Evaluation) CardText {
+	return n.CardForClient(ctx, uuid.Nil, ev)
+}
+
+// CardForClient собирает карточку для клиента из запроса.
+func (n *Narrator) CardForClient(ctx context.Context, clientID uuid.UUID, ev Evaluation) CardText {
 	card := CardText{Status: ev.Status(), Source: SourceTemplate}
 	switch card.Status {
 	case StatusFlag:
 		card.Variant = VariantAlert
 		phrase := PhraseFor(*ev.Chosen)
 		card.Rule, card.Tone = ev.Chosen.Rule, phrase.Meaning.Tone
-		card.Main, card.Source = n.phrase(ctx, phrase)
+		card.Main, card.Source = n.phrase(ctx, phrase, clientID)
 		card.Notes = append(card.Notes, FlagNotes(*ev.Chosen)...)
 	case StatusAllClear:
 		card.Variant = VariantCalm

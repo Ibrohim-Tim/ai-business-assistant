@@ -165,6 +165,7 @@ void main() {
           '/v1/auth/activate',
           '/v1/auth/logout',
           '/v1/me',
+          '/v1/me/consents',
         }),
       );
     });
@@ -189,8 +190,7 @@ const Set<String> protectedDataPaths = {
   '/v1/control/status',
   '/v1/control/quality',
   '/v1/control/summary',
-  '/v1/me/consents',
-  '/v1/me/consents/cloud_llm',
+  '/v1/me/consents/cloud_llm', // выдача согласия (отзыв доступен по токену)
   '/v1/me/settings',
   '/v1/debts',
   '/v1/debts/counterparty',

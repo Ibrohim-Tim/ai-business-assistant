@@ -9,6 +9,9 @@ import '../../../app/capped_scale.dart';
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
+import '../../settings/bloc/consent_cubit.dart';
+import '../../settings/data/settings_api.dart';
+import '../../settings/ui/settings_messages.dart';
 import '../data/subscription_models.dart';
 import 'subscription_messages.dart';
 import 'support_contact.dart';
@@ -18,7 +21,9 @@ import 'support_contact.dart';
 /// (ссылок и открытия приложений нет). «Проверить оплату» закреплена внизу, как главная кнопка блокировки и «Нет связи»:
 /// содержимое прокручивается над ней, поэтому на малой высоте и крупном шрифте кнопка на виду.
 class ExpiredScreen extends StatelessWidget {
-  const ExpiredScreen({super.key});
+  const ExpiredScreen({super.key, this.settingsApi});
+
+  final SettingsApi? settingsApi;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +74,13 @@ class ExpiredScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: cardGap),
                             _StepsCard(steps: expiredSteps(payment)),
+                            if (settingsApi case final api?) ...[
+                              const SizedBox(height: cardGap),
+                              BlocProvider(
+                                create: (_) => ConsentCubit(api)..load(),
+                                child: const _CloudConsentWithdrawal(),
+                              ),
+                            ],
                             if (contact != null) ...[
                               const SizedBox(height: cardGap),
                               Text(
@@ -141,6 +153,45 @@ class ExpiredScreen extends StatelessWidget {
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+}
+
+class _CloudConsentWithdrawal extends StatelessWidget {
+  const _CloudConsentWithdrawal();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<ConsentCubit, ConsentState>(
+      builder: (context, state) {
+        final cubit = context.read<ConsentCubit>();
+        final given = state.consent?.given == true;
+        final status = switch (state.status) {
+          ConsentStatus.loading => cloudLoadingNote,
+          ConsentStatus.failed => cloudFailedValue,
+          ConsentStatus.ready => given ? cloudConsentOn : cloudConsentOff,
+        };
+        if (state.status == ConsentStatus.failed) {
+          return TextButton(onPressed: cubit.load, child: ButtonLabel(status));
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(liveRegion: true, child: Text(status)),
+            if (given)
+              TextButton(
+                key: const Key('expired-cloud-revoke'),
+                onPressed: state.busy ? null : () => cubit.set(false),
+                child: const ButtonLabel(cloudRevoke),
+              ),
+            if (state.notice == ConsentNotice.saveFailed)
+              Semantics(
+                liveRegion: true,
+                child: const Text(cloudRevokeFailedText),
+              ),
+          ],
         );
       },
     );

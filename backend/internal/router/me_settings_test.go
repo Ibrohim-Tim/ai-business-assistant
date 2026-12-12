@@ -91,10 +91,14 @@ func TestMeSettingsAndConsents_RequireTokenAndSubscription(t *testing.T) {
 	db := testutil.NewDB(t)
 	client, token := seedDemo(t, db)
 	r := subRouter(db, newClock(noon).now, nil)
-	routes := []struct{ method, path, body string }{
-		{http.MethodPatch, settingsURL, `{"payment_term_suppliers_days":20}`},
-		{http.MethodGet, consentsURL, ""},
-		{http.MethodPut, cloudURL, `{"given":false}`},
+	routes := []struct {
+		method, path, body string
+		inactiveStatus     int
+	}{
+		{http.MethodPatch, settingsURL, `{"payment_term_suppliers_days":20}`, http.StatusForbidden},
+		{http.MethodGet, consentsURL, "", http.StatusOK},
+		{http.MethodPut, cloudURL, `{"given":false}`, http.StatusOK},
+		{http.MethodPut, cloudURL, `{"given":true,"text_version":"` + consent.CloudTextVersion + `"}`, http.StatusForbidden},
 	}
 	for _, rt := range routes {
 		if w := call(t, r, rt.method, rt.path, rt.body, ""); w.Code != http.StatusUnauthorized {
@@ -102,11 +106,18 @@ func TestMeSettingsAndConsents_RequireTokenAndSubscription(t *testing.T) {
 		}
 	}
 	for name, paid := range map[string]*subscription.Date{"вчера": date("2026-11-09"), "нет": nil} {
+		testutil.SetPaidUntil(t, db, client.ID, date("2026-11-10"))
+		grantCloudConsent(t, r, token)
 		testutil.SetPaidUntil(t, db, client.ID, paid)
 		for _, rt := range routes {
-			if w := call(t, r, rt.method, rt.path, rt.body, token); w.Code != http.StatusForbidden {
-				t.Errorf("подписка %s, %s %s: %d", name, rt.method, rt.path, w.Code)
+			w := call(t, r, rt.method, rt.path, rt.body, token)
+			if w.Code != rt.inactiveStatus || w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("подписка %s, %s %s %s: %d %s", name, rt.method, rt.path, rt.body, w.Code, w.Body.String())
 			}
+		}
+		got := mustOK(t, get(t, r, consentsURL, token), "согласие после отзыва")
+		if got["cloud_llm"].(map[string]any)["given"] != false {
+			t.Errorf("согласие осталось после отзыва: %v", got)
 		}
 	}
 	var cl models.Client

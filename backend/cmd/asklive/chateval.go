@@ -27,6 +27,7 @@ import (
 	"assistant-backend/internal/chat"
 	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/consent"
 	"assistant-backend/internal/db"
 	"assistant-backend/internal/import1c"
 	"assistant-backend/internal/llm"
@@ -110,10 +111,15 @@ func runEval(ctx context.Context, d evalDeps, w io.Writer) []evalRow {
 		say(w, "клиент пилота не найден: загрузите данные (go run ./cmd/import1c)\n")
 		return nil
 	}
+	consentSvc := &consent.Service{DB: d.gdb}
+	if !consent.Check(consentSvc.Given).Allows(ctx, c.ID) {
+		say(w, "действующее согласие клиента пилота не подтверждено\n")
+		return nil
+	}
 	capped := &cappedModel{inner: d.model, max: d.cap}
 	svc := chatllm.NewService(&reports.Service{DB: d.gdb}, capped, chatllm.Config{
 		Mode: d.mode, PlannerModel: d.planner, ComposerModel: d.comp, Deadline: d.dead, DailyLimit: d.limit, BudgetTokens: d.budget,
-	})
+	}, consentSvc.Given)
 	rep := &reports.Service{DB: d.gdb}
 	asm := chat.NewAssembler(rep)
 	today := time.Now()
@@ -364,6 +370,10 @@ func runChatEvalMode(opt options, cfg config.Config, in io.Reader, stdout, stder
 	}
 	say(outFile, "# chat_eval %s, режим %s\n", time.Now().Format("2006-01-02 15:04:05"), mode)
 	rows := runEval(ctx, deps, outFile)
+	if rows == nil {
+		say(stderr, "оценка не началась, подробности: %s\n", outPath)
+		return 1
+	}
 	say(stdout, "\n")
 	used := 0
 	for _, r := range rows {

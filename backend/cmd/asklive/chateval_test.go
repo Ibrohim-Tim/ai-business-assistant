@@ -13,8 +13,10 @@ import (
 
 	"assistant-backend/internal/chatllm"
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/consent"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/import1c"
+	"assistant-backend/internal/models"
 	"assistant-backend/internal/testutil"
 )
 
@@ -68,6 +70,13 @@ func pilotDeps(t *testing.T, m chatllm.Model, mode string, cap int) evalDeps {
 		t.Fatal(err)
 	}
 	if err := db.Exec("UPDATE clients SET name = ? WHERE name = ?", import1c.ClientName, demodata.ClientName).Error; err != nil {
+		t.Fatal(err)
+	}
+	var client models.Client
+	if err := db.Where("name = ?", import1c.ClientName).First(&client).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := (&consent.Service{DB: db}).SetCloud(context.Background(), client.ID, true, consent.CloudTextVersion); err != nil {
 		t.Fatal(err)
 	}
 	return evalDeps{gdb: db, model: m, mode: mode, planner: "p", comp: "c", budget: 10_000_000, limit: 1000, cap: cap, dead: 10 * time.Second}

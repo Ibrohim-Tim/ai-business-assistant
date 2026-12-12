@@ -320,9 +320,6 @@ type ChatLLMConfig struct {
 	BudgetTokens int64
 	// Deadline — общий срок на вопрос с моделью.
 	Deadline time.Duration
-	// ConsentRequired — режим full включается для клиента только при его согласии на облако (по умолчанию да; выключатель нужен только для
-	// пилота на тестовых данных, CHAT_LLM_CONSENT_REQUIRED=false).
-	ConsentRequired bool
 }
 
 // ModelFor превращает имя модели из настроек чата в адрес для запроса: пусто — модель по умолчанию (LLM_MODEL), короткое имя —
@@ -369,14 +366,7 @@ func loadChatLLM() (ChatLLMConfig, error) {
 	get := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 	c := ChatLLMConfig{
 		PlannerModel: get("CHAT_LLM_PLANNER_MODEL"), ComposerModel: get("CHAT_LLM_COMPOSER_MODEL"),
-		DailyLimit: defaultChatDailyLimit, BudgetTokens: defaultChatBudgetTokens, Deadline: defaultChatDeadline, ConsentRequired: true,
-	}
-	switch strings.ToLower(get("CHAT_LLM_CONSENT_REQUIRED")) {
-	case "", "true", "1":
-	case "false", "0":
-		c.ConsentRequired = false
-	default:
-		return ChatLLMConfig{}, errors.New("CHAT_LLM_CONSENT_REQUIRED должен быть true или false")
+		DailyLimit: defaultChatDailyLimit, BudgetTokens: defaultChatBudgetTokens, Deadline: defaultChatDeadline,
 	}
 	if raw := get("CHAT_LLM_DAILY_LIMIT"); raw != "" {
 		n, err := strconv.Atoi(raw)

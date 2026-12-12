@@ -110,7 +110,7 @@ func (n *Narrator) askExpenses(ctx context.Context, src Reports, clientID uuid.U
 			break
 		}
 	}
-	n.fillFindings(ctx, &answer, findings, modelDeadline)
+	n.fillFindings(ctx, clientID, &answer, findings, modelDeadline)
 	return answer, nil
 }
 

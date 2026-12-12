@@ -3,6 +3,7 @@ package insights
 import (
 	"context"
 	"errors"
+	"github.com/google/uuid"
 	"regexp"
 	"strings"
 	"sync"
@@ -91,7 +92,7 @@ func TestNarratorCountsTheValidatorsReason(t *testing.T) {
 		f := &txFormulator{out: c.out}
 		n := NewNarrator(f)
 		ctx, rl := WithRejectLog(context.Background())
-		text, source := n.phrase(ctx, txPhrase(t, "дебитор больше 60 дней"))
+		text, source := n.phrase(ctx, txPhrase(t, "дебитор больше 60 дней"), uuid.Nil)
 		if source != SourceTemplate || text == "" {
 			t.Fatalf("%s: источник %q", c.name, source)
 		}
@@ -116,8 +117,8 @@ func TestNarratorRejectCountsAreCumulativePerRequest(t *testing.T) {
 	ctx1, rl1 := WithRejectLog(context.Background())
 	_, rl2 := WithRejectLog(context.Background())
 	p := txPhrase(t, "дебитор больше 60 дней")
-	n.phrase(ctx1, p)
-	n.phrase(ctx1, p)
+	n.phrase(ctx1, p, uuid.Nil)
+	n.phrase(ctx1, p, uuid.Nil)
 	if got := rl1.Lines(); len(got) != 1 || got[0] != "llm_reject reason=latin count=2" {
 		t.Errorf("запрос 1: %q", got)
 	}
@@ -133,15 +134,15 @@ func TestNarratorDoesNotCountWhatIsNotAValidatorRejection(t *testing.T) {
 	_ = txCaptureLog(t)
 	good := NewNarrator(&txFormulator{out: "{counterparty} не платит уже {days}, а это {amount} просрочки."})
 	ctx, rl := WithRejectLog(context.Background())
-	good.phrase(ctx, p) // принят
-	good.phrase(ctx, p) // из кэша
+	good.phrase(ctx, p, uuid.Nil) // принят
+	good.phrase(ctx, p, uuid.Nil) // из кэша
 	if got := rl.Lines(); len(got) != 0 {
 		t.Errorf("принятый ответ и кэш: %q", got)
 	}
 
 	failing := NewNarrator(&txFormulator{err: errors.New("сбой сети")})
 	ctx2, rl2 := WithRejectLog(context.Background())
-	failing.phrase(ctx2, p)
+	failing.phrase(ctx2, p, uuid.Nil)
 	if got := rl2.Lines(); len(got) != 0 {
 		t.Errorf("сбой модели не отказ проверки: %q", got)
 	}
@@ -149,10 +150,10 @@ func TestNarratorDoesNotCountWhatIsNotAValidatorRejection(t *testing.T) {
 	templateOnly := p
 	templateOnly.TemplateOnly = true
 	ctx3, rl3 := WithRejectLog(context.Background())
-	NewNarrator(&txFormulator{out: "Debt"}).phrase(ctx3, templateOnly)
+	NewNarrator(&txFormulator{out: "Debt"}).phrase(ctx3, templateOnly, uuid.Nil)
 	if got := rl3.Lines(); len(got) != 0 {
 		t.Errorf("фраза без модели: %q", got)
 	}
 
-	NewNarrator(&txFormulator{out: "Debt"}).phrase(context.Background(), p) // без счётчика: без паники
+	NewNarrator(&txFormulator{out: "Debt"}).phrase(context.Background(), p, uuid.Nil) // без счётчика: без паники
 }

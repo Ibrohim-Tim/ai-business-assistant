@@ -6,10 +6,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/gin-gonic/gin"
 
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/router"
@@ -98,30 +97,47 @@ func TestDailyInsight_RateLimitPerClient(t *testing.T) {
 	}
 }
 
-// Модель берётся из конфигурации: роутер сам собирает формулировщик и Narrator.
-func TestDailyInsight_UsesTheConfiguredModel(t *testing.T) {
-	var asked bool
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		asked = true
-		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"{counterparty} давно не платит: {days}, {amount}."},"finish_reason":"stop"}]}`)
-	}))
-	t.Cleanup(model.Close)
-
-	db := testutil.NewDB(t)
-	_, token := seedDemo(t, db)
-	gin.SetMode(gin.TestMode)
-	r := router.New(db, config.Config{
-		AuthHashPepper: testutil.Pepper,
-		AuthTokenTTL:   time.Hour,
-		LLM: config.LLMConfig{
-			Provider: config.ProviderOpenAICompat, APIKey: "k", BaseURL: model.URL + "/v1", Model: "m",
-			AuthScheme: "Bearer", Timeout: 2 * time.Second,
-		},
-	})
-
-	got := mustOK(t, get(t, r, insightURL, token), insightURL)
-	if !asked || got["source"] != "llm" || plainSpaces(got["main"].(string)) != "ООО «СтройАльянс» давно не платит: 62 дня, 640 тыс. ₽." {
-		t.Errorf("запрос к модели был=%v, ответ %v", asked, got)
+func TestAssistant_ConsentBeforeWarmCache(t *testing.T) {
+	for _, rt := range []struct {
+		method, path, body string
+		text               func(map[string]any) string
+	}{
+		{http.MethodGet, insightURL, "", func(a map[string]any) string { return a["main"].(string) }},
+		{http.MethodPost, askURL, `{"report":"receivables"}`, func(a map[string]any) string {
+			return a["findings"].([]any)[0].(map[string]any)["text"].(string)
+		}},
+	} {
+		t.Run(rt.path, func(t *testing.T) {
+			var calls atomic.Int32
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"{counterparty} давно не платит: {days}, {amount}."},"finish_reason":"stop"}]}`)
+			}))
+			t.Cleanup(model.Close)
+			db := testutil.NewDB(t)
+			_, token := seedDemo(t, db)
+			r := subRouter(db, newClock(noon).now, func(c *config.Config) {
+				c.LLM = config.LLMConfig{
+					Provider: config.ProviderOpenAICompat, APIKey: "k", BaseURL: model.URL + "/v1", Model: "m",
+					AuthScheme: "Bearer", Timeout: 2 * time.Second,
+				}
+			})
+			assertReply := func(source, text string, count int32) {
+				t.Helper()
+				a := mustOK(t, call(t, r, rt.method, rt.path, rt.body, token), rt.path)
+				if a["source"] != source || plainSpaces(rt.text(a)) != text || calls.Load() != count {
+					t.Fatalf("ответ %v, вызовов %d, ожидались %s, %q, %d", a, calls.Load(), source, text, count)
+				}
+			}
+			const template = "Дебитор ООО «СтройАльянс» не платит уже 62 дня — просрочено 640 тыс. ₽."
+			const rephrased = "ООО «СтройАльянс» давно не платит: 62 дня, 640 тыс. ₽."
+			assertReply("template", template, 0)
+			grantCloudConsent(t, r, token)
+			assertReply("llm", rephrased, 1)
+			assertReply("llm", rephrased, 1)
+			mustOK(t, call(t, r, http.MethodPut, cloudURL, `{"given":false}`, token), "отзыв")
+			assertReply("template", template, 1)
+		})
 	}
 }
 

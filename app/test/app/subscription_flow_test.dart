@@ -102,6 +102,7 @@ class Server {
 
   final Map<String, Reply> routes = {};
   final List<String> hits = [];
+  final consentWrites = <Map<String, dynamic>>[];
 
   void reset() {
     routes
@@ -252,6 +253,10 @@ class Server {
 
   Future<http.Response> handle(http.Request request) async {
     hits.add(request.url.path);
+    if (request.url.path == '/v1/me/consents/cloud_llm') {
+      expect(request.method, 'PUT');
+      consentWrites.add(jsonDecode(request.body) as Map<String, dynamic>);
+    }
     final metric = request.url.queryParameters['metric'];
     final period = request.url.queryParameters['period'];
     final bucket = request.url.queryParameters['bucket'];
@@ -277,8 +282,15 @@ class Rig {
   final AuthCubit auth;
 }
 
-Future<Rig> pumpFlow(WidgetTester tester, Server server) async {
-  tester.view.physicalSize = const Size(402, 874);
+Future<Rig> pumpFlow(
+  WidgetTester tester,
+  Server server, {
+  Size size = const Size(402, 874),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final f = AuthFixture();
@@ -438,8 +450,6 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
     await tester.tap(find.byKey(const Key('control-quality')));
     await tester.pumpAndSettle();
   },
-  // «Настройки» из «Ещё»: согласие читается при открытии, даётся из листа согласия
-  '/v1/me/consents': (tester) => openSettings(tester),
   // «Долги»: из «Ещё»; карточка из списка; срок контрагента из карточки; срок клиента из настроек
   '/v1/debts': (tester) => openDebts(tester),
   '/v1/debts/counterparty': (tester) async {
@@ -474,7 +484,10 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('setting-cloud')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('cloud-agree')));
+    final agree = find.byKey(const Key('cloud-agree'));
+    await tester.ensureVisible(agree);
+    await tester.pumpAndSettle();
+    await tester.tap(agree);
     await tester.pumpAndSettle();
   },
   '/v1/assistant/chat': (tester) async {
@@ -496,6 +509,55 @@ void main() {
   test('таблица входов покрывает ровно защищённые пути приложения', () {
     expect(entryPoints.keys.toSet(), protectedDataPaths);
   });
+
+  for (final status in ['expired', 'none']) {
+    testWidgets('отзыв согласия с экрана оплаты ($status) при крупном шрифте', (
+      tester,
+    ) async {
+      const readPath = '/v1/me/consents';
+      const writePath = '/v1/me/consents/cloud_llm';
+      final s = Server()
+        ..set('/v1/me', 200, Server.meJson(status))
+        ..set(readPath, 200, {
+          'cloud_llm': {'given': true, 'required_version': 'следующая-версия'},
+        })
+        ..set(writePath, 500, {'error': 'internal_error'});
+      await pumpFlow(tester, s, size: const Size(320, 568), textScale: 3.1176);
+      expect(expiredTitle, findsOneWidget);
+      expect(navBar, findsNothing);
+      expect(s.hits, contains(readPath));
+      final revoke = find.byKey(const Key('expired-cloud-revoke'));
+      await tester.ensureVisible(revoke);
+      await tester.pumpAndSettle();
+      expect(revoke.hitTestable(), findsOneWidget);
+      await tester.tap(revoke);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Не удалось отозвать согласие'),
+        findsOneWidget,
+      );
+      expect(revoke, findsOneWidget);
+
+      s.set(writePath, 200, {
+        'given': false,
+        'required_version': 'следующая-версия',
+      });
+      await tester.ensureVisible(revoke);
+      await tester.pumpAndSettle();
+      expect(revoke.hitTestable(), findsOneWidget);
+      await tester.tap(revoke);
+      await tester.pumpAndSettle();
+      expect(s.consentWrites, [
+        {'given': false},
+        {'given': false},
+      ]);
+      expect(expiredTitle, findsOneWidget);
+      expect(revoke, findsNothing);
+      expect(find.text('Согласие на облако отключено.'), findsOneWidget);
+      expect(s.hits, isNot(contains('/v1/reports/balance')));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final path in protectedDataPaths) {
     group(path, () {
