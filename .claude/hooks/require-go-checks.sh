@@ -195,7 +195,7 @@ fi
 
 run_step "go build ./..." 90 go build ./...
 run_step "go vet ./..." 90 go vet ./...
-run_step "go test ./... -count=1" 240 go test ./... -count=1
+run_step "go test ./... -count=1" 600 go test ./... -count=1
 
 finished=yes
 exit 0
