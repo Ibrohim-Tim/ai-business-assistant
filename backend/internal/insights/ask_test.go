@@ -122,7 +122,7 @@ func TestBalanceFindingsOrderAndCap(t *testing.T) {
 			t.Error("запас хода при остатке ≤ 0 должен быть пропущен")
 		}
 	}
-	if len(a.Notes) < 2 || !strings.Contains(a.Notes[0], "Учтены только известные платежи") {
+	if len(a.Notes) < 2 || !strings.Contains(a.Notes[0], "Расчёт по прогнозу на 30 дней") {
 		t.Errorf("пояснения кассового разрыва: %q", a.Notes)
 	}
 }

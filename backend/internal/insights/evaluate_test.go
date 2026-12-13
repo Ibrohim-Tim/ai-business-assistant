@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"assistant-backend/internal/demodata"
+	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 	"assistant-backend/internal/testutil"
@@ -95,6 +96,28 @@ func (f *evFake) Deadlines(_ context.Context, _ uuid.UUID) (reports.DeadlinesRep
 	r := f.deadlines
 	r.AsOf = evShift(r.AsOf, skewed)
 	return r, err
+}
+
+// Forecast — прогноз на 30 дней теми же правилами движка по известным долгам и налогам фикстуры (без поступлений и регулярных платежей).
+func (f *evFake) Forecast(_ context.Context, _ uuid.UUID, horizon int) (reports.ForecastReport, error) {
+	skewed, err := f.enter("Forecast")
+	if err != nil || f.balance.AsOf == nil {
+		return reports.ForecastReport{AsOf: evShift(f.balance.AsOf, skewed), Horizon: horizon}, err
+	}
+	in := forecast.Input{AsOf: f.balance.AsOf.Time(), Balance: f.balance.BalanceKopecks, Horizon: horizon}
+	for _, p := range f.payables.Items {
+		pp := forecast.Payable{Supplier: p.Counterparty, Amount: p.AmountKopecks}
+		if p.DueDate != nil {
+			pp.Due = p.DueDate.Time()
+		}
+		in.Payables = append(in.Payables, pp)
+	}
+	for _, d := range f.deadlines.Items {
+		in.Deadlines = append(in.Deadlines, forecast.Deadline{Label: d.Title, Due: d.DueDate.Time(), Amount: d.AmountKopecks})
+	}
+	res, err := forecast.Run(in)
+	bal := f.balance.BalanceKopecks
+	return reports.ForecastReport{AsOf: evShift(f.balance.AsOf, skewed), Horizon: horizon, BalanceKopecks: &bal, Result: res}, err
 }
 
 func (f *evFake) Profit(_ context.Context, _ uuid.UUID, period string) (reports.ProfitReport, error) {
@@ -209,7 +232,7 @@ func TestEvaluateAllClear(t *testing.T) {
 		ev.AsOf == nil || !ev.AsOf.Time().Equal(evD15.Time()) {
 		t.Errorf("здоровый клиент: %+v, статус %s", ev, ev.Status())
 	}
-	want := []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Expenses:2026-08", "Expenses:2025-09"}
+	want := []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Forecast", "Expenses:2026-08", "Expenses:2025-09"}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Errorf("запрошено %v, ожидалось %v", f.calls, want)
 	}
@@ -227,7 +250,7 @@ func TestEvaluateNoData(t *testing.T) {
 	if ev.Status() != StatusNoData || ev.AsOf != nil || len(ev.Evaluated) != 0 || len(ev.NotEvaluated) != 0 {
 		t.Errorf("нет данных: %+v, статус %s", ev, ev.Status())
 	}
-	if len(f.calls) != 6 {
+	if len(f.calls) != 7 {
 		t.Errorf("запрошено %v: закрытые месяцы без as_of не нужны", f.calls)
 	}
 
@@ -331,7 +354,7 @@ func TestEvaluateRulePanicIsIsolated(t *testing.T) {
 func TestEvaluateReportErrorIsAnError(t *testing.T) {
 	boom := errors.New("база недоступна")
 	for _, name := range []string{
-		"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:",
+		"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Forecast",
 		"Expenses:2026-08", "Expenses:2025-09", "Profit:2025-10", "Profit:2024-10",
 	} {
 		f := evHealthy(evD29)
@@ -373,7 +396,7 @@ func TestEvaluateAsOfSkew(t *testing.T) {
 	}{
 		{"кредиторка", "Payables", []Rule{RuleCashGap}},
 		{"сроки", "Deadlines", []Rule{RuleCashGap}},
-		{"дебиторка", "Receivables", []Rule{RuleCashGap}},
+		{"прогноз", "Forecast", []Rule{RuleCashGap}},
 		{"прибыль", "Profit:", []Rule{RuleRunway}},
 	}
 	for _, c := range cases {
@@ -404,7 +427,7 @@ func TestEvaluateAsOfSkew(t *testing.T) {
 func TestEvaluateRequestedPeriods(t *testing.T) {
 	f := evHealthy(evD29)
 	evRun(t, f)
-	want := []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:",
+	want := []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Forecast",
 		"Expenses:2026-08", "Expenses:2025-09", "Profit:2025-10", "Profit:2024-10"}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Errorf("в окне запрошено %v, ожидалось %v", f.calls, want)
@@ -416,7 +439,7 @@ func TestEvaluateRequestedPeriods(t *testing.T) {
 	e.Period = &reports.PeriodView{Key: "2026-09", Partial: false}
 	f.expenses[""] = e
 	evRun(t, f)
-	want = []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Expenses:2025-09"}
+	want = []string{"Balance", "Receivables", "Payables", "Deadlines", "Profit:", "Expenses:", "Forecast", "Expenses:2025-09"}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Errorf("завершённый месяц: запрошено %v, ожидалось %v", f.calls, want)
 	}

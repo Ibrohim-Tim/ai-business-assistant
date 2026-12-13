@@ -3,11 +3,11 @@ package forecast_test
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"assistant-backend/internal/forecast"
-	"assistant-backend/internal/insights"
 	"assistant-backend/internal/reports"
 )
 
@@ -143,11 +143,16 @@ func TestVerdict(t *testing.T) {
 		kind    string
 		date    string
 		amount  int64
+		text    string
 	}{
-		{"enough: the minimum is today", 5_000, 2_000, forecast.VerdictEnough, "2026-09-30", 5_000},
-		{"enough: the minimum is after a payment", 3_000, 6_000, forecast.VerdictEnough, "2026-10-05", 1_000},
-		{"gap in the expected scenario too", 1_000, 50_000, forecast.VerdictGap, "2026-10-05", -45_000},
-		{"gap only in the cautious scenario", 0, 4_500, forecast.VerdictGapCautious, "2026-10-05", -500},
+		{"enough: the minimum is today", 5_000, 2_000, forecast.VerdictEnough, "2026-09-30", 5_000,
+			"Денег хватает на весь период. Минимум: 50{nb}{rub} (сегодня)."},
+		{"enough: the minimum is after a payment", 3_000, 6_000, forecast.VerdictEnough, "2026-10-05", 1_000,
+			"Денег хватает на весь период. Минимум: 10{nb}{rub} (5{nb}октября)."},
+		{"gap in the expected scenario too", 1_000, 50_000, forecast.VerdictGap, "2026-10-05", -45_000,
+			"Возможен кассовый разрыв с 5{nb}октября, до {minus}450{nb}{rub}."},
+		{"gap only in the cautious scenario", 0, 4_500, forecast.VerdictGapCautious, "2026-10-05", -500,
+			"В осторожном сценарии возможен кассовый разрыв с 5{nb}октября, до {minus}5{nb}{rub}. В ожидаемом денег хватает."},
 	}
 	for _, c := range cases {
 		in := forecast.Input{AsOf: asOf, Horizon: 30, Balance: c.balance, Receipts: &receipts,
@@ -156,8 +161,9 @@ func TestVerdict(t *testing.T) {
 		if err != nil || got.Verdict == nil {
 			t.Fatalf("%s: %v %+v", c.name, err, got.Verdict)
 		}
-		if v := *got.Verdict; v.Kind != c.kind || v.Date != c.date || v.Amount != c.amount {
-			t.Fatalf("%s: %+v, want %s %s %d", c.name, v, c.kind, c.date, c.amount)
+		text := strings.NewReplacer("{nb}", "\u00a0", "{rub}", "\u20bd", "{minus}", "\u2212").Replace(c.text)
+		if v := *got.Verdict; v.Kind != c.kind || v.Date != c.date || v.Amount != c.amount || v.Text != text {
+			t.Fatalf("%s: %+v, want %s %s %d %q", c.name, v, c.kind, c.date, c.amount, text)
 		}
 	}
 }
@@ -200,8 +206,9 @@ func TestRegularMedianAndInvoiceDeduplication(t *testing.T) {
 	}
 }
 
-// Without overdue debts, receipts and regular payments the forecast is the same series as the «кассовый разрыв» rule.
-func TestKnownPaymentsMatchCashGapWithoutOverdue(t *testing.T) {
+// Without overdue debts, receipts and regular payments the series is the known payments of the «Платежи на 30 дней» chart
+// (reports.CollectKnownPayments, an independent day-by-day collector): the same balance on every day.
+func TestKnownPaymentsMatchTheChartCollector(t *testing.T) {
 	asOf := day(2026, 10, 1)
 	d1, d2 := reports.NewDate(asOf.AddDate(0, 0, 1)), reports.NewDate(asOf.AddDate(0, 0, 2))
 	anchor := reports.NewDate(asOf)
@@ -209,11 +216,6 @@ func TestKnownPaymentsMatchCashGapWithoutOverdue(t *testing.T) {
 	tax := int64(600)
 	pay := reports.PayablesReport{AsOf: &anchor, Items: []reports.PayableItem{{DueDate: &d1, AmountKopecks: 700}}}
 	dl := reports.DeadlinesReport{AsOf: &anchor, Items: []reports.DeadlineItem{{DueDate: d2, AmountKopecks: &tax}}}
-	gap := insights.CashGap(reports.BalanceReport{AsOf: &anchor, BalanceKopecks: balance}, pay, dl, reports.ReceivablesReport{AsOf: &anchor})
-	if len(gap.Flags) != 1 {
-		t.Fatalf("gap: %+v", gap)
-	}
-	facts := gap.Flags[0].Facts.(insights.CashGapFacts)
 	ref := reports.CollectKnownPayments(asOf, pay, dl)
 	in := forecast.Input{AsOf: asOf, Balance: balance, Horizon: 30,
 		Payables: []forecast.Payable{{Due: d1.Time(), Amount: 700}}, Deadlines: []forecast.Deadline{{Due: d2.Time(), Amount: &tax}}}
@@ -222,14 +224,22 @@ func TestKnownPaymentsMatchCashGapWithoutOverdue(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := got.Scenarios[1]
-	if s.MinBalance != facts.MinBalanceKopecks || s.FirstNegativeDate == nil || *s.FirstNegativeDate != facts.FirstGapDate.Time().Format(time.DateOnly) {
-		t.Fatalf("%+v vs %+v", s, facts)
-	}
+	var min int64
+	first := ""
 	for d, item := range s.Series {
 		balance -= ref.Outflows[d]
 		if item.Balance != balance {
 			t.Fatalf("day %d: %d != %d", d, item.Balance, balance)
 		}
+		if d == 0 || balance < min {
+			min = balance
+		}
+		if balance < 0 && first == "" {
+			first = item.Date
+		}
+	}
+	if s.MinBalance != min || s.FirstNegativeDate == nil || *s.FirstNegativeDate != first || first != "2026-10-03" {
+		t.Fatalf("%+v: min %d first %q", s, min, first)
 	}
 }
 

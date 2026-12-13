@@ -244,7 +244,20 @@ func (f *fakeReports) Forecast(_ context.Context, _ uuid.UUID, horizon int) (rep
 	if f.bal.AsOf == nil || f.err != nil {
 		return p, f.err
 	}
-	result, err := forecast.Run(forecast.Input{AsOf: f.bal.AsOf.Time(), Balance: f.bal.BalanceKopecks, Horizon: horizon})
-	p.Result, p.Message = result, ""
+	// как сервер, но без поступлений и регулярных платежей: известные долги и налоги фикстуры
+	in := forecast.Input{AsOf: f.bal.AsOf.Time(), Balance: f.bal.BalanceKopecks, Horizon: horizon}
+	for _, it := range f.pay.Items {
+		pp := forecast.Payable{Supplier: it.Counterparty, Amount: it.AmountKopecks}
+		if it.DueDate != nil {
+			pp.Due = it.DueDate.Time()
+		}
+		in.Payables = append(in.Payables, pp)
+	}
+	for _, d := range f.dl.Items {
+		in.Deadlines = append(in.Deadlines, forecast.Deadline{Label: d.Title, Due: d.DueDate.Time(), Amount: d.AmountKopecks})
+	}
+	result, err := forecast.Run(in)
+	balance := f.bal.BalanceKopecks
+	p.Result, p.Message, p.BalanceKopecks = result, "", &balance
 	return p, err
 }

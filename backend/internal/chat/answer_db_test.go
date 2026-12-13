@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/demodata"
+	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/format"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
@@ -562,6 +563,49 @@ func TestБДИтогиПериодаПротивНезависимогоРас�
 	if bestAbs > 0 {
 		if len(a.Items) != 1 || a.Items[0].Name != best || !strings.Contains(a.Items[0].Amount, format.Rubles(bestAbs)) {
 			t.Errorf("главное изменение: %+v, ждали %s на %s", a.Items, best, format.Rubles(bestAbs))
+		}
+	}
+}
+
+// Чат называет разрыв тем же предложением прогноза, что экран «Деньги» и карточка «Обзора»: на демо (разрыва нет) и на синтетике с
+// разрывом (по базе, через настоящие отчёты).
+func TestБДОтветыПроРазрывСовпадаютСВердиктомПрогноза(t *testing.T) {
+	db, demoID, ds := seedDemoClient(t)
+	svc := &reports.Service{DB: db}
+	asm := NewAssembler(svc)
+	asOf := independentSpendOf(ds).asOf
+
+	gap := testutil.CreateClient(t, db, "Чат: разрыв", "")
+	if err := db.Create(&models.BalanceSnapshot{ClientID: gap.ID, Date: asOf, BalanceKopecks: 100_000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		due := asOf.AddDate(0, 0, -(5 + i))
+		p := models.Payable{ClientID: gap.ID, CounterpartyName: "Поставщик " + string(rune('A'+i)), AmountKopecks: 4_000_000, DueDate: &due}
+		if err := db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, id := range map[string]uuid.UUID{"демо": demoID, "с разрывом": gap.ID} {
+		fc, err := svc.Forecast(context.Background(), id, 30)
+		if err != nil || fc.Verdict == nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if name == "с разрывом" && fc.Verdict.Kind == forecast.VerdictEnough {
+			t.Fatalf("синтетика должна давать разрыв: %+v", fc.Verdict)
+		}
+		for _, intent := range []Intent{BalanceRunway, BalanceForecast} {
+			a, err := asm.Answer(context.Background(), id, Result{Status: StatusRouted, Intent: intent, Horizon: 30}, asOf.AddDate(0, 0, 1))
+			if err != nil || a.Status != AnswerOK {
+				t.Fatalf("%s %s: %+v %v", name, intent, a, err)
+			}
+			found := false
+			for _, n := range a.Notes {
+				found = found || strings.HasSuffix(n, fc.Verdict.Text)
+			}
+			if !found {
+				t.Errorf("%s %s: в заметках нет предложения вердикта %q: %q", name, intent, fc.Verdict.Text, a.Notes)
+			}
 		}
 	}
 }

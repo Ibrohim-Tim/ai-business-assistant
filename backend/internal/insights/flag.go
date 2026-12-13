@@ -13,7 +13,7 @@ type Rule string
 
 const (
 	RuleReceivableOverdue Rule = "receivable_overdue" // дебитор не платит больше 30 или 60 дней
-	RuleCashGap           Rule = "cash_gap_30d"       // кассовый разрыв по известным платежам
+	RuleCashGap           Rule = "cash_gap_30d"       // кассовый разрыв по прогнозу остатка на 30 дней
 	RuleRunway            Rule = "runway"             // запас хода по деньгам
 	RuleProfitDecline     Rule = "profit_decline"     // прибыль падает несколько месяцев подряд
 	RuleCategoryChange    Rule = "category_change"    // изменение или скачок расходов по категории
@@ -31,8 +31,8 @@ const (
 	TierOver30 Tier = "over_30" // receivable_overdue: просрочка больше 30 дней
 	TierOver60 Tier = "over_60" // receivable_overdue: просрочка больше 60 дней
 
-	TierWithReceivables    Tier = "with_receivables"    // cash_gap_30d: разрыв даже если дебиторы заплатят
-	TierWithoutReceivables Tier = "without_receivables" // cash_gap_30d: разрыв, если дебиторы не заплатят
+	TierGap         Tier = "gap"          // cash_gap_30d: остаток уходит в минус и в ожидаемом сценарии
+	TierGapCautious Tier = "gap_cautious" // cash_gap_30d: минус только в осторожном сценарии
 
 	TierCritical Tier = "critical" // runway: запас ниже критического порога
 	TierWarning  Tier = "warning"  // runway: запас ниже порога предупреждения

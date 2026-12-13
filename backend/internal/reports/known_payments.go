@@ -3,7 +3,7 @@ package reports
 import "time"
 
 // KnownPaymentsWindowDays — окно известных платежей: от as_of до as_of+30 дней включительно (как due_within_30d в отчёте о
-// кредиторке). Одно окно у правила cash_gap_30d (insights.CashGap) и у графика «Платежи на 30 дней» (charts payments_30d):
+// кредиторке). Окно то же, что у прогноза на 30 дней (вердикт, на который опирается правило cash_gap_30d), и у графика «Платежи на 30 дней» (charts payments_30d):
 // платёж не может попасть в одно и выпасть из другого.
 const KnownPaymentsWindowDays = 30
 

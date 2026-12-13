@@ -9,7 +9,7 @@ import (
 // Спецификация хвоста строк others записана здесь литералами, отдельно от кода: ожидание не строится через
 // ScopeNote и ForecastNote, иначе потерянное правило осталось бы незамеченным.
 const (
-	tailCashGap = "Учтены только известные платежи (кредиторка и налоги с известной суммой); зарплата, аренда, закупки и поступления от продаж не учтены."
+	tailCashGap = "Расчёт по прогнозу на 30 дней: известные долги и налоги, средние поступления за 28 дней, зарплата, аренда, коммунальные услуги и связь по среднему за три месяца; закупки сверх известных счетов, разовые расходы и сезонность не учтены."
 	tailRunway  = "Расчёт по средним расходам за последние 3 месяца; поступления и выплаты собственнику не учтены."
 	tailSeason1 = "Это прогноз по данным прошлого года, а не факт."
 	tailSeason2 = "Это прогноз по данным за последние 2 года (спад был в каждом из них), а не факт."
@@ -18,23 +18,23 @@ const (
 // У каких формулировок в others есть хвост. Все остальные формулировки (дебитор, прибыль, статьи расходов,
 // «остаток нулевой») идут в others ровно текстом шаблона.
 var tailByCase = map[string]string{
-	"разрыв даже при оплате дебиторами": tailCashGap,
-	"разрыв без оплаты дебиторами":      tailCashGap,
-	"запас хода warning":                tailRunway,
-	"запас хода critical":               tailRunway,
-	"запас хода меньше суток":           tailRunway,
-	"сезонный спад, один год":           tailSeason1,
-	"сезонный спад, два года":           tailSeason2,
+	"разрыв и в ожидаемом сценарии":       tailCashGap,
+	"разрыв только в осторожном сценарии": tailCashGap,
+	"запас хода warning":                  tailRunway,
+	"запас хода critical":                 tailRunway,
+	"запас хода меньше суток":             tailRunway,
+	"сезонный спад, один год":             tailSeason1,
+	"сезонный спад, два года":             tailSeason2,
 }
 
 // Правила и уровни из таблицы приоритетов, у которых хвост есть: разрыв (оба уровня), запас хода (оба уровня),
 // сезонный спад. У остальных пяти строк таблицы хвоста нет.
 var tailKeys = map[priorityKey]bool{
-	{RuleCashGap, TierWithReceivables}:    true,
-	{RuleCashGap, TierWithoutReceivables}: true,
-	{RuleRunway, TierCritical}:            true,
-	{RuleRunway, TierWarning}:             true,
-	{RuleSeasonalOutlook, TierNone}:       true,
+	{RuleCashGap, TierGap}:          true,
+	{RuleCashGap, TierGapCautious}:  true,
+	{RuleRunway, TierCritical}:      true,
+	{RuleRunway, TierWarning}:       true,
+	{RuleSeasonalOutlook, TierNone}: true,
 }
 
 func TestOtherTextAppendsTheFlagNotesAfterTheTemplateText(t *testing.T) {
@@ -90,7 +90,7 @@ func TestCardOthersCarryTheirNotesAndTheModelNeverSeesThem(t *testing.T) {
 	fm := &txFormulator{out: txValidRephrase}
 	n := NewNarrator(fm)
 	chosen := txFlagByName(t, "дебитор больше 60 дней")
-	cashGap := txFlagByName(t, "разрыв без оплаты дебиторами")
+	cashGap := txFlagByName(t, "разрыв только в осторожном сценарии")
 	runway := txFlagByName(t, "запас хода warning")
 	profit := txFlagByName(t, "прибыль падает")
 	seasonal := txFlagByName(t, "сезонный спад, два года")
@@ -98,7 +98,7 @@ func TestCardOthersCarryTheirNotesAndTheModelNeverSeesThem(t *testing.T) {
 	card := n.Card(context.Background(), txEvalWith(&chosen, cashGap, runway, profit, seasonal))
 
 	want := []string{
-		"Если дебиторы не заплатят, денег на известные платежи не хватит: остаток уйдёт в минус 10 октября, нехватка составит 1,2 млн ₽. " + tailCashGap,
+		"В осторожном сценарии возможен кассовый разрыв с 10 октября, до −1 219 518 ₽. В ожидаемом денег хватает. " + tailCashGap,
 		"Денег на счёте хватит примерно на 21 день при нынешних расходах. " + tailRunway,
 		"Прибыль снижается 4 месяца подряд: с 432 тыс. ₽ в апреле до 343 тыс. ₽ в августе.",
 		"В следующем месяце возможен сезонный спад выручки: в январе она падала каждый год за последние 2 года, в среднем на 39% к декабрю. " + tailSeason2,
@@ -132,9 +132,9 @@ func TestCardOthersCarryTheirNotesAndTheModelNeverSeesThem(t *testing.T) {
 func TestCardChosenNotesComeFromTheSameSourceInTheSameOrder(t *testing.T) {
 	n := NewNarrator(nil)
 	for name, tail := range map[string]string{
-		"разрыв даже при оплате дебиторами": tailCashGap,
-		"запас хода critical":               tailRunway,
-		"сезонный спад, один год":           tailSeason1,
+		"разрыв и в ожидаемом сценарии": tailCashGap,
+		"запас хода critical":           tailRunway,
+		"сезонный спад, один год":       tailSeason1,
 	} {
 		f := txFlagByName(t, name)
 		card := n.Card(context.Background(), txEvalWith(&f))

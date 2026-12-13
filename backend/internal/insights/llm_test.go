@@ -438,7 +438,7 @@ func TestCardAssembly(t *testing.T) {
 	fm := &txFormulator{out: txValidRephrase}
 	n := NewNarrator(fm)
 	ctx := context.Background()
-	cashGap := txFlagByName(t, "разрыв даже при оплате дебиторами")
+	cashGap := txFlagByName(t, "разрыв и в ожидаемом сценарии")
 	seasonal := txFlagByName(t, "сезонный спад, один год")
 	other := txFlagByName(t, "прибыль падает")
 	caveat := Caveat{Rule: RuleReceivableOverdue, Kind: CaveatUndatedReceivables, Facts: UndatedReceivablesFacts{AmountKopecks: rub(200_000)}}
@@ -456,9 +456,9 @@ func TestCardAssembly(t *testing.T) {
 	if want := []string{PhraseFor(other).Text()}; !reflect.DeepEqual(card.Others, want) {
 		t.Errorf("остальные флаги %q, ожидалось %q", card.Others, want)
 	}
-	// К LLM ушёл один запрос, на главный флаг; остальные флаги модель не видела.
-	if fm.calls() != 1 {
-		t.Errorf("запросов к модели %d, ожидался один", fm.calls())
+	// Главный флаг (вердикт прогноза) идёт словами сервера без модели, остальные флаги модель не видела: запросов нет.
+	if fm.calls() != 0 {
+		t.Errorf("запросов к модели %d, ожидалось ноль", fm.calls())
 	}
 
 	// Прогнозный флаг: оговорка прогноза дописывается кодом.
@@ -595,7 +595,6 @@ var anchoredPhrases = map[string][][]string{
 	"сезонный спад, один год":              {{"в {month}"}, {"к {prevMonth}"}},
 	"сезонный спад, два года":              {{"в {month}"}, {"к {prevMonth}"}},
 	"дебитор больше 60 дней":               {{"не плат", "не оплат", "не оплач"}},
-	"разрыв даже при оплате дебиторами":    {{"даже если", "даже при"}},
 	"категория: скачок, месяц не закончен": {{"полн"}},
 	"категория: рост":                      {{"ранее", "назад", "прошл", "предыдущ"}},
 	"категория: снижение":                  {{"ранее", "назад", "прошл", "предыдущ"}},
@@ -631,14 +630,6 @@ func TestValidateOutputAnchorsOnRealModelAnswers(t *testing.T) {
 			},
 		},
 		{
-			"разрыв даже с дебиторами", "разрыв даже при оплате дебиторами",
-			"При своевременной оплате дебиторами средств на покрытие платежей не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.",
-			[]string{
-				"Даже если дебиторы заплатят в срок, денег не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.",
-				"Даже при своевременной оплате дебиторами денег не хватит: остаток уйдёт в минус {date}, нехватка {shortfall}.",
-			},
-		},
-		{
 			"скачок, месяц не закончен", "категория: скачок, месяц не закончен",
 			"Расходы по статье {category} уже {amount} — резкий скачок по сравнению с прошлым месяцем ({previous}).",
 			[]string{
@@ -663,12 +654,12 @@ func TestValidateOutputAnchorsOnRealModelAnswers(t *testing.T) {
 // Сравнение после нормализации: регистр, ё=е, неразрывный и двойной пробел.
 func TestValidateOutputAnchorNormalization(t *testing.T) {
 	nb := string(rune(0xA0))
-	p := txPhrase(t, "разрыв даже при оплате дебиторами")
+	p := txPhrase(t, "дебитор больше 60 дней")
 	for _, out := range []string{
-		"ДАЖЕ ЕСЛИ дебиторы заплатят, не хватит: {date}, {shortfall}.",
-		"Даже" + nb + "если дебиторы заплатят, не хватит: {date}, {shortfall}.",
-		"Даже   если дебиторы заплатят, не хватит: {date}, {shortfall}.",
-		"даже при оплате дебиторами не хватит: {date}, {shortfall}.",
+		"Дебитор {counterparty} НЕ ПЛАТИТ уже {days}: просрочено {amount}.",
+		"Дебитор {counterparty} не" + nb + "платит уже {days}: просрочено {amount}.",
+		"Дебитор {counterparty} не   платит уже {days}: просрочено {amount}.",
+		"Дебитор {counterparty} не оплатил долг уже {days}: просрочено {amount}.",
 	} {
 		if _, err := ValidateOutput(out, p); err != nil {
 			t.Errorf("ответ %q отклонён: %v", out, err)
@@ -912,6 +903,9 @@ var templateOnlyPhrases = map[string]bool{
 	"запас хода меньше суток":            true,
 	"категория: исчезла":                 true,
 	"категория: рост, месяц не закончен": true,
+	// Вердикт прогноза идёт словами сервера: «Деньги», карточка и чат называют одну дату и одну сумму (решение владельца 2026-12-13).
+	"разрыв и в ожидаемом сценарии":       true,
+	"разрыв только в осторожном сценарии": true,
 }
 
 func TestTemplateOnlyIsSetOnlyOnTheMeasuredPhrases(t *testing.T) {
@@ -1015,7 +1009,7 @@ func TestOverdueTemplateOnlyIsPerTier(t *testing.T) {
 		t.Errorf("TemplateOnly: уровень 30 = %v, уровень 60 = %v; ожидались true и false", over30.TemplateOnly, over60.TemplateOnly)
 	}
 	// Тот же дебитор, но другое правило (кассовый разрыв, запас хода) признак не получает.
-	for _, name := range []string{"разрыв даже при оплате дебиторами", "разрыв без оплаты дебиторами", "запас хода critical"} {
+	for _, name := range []string{"запас хода critical"} {
 		if PhraseFor(txFlagByName(t, name)).TemplateOnly {
 			t.Errorf("%s: признак TemplateOnly не должен стоять", name)
 		}

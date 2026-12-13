@@ -86,19 +86,6 @@ func (a *Assembler) runway(ctx context.Context, b *builder, clientID uuid.UUID) 
 	if err != nil && !errors.Is(err, reports.ErrInvalidPeriod) {
 		return Answer{}, err
 	}
-	pay, err := a.Reports.Payables(ctx, clientID)
-	if err != nil {
-		return Answer{}, err
-	}
-	rec, err := a.Reports.Receivables(ctx, clientID)
-	if err != nil {
-		return Answer{}, err
-	}
-	dl, err := a.Reports.Deadlines(ctx, clientID)
-	if err != nil {
-		return Answer{}, err
-	}
-
 	ans := Answer{Status: AnswerOK, AsOf: dayOf(bal.AsOf)}
 	est, ok := estimateRunway(bal, prof)
 	switch {
@@ -113,17 +100,14 @@ func (a *Assembler) runway(ctx context.Context, b *builder, clientID uuid.UUID) 
 			"Поступления не учитываются, выплаты собственнику и налоги в расходы не входят.")
 	}
 
-	if res := insights.CashGap(bal, pay, dl, rec); res.Evaluated {
-		if len(res.Flags) > 0 {
-			f := res.Flags[0]
-			facts, _ := f.Facts.(insights.CashGapFacts)
-			if f.Tier == insights.TierWithReceivables {
-				ans.Notes = append(ans.Notes, "По известным платежам и ожидаемым поступлениям на "+b.lit("30")+" дней остаток уйдёт в минус "+b.date(facts.FirstGapDate.Time())+", минимум: "+b.rub(facts.MinBalanceKopecks)+".")
-			} else {
-				ans.Notes = append(ans.Notes, "Если долги не вернут, по известным платежам на "+b.lit("30")+" дней остаток уйдёт в минус "+b.date(facts.FirstGapDate.Time())+", минимум: "+b.rub(facts.MinBalanceKopecks)+".")
-			}
-		} else {
-			ans.Notes = append(ans.Notes, "По известным платежам на "+b.lit("30")+" дней кассового разрыва нет; регулярные расходы и продажи в эту проверку не входят.")
+	// Разрыв называется теми же словами, датой и суммой, что на экране «Деньги» и в карточке «Обзора»: это вердикт прогноза.
+	if src, ok := a.Reports.(forecastSource); ok {
+		fc, err := src.Forecast(ctx, clientID, 30)
+		if err != nil {
+			return Answer{}, err
+		}
+		if note := b.verdictNote(fc); note != "" {
+			ans.Notes = append(ans.Notes, "Прогноз на "+b.lit("30")+" дней: "+note)
 		}
 	}
 	return ans, nil

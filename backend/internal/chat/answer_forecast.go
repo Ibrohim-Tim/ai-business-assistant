@@ -2,9 +2,11 @@ package chat
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
+	"assistant-backend/internal/format"
 	"assistant-backend/internal/reports"
 )
 
@@ -47,5 +49,22 @@ func (a *Assembler) forecast(ctx context.Context, b *builder, id uuid.UUID, r Re
 		}
 	}
 	ans.Headline = &Headline{Label: "Остаток на конец горизонта", Value: "от " + b.rub(low) + " до " + b.rub(high)}
+	if note := b.verdictNote(p); note != "" {
+		ans.Notes = append(ans.Notes, note)
+	}
 	return ans, nil
+}
+
+// verdictNote — предложение вердикта прогноза слово в слово; его дата и сумма записываются среди фактов ответа, поэтому проверка чисел
+// пропускает ровно их. Пусто, если вердикта нет.
+func (b *builder) verdictNote(p reports.ForecastReport) string {
+	v := p.Verdict
+	if v == nil {
+		return ""
+	}
+	b.reg(format.Rubles(v.Amount))
+	if day, err := time.Parse(time.DateOnly, v.Date); err == nil {
+		b.reg(format.DayMonth(day))
+	}
+	return v.Text
 }

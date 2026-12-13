@@ -36,16 +36,16 @@ func TestPriorityTableIsTheAgreedOrder(t *testing.T) {
 		rule Rule
 		tier Tier
 	}{
-		{RuleCashGap, TierWithReceivables},    // 1
-		{RuleReceivableOverdue, TierOver60},   // 2
-		{RuleRunway, TierCritical},            // 3
-		{RuleCashGap, TierWithoutReceivables}, // 4
-		{RuleReceivableOverdue, TierOver30},   // 5
-		{RuleProfitDecline, TierNone},         // 6
-		{RuleRunway, TierWarning},             // 7
-		{RuleCategoryChange, TierSpike},       // 8
-		{RuleCategoryChange, TierChange},      // 9
-		{RuleSeasonalOutlook, TierNone},       // 10
+		{RuleCashGap, TierGap},              // 1
+		{RuleReceivableOverdue, TierOver60}, // 2
+		{RuleRunway, TierCritical},          // 3
+		{RuleCashGap, TierGapCautious},      // 4
+		{RuleReceivableOverdue, TierOver30}, // 5
+		{RuleProfitDecline, TierNone},       // 6
+		{RuleRunway, TierWarning},           // 7
+		{RuleCategoryChange, TierSpike},     // 8
+		{RuleCategoryChange, TierChange},    // 9
+		{RuleSeasonalOutlook, TierNone},     // 10
 	}
 	if len(priorityTable) != len(want) {
 		t.Fatalf("в таблице %d строк, согласовано %d", len(priorityTable), len(want))
@@ -93,7 +93,7 @@ func TestEveryRuleIsInTheTableAndTiersBelongToTheirRule(t *testing.T) {
 	}{
 		{RuleReceivableOverdue, TierCritical},
 		{RuleRunway, TierOver60},
-		{RuleCategoryChange, TierWithReceivables},
+		{RuleCategoryChange, TierGap},
 		{RuleProfitDecline, TierOver30},
 		{RuleCashGap, TierNone},
 		{RuleReceivableOverdue, TierNone},

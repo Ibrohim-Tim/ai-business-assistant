@@ -24,8 +24,12 @@ type txCase struct {
 func txFlags(rename func(string) string) []txCase {
 	bps := func(v int) *int { return &v }
 	cashGap := func(tier Tier) Flag {
+		text := "Возможен кассовый разрыв с 10 октября, до −1 219 518 ₽."
+		if tier == TierGapCautious {
+			text = "В осторожном сценарии возможен кассовый разрыв с 10 октября, до −1 219 518 ₽. В ожидаемом денег хватает."
+		}
 		return NewFlag(RuleCashGap, tier, "", rub(1_219_518), CashGapFacts{
-			WindowDays: 30, FirstGapDate: plus(11), MinBalanceKopecks: -rub(1_219_518),
+			WindowDays: 30, FirstGapDate: plus(11), MinBalanceKopecks: -rub(1_219_518), Text: text,
 		})
 	}
 	runway := func(tier Tier, days int, balance int64) Flag {
@@ -48,10 +52,10 @@ func txFlags(rename func(string) string) []txCase {
 		{"дебитор больше 30 дней",
 			NewFlag(RuleReceivableOverdue, TierOver30, rename("ИП Крылов А.В."), rub(185_000), ReceivableOverdueFacts{AmountKopecks: rub(185_000), MaxDaysOverdue: 35, InvoicesCount: 1}),
 			"Дебитор ИП Крылов А.В. задерживает оплату: 35 дней просрочки, 185 тыс. ₽."},
-		{"разрыв даже при оплате дебиторами", cashGap(TierWithReceivables),
-			"Даже если дебиторы заплатят в срок, денег на известные платежи не хватит: остаток уйдёт в минус 10 октября, нехватка составит 1,2 млн ₽."},
-		{"разрыв без оплаты дебиторами", cashGap(TierWithoutReceivables),
-			"Если дебиторы не заплатят, денег на известные платежи не хватит: остаток уйдёт в минус 10 октября, нехватка составит 1,2 млн ₽."},
+		{"разрыв и в ожидаемом сценарии", cashGap(TierGap),
+			"Возможен кассовый разрыв с 10 октября, до −1 219 518 ₽."},
+		{"разрыв только в осторожном сценарии", cashGap(TierGapCautious),
+			"В осторожном сценарии возможен кассовый разрыв с 10 октября, до −1 219 518 ₽. В ожидаемом денег хватает."},
 		{"запас хода warning", runway(TierWarning, 21, 152_948_200),
 			"Денег на счёте хватит примерно на 21 день при нынешних расходах."},
 		{"запас хода critical", runway(TierCritical, 13, 13_000_000),
@@ -148,7 +152,7 @@ func TestDirectionOfMeaning(t *testing.T) {
 		"прибыль падает": DirectionDown, "категория: рост": DirectionUp, "категория: рост, месяц не закончен": DirectionUp,
 		"категория: снижение": DirectionDown, "категория: скачок": DirectionUp, "категория: новая": DirectionUp,
 		"категория: исчезла": DirectionDown, "сезонный спад, один год": DirectionDown,
-		"дебитор больше 60 дней": "", "запас хода warning": "", "разрыв без оплаты дебиторами": "",
+		"дебитор больше 60 дней": "", "запас хода warning": "", "разрыв только в осторожном сценарии": "",
 	}
 	for _, c := range txFlags(txIdentity) {
 		if w, ok := want[c.name]; ok {
@@ -227,11 +231,10 @@ func TestScopeForecastAndCaveatTexts(t *testing.T) {
 	cg := func(f IncompleteCashGapFacts) []string {
 		return norm(CaveatLines(Caveat{Rule: RuleCashGap, Kind: CaveatIncompleteCashGapInputs, Facts: f}))
 	}
-	if got, want := cg(IncompleteCashGapFacts{UnknownAmountDeadlines: 1, UndatedPayablesCount: 2, UndatedPayablesKopecks: rub(150_000), UndatedReceivablesCount: 1, UndatedReceivablesKopecks: rub(70_000)}),
+	if got, want := cg(IncompleteCashGapFacts{UnknownAmountDeadlines: 1, UndatedPayablesCount: 2, UndatedPayablesKopecks: rub(150_000)}),
 		[]string{
 			"В расчёт кассового разрыва не вошли: 1 срок платежа без известной суммы.",
 			"Кредиторка без срока оплаты (150 тыс. ₽) в расчёт не вошла.",
-			"Дебиторка без срока оплаты (70 тыс. ₽) в расчёт не вошла.",
 		}; !reflect.DeepEqual(got, want) {
 		t.Errorf("пробелы кассового разрыва: %q", got)
 	}

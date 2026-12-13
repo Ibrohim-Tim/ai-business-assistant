@@ -309,7 +309,7 @@ func TestНаСколькоХватитДенег(t *testing.T) {
 	sameNotes(t, a.Notes,
 		"Остаток "+nb("412 300 ₽")+", средние расходы за три последних месяца "+nb("3 000 ₽")+" в день.",
 		"Поступления не учитываются, выплаты собственнику и налоги в расходы не входят.",
-		"По известным платежам на 30 дней кассового разрыва нет; регулярные расходы и продажи в эту проверку не входят.")
+		"Прогноз на 30 дней: Денег хватает на весь период. Минимум: "+nb("130 300 ₽")+" ("+nb("25 октября")+").")
 	if a.AsOf == nil || a.DataLine == "" {
 		t.Errorf("нет даты данных")
 	}
@@ -383,30 +383,27 @@ func TestЗапасХодаГраничныеСлучаи(t *testing.T) {
 	}
 }
 
-// Кассовый разрыв по известным платежам называет дату и минимум; без долгов клиентов и с ними текст разный.
+// Кассовый разрыв называется предложением вердикта прогноза слово в слово (дата и низшая точка те же, что на экране «Деньги»);
+// дебиторка на него не влияет, как и в прогнозе (поступления идут средним за 28 дней).
 func TestЗапасХодаКассовыйРазрыв(t *testing.T) {
 	asOf := rd(2026, time.September, 29)
-	gap := func(rec []reports.ReceivableItem, payAmount int64) *fakeReports {
+	gap := func(payAmount int64) *fakeReports {
 		f := spendReports()
 		f.bal.BalanceKopecks = 1_000_000
-		f.rec = reports.ReceivablesReport{AsOf: asOf, Items: rec}
+		f.rec = reports.ReceivablesReport{AsOf: asOf}
 		f.pay = reports.PayablesReport{AsOf: asOf, Items: []reports.PayableItem{{Counterparty: "Омега", AmountKopecks: payAmount, DueDate: rd(2026, time.October, 4), DaysUntilDue: ip(5)}}}
 		f.dl = reports.DeadlinesReport{AsOf: asOf}
 		return f
 	}
-	// долг вернут — разрыва с ним нет, без него есть
-	f := gap([]reports.ReceivableItem{{Counterparty: "Альфа", AmountKopecks: 3_000_000, DueDate: rd(2026, time.October, 2), DaysOverdue: ip(0)}}, 2_000_000)
-	a := ask(t, f, "На сколько хватит денег?", todayDate)
-	want := "Если долги не вернут, по известным платежам на 30 дней остаток уйдёт в минус " + nb("4 октября 2026 года") + ", минимум: \u2212" + nb("10 000 ₽") + "."
+	a := ask(t, gap(2_000_000), "На сколько хватит денег?", todayDate)
+	want := "Прогноз на 30 дней: Возможен кассовый разрыв с " + nb("4 октября") + ", до \u2212" + nb("10 000 ₽") + "."
 	if got := a.Notes[len(a.Notes)-1]; got != want {
-		t.Errorf("без долгов: %q", got)
+		t.Errorf("нехватка 10 000 ₽: %q", got)
 	}
-	// разрыв остаётся и с долгами
-	f = gap([]reports.ReceivableItem{{Counterparty: "Альфа", AmountKopecks: 1_000_000, DueDate: rd(2026, time.October, 2), DaysOverdue: ip(0)}}, 5_000_000)
-	a = ask(t, f, "На сколько хватит денег?", todayDate)
-	want = "По известным платежам и ожидаемым поступлениям на 30 дней остаток уйдёт в минус " + nb("4 октября 2026 года") + ", минимум: \u2212" + nb("30 000 ₽") + "."
+	a = ask(t, gap(5_000_000), "На сколько хватит денег?", todayDate)
+	want = "Прогноз на 30 дней: Возможен кассовый разрыв с " + nb("4 октября") + ", до \u2212" + nb("40 000 ₽") + "."
 	if got := a.Notes[len(a.Notes)-1]; got != want {
-		t.Errorf("с долгами: %q", got)
+		t.Errorf("нехватка 40 000 ₽: %q", got)
 	}
 }
 

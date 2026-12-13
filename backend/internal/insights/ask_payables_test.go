@@ -96,7 +96,7 @@ func TestPayablesOrderWithCashGap(t *testing.T) {
 	f.payables = plReport(cgPayable(rub(5_000), -3), cgPayable(rub(20_000), 5))
 	a := askRun(t, f, ReportPayables, nil)
 	wantKinds(t, "порядок", a, FindingPayablesOverdue, "cash_gap_30d", FindingPayablesDueSoon)
-	if len(a.Notes) == 0 || !strings.Contains(a.Notes[0], "Учтены только известные платежи") {
+	if len(a.Notes) == 0 || !strings.Contains(a.Notes[0], "Расчёт по прогнозу на 30 дней") {
 		t.Errorf("пояснения: %q", a.Notes)
 	}
 
@@ -405,7 +405,7 @@ func TestPayablesNotesOrderAndContent(t *testing.T) {
 	a := askRun(t, f, ReportPayables, nil)
 
 	want := []string{
-		"Учтены только известные платежи (кредиторка и налоги с известной суммой); зарплата, аренда, закупки и поступления от продаж не учтены.",
+		"Расчёт по прогнозу на 30 дней: известные долги и налоги, средние поступления за 28 дней, зарплата, аренда, коммунальные услуги и связь по среднему за три месяца; закупки сверх известных счетов, разовые расходы и сезонность не учтены.",
 		"В расчёт кассового разрыва не вошли: 1 срок платежа без известной суммы.",
 		"Кредиторка без срока оплаты (7 тыс. ₽) в расчёт не вошла.",
 	}

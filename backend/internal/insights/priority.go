@@ -20,16 +20,16 @@ type priorityEntry struct {
 // Изменение порядка или набора строк — продуктовое решение; оно требует
 // обновить ТЗ и тесты (priority_test.go сверяет таблицу с принятым порядком).
 var priorityTable = []priorityEntry{
-	{RuleCashGap, TierWithReceivables, false},    // 1: денег на ближайшие платежи не хватит и при оплате дебиторами
-	{RuleReceivableOverdue, TierOver60, false},   // 2: большой долг почти потерян
-	{RuleRunway, TierCritical, false},            // 3: очень малый запас хода
-	{RuleCashGap, TierWithoutReceivables, false}, // 4: разрыв, если дебиторы не заплатят
-	{RuleReceivableOverdue, TierOver30, false},   // 5
-	{RuleProfitDecline, TierNone, false},         // 6: устойчивая тенденция
-	{RuleRunway, TierWarning, false},             // 7
-	{RuleCategoryChange, TierSpike, false},       // 8: скачок расходов
-	{RuleCategoryChange, TierChange, false},      // 9
-	{RuleSeasonalOutlook, TierNone, true},        // 10: прогноз, не факт
+	{RuleCashGap, TierGap, false},              // 1: остаток уйдёт в минус и при обычных поступлениях
+	{RuleReceivableOverdue, TierOver60, false}, // 2: большой долг почти потерян
+	{RuleRunway, TierCritical, false},          // 3: очень малый запас хода
+	{RuleCashGap, TierGapCautious, false},      // 4: минус только в осторожном сценарии
+	{RuleReceivableOverdue, TierOver30, false}, // 5
+	{RuleProfitDecline, TierNone, false},       // 6: устойчивая тенденция
+	{RuleRunway, TierWarning, false},           // 7
+	{RuleCategoryChange, TierSpike, false},     // 8: скачок расходов
+	{RuleCategoryChange, TierChange, false},    // 9
+	{RuleSeasonalOutlook, TierNone, true},      // 10: прогноз, не факт
 }
 
 type priorityKey struct {

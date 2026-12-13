@@ -103,6 +103,21 @@ type liveReports struct {
 	deadlines   reports.DeadlinesReport
 	profit      reports.ProfitReport
 	expenses    reports.ExpensesReport
+	// forecast — прогноз остатка на 30 дней; nil, если источник отчётов его не умеет (тогда правило «кассовый разрыв» не оценивается).
+	forecast *reports.ForecastReport
+}
+
+// forecastSource — необязательная способность источника отчётов: прогноз остатка (reports.Service его умеет).
+type forecastSource interface {
+	Forecast(ctx context.Context, clientID uuid.UUID, horizon int) (reports.ForecastReport, error)
+}
+
+// cashGapRule запускает правило «кассовый разрыв» по прогнозу, если он собран.
+func cashGapRule(live liveReports) Result {
+	if live.forecast == nil {
+		return Result{}
+	}
+	return CashGap(*live.forecast, live.payables, live.deadlines)
 }
 
 func collectLive(ctx context.Context, src Reports, clientID uuid.UUID) (l liveReports, err error) {
@@ -121,14 +136,27 @@ func collectLive(ctx context.Context, src Reports, clientID uuid.UUID) (l liveRe
 	if l.profit, err = src.Profit(ctx, clientID, ""); err != nil {
 		return l, err
 	}
-	l.expenses, err = src.Expenses(ctx, clientID, "")
-	return l, err
+	if l.expenses, err = src.Expenses(ctx, clientID, ""); err != nil {
+		return l, err
+	}
+	if fs, ok := src.(forecastSource); ok {
+		fc, err := fs.Forecast(ctx, clientID, cashGapWindowDays)
+		if err != nil {
+			return l, err
+		}
+		l.forecast = &fc
+	}
+	return l, nil
 }
 
-// sameAsOf — у всех шести отчётов один as_of (или у всех он неизвестен).
+// sameAsOf — у всех живых отчётов (и у прогноза, если он собран) один as_of (или у всех он неизвестен).
 func (l liveReports) sameAsOf() bool {
 	base := l.balance.AsOf
-	for _, d := range []*reports.Date{l.receivables.AsOf, l.payables.AsOf, l.deadlines.AsOf, l.profit.AsOf, l.expenses.AsOf} {
+	asOfs := []*reports.Date{l.receivables.AsOf, l.payables.AsOf, l.deadlines.AsOf, l.profit.AsOf, l.expenses.AsOf}
+	if l.forecast != nil {
+		asOfs = append(asOfs, l.forecast.AsOf)
+	}
+	for _, d := range asOfs {
 		if (d == nil) != (base == nil) || (d != nil && !d.Time().Equal(base.Time())) {
 			return false
 		}
@@ -217,7 +245,7 @@ func evaluate(ctx context.Context, src Reports, clientID uuid.UUID) (Evaluation,
 
 	results := map[Rule]Result{
 		RuleReceivableOverdue: runRule(RuleReceivableOverdue, func() Result { return ReceivableOverdue(live.receivables) }),
-		RuleCashGap:           runRule(RuleCashGap, func() Result { return CashGap(live.balance, live.payables, live.deadlines, live.receivables) }),
+		RuleCashGap:           runRule(RuleCashGap, func() Result { return cashGapRule(live) }),
 		RuleRunway:            runRule(RuleRunway, func() Result { return Runway(live.balance, live.profit) }),
 		RuleProfitDecline:     runRule(RuleProfitDecline, func() Result { return ProfitDecline(live.profit) }),
 		RuleCategoryChange:    runRule(RuleCategoryChange, func() Result { return CategoryChange(live.expenses, prevMonth, yearAgo) }),

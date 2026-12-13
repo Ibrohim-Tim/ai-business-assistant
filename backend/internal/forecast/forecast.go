@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"assistant-backend/internal/format"
 )
 
 const (
@@ -115,11 +117,13 @@ type Scenario struct {
 	TaxTotal          int64   `json:"tax_total"`
 }
 
-// Verdict is the one-sentence answer: enough money for the whole period, or a possible gap. Text is built by the caller.
+// Verdict is the one-sentence answer: enough money for the whole period, or a possible gap. Text is the sentence itself: the
+// screen, the «Обзор» card and the chat show these very words, so the date and the amount can not differ between them.
 type Verdict struct {
 	Kind   string `json:"kind"`
 	Date   string `json:"date"`
 	Amount int64  `json:"amount_kopecks"`
+	Text   string `json:"text"`
 }
 
 type Result struct {
@@ -203,7 +207,7 @@ func Run(in Input) (Result, error) {
 	for i, m := range in.Multipliers {
 		res.Scenarios = append(res.Scenarios, project(in, res.Events, keys[i], labels[i], m))
 	}
-	res.Verdict = verdict(res.Scenarios)
+	res.Verdict = verdict(res.Scenarios, in.AsOf)
 	return res, nil
 }
 
@@ -300,16 +304,34 @@ func project(in Input, events []Event, key, label string, multiplier int64) Scen
 
 // verdict reads the lowest scenario as the lower bound: a gap in the expected scenario is a gap; a gap only in the
 // cautious one is reported as such.
-func verdict(s []Scenario) *Verdict {
+func verdict(s []Scenario, asOf time.Time) *Verdict {
 	low, expected := s[0], s[1]
 	switch {
 	case expected.FirstNegativeDate != nil:
-		return &Verdict{Kind: VerdictGap, Date: *low.FirstNegativeDate, Amount: low.MinBalance}
+		return gapVerdict(VerdictGap, *low.FirstNegativeDate, low.MinBalance)
 	case low.FirstNegativeDate != nil:
-		return &Verdict{Kind: VerdictGapCautious, Date: *low.FirstNegativeDate, Amount: low.MinBalance}
-	default:
-		return &Verdict{Kind: VerdictEnough, Date: low.MinBalanceDate, Amount: low.MinBalance}
+		return gapVerdict(VerdictGapCautious, *low.FirstNegativeDate, low.MinBalance)
 	}
+	when := parseDay(low.MinBalanceDate)
+	date := format.DayMonth(when)
+	if when.Equal(asOf) {
+		date = "сегодня"
+	}
+	return &Verdict{Kind: VerdictEnough, Date: low.MinBalanceDate, Amount: low.MinBalance,
+		Text: "Денег хватает на весь период. Минимум: " + format.Rubles(low.MinBalance) + " (" + date + ")."}
+}
+
+func gapVerdict(kind, date string, amount int64) *Verdict {
+	text := "Возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + "."
+	if kind == VerdictGapCautious {
+		text = "В осторожном сценарии возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + ". В ожидаемом денег хватает."
+	}
+	return &Verdict{Kind: kind, Date: date, Amount: amount, Text: text}
+}
+
+func parseDay(s string) time.Time {
+	t, _ := time.Parse(time.DateOnly, s)
+	return t
 }
 
 func event(asOf time.Time, d, order int, kind, label string, amount int64, estimated bool) Event {

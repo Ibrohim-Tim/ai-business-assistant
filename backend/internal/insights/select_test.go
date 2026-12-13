@@ -237,7 +237,7 @@ func TestSelectDemoScenario(t *testing.T) {
 
 func TestSelectKeepsEveryFlag(t *testing.T) {
 	in := []Flag{
-		mk(RuleCashGap, TierWithReceivables, "", 1),
+		mk(RuleCashGap, TierGap, "", 1),
 		mk(RuleReceivableOverdue, TierOver60, "a", 2),
 		mk(RuleReceivableOverdue, TierOver60, "b", 3),
 		mk(RuleSeasonalOutlook, TierNone, "", 4),

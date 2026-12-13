@@ -208,21 +208,19 @@ func receivablePhrase(f Flag) Phrase {
 
 func cashGapPhrase(f Flag) Phrase {
 	facts := factsAs[CashGapFacts](f)
-	tpl, tone := "Если дебиторы не заплатят, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneNotice
-	var anchors [][]string
-	if f.Tier == TierWithReceivables {
-		tpl, tone = "Даже если дебиторы заплатят в срок, денег на известные платежи не хватит: остаток уйдёт в минус {date}, нехватка составит {shortfall}.", ToneAlarm
-		// Уступка «даже если» — суть тира: «при своевременной оплате» её теряет.
-		anchors = [][]string{{"даже если", "даже при"}}
+	tone := ToneNotice
+	if f.Tier == TierGap {
+		tone = ToneAlarm
 	}
+	// Предложение вердикта прогноза берётся слово в слово и только по шаблону: «Деньги», карточка и чат называют одну и ту же дату и
+	// сумму. Модель его не переписывает (не мерялось, и цифры в её ответе проверялись бы второй раз).
+	// Сумма и дата лежат только в значении плейсхолдера, а не в шаблоне: запрос к модели строится из шаблона и не несёт цифр клиента
+	// (его проверка общая для всех фраз), даже если признак «только по шаблону» когда-нибудь снимут.
 	return Phrase{
-		Template: tpl,
-		Values: map[string]string{
-			"{date}":      format.DayMonth(facts.FirstGapDate.Time()),
-			"{shortfall}": format.RublesShort(-facts.MinBalanceKopecks),
-		},
-		Meaning: Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
-		Anchors: anchors,
+		Template:     "{verdict}",
+		Values:       map[string]string{"{verdict}": facts.Text},
+		Meaning:      Meaning{Rule: f.Rule, Tier: f.Tier, Tone: tone},
+		TemplateOnly: true,
 	}
 }
 
@@ -399,7 +397,7 @@ func seasonalPhrase(f Flag) Phrase {
 func ScopeNote(f Flag) string {
 	switch f.Rule {
 	case RuleCashGap:
-		return "Учтены только известные платежи (кредиторка и налоги с известной суммой); зарплата, аренда, закупки и поступления от продаж не учтены."
+		return "Расчёт по прогнозу на 30 дней: известные долги и налоги, средние поступления за 28 дней, зарплата, аренда, коммунальные услуги и связь по среднему за три месяца; закупки сверх известных счетов, разовые расходы и сезонность не учтены."
 	case RuleRunway:
 		// Фраза «На счёте нет денег: остаток нулевой или отрицательный» — факт, а не расчёт по средним расходам.
 		if factsAs[RunwayFacts](f).BalanceKopecks <= 0 {
@@ -464,9 +462,6 @@ func CaveatLines(c Caveat) []string {
 		}
 		if facts.UndatedPayablesCount > 0 {
 			lines = append(lines, fmt.Sprintf("Кредиторка без срока оплаты (%s) в расчёт не вошла.", format.RublesShort(facts.UndatedPayablesKopecks)))
-		}
-		if facts.UndatedReceivablesCount > 0 {
-			lines = append(lines, fmt.Sprintf("Дебиторка без срока оплаты (%s) в расчёт не вошла.", format.RublesShort(facts.UndatedReceivablesKopecks)))
 		}
 		return lines
 	}
