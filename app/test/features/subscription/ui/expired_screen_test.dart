@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsAction;
 
+import 'package:app/app/masked_text.dart' show AmountMaskScope;
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -190,6 +191,42 @@ void main() {
         },
       );
     }
+
+    // Исключение из «Скрывать суммы» (решение владельца 2026-12-13): цена подписки — цена приложения, а не данные компании, поэтому
+    // её не маскируют. Если решение изменится, меняются этот тест и docs/design/settings-s2-s5.md.
+    testWidgets('цена подписки не маскируется настройкой «Скрывать суммы»', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(402, 874);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final cubit = MockAuthCubit();
+      whenListen(
+        cubit,
+        const Stream<AuthState>.empty(),
+        initialState: inactive(allPayment),
+      );
+      await tester.pumpWidget(
+        AmountMaskScope(
+          hidden: true,
+          child: BlocProvider<AuthCubit>.value(
+            value: cubit,
+            child: MaterialApp(
+              theme: buildAppTheme(),
+              home: const ExpiredScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text(
+          'Переведите 15${nb}000$nb₽ по СБП на номер +7 900 000-00-00.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('•••'), findsNothing);
+    });
 
     testWidgets('суммы и номер не выдуманы: без значения слов о них нет', (
       tester,
