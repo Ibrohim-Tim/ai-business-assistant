@@ -84,6 +84,7 @@ class ChatAnswer extends Equatable {
     this.intent = '',
     this.period,
     this.title = '',
+    this.disclaimer = '',
     this.headline,
     this.notes = const [],
     this.items = const [],
@@ -116,6 +117,7 @@ class ChatAnswer extends Equatable {
       intent: _string(json['intent']),
       period: _stringOrNull(json['period']),
       title: _string(json['title']),
+      disclaimer: _string(json['disclaimer']),
       headline: _headline(json['headline']),
       notes: _strings(json['notes']),
       items: _items(json['items']),
@@ -135,6 +137,7 @@ class ChatAnswer extends Equatable {
 
   /// «Показываю: расходы за этот месяц»; у отказа и «не понял» пустой.
   final String title;
+  final String disclaimer;
   final ChatHeadline? headline;
   final List<String> notes;
   final List<ChatItem> items;
@@ -163,6 +166,7 @@ class ChatAnswer extends Equatable {
     intent,
     period,
     title,
+    disclaimer,
     headline,
     notes,
     items,

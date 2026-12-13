@@ -56,6 +56,7 @@ String answerReadout(ChatAnswer a) {
         [it.name, it.detail, it.amount].where((e) => e.isNotEmpty).join(', '),
       ),
     _sentence(a.dataLine),
+    _sentence(a.disclaimer),
   ];
   return parts.where((e) => e.isNotEmpty).join(' ');
 }
@@ -259,6 +260,11 @@ class ChatAnswerBubble extends StatelessWidget {
                   key: const Key('chat-data-line'),
                   style: muted,
                 ),
+              ),
+            if (a.disclaimer.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(a.disclaimer, style: muted),
               ),
           ],
         ),
