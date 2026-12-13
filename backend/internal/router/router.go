@@ -20,6 +20,7 @@ import (
 	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/ratelimit"
 	"assistant-backend/internal/reports"
+	"assistant-backend/internal/stores"
 )
 
 const (
@@ -106,6 +107,13 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	// «Деньги»: прогноз остатка и движение денег, за подпиской (замок на группе, как у отчётов).
 	protected.Group("/forecast", requireSubscription).GET("", moneyHandler.Forecast)
 	protected.Group("/money", requireSubscription).GET("/flow", moneyHandler.Flow)
+	// Тестовая разбивка по магазинам, отделам и сотрудникам (только у клиента с такими данными, у остальных пустые списки).
+	storesHandler := handlers.StoresHandler{Service: &stores.Service{DB: db, Reports: reportService}}
+	protected.Group("/dimensions", requireSubscription).GET("", storesHandler.Dimensions)
+	storesGroup := protected.Group("/stores", requireSubscription)
+	storesGroup.GET("/overview", storesHandler.Overview)
+	storesGroup.GET("/store", storesHandler.Store)
+	storesGroup.GET("/employees", storesHandler.Employees)
 	// «Налоги»: оценка УСН, расчёт по шагам и календарь; нет профиля клиента — 404 no_tax_profile.
 	taxHandler := handlers.TaxHandler{Service: reportService}
 	taxGroup := protected.Group("/tax", requireSubscription)

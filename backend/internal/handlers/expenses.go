@@ -16,8 +16,12 @@ import (
 
 // ExpensesOverview — GET /v1/reports/expenses/overview?range=month|year|all&period=… (экран «Расходы»).
 func (h *ReportsHandler) ExpensesOverview(c *gin.Context) {
-	rng, period := c.Query("range"), c.Query("period")
+	rng, period, storeRaw := c.Query("range"), c.Query("period"), c.Query("store_id")
 	serve(c, "expenses_overview", func(ctx context.Context, id uuid.UUID) (reports.ExpensesOverview, error) {
+		ctx, err := h.scopeToStore(ctx, id, storeRaw)
+		if err != nil {
+			return reports.ExpensesOverview{}, err
+		}
 		out, err := h.Service.ExpensesOverview(ctx, id, rng, period)
 		return out, mapExpenseErr(err)
 	})
@@ -25,11 +29,35 @@ func (h *ReportsHandler) ExpensesOverview(c *gin.Context) {
 
 // ExpensesCategory — GET /v1/reports/expenses/category?name=…&range=…&period=…&by=suppliers|payments (экран статьи).
 func (h *ReportsHandler) ExpensesCategory(c *gin.Context) {
-	name, rng, period, by := c.Query("name"), c.Query("range"), c.Query("period"), c.Query("by")
+	name, rng, period, by, storeRaw := c.Query("name"), c.Query("range"), c.Query("period"), c.Query("by"), c.Query("store_id")
 	serve(c, "expenses_category", func(ctx context.Context, id uuid.UUID) (reports.ExpensesCategory, error) {
+		ctx, err := h.scopeToStore(ctx, id, storeRaw)
+		if err != nil {
+			return reports.ExpensesCategory{}, err
+		}
 		out, err := h.Service.ExpensesCategory(ctx, id, name, rng, period, by)
 		return out, mapExpenseErr(err)
 	})
+}
+
+// scopeToStore читает необязательный параметр store_id (магазин тестовой разбивки): пусто — все магазины, не uuid — 400 invalid_store,
+// чужой или неизвестный магазин — 404 unknown_store (чужие данные не раскрываются).
+func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, raw string) (context.Context, error) {
+	if raw == "" {
+		return ctx, nil
+	}
+	storeID, err := uuid.Parse(raw)
+	if err != nil || storeID.String() != raw {
+		return ctx, badRequest("invalid_store")
+	}
+	ok, err := h.Service.StoreExists(ctx, clientID, storeID)
+	if err != nil {
+		return ctx, err
+	}
+	if !ok {
+		return ctx, &requestError{status: http.StatusNotFound, code: "unknown_store"}
+	}
+	return reports.WithStore(ctx, storeID), nil
 }
 
 // ExpensesReview — GET /v1/reports/expenses/review?offset=&limit= (платежи без категории).

@@ -38,6 +38,10 @@ var protectedRoutes = []struct {
 	{"tax overview", http.MethodGet, "/v1/tax/overview", ""},
 	{"tax usn", http.MethodGet, "/v1/tax/usn?period=year", ""},
 	{"tax calendar", http.MethodGet, "/v1/tax/calendar", ""},
+	{"dimensions", http.MethodGet, "/v1/dimensions", ""},
+	{"stores overview", http.MethodGet, "/v1/stores/overview?range=year", ""},
+	{"stores store", http.MethodGet, "/v1/stores/store?id=" + testStoreID, ""},
+	{"stores employees", http.MethodGet, "/v1/stores/employees", ""},
 	{"receivables", http.MethodGet, "/v1/reports/receivables", ""},
 	{"payables", http.MethodGet, "/v1/reports/payables", ""},
 	{"deadlines", http.MethodGet, "/v1/reports/deadlines", ""},
@@ -100,7 +104,8 @@ var noon = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 func TestSubscription_EveryProtectedRouteByStatus(t *testing.T) {
 	db := testutil.NewDB(t)
 	client, token := seedDemo(t, db)
-	// маршруты «Налогов» отвечают 200 только клиенту с налоговым профилем
+	// маршруты «Налогов» отвечают 200 только клиенту с налоговым профилем, карточка магазина только при магазине
+	seedStore(t, db, client.ID)
 	if err := db.Create(&models.TaxProfile{ClientID: client.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100}).Error; err != nil {
 		t.Fatal(err)
 	}

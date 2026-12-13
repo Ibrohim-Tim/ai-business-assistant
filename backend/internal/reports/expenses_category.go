@@ -132,7 +132,7 @@ func (s *Service) expensesCategory(ctx context.Context, clientID uuid.UUID, name
 	}
 	q := `SELECT CAST(COALESCE(SUM(CASE WHEN x.date >= ? AND x.date <= ? THEN x.amount_kopecks ELSE 0 END), 0) AS bigint) AS cur,
 	             CAST(COALESCE(SUM(CASE WHEN ? AND x.date >= ? AND x.date <= ? THEN x.amount_kopecks ELSE 0 END), 0) AS bigint) AS prev
-	      FROM ` + EffectiveExpensesSQL + ` x WHERE ` + cond
+	      FROM ` + effectiveSQL(ctx) + ` x WHERE ` + cond
 	if err := s.DB.WithContext(ctx).Raw(q, append([]any{cur.From, cur.To, prev != nil, pFrom, pTo, clientID}, args...)...).Scan(&sums).Error; err != nil {
 		return ExpensesCategory{}, err
 	}
@@ -152,7 +152,7 @@ func (s *Service) expensesCategory(ctx context.Context, clientID uuid.UUID, name
 		Amount int64
 	}
 	mq := `SELECT to_char(x.date, 'YYYY-MM') AS month, CAST(COALESCE(SUM(x.amount_kopecks), 0) AS bigint) AS amount
-	       FROM ` + EffectiveExpensesSQL + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` GROUP BY 1`
+	       FROM ` + effectiveSQL(ctx) + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` GROUP BY 1`
 	if err := s.DB.WithContext(ctx).Raw(mq, append([]any{clientID, first, lastOfMonth(end)}, args...)...).Scan(&monthRows).Error; err != nil {
 		return ExpensesCategory{}, err
 	}
@@ -177,7 +177,7 @@ func (s *Service) expensesCategory(ctx context.Context, clientID uuid.UUID, name
 			Amount       int64
 		}
 		sq := `SELECT x.counterparty AS counterparty, CAST(SUM(x.amount_kopecks) AS bigint) AS amount
-		       FROM ` + EffectiveExpensesSQL + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` GROUP BY x.counterparty HAVING SUM(x.amount_kopecks) <> 0`
+		       FROM ` + effectiveSQL(ctx) + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` GROUP BY x.counterparty HAVING SUM(x.amount_kopecks) <> 0`
 		if err := s.DB.WithContext(ctx).Raw(sq, append([]any{clientID, cur.From, cur.To}, args...)...).Scan(&rows).Error; err != nil {
 			return ExpensesCategory{}, err
 		}
@@ -208,7 +208,7 @@ func (s *Service) expensesCategory(ctx context.Context, clientID uuid.UUID, name
 			Amount       int64
 		}
 		pq := `SELECT x.external_key AS key, x.date AS date, x.counterparty AS counterparty, x.doc_kind AS doc_kind, x.amount_kopecks AS amount
-		       FROM ` + EffectiveExpensesSQL + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` ORDER BY x.date DESC, x.amount_kopecks DESC, x.id LIMIT ?`
+		       FROM ` + effectiveSQL(ctx) + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond + ` ORDER BY x.date DESC, x.amount_kopecks DESC, x.id LIMIT ?`
 		if err := s.DB.WithContext(ctx).Raw(pq, append(append([]any{clientID, cur.From, cur.To}, args...), categoryItemsLimit+1)...).Scan(&rows).Error; err != nil {
 			return ExpensesCategory{}, err
 		}
@@ -224,7 +224,7 @@ func (s *Service) expensesCategory(ctx context.Context, clientID uuid.UUID, name
 		}
 	}
 	var count int64
-	cq := `SELECT COUNT(*) FROM ` + EffectiveExpensesSQL + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond
+	cq := `SELECT COUNT(*) FROM ` + effectiveSQL(ctx) + ` x WHERE x.date >= ? AND x.date <= ? AND ` + cond
 	if err := s.DB.WithContext(ctx).Raw(cq, append([]any{clientID, cur.From, cur.To}, args...)...).Scan(&count).Error; err != nil {
 		return ExpensesCategory{}, err
 	}

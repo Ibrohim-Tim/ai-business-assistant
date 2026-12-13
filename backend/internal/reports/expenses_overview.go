@@ -206,7 +206,7 @@ func (s *Service) sumsByCategory(ctx context.Context, clientID uuid.UUID, cur wi
 		SELECT category,
 		       CAST(COALESCE(SUM(CASE WHEN date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS cur,
 		       CAST(COALESCE(SUM(CASE WHEN ? AND date >= ? AND date <= ? THEN amount_kopecks ELSE 0 END), 0) AS bigint) AS prev
-		FROM `+EffectiveExpensesSQL+` x
+		FROM `+effectiveSQL(ctx)+` x
 		WHERE x.date >= ? AND x.date <= ?
 		GROUP BY category`,
 		cur.From, cur.To, prev != nil, pFrom, pTo, clientID, from, to,

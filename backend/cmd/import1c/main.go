@@ -30,6 +30,7 @@ import (
 
 	"assistant-backend/internal/db"
 	"assistant-backend/internal/import1c"
+	"assistant-backend/internal/stores"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -97,6 +98,7 @@ func run(args []string, out, errw io.Writer) int {
 	reconPath := fs.String("recon", work+"/recon_report.md", "отчёт сверки")
 	aliasPath := fs.String("aliases", work+"/aliases.json", "таблица псевдонимов контрагентов (права 600)")
 	reportPath := fs.String("report", work+"/load_report.md", "куда записать отчёт загрузки")
+	storesPath := fs.String("stores", work+"/stores.json", "зерно и пороги тестовой разбивки по магазинам (вне репозитория, права 600; нет файла: выводится из итогов и записывается)")
 	cutoffStr := fs.String("cutoff", "", "отсечка в терминах оригинала ГГГГ-ММ-ДД (по умолчанию дата запуска минус сдвиг)")
 	todayStr := fs.String("today", "", "дата запуска ГГГГ-ММ-ДД (для проверок; по умолчанию сегодня по Москве)")
 	shift := fs.Int("shift-years", -1, "сдвиг дат в годах (по умолчанию PILOT_SHIFT_YEARS или 2)")
@@ -111,7 +113,7 @@ func run(args []string, out, errw io.Writer) int {
 	}
 
 	root := repoRoot()
-	for _, p := range []string{*cfgPath, *ledgerPath, *reconPath, *aliasPath, *reportPath} {
+	for _, p := range []string{*cfgPath, *ledgerPath, *reconPath, *aliasPath, *reportPath, *storesPath} {
 		if insideRepo(expand(p), root) {
 			return fail("путь внутри репозитория запрещён: данные клиента не должны попадать в репозиторий")
 		}
@@ -230,12 +232,13 @@ func run(args []string, out, errw io.Writer) int {
 			return fail("не удалось выполнить миграции пилотной базы")
 		}
 		paidUntil := today.AddDate(1, 0, 0)
-		id, counts, err := import1c.Replace(g, rows, paidUntil, func(tx *gorm.DB, _ uuid.UUID, stored import1c.Rows) error {
+		id, counts, err := import1c.Replace(g, rows, paidUntil, func(tx *gorm.DB, id uuid.UUID, stored import1c.Rows) error {
 			in.Control = import1c.Control(entries, opts, res, al, stored)
 			if len(in.Control.Findings) > 0 {
 				return import1c.ErrControlFailed
 			}
-			return nil
+			// тестовая разбивка по магазинам, отделам и сотрудникам: тот же шаг, та же транзакция (docs/design/stores.md)
+			return rebuildStores(tx, id, expand(*storesPath))
 		})
 		in.Counts = counts
 		clientID = id.String()
@@ -265,6 +268,27 @@ func run(args []string, out, errw io.Writer) int {
 	}
 	say(out, "as_of пилота: %s (отсечка оригинала %s, сдвиг +%d лет)\n", import1c.AsOf(opts).Format("2006-01-02"), opts.Cutoff.Format("2006-01-02"), opts.ShiftYears)
 	return 0
+}
+
+// rebuildStores пересоздаёт тестовую разбивку пилота в транзакции загрузки. Конфиг (зерно, пороги по кривой выручки, средняя зарплата) лежит вне
+// репозитория; если файла нет, он выводится из итогов клиента и записывается с правами 600 (дальше значения не меняются сами).
+func rebuildStores(tx *gorm.DB, clientID uuid.UUID, path string) error {
+	cfg, ok, err := stores.LoadConfig(path)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		inc, exp, _, _, err := stores.Rows(tx, clientID)
+		if err != nil {
+			return err
+		}
+		cfg = stores.DeriveConfig(20261214, inc, exp)
+		if err := stores.SaveConfig(path, cfg); err != nil {
+			return err
+		}
+	}
+	_, err = stores.Rebuild(tx, clientID, cfg)
+	return err
 }
 
 // sanitize не пропускает в вывод текст ошибок драйвера БД (он может содержать значения).
