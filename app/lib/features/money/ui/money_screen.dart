@@ -99,7 +99,7 @@ class _MoneyBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: cardGap),
-        VerdictPlate(verdict: data.verdict!, asOf: data.asOf!),
+        VerdictPlate(verdict: data.verdict!),
         const SizedBox(height: cardGap),
         DetailCard(
           title: 'Прогноз остатка',
@@ -215,16 +215,15 @@ class _MoneyBody extends StatelessWidget {
 /// Главный ответ экрана: одна фраза. Разрыв — красная плашка со значком и словами (цвет не единственный признак), «денег хватает» —
 /// спокойная карточка.
 class VerdictPlate extends StatelessWidget {
-  const VerdictPlate({super.key, required this.verdict, required this.asOf});
+  const VerdictPlate({super.key, required this.verdict});
 
   final ForecastVerdict verdict;
-  final CalendarDate asOf;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final gap = verdictIsGap(verdict);
-    final text = verdictText(verdict, asOf);
+    final text = verdict.text;
     return Semantics(
       container: true,
       liveRegion: false,

@@ -15,6 +15,7 @@ ForecastVerdict verdict(
   'date':
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
   'amount_kopecks': amount,
+  'text': 'Предложение.',
 });
 
 ForecastEvent event(
@@ -89,44 +90,22 @@ void main() {
     });
   });
 
-  group('вердикт одной фразой', () {
-    test('денег хватает: минимум и день, «сегодня» словом', () {
-      expect(
-        verdictText(
-          verdict('enough', CalendarDate(2026, 10, 4), 138158060),
-          today,
-        ),
-        'Денег хватает на весь период. Минимум: 1${nb}381${nb}581$nb₽ (4$nbоктября).',
-      );
-      expect(
-        verdictText(verdict('enough', today, 100000), today),
-        'Денег хватает на весь период. Минимум: 1${nb}000$nb₽ (сегодня).',
-      );
-    });
-
-    test('разрыв: дата первого минуса и низшая точка', () {
-      final v = verdict('gap', CalendarDate(2026, 10, 7), -1126450);
-      expect(
-        verdictText(v, today),
-        'Возможен кассовый разрыв с 7$nbоктября, до $minus${'11'}${nb}265$nb₽.',
-      );
-      expect(verdictIsGap(v), isTrue);
-    });
-
-    test('разрыв только в осторожном сценарии назван так, ожидаемый сценарий упомянут', () {
-      final v = verdict('gap_cautious', CalendarDate(2026, 10, 7), -240000);
-      expect(
-        verdictText(v, today),
-        'В осторожном сценарии возможен кассовый разрыв с 7$nbоктября, до $minus${'2'}${nb}400$nb₽. В ожидаемом денег хватает.',
-      );
-      expect(verdictIsGap(v), isTrue);
-    });
-
-    test('незнакомый вид: вывода не придумывается и тревоги нет', () {
-      final v = verdict('новый_вид', today, 1);
-      expect(verdictText(v, today), 'Вывод по прогнозу недоступен.');
-      expect(verdictIsGap(v), isFalse);
+  group('тревога по виду вердикта', () {
+    test('разрыв и разрыв только в осторожном сценарии — тревога, «хватает» и незнакомый вид — нет', () {
+      expect(verdictIsGap(verdict('gap', today, -1)), isTrue);
+      expect(verdictIsGap(verdict('gap_cautious', today, -1)), isTrue);
       expect(verdictIsGap(verdict('enough', today, 1)), isFalse);
+      expect(verdictIsGap(verdict('новый_вид', today, 1)), isFalse);
+    });
+
+    test('предложение вердикта берётся с сервера как есть', () {
+      final v = ForecastVerdict.fromJson({
+        'kind': 'gap',
+        'date': '2026-10-07',
+        'amount_kopecks': -1126450,
+        'text': 'Любое предложение сервера.',
+      });
+      expect(v.text, 'Любое предложение сервера.');
     });
   });
 

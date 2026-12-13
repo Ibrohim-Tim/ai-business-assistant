@@ -1,3 +1,5 @@
+import 'package:app/core/format/calendar_date.dart';
+import 'package:app/core/format/money.dart';
 import 'package:app/features/money/data/money_api.dart';
 import 'package:app/features/money/data/money_models.dart';
 import 'package:mocktail/mocktail.dart';
@@ -117,22 +119,35 @@ Map<String, Object?> forecastJson(
   }
   final low = scenarios[0];
   final expected = scenarios[1];
+  // Предложения вердикта те же слова, что строит сервер (forecast.Verdict.Text): здесь они записаны отдельно, чтобы тесты их сверяли.
+  String day(Object? iso) {
+    final d = CalendarDate.tryParse(iso as String)!;
+    return formatDayMonth(d);
+  }
+
+  final lowMin = formatKopecks(low['min_balance_kopecks'] as int);
   final verdict = expected['first_negative_date'] != null
       ? {
           'kind': 'gap',
           'date': low['first_negative_date'],
           'amount_kopecks': low['min_balance_kopecks'],
+          'text':
+              'Возможен кассовый разрыв с ${day(low['first_negative_date'])}, до $lowMin.',
         }
       : low['first_negative_date'] != null
       ? {
           'kind': 'gap_cautious',
           'date': low['first_negative_date'],
           'amount_kopecks': low['min_balance_kopecks'],
+          'text':
+              'В осторожном сценарии возможен кассовый разрыв с ${day(low['first_negative_date'])}, до $lowMin. В ожидаемом денег хватает.',
         }
       : {
           'kind': 'enough',
           'date': low['min_balance_date'],
           'amount_kopecks': low['min_balance_kopecks'],
+          'text':
+              'Денег хватает на весь период. Минимум: $lowMin (${low['min_balance_date'] == _date(moneyAsOf) ? 'сегодня' : day(low['min_balance_date'])}).',
         };
   return {
     'as_of': _date(moneyAsOf),

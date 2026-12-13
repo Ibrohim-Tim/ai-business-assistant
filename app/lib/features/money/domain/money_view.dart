@@ -66,22 +66,6 @@ CalendarDate addDays(CalendarDate from, int days) {
   return CalendarDate(d.year, d.month, d.day);
 }
 
-/// Вердикт одной фразой по полям сервера (`verdict`): «Денег хватает на весь период…» или «Возможен кассовый разрыв…».
-/// [today] — дата данных: день «сегодня» пишется словом.
-String verdictText(ForecastVerdict v, CalendarDate today) {
-  final date = v.date == today ? 'сегодня' : formatDayMonth(v.date);
-  switch (v.kind) {
-    case 'enough':
-      return 'Денег хватает на весь период. Минимум: ${formatWholeRubles(v.amount)} ($date).';
-    case 'gap_cautious':
-      return 'В осторожном сценарии возможен кассовый разрыв с $date, до ${formatWholeRubles(v.amount)}. В ожидаемом денег хватает.';
-    case 'gap':
-      return 'Возможен кассовый разрыв с $date, до ${formatWholeRubles(v.amount)}.';
-  }
-  // Незнакомый вид: клиент не придумывает вывод.
-  return 'Вывод по прогнозу недоступен.';
-}
-
 /// Вердикт со словом об опасности (красная плашка): любой разрыв, в том числе только в осторожном сценарии.
 bool verdictIsGap(ForecastVerdict v) =>
     v.kind == 'gap' || v.kind == 'gap_cautious';

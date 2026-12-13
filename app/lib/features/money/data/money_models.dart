@@ -58,11 +58,15 @@ class ForecastVerdict {
   ForecastVerdict.fromJson(Map<String, dynamic> json)
     : kind = json['kind'] as String,
       date = _date(json['date'])!,
-      amount = json['amount_kopecks'] as int;
+      amount = json['amount_kopecks'] as int,
+      text = json['text'] as String;
 
   final String kind;
   final CalendarDate date;
   final int amount;
+
+  /// Предложение вердикта слово в слово: его же называют карточка «Обзора» и чат, поэтому дата и сумма везде одни.
+  final String text;
 }
 
 class MoneyForecast {
