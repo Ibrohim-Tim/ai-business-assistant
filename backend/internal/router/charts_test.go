@@ -216,17 +216,30 @@ func TestChartsDemoResponses(t *testing.T) {
 		t.Errorf("последняя позиция %v, ожидалась «Остальные статьи»", last)
 	}
 
-	// дебиторка: шесть корзин в порядке, сумма равна итогу
+	// «Кто должен»: корзины возраста счетов, как на экране «Долги» покупателей; суммы и число счетов равны эталону по генератору,
+	// пустая корзина «без даты» есть всегда, сумма корзин равна итогу
 	a := mustOK(t, get(t, r, chartPath("receivables_aging"), token), "aging")
 	var keys []string
 	var asum int64
+	byKey := map[string]map[string]any{}
 	for _, bk := range list(t, a, "buckets") {
 		m := bk.(map[string]any)
 		keys = append(keys, str(t, m, "key"))
+		byKey[str(t, m, "key")] = m
 		asum += num(t, m, "amount_kopecks")
 	}
-	if strings.Join(keys, ",") != "current,overdue_1_30,overdue_31_60,overdue_60_plus,no_due_date,unknown" || asum != num(t, a, "total_kopecks") {
+	if strings.Join(keys, ",") != "0_30,31_60,61_90,91_180,181_365,365_plus,no_date" || asum != num(t, a, "total_kopecks") {
 		t.Errorf("корзины %v, сумма %d, итог %d", keys, asum, num(t, a, "total_kopecks"))
+	}
+	customers := ref.Debts["customers"]
+	if num(t, a, "total_kopecks") != customers.Total || num(t, a, "overdue_kopecks") != customers.Overdue {
+		t.Errorf("итог %d и просрочка %d, эталон %d и %d", num(t, a, "total_kopecks"), num(t, a, "overdue_kopecks"), customers.Total, customers.Overdue)
+	}
+	for _, want := range customers.Buckets {
+		got := byKey[want.Key]
+		if got == nil || num(t, got, "amount_kopecks") != want.Amount || int(num(t, got, "count")) != want.Count {
+			t.Errorf("корзина %s: %v, эталон %+v", want.Key, got, want)
+		}
 	}
 
 	// платежи: пять недель по 7 дней, последняя из 3 дней
@@ -394,12 +407,12 @@ func TestChartsDebtorsDemoAgainstReference(t *testing.T) {
 	r := newRouter(db)
 	ref := demodata.ChartReferenceFor(demodata.Generate(), 6)
 
-	aging := mustOK(t, get(t, r, chartPath("receivables_aging"), token), "aging")
-	agingBuckets := list(t, aging, "buckets")
-	if len(ref.Receivables) != 6 || len(agingBuckets) != 6 {
-		t.Fatalf("корзин: эталон %d, график %d", len(ref.Receivables), len(agingBuckets))
+	// Списки идут по корзинам просрочки (старые ключи): карточка «Кто должен» теперь считает корзины возраста счетов, поэтому с ней
+	// эти списки не сверяются (её корзины сверены с экраном «Долги» выше).
+	if len(ref.Receivables) != 6 {
+		t.Fatalf("корзин в эталоне: %d", len(ref.Receivables))
 	}
-	for i, want := range ref.Receivables {
+	for _, want := range ref.Receivables {
 		target := chartPath("receivables_debtors", "bucket", want.Key)
 		got := mustOK(t, get(t, r, target, token), target)
 		if str(t, got, "metric") != "receivables_debtors" || str(t, got, "bucket") != want.Key || str(t, got, "as_of") != ref.AsOf {
@@ -407,11 +420,6 @@ func TestChartsDebtorsDemoAgainstReference(t *testing.T) {
 		}
 		if num(t, got, "total_kopecks") != want.TotalKopecks || int(num(t, got, "debts_count")) != want.DebtsCount || int(num(t, got, "debtors_count")) != want.DebtorsCount {
 			t.Errorf("%s: итог %v, долгов %v, должников %v; эталон %d, %d, %d", want.Key, got["total_kopecks"], got["debts_count"], got["debtors_count"], want.TotalKopecks, want.DebtsCount, want.DebtorsCount)
-		}
-		// тот же итог и то же число долгов, что у корзины в ряду «Кто должен»
-		ab := agingBuckets[i].(map[string]any)
-		if str(t, ab, "key") != want.Key || num(t, ab, "amount_kopecks") != want.TotalKopecks || int(num(t, ab, "count")) != want.DebtsCount {
-			t.Errorf("%s: корзина графика %v расходится с эталоном", want.Key, ab)
 		}
 		items := list(t, got, "items")
 		if len(items) != len(want.Items) {

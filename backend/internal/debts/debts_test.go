@@ -581,3 +581,65 @@ func TestBucketFilter(t *testing.T) {
 		t.Error("неизвестная корзина принята")
 	}
 }
+
+// Карточка «Кто должен» на «Графиках» берёт те же корзины и суммы, что экран «Долги» покупателей: корзины в порядке показа, пустые тоже.
+func TestAgingChartMatchesTheDebtsScreen(t *testing.T) {
+	e := newEnv(t, "Карточка по возрасту", true)
+	e.rec(t, "Покупатель 1", 100*rub, ago(10), ago(-4), false)  // возраст 10: 0–30
+	e.rec(t, "Покупатель 2", 200*rub, ago(45), ago(10), false)  // 31–60, просрочен
+	e.rec(t, "Покупатель 3", 300*rub, ago(400), ago(380), true) // старше года, просрочен
+	e.rec(t, "Покупатель 4", 50*rub, nil, nil, false)           // возраст неизвестен
+	// чужой клиент и поставщики в карточку не попадают
+	other := testutil.CreateClient(t, e.db, "Другой клиент", "")
+	if err := e.db.Create(&models.Receivable{ClientID: other.ID, CounterpartyName: "Чужой", AmountKopecks: 9_999 * rub, DocumentDate: ago(5), DueDate: ago(-1)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	e.pay(t, "Поставщик 1", 777*rub, ago(5), ago(-1), false)
+
+	chart, err := e.svc.AgingChart(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov := e.overview(t, Params{Side: models.DebtSideCustomer, Limit: 1})
+	if chart.Metric != reports.ChartReceivablesAging || chart.TotalKopecks != 650*rub || chart.TotalKopecks != ov.TotalKopecks {
+		t.Fatalf("chart %+v, overview total %d", chart, ov.TotalKopecks)
+	}
+	want := map[string]int64{Bucket0to30: 100 * rub, Bucket31to60: 200 * rub, Bucket365Plus: 300 * rub, BucketNoDate: 50 * rub}
+	if len(chart.Buckets) != len(BucketKeys) {
+		t.Fatalf("buckets: %+v", chart.Buckets)
+	}
+	for i, key := range BucketKeys {
+		b := chart.Buckets[i]
+		if b.Key != key || b.AmountKopecks != want[key] {
+			t.Fatalf("bucket %d: %+v, want %s %d", i, b, key, want[key])
+		}
+		for _, got := range ov.Buckets {
+			if got.Key == key && (got.AmountKopecks != b.AmountKopecks || got.Count != b.Count) {
+				t.Fatalf("bucket %s differs from the screen: %+v vs %+v", key, b, got)
+			}
+		}
+	}
+	if chart.OverdueKopecks == nil || *chart.OverdueKopecks != 500*rub || *chart.OverdueKopecks != ov.OverdueKopecks {
+		t.Fatalf("overdue: %v", chart.OverdueKopecks)
+	}
+	if chart.SummaryText == "" || chart.SpeechText == "" {
+		t.Fatal("texts are empty")
+	}
+}
+
+func TestAgingChartWithoutDebtsAndWithoutDate(t *testing.T) {
+	empty := newEnv(t, "Пусто", true)
+	chart, err := empty.svc.AgingChart(context.Background(), empty.id)
+	if err != nil || chart.TotalKopecks != 0 || len(chart.Buckets) != len(BucketKeys) || chart.SummaryText != "Долгов клиентов перед вами нет." {
+		t.Fatalf("empty: %+v %v", chart, err)
+	}
+	// у второго клиента снимка остатка нет: даты данных нет, просрочку посчитать нельзя
+	nodate := testutil.CreateClient(t, empty.db, "Без даты данных", "")
+	if err := empty.db.Create(&models.Receivable{ClientID: nodate.ID, CounterpartyName: "Покупатель", AmountKopecks: 100 * rub}).Error; err != nil {
+		t.Fatal(err)
+	}
+	chart, err = empty.svc.AgingChart(context.Background(), nodate.ID)
+	if err != nil || chart.AsOf != nil || chart.OverdueKopecks != nil || chart.TotalKopecks != 100*rub {
+		t.Fatalf("no as_of: %+v %v", chart, err)
+	}
+}

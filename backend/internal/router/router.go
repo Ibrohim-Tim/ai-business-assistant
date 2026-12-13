@@ -99,7 +99,9 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 
 	// Отчёты: подгруппа от protected, поэтому RequireAuth наследуется. Клиент
 	// берётся только из контекста токена (см. handlers.serve).
-	reportService := &reports.Service{DB: db, ForecastMultipliers: cfg.ForecastMultipliers}
+	// «Долги» считают и карточку «Кто должен» на «Графиках»: корзины и суммы там и там из одного места.
+	debtsService := &debts.Service{DB: db, SmallKopecks: cfg.Control.MinDebtKopecks}
+	reportService := &reports.Service{DB: db, ForecastMultipliers: cfg.ForecastMultipliers, AgingByAge: debtsService.AgingChart}
 	moneyHandler := handlers.MoneyHandler{Service: reportService}
 	// «Деньги»: прогноз остатка и движение денег, за подпиской (замок на группе, как у отчётов).
 	protected.Group("/forecast", requireSubscription).GET("", moneyHandler.Forecast)
@@ -133,7 +135,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	controlGroup.GET("/summary", controlHandler.Summary)
 
 	// «Долги»: список, карточка контрагента и срок оплаты контрагента (за подпиской, клиент из токена).
-	debtsHandler := &handlers.DebtsHandler{Service: &debts.Service{DB: db, SmallKopecks: cfg.Control.MinDebtKopecks}, DB: db}
+	debtsHandler := &handlers.DebtsHandler{Service: debtsService, DB: db}
 	debtsGroup := protected.Group("/debts", requireSubscription)
 	debtsGroup.GET("", debtsHandler.List)
 	debtsGroup.GET("/counterparty", debtsHandler.Counterparty)
@@ -150,7 +152,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 
 	// Графики: те же данные и тот же замок подписки, что у отчётов (за RequireAuth и requireSubscription). Лимитера нет:
 	// как у отчётов, это чтения БД без модели (лимит 30 в час стоит только на маршрутах ассистента).
-	chartsHandler := &handlers.ChartsHandler{Service: &reports.Service{DB: db}}
+	chartsHandler := &handlers.ChartsHandler{Service: reportService}
 	chartsGroup := protected.Group("/charts", requireSubscription)
 	chartsGroup.GET("/series", chartsHandler.Series)
 
@@ -179,7 +181,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
 	// Чат: вопрос текстом или чип, ответ собирает код из отчётов; свободные вопросы разбирает модель (если она включена), своя корзина
 	// квоты.
-	chatHandler := &handlers.ChatHandler{Reports: reportService, Now: now, Model: newChatModel(db, cfg, now, consentSvc)}
+	chatHandler := &handlers.ChatHandler{Reports: reportService, Now: now, Model: newChatModel(db, cfg, now, consentSvc, reportService)}
 	assistantGroup.POST("/chat", middleware.RateLimitPerClient(chatLimiter), chatHandler.Chat)
 	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
 	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
@@ -206,7 +208,7 @@ func rateLimitAuthFailures(limiter *ratelimit.FailureLimiter) gin.HandlerFunc {
 
 // newChatModel собирает чат с моделью: нужен ключ модели, непустой суточный лимит клиента и непустой бюджет токенов. Без этого чат
 // работает без модели. Режим данных (LLM_DATA_MODE) по умолчанию planner: результаты инструментов модели не уходят.
-func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentSvc *consent.Service) *chatllm.Service {
+func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentSvc *consent.Service, reportService *reports.Service) *chatllm.Service {
 	client, err := llm.ClientFromConfig(cfg.LLM)
 	if err != nil {
 		panic(fmt.Sprintf("router: настройка LLM: %v", err))
@@ -214,7 +216,7 @@ func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentS
 	if client == nil || cfg.ChatLLM.DailyLimit <= 0 || cfg.ChatLLM.BudgetTokens <= 0 {
 		return nil
 	}
-	svc := chatllm.NewService(&reports.Service{DB: db, ForecastMultipliers: cfg.ForecastMultipliers}, llm.ChatModel{C: client}, chatllm.Config{
+	svc := chatllm.NewService(reportService, llm.ChatModel{C: client}, chatllm.Config{
 		Mode:          cfg.LLM.DataMode,
 		PlannerModel:  cfg.LLM.ModelFor(cfg.ChatLLM.PlannerModel),
 		ComposerModel: cfg.LLM.ModelFor(cfg.ChatLLM.ComposerModel),

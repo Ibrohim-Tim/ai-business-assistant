@@ -157,6 +157,15 @@ var agingBucketPhrase = map[string]string{
 	BucketOverdue60Plus: "просрочка больше 60 дней",
 	BucketNoDueDate:     "срок оплаты не указан",
 	BucketUnknown:       "возраст не определён",
+
+	// Корзины возраста счетов («Долги»).
+	"0_30":     "до 30 дней",
+	"31_60":    "от 31 до 60 дней",
+	"61_90":    "от 61 до 90 дней",
+	"91_180":   "от 91 до 180 дней",
+	"181_365":  "от 181 до 365 дней",
+	"365_plus": "больше года",
+	"no_date":  "возраст не определён",
 }
 
 func agingChartTexts(c AgingChart) (summary, speech string) {
@@ -177,7 +186,11 @@ func agingChartTexts(c AgingChart) (summary, speech string) {
 			parts = append(parts, agingBucketPhrase[b.Key]+" — "+format.Rubles(b.AmountKopecks))
 		}
 	}
-	speech = "Кто должен. Вам должны всего " + format.Rubles(c.TotalKopecks) + ": " + strings.Join(parts, "; ") + "."
+	lead := ": "
+	if len(c.Buckets) > 0 && c.Buckets[0].Key == "0_30" {
+		lead = ", по возрасту счетов: "
+	}
+	speech = "Кто должен. Вам должны всего " + format.Rubles(c.TotalKopecks) + lead + strings.Join(parts, "; ") + "."
 	return summary, speech
 }
 

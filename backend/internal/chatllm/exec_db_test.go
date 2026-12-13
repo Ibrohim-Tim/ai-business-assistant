@@ -467,3 +467,39 @@ func TestБДИнструментИзъятий(t *testing.T) {
 		t.Errorf("месяц пуст, окно нет: %+v", o)
 	}
 }
+
+// В боевом сервере «Кто должен» считает сервис «Долгов» (хук AgingByAge): инструмент `show_chart` отдаёт корзины возраста счетов, а текст
+// подписи берёт у графика, а не пересчитывает.
+func TestБДГрафикКтоДолженБерётКорзиныВозрастаИзХука(t *testing.T) {
+	db, id, ds := seedDemo(t)
+	m := newIndep(ds)
+	svc := &reports.Service{DB: db}
+	asOf := reports.NewDate(m.asOf)
+	overdue := int64(0)
+	buckets := []reports.AgingBucket{{Key: "0_30", AmountKopecks: 700, Count: 1}, {Key: "31_60"}, {Key: "61_90"}, {Key: "91_180"}, {Key: "181_365"}, {Key: "365_plus"}, {Key: "no_date"}}
+	want := reports.AgingChartByAge(&asOf, 700, &overdue, buckets)
+	svc.AgingByAge = func(context.Context, uuid.UUID) (reports.AgingChart, error) { return want, nil }
+	out, err := NewExecutor(svc).Run(context.Background(), id, []Resolved{{Tool: ToolChart, Metric: "receivables_aging"}}, NewNamer(), false, m.asOf.AddDate(0, 0, 1))
+	if err != nil || len(out) != 1 {
+		t.Fatalf("%v, %d", err, len(out))
+	}
+	var chart *ChartBlock
+	for _, b := range out[0].Blocks {
+		if b.Chart != nil {
+			chart = b.Chart
+		}
+	}
+	if chart == nil || chart.Metric != reports.ChartReceivablesAging || chart.Caption != want.SummaryText || chart.Spoken != want.SpeechText {
+		t.Fatalf("блок графика: %+v", chart)
+	}
+	var got struct {
+		Buckets      []struct{ Key string }
+		TotalKopecks int64 `json:"total_kopecks"`
+	}
+	if err := json.Unmarshal(chart.Data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Buckets) != 7 || got.Buckets[0].Key != "0_30" || got.Buckets[6].Key != "no_date" || got.TotalKopecks != 700 {
+		t.Fatalf("корзины: %+v", got.Buckets)
+	}
+}

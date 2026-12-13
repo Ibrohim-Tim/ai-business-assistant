@@ -19,6 +19,9 @@ import (
 type Service struct {
 	DB                  *gorm.DB
 	ForecastMultipliers forecast.Multipliers
+	// AgingByAge — подсчёт карточки «Кто должен» по корзинам возраста счетов («Долги»); пакет долгов сам зависит от отчётов, поэтому
+	// подключается снаружи (роутер). Без него карточка считается по корзинам просрочки отчёта о дебиторке.
+	AgingByAge func(ctx context.Context, clientID uuid.UUID) (AgingChart, error)
 }
 
 // readSnapshot выполняет fn в read-only транзакции REPEATABLE READ: все запросы fn (as_of, первый день

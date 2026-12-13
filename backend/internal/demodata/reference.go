@@ -15,7 +15,8 @@ type ChartReference struct {
 	Balance  []ChartReferenceBal  `json:"balance"`
 	Cashflow []ChartReferenceFlow `json:"cashflow"`
 	// Receivables — список должников по шести корзинам «Кто должен» (метрика receivables_debtors), в порядке показа.
-	Receivables []ChartReferenceBucket `json:"receivables"`
+	Receivables []ChartReferenceBucket       `json:"receivables"`
+	Debts       map[string]DebtSideReference `json:"debts"`
 }
 
 // ChartReferenceDebtor — должник корзины: все его долги корзины сложены. Срок — самый ранний, просрочка — наибольшая; у корзины
@@ -114,6 +115,7 @@ func ChartReferenceFor(ds Dataset, months int) ChartReference {
 		})
 	}
 	ref.Receivables = referenceDebtors(ds, asOf)
+	ref.Debts = referenceDebts(ds, asOf)
 	return ref
 }
 

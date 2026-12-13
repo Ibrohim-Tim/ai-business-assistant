@@ -284,3 +284,39 @@ func TestChartTextsAreFactsOnly(t *testing.T) {
 		}
 	}
 }
+
+// Карточка «Кто должен» по возрасту счетов («Долги»): тексты без базы, фраза называет корзины возраста, пустые корзины пропущены.
+func TestAgingByAgeTexts(t *testing.T) {
+	asOf := NewDate(date(2026, time.September, 29))
+	overdue := rk(50_000)
+	buckets := []AgingBucket{
+		{Key: "0_30", AmountKopecks: rk(100_000), Count: 2},
+		{Key: "31_60"},
+		{Key: "61_90"},
+		{Key: "91_180", AmountKopecks: rk(50_000), Count: 1},
+		{Key: "181_365"},
+		{Key: "365_plus"},
+		{Key: "no_date"},
+	}
+	got := AgingChartByAge(&asOf, rk(150_000), &overdue, buckets)
+	if got.Metric != ChartReceivablesAging || got.TotalKopecks != rk(150_000) || len(got.Buckets) != 7 {
+		t.Fatalf("chart: %+v", got)
+	}
+	if want := "Вам должны " + rub(150_000) + ", из них просрочено " + rub(50_000) + "."; got.SummaryText != want {
+		t.Errorf("summary: %q, ожидалось %q", got.SummaryText, want)
+	}
+	want := "Кто должен. Вам должны всего " + rub(150_000) + ", по возрасту счетов: до 30 дней — " + rub(100_000) + "; от 91 до 180 дней — " + rub(50_000) + "."
+	if got.SpeechText != want {
+		t.Errorf("speech: %q, ожидалось %q", got.SpeechText, want)
+	}
+	// без даты данных просрочку не посчитать, и текст так и говорит
+	blind := AgingChartByAge(nil, rk(7), nil, buckets[:1])
+	if !strings.Contains(blind.SummaryText, "Просрочку посчитать нельзя") {
+		t.Errorf("без даты: %q", blind.SummaryText)
+	}
+	// долгов нет
+	none := AgingChartByAge(&asOf, 0, &overdue, nil)
+	if none.SummaryText != "Долгов клиентов перед вами нет." || none.SpeechText != none.SummaryText {
+		t.Errorf("пусто: %q / %q", none.SummaryText, none.SpeechText)
+	}
+}

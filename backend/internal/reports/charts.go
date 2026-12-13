@@ -415,8 +415,12 @@ type AgingChart struct {
 	SpeechText       string `json:"speech_text"`
 }
 
-// ChartReceivablesAgingSeries считает возраст дебиторки: суммы и число долгов по корзинам отчёта о дебиторке.
+// ChartReceivablesAgingSeries считает возраст дебиторки. Если подключён подсчёт «Долгов» (AgingByAge), корзины те же, что на экране
+// «Долги» (возраст счёта: 0–30, 31–60 … старше года); без него суммы и число долгов берутся по корзинам просрочки отчёта о дебиторке.
 func (s *Service) ChartReceivablesAgingSeries(ctx context.Context, clientID uuid.UUID) (AgingChart, error) {
+	if s.AgingByAge != nil {
+		return s.AgingByAge(ctx, clientID)
+	}
 	return readSnapshot(ctx, s, func(tx *Service) (AgingChart, error) {
 		report, err := tx.Receivables(ctx, clientID)
 		if err != nil {
@@ -424,6 +428,14 @@ func (s *Service) ChartReceivablesAgingSeries(ctx context.Context, clientID uuid
 		}
 		return agingChartFrom(report), nil
 	})
+}
+
+// AgingChartByAge собирает карточку по корзинам возраста счетов («Долги»): [total] — сумма корзин, [overdue] — просроченное (nil, пока
+// дата данных неизвестна). Корзины приходят в порядке показа, пустые тоже.
+func AgingChartByAge(asOf *Date, total int64, overdue *int64, buckets []AgingBucket) AgingChart {
+	chart := AgingChart{Metric: ChartReceivablesAging, AsOf: asOf, TotalKopecks: total, OverdueKopecks: overdue, Buckets: buckets}
+	chart.SummaryText, chart.SpeechText = agingChartTexts(chart)
+	return chart
 }
 
 func agingChartFrom(report ReceivablesReport) AgingChart {
