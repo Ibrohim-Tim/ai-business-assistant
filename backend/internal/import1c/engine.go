@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Options — параметры расчёта. Все даты в терминах оригинала (сдвиг применяется при построении строк базы).
@@ -18,12 +19,13 @@ type Options struct {
 
 // Flow — строка дохода или расхода кассового метода (до агрегирования по дню и категории).
 type Flow struct {
-	Date     time.Time
-	Income   bool
-	Category string
-	Amount   int64 // со знаком: возврат даёт отрицательную сумму
-	Source   string
-	Ref      payRef // откуда платёж: ключ, вид документа, контрагент (нужны строкам расходов по платежам)
+	Date        time.Time
+	Income      bool
+	Category    string
+	Amount      int64 // со знаком: возврат даёт отрицательную сумму
+	Source      string
+	PayrollPart string
+	Ref         payRef // откуда платёж: ключ, вид документа, контрагент (нужны строкам расходов по платежам)
 }
 
 // payRef — происхождение платежа: исходные поля проводки (Base, из них строится стабильный ключ платежа), вид документа без цифр и имён и
@@ -49,9 +51,10 @@ type Excl struct {
 
 // DayBalance — остаток на конец дня: Money это 51+57 (остаток приложения), Cash50 касса 50 («в учёте, не реальный остаток»).
 type DayBalance struct {
-	Date   time.Time
-	Money  int64
-	Cash50 int64
+	Date               time.Time
+	Money              int64
+	Cash50             int64
+	Receipts, Payments int64
 }
 
 // OpenItem — непогашенный остаток одного счёта контрагента на отсечку.
@@ -137,11 +140,12 @@ type fifo struct {
 }
 
 type engine struct {
-	o         Options
-	res       *Result
-	f60, f62  *fifo
-	delta     map[time.Time][2]int64 // день -> {51+57, 50}
-	taxCredit map[string]int64
+	o            Options
+	res          *Result
+	f60, f62     *fifo
+	delta        map[time.Time][2]int64 // день -> {51+57, 50}
+	accountFlows map[time.Time][2]int64 // день -> {поступления, платежи} по границе 51+57
+	taxCredit    map[string]int64
 }
 
 func isCash(acc string) bool { return acc == "50" || acc == "51" || acc == "57" }
@@ -166,7 +170,7 @@ func Run(entries []Entry, o Options) (*Result, error) {
 		}
 		return sorted[i].Seq < sorted[j].Seq
 	})
-	g := &engine{o: o, delta: map[time.Time][2]int64{}, taxCredit: map[string]int64{}}
+	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{}}
 	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, Entries: len(sorted)}
 	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
@@ -258,6 +262,21 @@ func (g *engine) balance(e Entry) {
 		}
 	}
 	g.delta[e.Day] = v
+	d, k := onAccounts(e.DtAcc()), onAccounts(e.KtAcc())
+	f := g.accountFlows[e.Day]
+	switch {
+	case d && !k && operationAccount(e.KtKind):
+		f[0] += a
+	case k && !d && operationAccount(e.DtKind):
+		f[1] += a
+	}
+	g.accountFlows[e.Day] = f
+}
+
+func onAccounts(account string) bool { return account == "51" || account == "57" }
+
+func operationAccount(kind string) bool {
+	return kind != KindOpening && kind != KindEmpty && kind != KindOffBalance
 }
 
 // tax накапливает остатки счетов 68 и 69 по кредиту (для сумм налоговых сроков).
@@ -375,6 +394,23 @@ func (g *engine) cash(e Entry) {
 	}
 }
 
+func payrollPart(doc string) string {
+	doc = strings.ToLower(strings.ReplaceAll(doc, "ё", "е"))
+	doc = " " + strings.Join(strings.FieldsFunc(doc, func(r rune) bool {
+		return !unicode.IsLetter(r)
+	}), " ") + " "
+	advance := strings.Contains(doc, " аванс ") || strings.Contains(doc, " за первую половину месяца ")
+	settlement := strings.Contains(doc, " окончательный расчет ") || strings.Contains(doc, " за вторую половину месяца ")
+	switch {
+	case advance && !settlement:
+		return "advance"
+	case settlement && !advance:
+		return "settlement"
+	default:
+		return ""
+	}
+}
+
 func interest(code string) bool {
 	return strings.HasSuffix(code, ".02") || strings.HasSuffix(code, ".04")
 }
@@ -438,7 +474,13 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 			cat = CatOther
 		}
 		g.flow(day, false, cat, a, "direct", refOf(e, ""))
-	case "70", "68", "69", "19", "41", "42", "10", "44", "20", "23", "25", "26", "97":
+	case "70":
+		g.flow(day, false, CatSalary, a, "direct", refOf(e, ""))
+		if g.inWindow(day) {
+			// Store only a closed label, never the payment description.
+			g.res.Flows[len(g.res.Flows)-1].PayrollPart = payrollPart(deref(e.Doc))
+		}
+	case "68", "69", "19", "41", "42", "10", "44", "20", "23", "25", "26", "97":
 		c := classOfDebit(e)
 		if c.excl != "" {
 			g.excl(day, c.excl, -a)
@@ -682,7 +724,8 @@ func (g *engine) finish() {
 		v := g.delta[d]
 		money += v[0]
 		cash50 += v[1]
-		g.res.Balances = append(g.res.Balances, DayBalance{Date: d, Money: money, Cash50: cash50})
+		f := g.accountFlows[d]
+		g.res.Balances = append(g.res.Balances, DayBalance{Date: d, Money: money, Cash50: cash50, Receipts: f[0], Payments: f[1]})
 	}
 	for _, f := range []*fifo{g.f60, g.f62} {
 		for _, key := range f.order {

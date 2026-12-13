@@ -274,11 +274,15 @@ func (g *generator) balances() {
 
 	balance := OpeningBalanceKopecks
 	for d := StartDate; !d.After(AnchorToday); d = d.AddDate(0, 0, 1) {
-		balance += in[dayKey(d)] - out[dayKey(d)]
+		receipts, payments := in[dayKey(d)], out[dayKey(d)]
 		if d.Day() == ownerDrawDay {
-			balance -= OwnerDrawKopecks
+			payments += OwnerDrawKopecks
 		}
-		g.ds.Balances = append(g.ds.Balances, models.BalanceSnapshot{Date: d, BalanceKopecks: balance})
+		balance += receipts - payments
+		cash := int64(0)
+		g.ds.Balances = append(g.ds.Balances, models.BalanceSnapshot{
+			Date: d, BalanceKopecks: balance, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments, CashBalanceKopecks: &cash,
+		})
 	}
 }
 

@@ -15,4 +15,8 @@ type BalanceSnapshot struct {
 	Client         Client    `gorm:"foreignKey:ClientID;constraint:OnDelete:CASCADE" json:"-"`
 	Date           time.Time `gorm:"type:date;not null;uniqueIndex:idx_balance_client_date" json:"date"`
 	BalanceKopecks int64     `gorm:"not null" json:"balance_kopecks"`
+	// Account flows cross the boundary of accounts 51+57. Nil denotes legacy data.
+	AccountReceiptsKopecks *int64 `json:"-"`
+	AccountPaymentsKopecks *int64 `json:"-"`
+	CashBalanceKopecks     *int64 `json:"-"`
 }

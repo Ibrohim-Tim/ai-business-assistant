@@ -118,8 +118,11 @@ func BuildRows(r *Result, al *Aliases) Rows {
 	// остаток по дням: два дня оригинала, попавшие на одну дату сдвига (28 и 29 февраля), дают одну строку, берётся последний (конец дня)
 	for _, b := range r.Balances {
 		d := ShiftDate(b.Date, o.ShiftYears)
-		snap := models.BalanceSnapshot{Date: d, BalanceKopecks: b.Money}
+		receipts, payments, cash := b.Receipts, b.Payments, b.Cash50
+		snap := models.BalanceSnapshot{Date: d, BalanceKopecks: b.Money, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments, CashBalanceKopecks: &cash}
 		if n := len(rows.Balances); n > 0 && rows.Balances[n-1].Date.Equal(d) {
+			receipts += *rows.Balances[n-1].AccountReceiptsKopecks
+			payments += *rows.Balances[n-1].AccountPaymentsKopecks
 			rows.Balances[n-1] = snap
 			continue
 		}
@@ -161,7 +164,7 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		}
 		n := seen[f.Ref.Base]
 		seen[f.Ref.Base]++
-		ex := models.Expense{Category: f.Category, AmountKopecks: f.Amount, Date: ShiftDate(f.Date, o.ShiftYears), DocKind: f.Ref.Doc}
+		ex := models.Expense{Category: f.Category, AmountKopecks: f.Amount, Date: ShiftDate(f.Date, o.ShiftYears), DocKind: f.Ref.Doc, PayrollPart: f.PayrollPart}
 		if f.Ref.Base != "" {
 			ex.ExternalKey = ExpenseKey(f.Ref.Base, n)
 		}

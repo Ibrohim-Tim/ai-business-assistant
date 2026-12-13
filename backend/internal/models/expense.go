@@ -19,6 +19,7 @@ type Expense struct {
 	AmountKopecks int64     `gorm:"not null" json:"amount_kopecks"`
 	Date          time.Time `gorm:"type:date;not null;index:idx_expense_client_date,priority:2" json:"date"`
 	Description   string    `gorm:"type:varchar(500)" json:"description,omitempty"`
+	PayrollPart   string    `gorm:"type:varchar(16);not null;default:''" json:"-"`
 	// Counterparty — псевдоним поставщика («Поставщик 017»); пусто у прямых платежей и у демо-данных.
 	Counterparty string `gorm:"type:varchar(255)" json:"counterparty,omitempty"`
 	// DocKind — вид документа без цифр и дат («Списание с расчётного счёта»); других сведений из назначения платежа не хранится.

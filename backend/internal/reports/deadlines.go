@@ -15,6 +15,7 @@ type DeadlineItem struct {
 	DueDate Date `json:"due_date"`
 	// AmountKopecks — nil, если сумма заранее неизвестна.
 	AmountKopecks *int64 `json:"amount_kopecks"`
+	Estimated     bool   `json:"-"`
 	// DaysUntilDue — дней до срока (0 — срок сегодня); nil, пока as_of
 	// неизвестен.
 	DaysUntilDue *int `json:"days_until_due"`
@@ -59,6 +60,7 @@ func (s *Service) Deadlines(ctx context.Context, clientID uuid.UUID) (DeadlinesR
 			Title:         r.Title,
 			DueDate:       newDate(r.DueDate),
 			AmountKopecks: r.AmountKopecks,
+			Estimated:     r.Estimated,
 		}
 		if hasAsOf {
 			days := DaysBetween(asOf, r.DueDate)

@@ -15,4 +15,5 @@ type Deadline struct {
 	Title         string    `gorm:"type:varchar(255);not null" json:"title"`
 	DueDate       time.Time `gorm:"type:date;not null;index:idx_deadline_client_date,priority:2" json:"due_date"`
 	AmountKopecks *int64    `json:"amount_kopecks,omitempty"`
+	Estimated     bool      `gorm:"not null;default:false" json:"-"`
 }
