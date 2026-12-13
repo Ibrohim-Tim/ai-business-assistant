@@ -1,0 +1,274 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart' hide Text;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/button_label.dart';
+import '../../../app/masked_text.dart';
+import '../../../app/router.dart' show controlPath, expensesPath;
+import '../../../app/stale_data_notice.dart';
+import '../../../app/theme.dart';
+import '../../../core/format/calendar_date.dart';
+import '../../charts/ui/chart_colors.dart';
+import '../../charts/ui/chart_details.dart'
+    show ChartDetailPage, DetailCard, DetailValueRow;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../bloc/money_cubit.dart';
+import '../data/money_models.dart';
+import '../domain/money_view.dart';
+import 'money_screen.dart' show MoneyEmpty, moneyBackToMoney, moneyRow;
+
+/// «Движение денег»: как менялись деньги на счетах за период (остаток на начало, поступления, платежи, остаток на конец) и почему
+/// прибыль не равна изменению остатка.
+class MoneyFlowScreen extends StatelessWidget {
+  const MoneyFlowScreen({super.key, this.showWithdrawals = false});
+
+  final bool showWithdrawals;
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocBuilder<MoneyFlowCubit, MoneySelection<String, MoneyFlow>>(
+        builder: (context, state) {
+          final c = context.read<MoneyFlowCubit>();
+          return ChartDetailPage(
+            title: 'Движение денег',
+            back: moneyBackToMoney,
+            onRefresh: c.load,
+            children: [
+              OptionSwitch<String>(
+                options: const [
+                  ('this_month', 'Месяц'),
+                  ('last_month', 'Прошлый месяц'),
+                  ('year', 'Год'),
+                ],
+                selected: state.key,
+                onSelect: c.select,
+                label: 'Период движения денег',
+                keyOf: (key) => 'money-flow-$key',
+              ),
+              const SizedBox(height: cardGap),
+              sectionBody(
+                state.section,
+                onRetry: c.load,
+                builder: (data) => data.message != null || data.asOf == null
+                    ? MoneyEmpty(data.message)
+                    : _FlowBody(data: data, showWithdrawals: showWithdrawals),
+              ),
+            ],
+          );
+        },
+      );
+}
+
+class _FlowBody extends StatelessWidget {
+  const _FlowBody({required this.data, required this.showWithdrawals});
+
+  final MoneyFlow data;
+  final bool showWithdrawals;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: context.palette.textSecondary,
+    );
+    final expected = data.profit == null
+        ? null
+        : data.profit! + (data.other ?? 0) - (data.cash ?? 0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StaleDataNotice(asOf: data.asOf, bottomGap: cardGap),
+        if (showWithdrawals) ...[
+          DetailCard(
+            title: 'Изъято из кассы',
+            children: [
+              moneyRow(context, 'За выбранный период', data.withdrawals),
+              const Text('Изъятия показаны отдельно от расходов и прибыли.'),
+            ],
+          ),
+          const SizedBox(height: cardGap),
+        ],
+        DetailCard(
+          title: 'Деньги на счетах',
+          children: [
+            if (data.from != null && data.to != null)
+              Text(
+                '${formatDayMonth(data.from!)} — ${formatLongDateBreakable(data.to!)}',
+              ),
+            if (data.partial)
+              Text(
+                'Период неполный: показаны данные на доступную дату.',
+                style: muted,
+              ),
+            const SizedBox(height: 8),
+            _Waterfall(data: data),
+            const SizedBox(height: 8),
+            Text(
+              'Платежи — всё, что ушло со счетов: расходы, налоги, выплаты собственнику и деньги, внесённые в кассу.',
+              style: muted,
+            ),
+          ],
+        ),
+        const SizedBox(height: cardGap),
+        DetailCard(
+          title: 'Почему прибыль и остаток отличаются',
+          children: [
+            Text(
+              'Прибыль — это доходы минус расходы по учёту. Остаток — деньги на счетах. Между ними стоят выплаты собственнику, деньги в кассе и займы.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 8),
+            moneyRow(context, 'Доходы по учёту', data.income),
+            moneyRow(context, 'Расходы по учёту', data.expenses),
+            moneyRow(context, 'Прибыль', data.profit, signed: true),
+            moneyRow(
+              context,
+              'Выплаты собственнику, займы, взносы',
+              data.other,
+              signed: true,
+            ),
+            moneyRow(
+              context,
+              'Ушло в кассу',
+              data.cash == null ? null : -data.cash!,
+              signed: true,
+            ),
+            moneyRow(
+              context,
+              'Ожидаемое изменение остатка',
+              expected,
+              signed: true,
+            ),
+            moneyRow(
+              context,
+              'Фактическое изменение остатка',
+              data.change,
+              signed: true,
+            ),
+            if (data.unexplained case final n? when n != 0)
+              moneyRow(context, 'Разница без расшифровки', n, signed: true),
+            if (data.receivables != null && data.payables != null) ...[
+              const SizedBox(height: 8),
+              moneyRow(
+                context,
+                'Нам должны на конец периода',
+                data.receivables,
+              ),
+              moneyRow(context, 'Мы должны на конец периода', data.payables),
+              Text(
+                'Неоплаченные счета не входят ни в прибыль, ни в движение денег: они попадут туда после оплаты.',
+                style: muted,
+              ),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const Key('flow-open-expenses'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: () => context.push(expensesPath),
+              child: const ButtonLabel('Расходы'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const Key('flow-open-control'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: () => context.push(controlPath),
+              child: const ButtonLabel('Контроль учёта'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Водопад месяца: остаток на начало, плюс поступления, минус платежи, остаток на конец. Полосы только для глаза; каждая строка
+/// читается словами со знаком.
+class _Waterfall extends StatelessWidget {
+  const _Waterfall({required this.data});
+
+  final MoneyFlow data;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.chartColors;
+    final rows = <(String, int?, Color, String)>[
+      ('Остаток на начало', data.opening, context.palette.accent, ''),
+      ('Поступления на счета', data.receipts, colors.income, '+'),
+      ('Платежи со счетов', data.payments, colors.expense, '\u2212'),
+      ('Остаток на конец', data.closing, context.palette.accent, ''),
+    ];
+    final scale = rows.fold<int>(1, (m, r) => math.max(m, (r.$2 ?? 0).abs()));
+    return Column(
+      key: const Key('money-waterfall'),
+      children: [
+        for (final r in rows)
+          _WaterfallRow(
+            label: context.masked(r.$1),
+            value: r.$2,
+            fraction: r.$2 == null ? 0 : r.$2!.abs() / scale,
+            color: r.$3,
+            sign: r.$4,
+          ),
+      ],
+    );
+  }
+}
+
+class _WaterfallRow extends StatelessWidget {
+  const _WaterfallRow({
+    required this.label,
+    required this.value,
+    required this.fraction,
+    required this.color,
+    required this.sign,
+  });
+
+  final String label;
+  final int? value;
+  final double fraction;
+  final Color color;
+  final String sign;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = value == null
+        ? 'Нет данных'
+        : sign.isEmpty
+        ? formatWholeRubles(value!)
+        : '$sign${formatWholeRubles(value!.abs())}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DetailValueRow(label: label, value: text),
+          const SizedBox(height: 4),
+          ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LayoutBuilder(
+                builder: (context, c) => Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    height: 8,
+                    width: math.max(2, c.maxWidth * fraction),
+                    decoration: BoxDecoration(
+                      color: color,
+                      border: Border.all(color: context.chartColors.outline),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

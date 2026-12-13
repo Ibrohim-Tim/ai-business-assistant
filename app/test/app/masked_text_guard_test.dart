@@ -13,6 +13,7 @@ const List<String> moneyDirs = [
   'lib/features/expenses/ui',
   'lib/features/control/ui',
   'lib/features/chat/ui',
+  'lib/features/money/ui',
 ];
 
 List<File> dartFiles() => [

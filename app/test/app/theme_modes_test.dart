@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:app/app/app.dart';
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/pull_to_refresh.dart';
+import 'package:app/app/router.dart'
+    show moneyPath, forecastDetailPath, moneyFlowPath;
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
@@ -10,12 +12,14 @@ import 'package:app/features/chat/bloc/chat_cubit.dart';
 import 'package:app/features/chat/ui/chat_screen.dart';
 import 'package:app/features/deadlines/data/deadlines_models.dart';
 import 'package:app/features/overview/data/highlights_models.dart';
+import 'package:app/features/money/data/money_api.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/subscription/data/subscription_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../support/auth_fixture.dart';
@@ -29,6 +33,7 @@ import '../support/logout_helpers.dart';
 import '../support/overview_fixture.dart';
 import '../support/debts_fixture.dart';
 import '../support/roboto.dart';
+import '../support/money_fixture.dart';
 import '../support/settings_fixture.dart';
 import '../support/theme_audit.dart';
 import '../support/wcag.dart';
@@ -67,6 +72,7 @@ Future<void> _shell(
   ControlFixture? control,
   SettingsFixture? settingsApi,
   DebtsFixture? debts,
+  MoneyApi? money,
   bool stale = false,
   String? tab,
 }) async {
@@ -82,6 +88,7 @@ Future<void> _shell(
     control: control,
     settingsFixture: settingsApi,
     debts: debts,
+    money: money,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -338,6 +345,17 @@ final List<Scenario> scenarios = [
     Scenario('деталь «$id»', (t, b) async {
       await _shell(t, b, tab: 'Графики');
       await openDetail(t, id);
+    }),
+  for (final (title, path) in [
+    ('Деньги', moneyPath),
+    ('Прогноз', forecastDetailPath),
+    ('Движение денег', moneyFlowPath),
+  ])
+    Scenario(title, (t, b) async {
+      await _shell(t, b, tab: 'Ещё', money: MoneyFixture().api);
+      GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
+      await t.pumpAndSettle();
+      expect(find.text(title), findsWidgets);
     }),
   Scenario('долги: список', (t, b) async {
     await _shell(t, b, tab: 'Ещё', debts: DebtsFixture());

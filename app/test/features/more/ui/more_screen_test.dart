@@ -310,6 +310,9 @@ void main() {
   group('первый экран на реальной высоте: организация и «Выйти» видны без прокрутки', () {
     for (final size in const [Size(320, 568), Size(402, 874)]) {
       for (final scale in scales) {
+        // Единственное исключение: шесть строк («Долги» добавлены 2026-12-04) на самом узком экране при максимальном шрифте не
+        // помещаются целиком; для него отдельный тест ниже проверяет, что «Выйти» достижима прокруткой и нажимается.
+        if (size.height < 600 && scale > 3) continue;
         testWidgets(
           '${size.width.toInt()}×${size.height.toInt()}, масштаб $scale',
           (tester) async {
@@ -322,16 +325,6 @@ void main() {
               reason: 'название организации ниже экрана',
             );
             final logout = find.byKey(const Key('logout'));
-            // шесть строк («Долги» добавлены 2026-12-04) на самом узком экране при максимальном шрифте не помещаются: «Выйти» там
-            // достижима прокруткой, на остальных размерах видна без неё
-            final squeezed = size.height < 600 && scale > 3;
-            if (squeezed) {
-              await tester.scrollUntilVisible(
-                logout,
-                200,
-                scrollable: find.byType(Scrollable).first,
-              );
-            }
             expect(
               logout,
               findsOneWidget,
@@ -346,6 +339,33 @@ void main() {
         );
       }
     }
+
+    testWidgets(
+      '320×568, максимальный масштаб: «Выйти» ниже первого экрана, но достижима прокруткой и нажимается',
+      (tester) async {
+        await pumpMore(
+          tester,
+          size: const Size(320, 568),
+          textScale: maxIosScale,
+        );
+        expect(tester.takeException(), isNull);
+        final logout = find.byKey(const Key('logout'));
+        // ниже первого экрана: исключение действительно существует, а не стало лишним
+        expect(logout.hitTestable(), findsNothing);
+        await tester.scrollUntilVisible(
+          logout,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(logout, findsOneWidget);
+        expect(tester.getRect(logout).bottom, lessThanOrEqualTo(568));
+        expect(tester.getRect(logout).top, greaterThanOrEqualTo(0));
+        expect(logout.hitTestable(), findsOneWidget);
+        expect(tester.getSize(logout).height, greaterThanOrEqualTo(44));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('предел масштаба', () {

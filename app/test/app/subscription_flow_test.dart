@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:app/app/money_loader.dart';
+import 'package:app/features/money/data/money_api.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/session_client.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
@@ -33,6 +34,7 @@ import '../support/expenses_fixture.dart'
     show categoryJson, overviewJson, reviewJson;
 import '../support/debts_fixture.dart' as dj;
 import '../support/roboto.dart';
+import '../support/money_fixture.dart';
 
 import 'package:app/features/debts/data/debts_api.dart';
 import 'package:app/features/settings/data/settings_api.dart';
@@ -157,6 +159,8 @@ class Server {
           'payment_term_customers_days': 14,
         },
       )
+      ..[forecastApiPath] = (status: 200, body: forecastJson(30))
+      ..[moneyFlowApiPath] = (status: 200, body: moneyFlowJson)
       ..['/v1/debts'] = (status: 200, body: dj.overviewJson())
       ..['/v1/debts/counterparty'] = (status: 200, body: dj.cardJson())
       ..['/v1/debts/term'] = (
@@ -313,6 +317,7 @@ Future<Rig> pumpFlow(
       control: ControlApi(client),
       settingsApi: SettingsApi(client),
       debts: DebtsApi(client),
+      money: MoneyApi(client),
       clock: testClock,
     ),
   );
@@ -328,6 +333,8 @@ final navBar = find.byKey(const Key('nav-Ещё'));
 
 /// Пути экранов «Расходы»: они подробности, панели вкладок на них нет.
 const Set<String> expensesPaths = {
+  forecastApiPath,
+  moneyFlowApiPath,
   '/v1/debts',
   '/v1/debts/counterparty',
   '/v1/debts/term',
@@ -397,7 +404,25 @@ Future<void> pullToRefresh(WidgetTester tester) async {
 }
 
 /// Как приложение доходит до каждого запроса данных. Ключи — пути запросов.
+Future<void> openMoney(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  final money = find.byKey(const Key('open-money'));
+  await tester.ensureVisible(money);
+  await tester.tap(money);
+  await tester.pumpAndSettle();
+}
+
 final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
+  forecastApiPath: openMoney,
+  moneyFlowApiPath: (tester) async {
+    await openMoney(tester);
+    final flow = find.text('Движение денег');
+    await tester.ensureVisible(flow);
+    await tester.pumpAndSettle();
+    expect(flow.hitTestable(), findsOneWidget);
+    await tester.tap(flow);
+    await tester.pumpAndSettle();
+  },
   '/v1/reports/balance': (tester) async {},
   '/v1/assistant/daily-insight': (tester) async {},
   '/v1/assistant/highlights': (tester) async {},
@@ -628,6 +653,8 @@ void main() {
             '/v1/control/status' => <String, Object?>{'status': 'checked'},
             '/v1/control/quality' => qualityJson(),
             '/v1/control/summary' => <String, Object?>{'important_count': 1},
+            forecastApiPath => forecastJson(30),
+            moneyFlowApiPath => moneyFlowJson,
             '/v1/debts' => dj.overviewJson(),
             '/v1/debts/counterparty' => dj.cardJson(),
             '/v1/debts/term' => dj.cardJson(source: 'counterparty', term: 30),
@@ -792,6 +819,39 @@ void main() {
         await openTab(tester, 'Графики');
         expect(find.text(newSummary), findsOneWidget);
         expect(find.text(oldSummary), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'E17: 403 при обновлении открытой карточки долгов и повторный вход после оплаты',
+      (tester) async {
+        const path = '/v1/debts/counterparty';
+        final s = Server();
+        await pumpFlow(tester, s);
+        Future<void> openCard() async {
+          await entryPoints[path]!(tester);
+          expect(find.byKey(const Key('card-amount')), findsOneWidget);
+        }
+
+        await openCard();
+        expect(s.hits.where((hit) => hit == path), hasLength(1));
+        s.inactive(path);
+        s.set('/v1/me', 200, Server.meJson('expired'));
+        await pullToRefresh(tester);
+        expect(s.hits.where((hit) => hit == path), hasLength(2));
+        expect(expiredTitle, findsOneWidget);
+        expect(navBar, findsNothing);
+        expect(find.byKey(const Key('card-amount')), findsNothing);
+        expect(find.byKey(const Key('card-documents')), findsNothing);
+        expect(find.byKey(const Key('debts-summary')), findsNothing);
+
+        s.set('/v1/me', 200, Server.meJson('active'));
+        s.set(path, 200, dj.cardJson());
+        await tester.tap(checkButton);
+        await tester.pumpAndSettle();
+        expect(navBar, findsOneWidget);
+        await openCard();
+        expect(s.hits.where((hit) => hit == path), hasLength(3));
       },
     );
 

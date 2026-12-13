@@ -46,6 +46,11 @@ import '../features/expenses/ui/review_screen.dart';
 import '../features/deadlines/data/deadlines_api.dart';
 import '../features/deadlines/ui/deadlines_screen.dart';
 import '../features/more/ui/more_screen.dart';
+import '../features/money/bloc/money_cubit.dart';
+import '../features/money/data/money_api.dart';
+import '../features/money/ui/forecast_screen.dart';
+import '../features/money/ui/money_flow_screen.dart';
+import '../features/money/ui/money_screen.dart';
 import '../features/settings/bloc/settings_cubit.dart';
 import '../features/settings/data/settings_api.dart';
 import '../features/settings/ui/change_pin_screen.dart';
@@ -66,6 +71,10 @@ const String morePath = '/more';
 
 /// «Настройки» открываются из «Ещё» как подробности: без панели вкладок, «назад» на «Ещё».
 const String settingsPath = '/more/settings';
+const String moneyPath = '/more/money';
+const String forecastDetailPath = '/more/money/forecast';
+const String moneyFlowPath = '/more/money/flow';
+const List<String> moneyPaths = [moneyPath, forecastDetailPath, moneyFlowPath];
 
 /// Смена кода входа из настроек (экран без панели вкладок).
 const String settingsPinPath = '/more/settings/pin';
@@ -197,6 +206,7 @@ bool isDetailPath(String path) =>
     path == settingsPinPath ||
     expensesPaths.contains(path) ||
     debtsPaths.contains(path) ||
+    moneyPaths.contains(path) ||
     controlPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
@@ -401,6 +411,47 @@ GoRoute _expensesRoute(String path, ExpensesApi? expensesApi) => GoRoute(
   ],
 );
 
+GoRoute _moneyRoute(MoneyApi? api) => GoRoute(
+  path: 'money',
+  builder: (_, _) => api == null
+      ? const SizedBox.shrink()
+      : BlocProvider(
+          create: (_) => ForecastCubit(api, 30)..load(),
+          child: const MoneyScreen(),
+        ),
+  routes: [
+    GoRoute(
+      path: 'forecast',
+      builder: (_, state) {
+        final horizon = int.tryParse(
+          state.uri.queryParameters['horizon'] ?? '',
+        );
+        return api == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => ForecastCubit(
+                  api,
+                  [60, 90].contains(horizon) ? horizon! : 30,
+                )..load(),
+                child: const ForecastScreen(),
+              );
+      },
+    ),
+    GoRoute(
+      path: 'flow',
+      builder: (_, state) => api == null
+          ? const SizedBox.shrink()
+          : BlocProvider(
+              create: (_) => MoneyFlowCubit(api)..load(),
+              child: MoneyFlowScreen(
+                showWithdrawals:
+                    state.uri.queryParameters['show'] == 'withdrawals',
+              ),
+            ),
+    ),
+  ],
+);
+
 /// Дочерние маршруты подробностей: одни и те же пять экранов под `/charts` и под `/home`; у дебиторки ещё список должников корзины.
 List<GoRoute> _detailRoutes(
   ChartsApi chartsApi,
@@ -510,6 +561,7 @@ GoRouter buildRouter(
   ControlApi? controlApi,
   SettingsApi? settingsApi,
   DebtsApi? debtsApi,
+  MoneyApi? moneyApi,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -686,8 +738,10 @@ GoRouter buildRouter(
             routes: [
               GoRoute(
                 path: morePath,
-                builder: (_, _) =>
-                    MoreScreen(controlCounter: controlApi != null),
+                builder: (_, _) => MoreScreen(
+                  controlCounter: controlApi != null,
+                  showMoney: moneyApi != null,
+                ),
                 routes: [
                   GoRoute(
                     path: 'debts',
@@ -700,6 +754,7 @@ GoRouter buildRouter(
                       ),
                     ],
                   ),
+                  _moneyRoute(moneyApi),
                   GoRoute(
                     path: 'settings',
                     pageBuilder: (_, state) => MaterialPage<void>(

@@ -10,7 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import '../support/charts_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/roboto.dart';
-import 'overview_open_test.dart' show detailBack, location, titleText;
+import 'overview_open_test.dart' show detailBack, location, routerOf, titleText;
 import '../support/debts_fixture.dart';
 
 import 'package:app/features/debts/data/debts_models.dart';
@@ -18,7 +18,7 @@ import 'package:app/features/debts/data/debts_models.dart';
 import 'shell_test.dart' show isSelected, pumpShell;
 
 // Нажатие по плитке карточки компании на «Обзоре»: куда ведёт каждая цель (подробности под /home/… или вкладка «Сроки»), «назад»
-// возвращает на «Обзор», плитки без перехода (payables, незнакомая цель) ничего не делают. Пути и заголовки записаны литералами,
+// возвращает на «Обзор», плитки с незнакомой целью ничего не делают. Пути и заголовки записаны литералами,
 // независимо от кода. Названия и суммы выдуманные.
 
 HighlightTile tile(String id, HighlightTarget target) =>
@@ -117,8 +117,12 @@ void main() {
       );
       await tester.tap(tileOf('t'));
       await tester.pumpAndSettle();
+      expect(
+        routerOf(tester).state.uri,
+        Uri.parse('/home/debts?side=suppliers'),
+      );
       expect(titleText(tester), 'Долги');
-      expect(debts.queries.last.side, DebtSide.suppliers);
+      expect(debts.queries.single.side, DebtSide.suppliers);
       expect(find.byType(AppNavBar), findsNothing);
       await tester.tap(detailBack);
       await tester.pumpAndSettle();

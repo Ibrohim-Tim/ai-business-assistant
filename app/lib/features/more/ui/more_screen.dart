@@ -6,7 +6,7 @@ import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
 import '../../../app/router.dart'
-    show controlPath, debtsUri, expensesPath, settingsPath;
+    show controlPath, debtsUri, expensesPath, moneyPath, settingsPath;
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -30,10 +30,15 @@ const String debtsMoreLabel = 'Долги';
 /// контакт поддержки: что пришло, то и показывается, пустых строк нет) и «Выйти». «Финансов» здесь пока нет: ждут
 /// следующего этапа.
 class MoreScreen extends StatefulWidget {
-  const MoreScreen({super.key, this.controlCounter = false});
+  const MoreScreen({
+    super.key,
+    this.controlCounter = false,
+    this.showMoney = false,
+  });
 
   /// У строки «Контроль учёта» показывать число важных находок (общий `ControlSummaryCubit` оболочки); только когда он есть.
   final bool controlCounter;
+  final bool showMoney;
 
   @override
   State<MoreScreen> createState() => _MoreScreenState();
@@ -84,6 +89,19 @@ class _MoreScreenState extends State<MoreScreen> {
                 profile: state is AuthAuthenticated ? state.profile : null,
               ),
             ),
+            if (widget.showMoney) ...[
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: _ActionRow(
+                  key: const Key('open-money'),
+                  icon: Icons.account_balance_outlined,
+                  label: 'Деньги',
+                  onTap: () => context.push(moneyPath),
+                ),
+              ),
+            ],
             const SizedBox(height: cardGap),
             Container(
               decoration: cardDecoration(context),

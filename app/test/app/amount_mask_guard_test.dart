@@ -1,6 +1,9 @@
 import 'package:app/app/router.dart';
 import 'package:app/core/storage/settings_store.dart';
 import 'package:app/features/settings/bloc/settings_cubit.dart';
+
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../support/chat_fixture.dart';
 import '../support/control_fixture.dart';
 import '../support/debts_fixture.dart';
+import '../support/money_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/roboto.dart';
 import 'shell_test.dart' show pumpShell;
@@ -17,7 +21,11 @@ import 'shell_test.dart' show pumpShell;
 // в подписи для диктора. Тест обходит экраны на фикстурах и ищет в `Text`, `RichText` и дереве семантики сумму «цифры + ₽».
 // Шаблон поиска здесь свой, независимый от кода маскировки. Контрольный проход без настройки обязан находить суммы на каждом из
 // проверяемых экранов: иначе обход ничего не доказывает. Текст, нарисованный CustomPainter (подписи осей, анимация числа), этим
-// обходом не виден: его проверяют отдельные тесты у рисующих классов.
+// обходом не виден: его проверяют отдельные тесты у рисующих классов (у графика прогноза: `eventCaption` и `tickLabels`).
+//
+// Единственное исключение (решение владельца 2026-12-13): цена подписки на экране «Оплата истекла» не маскируется, это цена приложения,
+// а не данные компании. Этот экран в обход не входит; исключение закреплено именем теста в `expired_screen_test.dart` и проверяется
+// последним тестом этого файла: переименовать или убрать его можно только вместе с решением.
 
 final RegExp _money = RegExp(
   r'\d[\d\s\u00A0\u202F,]*(?:тыс\.|млн|млрд)?[\s\u00A0\u202F]*₽',
@@ -96,6 +104,7 @@ final List<(String, Future<void> Function(WidgetTester))> screens = [
     'Долги: карточка',
     (t) => go(t, debtCardUri('/more/debts', 'customers', 'Покупатель 001')),
   ),
+  for (final p in moneyPaths) (p, (t) => go(t, p)),
   ('Расходы', (t) => go(t, expensesPath)),
   (
     'Расходы: статья',
@@ -120,6 +129,7 @@ void main() {
       expenses: ExpensesFixture(),
       control: ControlFixture(),
       debts: DebtsFixture(),
+      money: MoneyFixture().api,
       settings: SettingsCubit(
         MemorySettingsStore(),
         AppSettings(hideAmounts: hide),
@@ -140,6 +150,7 @@ void main() {
       for (final must in [
         'Долги',
         'Долги: карточка',
+        ...moneyPaths,
         'Обзор',
         'Графики',
         'Сроки',
@@ -180,6 +191,21 @@ void main() {
       }
       handle.dispose();
       expect(leaks, isEmpty, reason: 'суммы остались на экранах');
+    },
+  );
+
+  test(
+    'исключение: цена подписки на «Оплата истекла» закреплена своим тестом',
+    () {
+      final text = File(
+        'test/features/subscription/ui/expired_screen_test.dart',
+      ).readAsStringSync();
+      expect(
+        text,
+        contains('цена подписки не маскируется настройкой «Скрывать суммы»'),
+      );
+      // и этого экрана нет среди обходимых: иначе обход потребовал бы маскировать цену
+      expect(screens.map((s) => s.$1), isNot(contains('Оплата истекла')));
     },
   );
 }

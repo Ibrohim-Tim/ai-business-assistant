@@ -4,6 +4,7 @@ import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:app/app/app.dart';
 import 'package:app/app/router.dart';
+import 'package:app/features/money/data/money_api.dart';
 import 'package:app/app/shell.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/network/api_error.dart';
@@ -61,6 +62,7 @@ Future<Harness> pumpShell(
   ControlFixture? control,
   SettingsFixture? settingsFixture,
   DebtsFixture? debts,
+  MoneyApi? money,
   ReminderScheduler? reminders,
   AppClock? clock,
   SettingsCubit? settings,
@@ -89,6 +91,7 @@ Future<Harness> pumpShell(
       control: control?.api,
       settingsApi: settingsFixture?.api,
       debts: debts?.api,
+      money: money,
       reminders: reminders ?? const NoReminderScheduler(),
       settings: settings,
       clock: clock ?? testClock,
