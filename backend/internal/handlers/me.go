@@ -29,6 +29,14 @@ type meResponse struct {
 	Subscription meSubscription `json:"subscription"`
 	Payment      mePayment      `json:"payment"`
 	Settings     ClientSettings `json:"settings"`
+	// TaxProfile — налоговый профиль клиента; null, если его нет (тогда приложение не показывает блок «Налоги»).
+	TaxProfile *meTaxProfile `json:"tax_profile"`
+}
+
+type meTaxProfile struct {
+	Regime    string `json:"regime"`
+	RateBps   int    `json:"rate_bps"`
+	MinTaxBps int    `json:"min_tax_bps"`
 }
 
 // meSubscription — статус подписки и дата «оплачено до» (YYYY-MM-DD, null, если подписка не оформлялась).
@@ -77,7 +85,18 @@ func (h *MeHandler) Me(c *gin.Context) {
 		s := info.PaidUntil.String()
 		paidUntil = &s
 	}
+	var taxProfile *meTaxProfile
+	var prof models.TaxProfile
+	switch err := h.DB.Where("client_id = ?", clientID).First(&prof).Error; {
+	case err == nil:
+		taxProfile = &meTaxProfile{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
+	case !errors.Is(err, gorm.ErrRecordNotFound):
+		log.Printf("me: load tax profile: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
+		return
+	}
 	c.JSON(http.StatusOK, meResponse{
+		TaxProfile:   taxProfile,
 		Name:         client.Name,
 		Industry:     client.Industry,
 		Subscription: meSubscription{Status: info.Status, PaidUntil: paidUntil},

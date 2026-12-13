@@ -21,5 +21,6 @@ func AllModels() []interface{} {
 		&ClientConsent{},
 		&DebtTerm{},
 		&DebtHistory{},
+		&TaxProfile{},
 	}
 }

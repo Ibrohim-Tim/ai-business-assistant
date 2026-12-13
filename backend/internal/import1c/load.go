@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"assistant-backend/internal/debts"
 	"assistant-backend/internal/models"
@@ -154,6 +155,11 @@ func Replace(db *gorm.DB, rows Rows, paidUntil time.Time, verify func(tx *gorm.D
 		}
 		if err := insertAll(tx, c.ID, rows); err != nil {
 			return err
+		}
+		// налоговый профиль пилота (УСН «доходы минус расходы», 5% и минимальный 1%); позднее изменённый профиль загрузка не затирает
+		profile := models.TaxProfile{ClientID: c.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&profile).Error; err != nil {
+			return fmt.Errorf("tax_profiles: %w", err)
 		}
 		stored, err := ReadRows(tx, c.ID)
 		if err != nil {

@@ -106,6 +106,12 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	// «Деньги»: прогноз остатка и движение денег, за подпиской (замок на группе, как у отчётов).
 	protected.Group("/forecast", requireSubscription).GET("", moneyHandler.Forecast)
 	protected.Group("/money", requireSubscription).GET("/flow", moneyHandler.Flow)
+	// «Налоги»: оценка УСН, расчёт по шагам и календарь; нет профиля клиента — 404 no_tax_profile.
+	taxHandler := handlers.TaxHandler{Service: reportService}
+	taxGroup := protected.Group("/tax", requireSubscription)
+	taxGroup.GET("/overview", taxHandler.Overview)
+	taxGroup.GET("/usn", taxHandler.Usn)
+	taxGroup.GET("/calendar", taxHandler.Calendar)
 	reportsHandler := &handlers.ReportsHandler{Service: reportService}
 	reportsGroup := protected.Group("/reports", requireSubscription)
 	reportsGroup.GET("/balance", reportsHandler.Balance)

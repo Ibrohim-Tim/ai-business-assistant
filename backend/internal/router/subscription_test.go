@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/config"
+	"assistant-backend/internal/models"
 	"assistant-backend/internal/router"
 	"assistant-backend/internal/subscription"
 	"assistant-backend/internal/testutil"
@@ -34,6 +35,9 @@ var protectedRoutes = []struct {
 	{"balance", http.MethodGet, "/v1/reports/balance", ""},
 	{"forecast", http.MethodGet, "/v1/forecast?horizon=30", ""},
 	{"money flow", http.MethodGet, "/v1/money/flow?period=this_month", ""},
+	{"tax overview", http.MethodGet, "/v1/tax/overview", ""},
+	{"tax usn", http.MethodGet, "/v1/tax/usn?period=year", ""},
+	{"tax calendar", http.MethodGet, "/v1/tax/calendar", ""},
 	{"receivables", http.MethodGet, "/v1/reports/receivables", ""},
 	{"payables", http.MethodGet, "/v1/reports/payables", ""},
 	{"deadlines", http.MethodGet, "/v1/reports/deadlines", ""},
@@ -96,6 +100,10 @@ var noon = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 func TestSubscription_EveryProtectedRouteByStatus(t *testing.T) {
 	db := testutil.NewDB(t)
 	client, token := seedDemo(t, db)
+	// маршруты «Налогов» отвечают 200 только клиенту с налоговым профилем
+	if err := db.Create(&models.TaxProfile{ClientID: client.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
 	r := subRouter(db, newClock(noon).now, nil)
 
 	cases := []struct {
@@ -425,7 +433,7 @@ func TestMe_SubscriptionAndPaymentFields(t *testing.T) {
 	t.Run("active, все реквизиты", func(t *testing.T) {
 		testutil.SetPaidUntil(t, db, client.ID, date("2026-12-05"))
 		got := meJSON(t, withPayment(full), token)
-		if k := strings.Join(keysOf(got), ","); k != "industry,name,payment,settings,subscription" {
+		if k := strings.Join(keysOf(got), ","); k != "industry,name,payment,settings,subscription,tax_profile" {
 			t.Errorf("поля /me: %s", k)
 		}
 		if got["name"] != "ООО Ромашка" || got["industry"] != "Розничная торговля" {

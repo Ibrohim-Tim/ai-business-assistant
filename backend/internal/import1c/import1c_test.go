@@ -528,7 +528,7 @@ func TestDeadlines(t *testing.T) {
 		if d.DueDate.Weekday() == time.Saturday || d.DueDate.Weekday() == time.Sunday {
 			t.Errorf("срок %q на выходной: %v", d.Title, d.DueDate)
 		}
-		if d.DueDate.After(asOf.AddDate(0, 0, 120)) {
+		if d.DueDate.After(asOf.AddDate(0, 6, 0)) {
 			t.Errorf("срок за окном: %v", d.DueDate)
 		}
 		if i > 0 && d.DueDate.Before(dl[i-1].DueDate) {

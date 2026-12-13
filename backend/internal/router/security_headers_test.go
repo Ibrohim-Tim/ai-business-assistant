@@ -46,7 +46,7 @@ var allRoutes = []string{
 	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
 	"PATCH /v1/me/settings", "GET /v1/me/consents", "PUT /v1/me/consents/cloud_llm",
 	"GET /v1/control/findings", "GET /v1/control/finding", "POST /v1/control/status", "GET /v1/control/quality", "GET /v1/control/summary",
-	"GET /v1/forecast", "GET /v1/money/flow",
+	"GET /v1/forecast", "GET /v1/money/flow", "GET /v1/tax/overview", "GET /v1/tax/usn", "GET /v1/tax/calendar",
 	"GET /v1/debts", "GET /v1/debts/counterparty", "PUT /v1/debts/term", "DELETE /v1/debts/term",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
@@ -105,6 +105,9 @@ func serve(r http.Handler, method, target, body, token string) *httptest.Respons
 func TestSecurityHeadersOnEveryRegisteredRoute(t *testing.T) {
 	db := testutil.NewDB(t)
 	client := testutil.CreateClient(t, db, "ООО Заголовки", "Торговля")
+	if err := db.Create(&models.TaxProfile{ClientID: client.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
 	// платёж с ключом и статьёй: запись категории проходит до конца (успех 200)
 	if err := db.Create(&models.Expense{ClientID: client.ID, Category: "c", AmountKopecks: 100, Date: time.Now(), ExternalKey: "k"}).Error; err != nil {
 		t.Fatal(err)

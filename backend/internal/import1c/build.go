@@ -249,7 +249,7 @@ func BuildWithdrawals(r *Result) []models.CashWithdrawal {
 	return out
 }
 
-// BuildDeadlines строит сроки налогов и отчётности на 120 дней вперёд от as_of по календарю правил. Суммы: остаток соответствующего счёта 68 или 69 на
+// BuildDeadlines строит сроки налогов и отчётности на шесть месяцев вперёд от as_of (окно налогового календаря) по календарю правил. Суммы: остаток соответствующего счёта 68 или 69 на
 // отсечку (кредит), только если он определяется однозначно (положителен) и только у ближайшего срока этого вида; иначе пусто (решение В6).
 func BuildDeadlines(asOf time.Time, taxCredit map[string]int64) []models.Deadline {
 	type spec struct {
@@ -268,7 +268,7 @@ func BuildDeadlines(asOf time.Time, taxCredit map[string]int64) []models.Deadlin
 			return m == time.February || m == time.April || m == time.July || m == time.October
 		}, 25, ""},
 	}
-	end := asOf.AddDate(0, 0, 120)
+	end := asOf.AddDate(0, 6, 0)
 	var out []models.Deadline
 	used := map[string]bool{}
 	for d := Day(asOf.Year(), asOf.Month(), 1); !d.After(end); d = d.AddDate(0, 1, 0) {
