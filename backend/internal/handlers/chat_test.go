@@ -324,12 +324,12 @@ func TestChatRefusalsAndUnclear(t *testing.T) {
 	fake := newChatFake()
 	r := chatEngine(&ChatHandler{Reports: fake, Now: clockAt(chatNoon)})
 	for q, want := range map[string]struct{ status, message string }{
-		"Что делать с долгами?":      {"refusal", chat.AdviceText},
-		"Брать ли кредит?":           {"refusal", chat.LoansText},
-		"А если клиент не заплатит?": {"refusal", chat.NotYetText},
-		"Что будет с деньгами?":      {"refusal", chat.NotYetText},
-		"Какая погода?":              {"unclear", chat.UnclearText},
-		"Долги":                      {"unclear", chat.UnclearText},
+		"Что делать с долгами?":                   {"refusal", chat.AdviceText},
+		"Брать ли кредит?":                        {"refusal", chat.LoansText},
+		"А если клиент не заплатит?":              {"refusal", chat.NotYetText},
+		"Какая будет прибыль в следующем месяце?": {"refusal", chat.NotYetText},
+		"Какая погода?":                           {"unclear", chat.UnclearText},
+		"Долги":                                   {"unclear", chat.UnclearText},
 	} {
 		fake.reset()
 		body, _ := json.Marshal(map[string]string{"question": q})

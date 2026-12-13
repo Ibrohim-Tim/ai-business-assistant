@@ -60,6 +60,7 @@ type chatChipRequest struct {
 
 // ChatResponse — ответ чата: готовые тексты и закрытые списки. Сумм, имён и дат отдельными полями нет, кроме as_of.
 type ChatResponse struct {
+	Disclaimer  string        `json:"disclaimer,omitempty"`
 	Status      string        `json:"status"`
 	Intent      string        `json:"intent"`
 	Period      *string       `json:"period"`
@@ -205,6 +206,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 func chatResponseOf(a chat.Answer) ChatResponse {
 	resp := ChatResponse{
 		Status:      string(a.Status),
+		Disclaimer:  a.Disclaimer,
 		Intent:      string(a.Intent),
 		Title:       a.Title,
 		Notes:       nonNil(a.Notes),

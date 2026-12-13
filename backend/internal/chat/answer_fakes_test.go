@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/insights"
 	"assistant-backend/internal/reports"
 )
@@ -236,4 +237,14 @@ func spendReports() *fakeReports {
 		},
 	}
 	return f
+}
+
+func (f *fakeReports) Forecast(_ context.Context, _ uuid.UUID, horizon int) (reports.ForecastReport, error) {
+	p := reports.ForecastReport{AsOf: f.bal.AsOf, Horizon: horizon, Disclaimer: forecast.Disclaimer, Message: noDataText}
+	if f.bal.AsOf == nil || f.err != nil {
+		return p, f.err
+	}
+	result, err := forecast.Run(forecast.Input{AsOf: f.bal.AsOf.Time(), Balance: f.bal.BalanceKopecks, Horizon: horizon})
+	p.Result, p.Message = result, ""
+	return p, err
 }

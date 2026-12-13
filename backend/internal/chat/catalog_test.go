@@ -19,8 +19,8 @@ var (
 )
 
 func TestКаталогПривязанКОтчётам(t *testing.T) {
-	if len(catalog) != 17 {
-		t.Errorf("интентов с данными %d, ждали 17", len(catalog))
+	if len(catalog) != 18 {
+		t.Errorf("интентов с данными %d, ждали 18", len(catalog))
 	}
 	seen := map[Intent]bool{}
 	for _, in := range Catalog() {
@@ -47,7 +47,7 @@ func TestКаталогПривязанКОтчётам(t *testing.T) {
 				if string(src) != string(insights.RuleRunway) {
 					t.Errorf("%s: источник %q не совпал с insights.RuleRunway", in.Intent, src)
 				}
-			case src == SourceCard:
+			case src == SourceCard, src == SourceForecast:
 			default:
 				t.Errorf("%s: неизвестный источник %q", in.Intent, src)
 			}

@@ -45,6 +45,7 @@ type Block struct {
 type Output struct {
 	Tool        string
 	Title       string
+	Disclaimer  string
 	Blocks      []Block
 	Lines       []string
 	AsOf        *time.Time
@@ -66,6 +67,8 @@ type PeriodArg struct {
 // Args — аргументы инструментов; у каждого инструмента допустима своя часть (tools.go), остальные поля обязаны быть пустыми.
 type Args struct {
 	PeriodArg
+	Horizon  int        `json:"horizon,omitempty"`
+	Scenario string     `json:"scenario,omitempty"`
 	Months   int        `json:"months,omitempty"`   // get_balance_series, get_cashflow, show_chart: 1–24
 	Top      int        `json:"top,omitempty"`      // show_chart expenses_by_category: 1–10
 	Category string     `json:"category,omitempty"` // get_expenses: название статьи из данных клиента

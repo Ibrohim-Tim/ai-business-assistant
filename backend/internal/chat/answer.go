@@ -48,10 +48,11 @@ type Answer struct {
 	// Period — период ответа у интентов с периодом (как у роутера), у остальных пусто.
 	Period string
 	// Title — понятый вопрос: «Показываю: расходы за этот месяц». Всегда называет интент и период.
-	Title    string
-	Headline *Headline
-	Notes    []string
-	Items    []Item
+	Disclaimer string
+	Title      string
+	Headline   *Headline
+	Notes      []string
+	Items      []Item
 	// Message — текст целиком, когда главной цифры нет: «данных пока нет», отказ, «не понял», пустой список.
 	Message string
 	// AsOf — дата данных (по ней отчёты считают «сегодня»); DataLine — «Данные на 29 сентября 2026 года».
@@ -134,6 +135,8 @@ func (a *Assembler) build(ctx context.Context, b *builder, clientID uuid.UUID, r
 	switch r.Intent {
 	case BalanceNow, BalanceChange:
 		return a.balance(ctx, b, clientID, r)
+	case BalanceForecast:
+		return a.forecast(ctx, b, clientID, r)
 	case ReceivablesTotal, ReceivablesOverdue:
 		return a.receivables(ctx, b, clientID, r)
 	case PayablesTotal, PayablesOverdue, PayablesDueWeek:

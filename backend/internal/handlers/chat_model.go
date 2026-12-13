@@ -28,6 +28,9 @@ func chatResponseOfOutcome(o chatllm.Outcome) ChatResponse {
 	for i := range o.Outputs {
 		out := &o.Outputs[i]
 		resp.Blocks = append(resp.Blocks, out.Blocks...)
+		if out.Disclaimer != "" {
+			resp.Disclaimer = out.Disclaimer
+		}
 		if out.Empty {
 			empties = append(empties, out.Message)
 			continue

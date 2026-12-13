@@ -33,11 +33,12 @@ const (
 
 // Служебные интенты: ответа по данным нет, текст фиксированный (FixedText).
 const (
-	Advice   Intent = "advice"   // совет («что делать», «стоит ли»)
-	Loans    Intent = "loans"    // кредиты и займы
-	WhatIf   Intent = "whatif"   // расчёты «что если»
-	Forecast Intent = "forecast" // вопрос о будущем (в версии 1 прогнозов нет)
-	Unclear  Intent = "unclear"  // не понял
+	Advice          Intent = "advice"   // совет («что делать», «стоит ли»)
+	Loans           Intent = "loans"    // кредиты и займы
+	WhatIf          Intent = "whatif"   // расчёты «что если»
+	Forecast        Intent = "forecast" // неподдерживаемый прогноз метрики
+	BalanceForecast Intent = "balance_forecast"
+	Unclear         Intent = "unclear" // не понял
 )
 
 // Group — раздел каталога (для вариантов чипов).
@@ -58,12 +59,13 @@ const (
 type Source string
 
 const (
-	SourceBalance     Source = "balance"       // отчёт balance (остаток, изменение за 30 дней)
-	SourceReceivables Source = "receivables"   // отчёт receivables
-	SourcePayables    Source = "payables"      // отчёт payables (в том числе платежи на 7 дней)
-	SourceDeadlines   Source = "deadlines"     // отчёт deadlines
-	SourceExpenses    Source = "expenses"      // отчёт expenses (период, статьи, сравнение)
-	SourceProfit      Source = "profit"        // отчёт profit (доходы, расходы, прибыль, сравнение)
+	SourceBalance     Source = "balance"     // отчёт balance (остаток, изменение за 30 дней)
+	SourceReceivables Source = "receivables" // отчёт receivables
+	SourcePayables    Source = "payables"    // отчёт payables (в том числе платежи на 7 дней)
+	SourceDeadlines   Source = "deadlines"   // отчёт deadlines
+	SourceExpenses    Source = "expenses"    // отчёт expenses (период, статьи, сравнение)
+	SourceProfit      Source = "profit"      // отчёт profit (доходы, расходы, прибыль, сравнение)
+	SourceForecast    Source = "forecast"
 	SourceRunway      Source = "runway"        // правило runway (запас хода) и cash_gap_30d
 	SourceCard        Source = "daily_insight" // карточка «Обзора» (находки правил)
 )
@@ -80,6 +82,7 @@ var catalog = []Info{
 	{BalanceNow, GroupMoney, []Source{SourceBalance}, false},
 	{BalanceChange, GroupMoney, []Source{SourceBalance}, false},
 	{BalanceRunway, GroupMoney, []Source{SourceRunway}, false},
+	{BalanceForecast, GroupMoney, []Source{SourceForecast}, false},
 	{ReceivablesTotal, GroupReceivables, []Source{SourceReceivables}, false},
 	{ReceivablesOverdue, GroupReceivables, []Source{SourceReceivables}, false},
 	{PayablesTotal, GroupPayables, []Source{SourcePayables}, false},

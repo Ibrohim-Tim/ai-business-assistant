@@ -8,10 +8,10 @@ import (
 
 var rc = ResolveContext{Ref: time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC), Text: "как прошёл август?"}
 
-func TestЧетырнадцатьИнструментов(t *testing.T) {
+func TestПятнадцатьИнструментов(t *testing.T) {
 	names := ToolNames()
-	if len(names) != 14 {
-		t.Fatalf("инструментов %d, ждали 14 (без forecast)", len(names))
+	if len(names) != 15 {
+		t.Fatalf("инструментов %d, ждали 15", len(names))
 	}
 	seen := map[string]bool{}
 	for _, tl := range Tools() {
@@ -30,7 +30,7 @@ func TestЧетырнадцатьИнструментов(t *testing.T) {
 // Каждый инструмент каталога принимается проверкой с типичными аргументами (проверка и каталог не расходятся).
 func TestКаждыйИнструментКаталогаРазбирается(t *testing.T) {
 	typical := map[string]Args{
-		ToolBalance: {}, ToolDeadlines: {}, ToolRunway: {}, ToolOverview: {},
+		ToolBalance: {}, ToolForecast: {Horizon: 60, Scenario: "expected"}, ToolDeadlines: {}, ToolRunway: {}, ToolOverview: {},
 		ToolBalanceSeries: {Months: 6}, ToolCashflow: {Months: 12}, ToolExpenses: {PeriodArg: PeriodArg{Period: "last_month"}},
 		ToolIncome: {}, ToolProfit: {}, ToolReceivables: {Focus: "overdue"}, ToolPayables: {Focus: "due_week"},
 		ToolCompare:     {Metric: "expenses", A: &PeriodArg{Period: "this_month"}, B: &PeriodArg{Period: "last_month"}},

@@ -90,7 +90,7 @@ func TestСхемаПланировщика(t *testing.T) {
 	// у каждого аргумента Args есть строка в схеме, и наоборот
 	args := item["properties"].(map[string]any)["args"].(map[string]any)["properties"].(map[string]any)
 	var argsJSON map[string]any
-	b, _ := json.Marshal(Args{PeriodArg: PeriodArg{Period: "p", Month: 1, Year: 1}, Months: 1, Top: 1, Category: "c", Focus: "f", Metric: "m", Bucket: "b", A: &PeriodArg{}, B: &PeriodArg{}})
+	b, _ := json.Marshal(Args{PeriodArg: PeriodArg{Period: "p", Month: 1, Year: 1}, Months: 1, Top: 1, Category: "c", Focus: "f", Metric: "m", Bucket: "b", Horizon: 30, Scenario: "expected", A: &PeriodArg{}, B: &PeriodArg{}})
 	_ = json.Unmarshal(b, &argsJSON)
 	if len(args) != len(argsJSON) {
 		t.Errorf("аргументов в схеме %d, в типе %d", len(args), len(argsJSON))

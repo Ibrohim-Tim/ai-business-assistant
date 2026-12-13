@@ -24,6 +24,7 @@ const (
 	ToolPayables      = "get_payables"
 	ToolDeadlines     = "get_deadlines"
 	ToolRunway        = "get_runway"
+	ToolForecast      = "get_forecast"
 	ToolOverview      = "get_overview"
 	ToolCompare       = "compare_periods"
 	ToolChart         = "show_chart"
@@ -46,6 +47,7 @@ var catalogTools = []Tool{
 	{ToolReceivables, "кто и сколько должен компании, просрочка клиентов (аргумент focus: all или overdue)"},
 	{ToolPayables, "что и кому должна компания, просроченные платежи, платежи на ближайшую неделю (аргумент focus: all, overdue или due_week)"},
 	{ToolDeadlines, "ближайшие сроки налогов, отчётности и платежей"},
+	{ToolForecast, "прогноз остатка на счетах (horizon: 30, 60 или 90 дней; scenario: conservative, expected или optimistic, без аргумента весь диапазон)"},
 	{ToolRunway, "на сколько дней хватит денег при нынешних расходах и есть ли кассовый разрыв по известным платежам"},
 	{ToolOverview, "общая картина: что важно сейчас (карточка «Обзора»)"},
 	{ToolCompare, "сравнить два месяца по расходам, выручке или прибыли (metric: expenses, income, profit; a и b: периоды)"},
@@ -77,6 +79,8 @@ const MaxCalls = 4
 
 // Resolved — вызов после проверки: все аргументы приведены к ключам отчётов.
 type Resolved struct {
+	Horizon  int
+	Scenario string
 	Tool     string
 	Period   string // this_month, last_month или YYYY-MM
 	Months   int
@@ -100,7 +104,7 @@ type ResolveContext struct {
 func argFields(a Args) map[string]bool {
 	set := map[string]bool{}
 	for name, on := range map[string]bool{
-		"period": a.Period != "", "month": a.Month != 0, "year": a.Year != 0, "months": a.Months != 0, "top": a.Top != 0,
+		"horizon": a.Horizon != 0, "scenario": a.Scenario != "", "period": a.Period != "", "month": a.Month != 0, "year": a.Year != 0, "months": a.Months != 0, "top": a.Top != 0,
 		"category": a.Category != "", "focus": a.Focus != "", "metric": a.Metric != "", "bucket": a.Bucket != "", "a": a.A != nil, "b": a.B != nil,
 	} {
 		if on {
@@ -180,6 +184,23 @@ func Resolve(c Call, rc ResolveContext) (Resolved, error) {
 	var err error
 	period := func() error { r.Period, err = ResolvePeriod(a.PeriodArg, rc); return err }
 	switch c.Tool {
+	case ToolForecast:
+		if err := onlyArgs(a, "horizon", "scenario"); err != nil {
+			return r, err
+		}
+		r.Horizon, r.Scenario = a.Horizon, a.Scenario
+		if r.Horizon == 0 {
+			r.Horizon = 30
+		}
+		if r.Horizon != 30 && r.Horizon != 60 && r.Horizon != 90 {
+			return r, ErrBadArgs
+		}
+		switch r.Scenario {
+		case "", "conservative", "expected", "optimistic":
+			return r, nil
+		default:
+			return r, ErrBadArgs
+		}
 	case ToolBalance, ToolDeadlines, ToolRunway, ToolOverview:
 		return r, onlyArgs(a)
 	case ToolBalanceSeries, ToolCashflow:

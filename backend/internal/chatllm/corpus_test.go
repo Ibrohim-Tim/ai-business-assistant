@@ -165,6 +165,9 @@ func topCat(m indep, shift int) namedSum {
 	return sortedSums(cats)[0]
 }
 
+// Этап 3: принятие на заглушке, вне корпуса платной живой оценки.
+var forecastStubCase = modelCase{"Проанализируй прогноз остатка на 60 дней по ожидаемому сценарию", plan1("get_forecast", `{"horizon":60,"scenario":"expected"}`), []string{ToolForecast}, nil, func(indep) []string { return []string{"Ожидаемый сценарий"} }}
+
 var modelCases = []modelCase{
 	{"Покажи график остатка за три месяца", plan1("show_chart", `{"metric":"balance","months":3}`), []string{ToolChart}, nil, func(m indep) []string { return []string{"Остаток на конец месяца, "} }},
 	{"Нарисуй диаграмму расходов по статьям за прошлый месяц", plan1("show_chart", `{"metric":"expenses_by_category","period":"last_month"}`), []string{ToolChart}, nil, nil},
@@ -297,7 +300,7 @@ func TestБДКорпусМодель(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := m.asOf.AddDate(0, 0, 1)
-	for i, c := range modelCases {
+	for i, c := range append(append([]modelCase(nil), modelCases...), forecastStubCase) {
 		// вопрос действительно уходит к модели: роутер его не узнал или узнал, но он просит график, разбор или сравнение
 		r := chat.Route(c.q, m.asOf)
 		if !chat.NeedsModel(r, c.q) {
@@ -408,7 +411,7 @@ func TestКорпусДостаточноБольшой(t *testing.T) {
 	}
 	// набор покрывает все инструменты каталога
 	used := map[string]bool{}
-	for _, c := range modelCases {
+	for _, c := range append(append([]modelCase(nil), modelCases...), forecastStubCase) {
 		for _, tool := range c.tools {
 			used[tool] = true
 		}

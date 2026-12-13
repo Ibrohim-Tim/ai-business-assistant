@@ -111,6 +111,10 @@ func (e *Executor) one(ctx context.Context, id uuid.UUID, c Resolved, nm *Namer,
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(i, "")}, nm, lines, true, today)
 	case ToolDeadlines:
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(chat.DeadlinesNext, "")}, nm, lines, false, today)
+	case ToolForecast:
+		r := route(chat.BalanceForecast, "")
+		r.Horizon, r.Scenario = c.Horizon, c.Scenario
+		return e.viaChat(ctx, id, c.Tool, []chat.Result{r}, nm, lines, false, today)
 	case ToolRunway:
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(chat.BalanceRunway, "")}, nm, lines, false, today)
 	case ToolOverview:
@@ -137,6 +141,7 @@ func (e *Executor) viaChat(ctx context.Context, id uuid.UUID, tool string, rs []
 		if k == 0 {
 			out.Title, out.AsOf, out.DataLine, out.Stale, out.Suggestions = ans.Title, ans.AsOf, ans.DataLine, ans.Stale, ans.Suggestions
 		}
+		out.Disclaimer = ans.Disclaimer
 		if ans.Status == chat.AnswerNoData || ans.Status == chat.AnswerFailed || ans.Status == chat.AnswerUnclear || ans.Status == chat.AnswerRefusal {
 			out.Empty, out.Message = true, ans.Message
 			out.Blocks = []Block{{Type: "notes", Notes: []string{ans.Message}}}

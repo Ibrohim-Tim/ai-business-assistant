@@ -69,6 +69,8 @@ func TestРезультатНеНосителТекстаВопроса(t *testi
 		"PeriodIgnored": reflect.TypeOf(true),
 		"Reason":        reflect.TypeOf(Reason("")),
 		"Suggestions":   reflect.TypeOf([]Chip(nil)),
+		"Horizon":       reflect.TypeOf(0),  // 30/60/90
+		"Scenario":      reflect.TypeOf(""), // закрытый список трёх сценариев
 	}
 	rt := reflect.TypeOf(Result{})
 	if rt.NumField() != len(want) {

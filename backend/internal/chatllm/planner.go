@@ -129,6 +129,8 @@ func PlannerSchema() map[string]any {
 			"month":    map[string]any{"type": "integer", "minimum": 1, "maximum": 12},
 			"year":     map[string]any{"type": "integer", "minimum": 2000, "maximum": 2099},
 			"months":   map[string]any{"type": "integer", "minimum": 1, "maximum": 24},
+			"horizon":  map[string]any{"type": "integer", "enum": []int{30, 60, 90}},
+			"scenario": map[string]any{"type": "string", "enum": []string{"conservative", "expected", "optimistic"}},
 			"top":      map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
 			"category": map[string]any{"type": "string", "maxLength": 60},
 			"focus":    map[string]any{"type": "string", "enum": []string{"all", "overdue", "due_week"}},

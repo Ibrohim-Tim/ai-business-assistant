@@ -37,6 +37,8 @@ type Result struct {
 	// PeriodIgnored — в вопросе назван месяц или период, который у этого интента не применяется (кто должен «в августе»):
 	// ответ идёт на сегодняшнюю дату, и ответ должен это сказать.
 	PeriodIgnored bool
+	Horizon       int
+	Scenario      string
 	// Reason — причина StatusUnclear.
 	Reason Reason
 	// Suggestions — варианты чипов для отказа и «не понял» (из десяти чипов экрана).
@@ -61,6 +63,26 @@ func Route(question string, now time.Time) Result {
 	per := parsePeriod(f, tokens, ey, em, hasExplicit, now)
 
 	if intent, ok := refusalOf(f, per); ok {
+		if intent == Forecast && !f.any(lGod, lKvartal) && (f.has(lMoney) || len(tokens) == 1 && f.has(lPrognoz)) {
+			days := 30
+			for i, token := range tokens {
+				if i+1 >= len(tokens) || !newFeats(tokens[i+1:i+2]).has(lDen) {
+					continue
+				}
+				switch token {
+				case "30":
+					days = 30
+				case "60":
+					days = 60
+				case "90":
+					days = 90
+				default:
+					continue
+				}
+				break
+			}
+			return Result{Status: StatusRouted, Intent: BalanceForecast, Horizon: days}
+		}
 		return Result{Status: StatusRefusal, Intent: intent, Suggestions: refusalChips(intent)}
 	}
 	d := detect(f)
