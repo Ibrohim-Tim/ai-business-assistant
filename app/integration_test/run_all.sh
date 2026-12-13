@@ -9,20 +9,21 @@
 #   1 e2e     сквозной: вход, «Обзор», «Также отмечено», оболочка, «Сроки» и «Графики» против эталона с API (остаток и доходы,
 #             расходы, прибыль — против независимого расчёта по генератору), «Ещё», pull-to-refresh, выход
 #             через «Ещё», повторный код, чат «ИИ» (чип и вопрос набором, ответы против независимого расчёта по генератору, пустой чат
-#             после выхода и повторного входа); прогон A (обычный шрифт,
+#             после выхода и повторного входа); «Долги» (обе стороны, карточка и параметры запросов); прогон A (обычный шрифт,
 #             масштабы 1.0 и 2.0) и прогон B (настоящий максимум шрифта симулятора)
 #   2 errors  ошибки против живого бэкенда: неверный и короткий ввод, сервер остановлен (при вводе кода и при обновлении),
 #             «Сессия закончилась» после отзыва токена, повторный вход, лимиты 429 (карточка и активация), чат «ИИ»: обрыв связи
-#             посреди чата, 401, 403 «Оплата истекла» и 429 (60 вопросов в час, хост выбирает квоту командой exhaust_chat_quota)
+#             посреди чата, 401, 403 «Оплата истекла» и 429 (60 вопросов в час, хост выбирает квоту командой exhaust_chat_quota);
+#             403 при обновлении карточки контрагента, восстановление доступа
 #   3 native  нативный слой: фон и возврат (simctl), «5 минут» через сдвиг часов приложения, блокировка, Face ID совпал и
 #             не совпал (notifyutil), перезапуск с Face ID, «Нет связи» при запуске, чат «ИИ» пуст после блокировки (5 минут в фоне)
 #   4 golden  сравнение снимков экрана кода на трёх масштабах, экранов первого входа без данных (создание и повтор кода, «Включить Face ID?»;
 #             приветствие и экраны с данными в эталоны не входят) и двух экранов чата «ИИ» (пустой и ответ на «Сколько на счетах?»,
 #             первый прогон на обычном шрифте) с эталонами в
-#             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость)
+#             integration_test/goldens; использует снимки слоя 1 (запускается как его зависимость). Кадры 04g_debts_* для просмотра.
 #   5 a11y    доступность: области нажатия, подписи, контраст, заголовок блока, панель вкладок («выбрано», пять вкладок), чат «ИИ» (порядок
 #             чтения «Вы спросили» и «Ответ», цели чипов и кнопки отправки не меньше 44 pt, крупный шрифт), «Графики» (карточки:
-#             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки» и «Ещё» (средствами Flutter, не XCUITest);
+#             одна подпись, график вне семантики, контраст линий и столбцов расчётом), «Сроки», «Ещё» и «Долги» (средствами Flutter, не XCUITest);
 #             два прохода: в светлой теме симулятора и затем в тёмной (`xcrun simctl ui <id> appearance dark`; снимки тёмного прохода
 #             с суффиксом _dark); результат слоя общий (прошёл, только если прошли оба прохода); тема симулятора в конце и при
 #             прерывании возвращается светлой (trap), файлов симулятора скрипт не трогает
@@ -87,11 +88,6 @@ LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # receivables_aging, payments_
 # метрикой expenses_by_category (путь с параметрами), поэтому у неё открытие вкладки плюс этот запрос.
 LAYER1_CHART_DETAIL_REQUESTS=1                    # запросов за обход деталей на вход (первый обход; повторные обходы на других масштабах — 0)
 LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))   # expenses_by_category: открытие вкладки + прошлый месяц детали
-# Списки должников по корзинам (`metric=receivables_debtors&bucket=…`, экран «Кто должен» → строка корзины): обход деталей «Графиков»
-# открывает КАЖДУЮ непустую корзину, и каждое открытие — один запрос (свой Cubit на открытие). Обход идёт на каждом масштабе
-# прогона: прогон A на 1.0 и 2.0, прогон B на максимуме. Ожидаемое число = непустых корзин в эталоне × обходов; число корзин берёт
-# debtors_buckets_count из файла эталона (корзины с суммой больше нуля: у остальных строки без нажатия).
-LAYER1_DEBTORS_WALKS=3                            # обходов деталей за слой: прогон A (1.0 и 2.0) + прогон B (максимум)
 # Бюджет вопросов к чату «ИИ». Лимит сервера: 60 вопросов в час на клиента, отдельная корзина `/v1/assistant/chat`, чипы и отклонённые
 # запросы считаются, счёт в памяти процесса и сбрасывается его перезапуском. Демо-клиент у всех слоёв один, поэтому вопросы всех слоёв
 # складываются, как если бы сервер не перезапускался: эта сумма не должна превышать CHAT_BUDGET_MAX (запас до лимита). На деле
@@ -430,15 +426,23 @@ try:
     aging = json.load(open(sys.argv[3], encoding="utf-8"))
     keys = ["current", "overdue_1_30", "overdue_31_60", "overdue_60_plus", "no_due_date", "unknown"]
     bad = "корзины эталона"
-    assert [b["key"] for b in ref["receivables"]] == keys == [b["key"] for b in aging["buckets"]]
-    for want, ab in zip(ref["receivables"], aging["buckets"]):
+    assert [b["key"] for b in ref["receivables"]] == keys
+    # карточка «Кто должен»: те же корзины возраста счетов и те же суммы, что экран «Долги» покупателей (эталон debts), пустые тоже
+    bad = "корзины карточки «Кто должен»"
+    age = {b["key"]: b for b in ref["debts"]["customers"]["buckets"]}
+    assert [b["key"] for b in aging["buckets"]] == ["0_30", "31_60", "61_90", "91_180", "181_365", "365_plus", "no_date"]
+    for ab in aging["buckets"]:
+        want_age = age.get(ab["key"], {"amount": 0, "count": 0})
+        assert ab["amount_kopecks"] == want_age["amount"] and ab["count"] == want_age["count"], ab["key"]
+    assert aging["total_kopecks"] == ref["debts"]["customers"]["total"]
+    for want in ref["receivables"]:
         key = want["key"]
         bad = "%s: ответ" % key
         got = json.load(open("%s/chart_debtors_%s.json" % (T, key), encoding="utf-8"))
         assert got["metric"] == "receivables_debtors" and got["bucket"] == key and got["as_of"] == ref["as_of"]
         bad = "%s: итог и числа" % key
-        assert got["total_kopecks"] == want["total_kopecks"] == ab["amount_kopecks"]
-        assert got["debts_count"] == want["debts_count"] == ab["count"] and got["debtors_count"] == want["debtors_count"]
+        assert got["total_kopecks"] == want["total_kopecks"]
+        assert got["debts_count"] == want["debts_count"] and got["debtors_count"] == want["debtors_count"]
         bad = "%s: строки" % key
         assert len(got["items"]) == len(want["items"])
         for g, w in zip(got["items"], want["items"]):
@@ -451,7 +455,7 @@ try:
         else:
             assert more["count"] == want["more_count"] and more["amount_kopecks"] == want["more_kopecks"]
         bad = "%s: сумма строк и остатка" % key
-        assert sum(i["amount_kopecks"] for i in got["items"]) + (0 if more is None else more["amount_kopecks"]) == ab["amount_kopecks"]
+        assert sum(i["amount_kopecks"] for i in got["items"]) + (0 if more is None else more["amount_kopecks"]) == got["total_kopecks"]
         bad = "%s: тексты" % key
         assert got["summary_text"] and got["speech_text"]
 except Exception:
@@ -513,7 +517,7 @@ try:
         assert d["total"] == b["amount"] and d["debts"] == b["count"]
         assert sum(i["amount"] for i in d["items"]) + d["more"] == d["total"]
     assert sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]
-    json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
+    json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts, "debts": cref["debts"]}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
 except Exception:
     print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items, пять графиков с текстами)")
     sys.exit(1)
@@ -524,16 +528,6 @@ import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 i = d["insight"]
 print("    эталон: status=%s source=%s as_of=%s, остальных флагов %d, оговорок %d; сроков %d; клиент «%s»" % (i["status"], i["source"], i["as_of"], len(i["others"]), len(i["notes"]), len(d["deadlines"]["items"]), d["me"]["name"]))
-PY
-}
-
-# Сколько корзин «Кто должен» непустые (сумма больше нуля): только у них в приложении есть шеврон и открывается список должников.
-# Читает файл эталона $1, печатает одно число.
-debtors_buckets_count() {
-  python3 -I - "$1" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-print(sum(1 for b in d["charts"]["receivables"]["buckets"] if b["amount"] > 0))
 PY
 }
 
@@ -664,6 +658,11 @@ agent_exec() {
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
+    debt_requests)
+      # Только классификация запросов, без строк журнала, поисковых строк и названий.
+      local debt_signatures
+      debt_signatures="$(python3 -I "$HERE/tools/debt_requests.py" "$SERVER_LOG" "$T/ref.json")" &&
+        echo "ok $debt_signatures" || echo "fail: не удалось разобрать запросы долгов" ;;
     server_log_last)
       local lpat lcode
       case "$a1" in
@@ -672,11 +671,13 @@ agent_exec() {
         chat)     lpat='/v1/assistant/chat' ;;
         balance)  lpat='/v1/reports/balance' ;;
         me)       lpat='/v1/me' ;;
+        debt_card) lpat='/v1/debts/counterparty?' ;;
         logout)   lpat='/v1/auth/logout' ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       # из последней строки журнала по маршруту берётся только код ответа (второе поле gin между «|»), и только три цифры
-      lcode="$(grep -F "\"$lpat\"" "$SERVER_LOG" | tail -1 | awk -F'|' '{gsub(/ /,"",$2); print $2}')"
+      [[ "$lpat" = *'?' ]] || lpat="$lpat\""
+      lcode="$(grep -F "\"$lpat" "$SERVER_LOG" | tail -1 | awk -F'|' '{gsub(/ /,"",$2); print $2}')"
       case "$lcode" in
         [0-9][0-9][0-9]) echo "ok $lcode" ;;
         '') echo "ok none" ;;
@@ -1062,12 +1063,11 @@ if [ "$RUN1" = "1" ]; then
   d_ins=$((INS1 - INS0)); d_bal=$((BAL1 - BAL0)); d_dl=$((DL1 - DL0))
   d_chat=$(( $(count_requests /v1/assistant/chat) - CHAT0 )); d_chat_ok=$(( $(count_chat_ok) - CHATOK0 ))
   # графики: запросов по каждой метрике за оба прогона (ожидается: balance и cashflow — открытие и переключения периода, остальные — открытие)
-  LAYER1_CHARTS_DEBTORS=$(( $(debtors_buckets_count "$T/ref.json") * LAYER1_DEBTORS_WALKS ))   # непустых корзин × обходов
   CH_GOT=""; CH_BAD=""
   for m in $CH_METRICS; do
     eval "c0=\$CH0_$m"
     got=$(( $(count_chart_metric "$m") - c0 ))
-    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; receivables_debtors) want=$LAYER1_CHARTS_DEBTORS ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
+    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; receivables_debtors) want=0 ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
     CH_GOT="$CH_GOT $m=$got/$want"
     [ "$got" = "$want" ] || CH_BAD="$CH_BAD $m"
   done
@@ -1102,7 +1102,7 @@ if [ "$RUN1" = "1" ]; then
     L1_PASS=1
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: три входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
     echo "    вопросов к чату за оба прогона: $d_chat, с ответом 200: $d_chat_ok (ожидается ровно $LAYER1_CHAT: чип и вопрос набором при 1.0, вопрос набором при 2.0, чип и вопрос набором при максимуме)"
-    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), receivables_debtors по одному на каждое открытие непустой корзины ($LAYER1_DEBTORS_WALKS обхода); остальные детали запросов не дают"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), receivables_debtors 0 (контракт отдельно проверен при получении эталона); остальные детали запросов не дают"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then

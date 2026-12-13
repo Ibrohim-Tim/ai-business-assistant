@@ -27,15 +27,14 @@ import 'package:app/features/charts/ui/charts_messages.dart'
     show
         backToChartsLabel,
         backToOverviewLabel,
-        backToReceivablesLabel,
         balanceCardTitle,
         expensesCardTitle,
         openDetailHint,
-        openListHint,
         incomeExpensesCardTitle,
         paymentsCardTitle,
         profitCardTitle,
         receivablesCardTitle;
+import 'package:app/features/debts/ui/debts_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart'
     show deadlinesSubtitle;
 import 'package:app/features/more/ui/logout_dialog.dart'
@@ -45,7 +44,8 @@ import 'package:app/features/overview/ui/insight_view.dart' show othersHeading;
 import 'package:app/features/subscription/ui/subscription_messages.dart'
     show checkPaymentLabel, expiredTitle;
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsRole;
+import 'package:flutter/semantics.dart'
+    show DebugSemanticsDumpOrder, SemanticsNode, SemanticsRole;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -54,6 +54,8 @@ import 'support/chat_e2e.dart';
 import 'support/chat_group_contrast.dart';
 import 'support/contrast_report.dart';
 import 'support/e2e_support.dart';
+import 'support/debts_checks.dart';
+import 'support/money_settings_checks.dart';
 import 'support/nav_contrast.dart';
 import '../test/support/wcag.dart' show wcagContrast;
 
@@ -172,82 +174,271 @@ void main() {
         const detailTitles = <String, String>{
           'balance': balanceCardTitle,
           'expenses': expensesCardTitle,
-          'receivables': receivablesCardTitle,
           'payments': paymentsCardTitle,
           'profit': profitCardTitle,
         };
 
-        // «Кто должен»: строки корзин ведут в списки должников. Строка корзины — кнопка с подсказкой «Открыть список» и шевроном; внутри
-        // списка те же правила доступности, что у остальных деталей, кнопка «назад» читается «Назад к «Кто должен»», а каждая строка
-        // должника читается одной фразой (не кнопка, без шеврона).
-        Future<void> auditDebtors(String screen) async {
-          await detailView.top();
-          if (!await detailView.rowHasChevron(0)) {
-            progress(
-              'SKIP $screen: у первой строки корзины нет шеврона (корзин с долгами нет)',
-            );
-            return;
+        final debts = DebtsReader(e);
+
+        Iterable<SemanticsNode> visibleTraversal(SemanticsNode node) sync* {
+          if (node.getSemanticsData().flagsCollection.isHidden) return;
+          yield node;
+          for (final child in node.debugListChildrenInOrder(
+            DebugSemanticsDumpOrder.traversalOrder,
+          )) {
+            yield* visibleTraversal(child);
           }
-          final row = await detailView.rowSemantics(0);
-          if (row.isButton && row.hint == openListHint) {
-            progress(
-              'OK $screen: строка корзины — кнопка с подсказкой «$openListHint»',
-            );
-          } else {
-            failures.add('$screen: строка корзины не кнопка с подсказкой');
-            progress(
-              'FAIL $screen: строка корзины: кнопка ${row.isButton}, подсказка «${row.hint}»',
-            );
-          }
-          await detailView.openRow(0);
-          final list = '$screen → список должников';
-          final title = await detailView.titleText();
-          await auditScreen('$list, верх', navBar: false);
-          final problems = await detailView.check(
-            title: title,
-            backLabel: backToReceivablesLabel,
+        }
+
+        Iterable<SemanticsNode> visibleSemantics() {
+          final owner = tester.binding.renderViews.first.owner!.semanticsOwner!;
+          return visibleTraversal(owner.rootSemanticsNode!);
+        }
+
+        void expectSideOrder(String selected) {
+          final controls = visibleSemantics()
+              .map((n) => n.getSemanticsData())
+              .where(
+                (d) =>
+                    [sideCustomersLabel, sideSuppliersLabel].contains(d.label),
+              )
+              .toList();
+          expect(controls.map((d) => d.label), [
+            sideCustomersLabel,
+            sideSuppliersLabel,
+          ]);
+          expect(controls.every((d) => d.flagsCollection.isButton), isTrue);
+          expect(
+            controls
+                .where((d) => d.flagsCollection.isSelected == Tristate.isTrue)
+                .map((d) => d.label),
+            [selected],
           );
-          if (problems.isEmpty) {
-            progress(
-              'OK $list: структура (одна подпись speech_text, заголовок, «назад», цвета текстов)',
-            );
-          } else {
-            failures.add('$list: структура детали');
-            for (final problem in problems) {
-              progress('FAIL $list: $problem');
+        }
+
+        RegExp debtRowLabel(String key) => RegExp(
+          '^${RegExp.escape(key.substring('debt-'.length))}, .+самый старый счёт ',
+        );
+
+        Future<void> expectDebtLayoutAndSemantics(
+          List<(String, Pattern)> sections, {
+          required (String, String) requiredPair,
+        }) async {
+          final compared = <(String, String)>{};
+
+          // Каждая пара проверяется в одном кадре. Flutter скрывает узлы
+          // за краем прокрутки, даже когда соответствующие виджеты построены.
+          void checkVisiblePairs() {
+            final labels = visibleSemantics()
+                .map((node) => node.label)
+                .toList();
+            final indices = [
+              for (final (_, label) in sections)
+                labels.indexWhere(
+                  (text) => switch (label) {
+                    String() => text == label,
+                    _ => label.allMatches(text).isNotEmpty,
+                  },
+                ),
+            ];
+            for (var i = 1; i < sections.length; i++) {
+              if (indices[i - 1] == -1 || indices[i] == -1) continue;
+              final pair = (sections[i - 1].$1, sections[i].$1);
+              expect(
+                indices[i],
+                greaterThan(indices[i - 1]),
+                reason: 'порядок видимых узлов семантики: $pair',
+              );
+              compared.add(pair);
             }
           }
-          if (find.bySemanticsLabel(backToReceivablesLabel).evaluate().length ==
-              1) {
-            progress(
-              'OK $list: кнопка «назад» читается «$backToReceivablesLabel»',
+
+          await e.scrollTop();
+          checkVisiblePairs();
+          var previous = double.negativeInfinity;
+          for (final (key, label) in sections) {
+            final section = debts.key(key);
+            await debts.show(section);
+            expect(
+              section.hitTestable(at: Alignment.topCenter),
+              findsOneWidget,
             );
-          } else {
-            failures.add('$list: подпись кнопки «назад»');
-            progress(
-              'FAIL $list: подпись кнопки «назад» не «$backToReceivablesLabel»',
+            expect(
+              find.bySemanticsLabel(label),
+              findsOneWidget,
+              reason: 'подпись $key',
             );
+            final top = tester.getTopLeft(section).dy + e.position().pixels;
+            expect(
+              top,
+              greaterThan(previous),
+              reason: 'положение на экране: $key',
+            );
+            previous = top;
+            checkVisiblePairs();
           }
-          final person = await detailView.rowSemantics(0);
-          if (!person.isButton &&
-              person.hint.isEmpty &&
-              person.label.contains(',')) {
-            progress(
-              'OK $list: строка должника читается одной фразой, не кнопка',
+          expect(
+            compared,
+            contains(requiredPair),
+            reason: 'эта пара должна одновременно появиться в дереве семантики',
+          );
+        }
+
+        Future<void> auditDebts(double scale) async {
+          final screen = '«Долги», масштаб $scale';
+          await detailView.open('receivables');
+          await debts.expectList(debtsBackCharts);
+          expect(
+            find.bySemanticsLabel(debtsBackChartsSemantics),
+            findsOneWidget,
+          );
+          for (final (id, label) in [
+            ('customers', sideCustomersLabel),
+            ('suppliers', sideSuppliersLabel),
+          ]) {
+            if (id == 'suppliers') {
+              await debts.tap(debts.key('side-suppliers'));
+              await debts.waitList();
+            }
+            await e.scrollTop();
+            expectSideOrder(label);
+            await auditScreen('$screen, $label, верх', navBar: false);
+            await debts.show(debts.key('debts-filters'));
+            final rowKeys = [
+              for (final row in tester.widgetList<Widget>(debts.rows))
+                (row.key! as ValueKey<String>).value,
+            ];
+            expect(rowKeys, isNotEmpty);
+            await expectDebtLayoutAndSemantics(
+              [
+                ('debts-summary', RegExp('^$label: .*контрагент')),
+                ('debts-aging', RegExp('^$debtsAgingTitle\\. ')),
+                ('debts-search', debtsSearchLabel),
+                ('debts-filters', debtsFiltersButton),
+                for (final key in rowKeys) (key, debtRowLabel(key)),
+              ],
+              requiredPair: ('debts-search', 'debts-filters'),
             );
-          } else {
-            failures.add('$list: фраза строки должника');
-            progress(
-              'FAIL $list: строка должника: кнопка ${person.isButton}, подсказка «${person.hint}», фраза пуста или без частей',
+            await debts.show(debts.key('debts-filters'));
+            await auditScreen(
+              '$screen, $label, поиск и фильтры',
+              navBar: false,
             );
+            await debts.show(debts.key(rowKeys.first));
+            final node = find.bySemanticsLabel(debtRowLabel(rowKeys.first));
+            expect(node, findsOneWidget);
+            expect(
+              tester
+                  .getSemantics(node)
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isButton,
+              isTrue,
+            );
+            await detailView.bottom();
+            expect(debts.rows.last.hitTestable(), findsOneWidget);
+            await auditScreen('$screen, $label, низ', navBar: false);
           }
-          if (await detailView.rowHasChevron(0)) {
-            failures.add('$list: шеврон у строки должника');
-            progress('FAIL $list: у строки должника есть шеврон');
+
+          await debts.tap(debts.key('debts-filters'));
+          expect(find.bySemanticsLabel(sheetSortTitle), findsOneWidget);
+          await auditScreen('$screen, лист фильтров, верх', navBar: false);
+          for (final (id, label) in [
+            ('sort-name', 'По имени'),
+            ('filter-overdue', 'Просроченные'),
+            ('hide-small', sheetHideSmall),
+            ('hide-advances', sheetHideAdvances),
+          ]) {
+            await debts.show(debts.key(id));
+            expect(debts.key(id).hitTestable(), findsOneWidget);
+            expect(find.bySemanticsLabel(label), findsOneWidget);
           }
-          await detailView.bottom();
-          await auditScreen('$list, низ', navBar: false);
-          await detailView.backToParent(parentTitle: receivablesCardTitle);
+          await debts.show(debts.key('debts-filters-done'));
+          await auditScreen('$screen, лист фильтров, низ', navBar: false);
+          await debts.tap(debts.key('debts-filters-done'));
+
+          await debts.tap(debts.key('side-customers'));
+          await debts.waitList();
+          await debts.show(debts.key('debts-filters'));
+          await debts.tap(debts.rows.first);
+          await debts.waitCard();
+          expect(find.bySemanticsLabel('Назад к долгам'), findsOneWidget);
+          await auditScreen('$screen, карточка, верх', navBar: false);
+          await expectDebtLayoutAndSemantics(
+            [
+              ('card-summary', RegExp(r'₽, просрочено на ')),
+              ('card-term', 'по договору'),
+              ('card-history', cardNoHistory),
+              ('card-documents', RegExp(r'^без даты, .*срок ')),
+              ('card-fifo', cardFifoNote),
+            ],
+            requiredPair: ('card-documents', 'card-fifo'),
+          );
+          await auditScreen('$screen, карточка, документы', navBar: false);
+          await debts.back();
+          await debts.waitList();
+          await debts.back();
+          await chartView.expectTitle();
+        }
+
+        // «Деньги» (с «Прогнозом» и «Движением денег») и «Настройки»: подписи нажимаемых элементов, области нажатия, контраст текста.
+        // На самом «Деньги» контраст пикселями не проверяется (под графиком окно проверки Flutter берёт всю область холста, как у «Сроков»
+        // в слое 5 для чата): цвета текста и графика проверены расчётом в тестах виджетов и `theme_contrast_test`.
+        Future<void> auditMoneyAndSettings(double scale) async {
+          final driver = MoneySettingsDriver(tester, e.settle);
+          await tester.tap(find.byKey(const Key('nav-Ещё')));
+          await e.settle();
+          await driver.top();
+          final money = '«Деньги», масштаб $scale';
+          await driver.tap(driver.key('open-money'));
+          await driver.show(driver.key('money-verdict'));
+          await audit(
+            money,
+            'подписи нажимаемых элементов',
+            labeledTapTargetGuideline,
+          );
+          await audit(
+            money,
+            'область нажатия не меньше 44 pt (iOS)',
+            iOSTapTargetGuideline,
+          );
+          await audit(
+            money,
+            'область нажатия не меньше 48 dp (Android)',
+            androidTapTargetGuideline,
+          );
+          expect(
+            find.bySemanticsLabel(
+              RegExp(r'^График остатка на \d+ дней\. Сейчас '),
+            ),
+            findsOneWidget,
+            reason: '$money: график читается одной фразой',
+          );
+          expect(
+            find.bySemanticsLabel(
+              RegExp(
+                r'^(Денег хватает|Возможен кассовый разрыв|В осторожном сценарии)',
+              ),
+            ),
+            findsOneWidget,
+            reason: '$money: вердикт читается одной фразой',
+          );
+          await driver.tap(driver.key('money-open-forecast'));
+          await driver.show(find.text('Откуда разброс'));
+          await auditScreen('«Прогноз», масштаб $scale, верх', navBar: false);
+          await driver.back();
+          await driver.tap(driver.key('money-open-flow'));
+          await driver.show(driver.key('money-waterfall'));
+          await auditScreen('«Движение денег», масштаб $scale', navBar: false);
+          await driver.back();
+          await driver.back();
+          await driver.top();
+          await driver.tap(driver.key('open-settings'));
+          await driver.show(driver.key('settings-title'));
+          await auditScreen('«Настройки», масштаб $scale, верх', navBar: false);
+          await driver.show(driver.key('setting-about'));
+          await auditScreen('«Настройки», масштаб $scale, низ', navBar: false);
+          await driver.settingsBack();
         }
 
         // деталь «Графиков»: те же правила, что у остальных экранов (подписи, область нажатия 44/48, контраст), без панели вкладок,
@@ -300,7 +491,6 @@ void main() {
               }
             }
           }
-          if (id == 'receivables') await auditDebtors(screen);
           await detailView.bottom();
           await auditScreen('$screen, низ', navBar: false);
           await detailView.back();
@@ -840,7 +1030,9 @@ void main() {
           for (final id in chartDetailIds) {
             await auditChartDetail(id, scale);
           }
+          await auditDebts(scale);
           await e.scrollTop();
+          await auditMoneyAndSettings(scale);
 
           // «ИИ»: чат (этап 6); панель с пятью вкладками, выбрана «ИИ», вкладка читается «Спросить ИИ». Вопросов к чату по одному на
           // масштаб (CHAT_Q_L5 в run_all.sh): при 1.0 чип «Сколько на счетах?», при 2.0 вопрос набором (чат при 2.0 снова пуст: блок «Оплата истекла» в конце прошлого масштаба пересоздаёт оболочку).

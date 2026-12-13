@@ -3,6 +3,7 @@
 // на приветствии (E9 пять неверных и пауза, E10 десять неверных и стирание), «Забыли код?» без сети (E11), закрытие посреди создания
 // кода (E12). Этап 6: чат «ИИ» (E13 обрыв связи посреди чата и повтор, E14 «Сессия закончилась» по 401, E15 «Оплата истекла» по 403,
 // E16 лимит 429 и сброс); каждый сценарий на своём экземпляре сервера (перед ним restart_server), вопросов к чату во всём слое (CHAT_Q_L2).
+import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/features/auth/bloc/auth_state.dart' show AuthNotice;
 import 'package:app/features/auth/domain/pin_attempts.dart'
     show pinAttemptsHint;
@@ -19,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support/chat_e2e.dart';
+import 'support/debts_checks.dart';
 import 'support/e2e_support.dart';
 
 void main() {
@@ -533,6 +535,49 @@ void main() {
                   where: 'E16: ответ после сброса лимита',
                 );
                 expect(await e.lastStatus('chat'), '200');
+              },
+            ),
+            Scenario(
+              'E17 долги: 403 при обновлении карточки и возврат после оплаты',
+              login: true,
+              () async {
+                final debts = DebtsReader(e);
+                final check = find.widgetWithText(
+                  FilledButton,
+                  checkPaymentLabel,
+                );
+                try {
+                  await debts.openMore();
+                  await debts.show(debts.key('debts-filters'));
+                  await debts.tap(debts.rows.first);
+                  await debts.waitCard();
+                  expect(await e.lastStatus('debt_card'), '200');
+                  await e.host.call('expire_demo_subscription');
+                  await e.pullToRefresh();
+                  await e.pumpUntil(find.text(expiredTitle));
+                  await e.settle();
+                  expect(await e.lastStatus('debt_card'), '403');
+                  expect(find.byType(AppNavBar), findsNothing);
+                  expect(debts.key('card-amount'), findsNothing);
+                  expect(debts.key('card-documents'), findsNothing);
+                  expect(debts.key('debts-summary'), findsNothing);
+                  await e.shot('2f_errors_debt_card_subscription_expired');
+
+                  await e.host.call('restore_demo_subscription');
+                  await tester.tap(check);
+                  await e.pumpUntilCard();
+                  await debts.openMore();
+                  await debts.show(debts.key('debts-filters'));
+                  await debts.tap(debts.rows.first);
+                  await debts.waitCard();
+                  expect(await e.lastStatus('debt_card'), '200');
+                  expect(find.text(expiredTitle), findsNothing);
+                  await debts.back();
+                  await debts.waitList();
+                  await debts.back(route: '/more');
+                } finally {
+                  await e.host.call('restore_demo_subscription');
+                }
               },
             ),
           ],

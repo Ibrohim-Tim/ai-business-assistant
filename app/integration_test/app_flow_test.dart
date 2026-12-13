@@ -10,6 +10,7 @@
 //    токена API в процессе теста нет;
 //  - код нигде не печатается и не попадает в reason проверок; перед каждым снимком проверяется, что код на экране не виден;
 //  - print и debugPrint в этом каталоге запрещены (проверяет test/core/no_secret_output_test.dart).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -34,10 +35,12 @@ import 'package:app/features/auth/ui/auth_messages.dart'
         pinTooSimpleText,
         pinWrongText;
 import 'package:app/features/charts/ui/chart_widgets.dart'
-    show BarChartView, LineChartView, SegmentedBar, ValueRows;
+    show BarChartView, LegendRow, LineChartView, SegmentedBar, ValueRows;
 import 'package:app/features/charts/ui/chart_layout.dart' show lineTicks;
 import 'package:app/features/charts/ui/charts_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart';
+import 'package:app/features/debts/ui/debts_messages.dart';
+import 'package:app/features/debts/ui/debts_sheets.dart' show showTermSheet;
 import 'package:app/features/more/ui/logout_dialog.dart'
     show logoutDialogText, logoutDialogTitle;
 import 'package:app/features/more/ui/more_screen.dart'
@@ -47,6 +50,7 @@ import 'package:app/features/overview/ui/overview_messages.dart';
 import 'package:app/main.dart' as app;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/support/layout_checks.dart';
@@ -59,6 +63,8 @@ import 'support/chart_checks.dart'
         chartRequestCounts,
         waitChartsLoaded;
 import 'support/chat_e2e.dart';
+import 'support/debts_checks.dart';
+import 'support/money_settings_checks.dart';
 import 'support/e2e_support.dart';
 
 const _codeFile = String.fromEnvironment('CODE_FILE');
@@ -1130,13 +1136,10 @@ void main() {
         const detailTitleOf = {
           'balance': balanceCardTitle,
           'expenses': expensesCardTitle,
-          'receivables': receivablesCardTitle,
           'payments': paymentsCardTitle,
           'profit': profitCardTitle,
         };
         final expensesRef = (charts['expenses'] as Map).cast<String, dynamic>();
-        final receivablesRef = (charts['receivables'] as Map)
-            .cast<String, dynamic>();
         final paymentsRef = (charts['payments'] as Map).cast<String, dynamic>();
 
         String refMonthLabel(Map<String, dynamic> r) =>
@@ -1340,140 +1343,158 @@ void main() {
         /// итог и должники против независимого расчёта по генератору (`chartref`): имя, сумма, срок, просрочка, «ещё»; «назад»
         /// возвращает на «Кто должен» (подпись «Кто должен», панели вкладок нет). Каждое открытие — ровно один запрос списка.
         /// Вызывается только из обхода деталей «Графиков» (не из подробностей «Обзора»), на каждом масштабе.
-        Future<void> walkReceivableBuckets(bool listMode, String label) async {
-          final debtors = (receivablesRef['debtors'] as Map)
-              .cast<String, dynamic>();
-          final shown = [
-            for (final b
-                in (receivablesRef['buckets'] as List)
-                    .cast<Map<String, dynamic>>())
-              if ((b['amount'] as int) > 0) b,
-          ];
-          for (var i = 0; i < shown.length; i++) {
-            final key = shown[i]['key'] as String;
-            final ref = (debtors[key] as Map).cast<String, dynamic>();
-            expect(
-              await detailView.rowHasChevron(i),
-              true,
-              reason: 'непустая корзина «$key» нажимается (шеврон)',
-            );
-            final sem = await detailView.rowSemantics(i);
-            expect(
-              sem.isButton,
-              true,
-              reason: 'корзина «$key»: кнопка в семантике',
-            );
-            expect(sem.hint, openListHint, reason: 'корзина «$key»: подсказка');
-            final before = await chartRequestCounts(e.requestCount);
-            await detailView.openRow(i);
-            expect(
-              await detailView.titleText(),
-              agingBucketLabel(key),
-              reason: 'заголовок списка корзины «$key»',
-            );
-            expect(
-              await detailView.backLabelText(),
-              receivablesCardTitle,
-              reason: 'список «$key»: кнопка «назад» называет «Кто должен»',
-            );
-            expect(
-              await detailView.subtitleText(),
-              chartsAsOfText(chartAsOf),
-              reason: 'список «$key»: «Данные на …»',
-            );
-            final items = (ref['items'] as List).cast<Map<String, dynamic>>();
-            for (var j = 0; j < items.length; j++) {
-              final d = items[j];
-              final due = d['due'] == null
-                  ? null
-                  : CalendarDate.tryParse(d['due'] as String);
-              final days = d['days'] as int?;
-              final overdueText = debtorOverdueText(days);
-              await detailView.expectRow(
-                j,
-                [
-                  d['name'] as String,
-                  formatKopecks(d['amount'] as int),
-                  debtorDueText(due),
-                  ?overdueText,
-                ],
-                reason:
-                    'должник $j в корзине «$key» против независимого расчёта',
-              );
-              final phrase = await detailView.rowSemantics(j);
-              expect(
-                phrase.label,
-                debtorSpeechText(
-                  d['name'] as String,
-                  d['amount'] as int,
-                  due,
-                  days,
-                ),
-                reason:
-                    'должник $j в корзине «$key»: одна фраза для чтения с экрана',
-              );
-            }
-            expect(
-              ref['total'],
-              shown[i]['amount'],
-              reason: 'эталон: итог списка равен корзине на графике «$key»',
-            );
-            if ((ref['more_count'] as int) > 0) {
-              await detailView.expectKeyed('more', [
-                debtorsMoreText(ref['more_count'] as int, ref['more'] as int),
-              ], reason: 'строка «ещё» в корзине «$key»');
-            }
-            expect(tester.takeException(), isNull);
-            expectNothingClipped(tester, width);
-            await shot('04g_debtors_${key}_top_$label');
-            await detailView.bottom();
-            expectNothingClipped(tester, width);
-            await shot('04g_debtors_${key}_bottom_$label');
-            final after = await chartRequestCounts(e.requestCount);
-            expect(
-              chartCountsMismatch(before, after, const {'debtors': 1}),
-              isNull,
-              reason:
-                  'открытие списка «$key»: один запрос списка, остальные метрики не тронуты',
-            );
-            await detailView.backToParent(parentTitle: receivablesCardTitle);
-            expect(
-              await detailView.titleText(),
-              receivablesCardTitle,
-              reason: 'после «назад» со списка «$key» снова «Кто должен»',
-            );
-          }
+        final debts = DebtsReader(e);
+        final debtRefs = (ref['debts'] as Map)
+            .cast<String, Map<String, dynamic>>();
+        final customers = debtRefs['customers']!;
+        final suppliers = debtRefs['suppliers']!;
+        final buyerItems = referenceItems(customers);
+        final supplierItems = referenceItems(suppliers);
+        final selectedBuyer = buyerItems.first;
+        final buyerName = selectedBuyer['name'] as String;
+        final byName = [
+          ...buyerItems,
+        ]..sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
+        final overdueBuyers = byName
+            .where((i) => (i['days_overdue'] as int) > 0)
+            .toList();
+
+        Future<void> debtShot(String name, String label) async {
+          expect(tester.takeException(), isNull);
+          expectDebtsFrameNotClipped(tester, width);
+          await shot('04g_debts_${name}_$label');
         }
 
-        /// Сколько непустых корзин открывает обход (столько же запросов списков за обход).
-        final debtorsRequestsPerWalk = [
-          for (final b
-              in (receivablesRef['buckets'] as List)
-                  .cast<Map<String, dynamic>>())
-            if ((b['amount'] as int) > 0) b,
-        ].length;
+        Future<void> chooseDebtOption(String key) async {
+          await debts.tap(debts.key(key));
+          await debts.waitList();
+          expect(
+            tester
+                .widget<Semantics>(
+                  find
+                      .ancestor(
+                        of: debts.key(key),
+                        matching: find.byType(Semantics),
+                      )
+                      .first,
+                )
+                .properties
+                .selected,
+            isTrue,
+          );
+        }
 
-        Future<void> checkReceivablesDetail() async {
-          final buckets = [
-            for (final b
-                in (receivablesRef['buckets'] as List)
-                    .cast<Map<String, dynamic>>())
-              if ((b['amount'] as int) > 0) b,
-          ];
-          expect(buckets, isNotEmpty, reason: 'эталон: долгов нет');
-          for (var i = 0; i < buckets.length; i++) {
-            await detailView.expectRow(i, [
-              agingBucketLabel(buckets[i]['key'] as String),
-              formatKopecks(buckets[i]['amount'] as int),
-              countText(buckets[i]['count'] as int),
-            ], reason: 'корзина $i в детали «Кто должен» против ответа API');
+        Future<void> walkChartDebts(String label) async {
+          // Карточка «Кто должен» берёт те же корзины возраста счетов и те же суммы, что экран «Долги» покупателей (эталон `debts`).
+          for (final bucket in referenceItems(customers, field: 'buckets')) {
+            final amount = bucket['amount'] as int;
+            if (amount == 0) continue;
+            await chartView.expectIn(
+              'receivables',
+              find.byWidgetPredicate(
+                (w) =>
+                    w is LegendRow &&
+                    w.label == agingBucketLabel(bucket['key'] as String) &&
+                    w.value == formatKopecks(amount),
+              ),
+              findsOneWidget,
+              reason: 'в превью корзина по возрасту счетов против эталона',
+            );
           }
-          final overdue = receivablesRef['overdue'] as int?;
-          if (overdue != null) {
-            await detailView.expectKeyed('overdue', [
-              formatKopecks(overdue),
-            ], reason: 'просрочено всего');
+          await detailView.open('receivables');
+          await debts.expectList(debtsBackCharts);
+          await debtShot('customers', label);
+          await debts.expectSummary(customers, charts['as_of'] as String);
+          await debts.expectRows(buyerItems);
+          await debts.show(debts.rows.first);
+          await debtShot('customer_rows', label);
+          await debts.tap(debts.key('side-suppliers'));
+          await debts.waitList();
+          await e.scrollTop();
+          await debtShot('suppliers', label);
+          await debts.expectSummary(suppliers, charts['as_of'] as String);
+          await debts.expectRows(supplierItems);
+          await debts.show(debts.rows.first);
+          await debtShot('supplier_rows', label);
+          await debts.tap(debts.key('debts-filters'));
+          await debtShot('filters', label);
+          expect(debts.key('hide-advances'), findsOneWidget);
+          await debts.show(debts.key('debts-filters-done'));
+          await debtShot('filters_bottom', label);
+          await debts.tap(debts.key('debts-filters-done'));
+
+          await debts.tap(debts.key('side-customers'));
+          await debts.waitList();
+          await debts.show(debts.key('debts-search'));
+          expectDebtsFrameNotClipped(tester, width);
+          await debts.typeSearch(buyerName.toLowerCase());
+          FocusManager.instance.primaryFocus?.unfocus();
+          await e.pump(const Duration(milliseconds: 400));
+          await debts.waitList();
+          await debts.expectRows([selectedBuyer]);
+          await debts.tap(debts.key('debts-search-clear'));
+          await e.pump(const Duration(milliseconds: 400));
+          await debts.waitList();
+          await debts.expectRows(buyerItems);
+
+          await debts.tap(debts.key('debts-filters'));
+          await chooseDebtOption('sort-name');
+          await debts.tap(debts.key('debts-filters-done'));
+          await debts.expectRows(byName);
+          await debts.tap(debts.key('debts-filters'));
+          await chooseDebtOption('filter-overdue');
+          await debts.tap(debts.key('debts-filters-done'));
+          await debts.expectRows(overdueBuyers);
+
+          await debts.tap(debts.row(buyerName));
+          await debts.waitCard();
+          await debtShot('card', label);
+          await debts.expectDemoCard(selectedBuyer, customers);
+          await debtShot('documents', label);
+
+          expect(debts.key('card-term-change'), findsNothing);
+          // Контрактный срок демо нельзя менять. Кадр листа использует готовые
+          // варианты UI с тестовым выбором, без записи срока на сервер.
+          await debts.show(debts.key('card-term'));
+          final sheet = showTermSheet(
+            tester.element(debts.key('card-term')),
+            current: 14,
+            title: cardTermSheetTitle,
+            resetLabel: cardTermReset,
+          );
+          await e.settle();
+          expect(find.text(cardTermSheetTitle), findsOneWidget);
+          await debtShot('term_fixture', label);
+          Navigator.of(tester.element(find.text(cardTermSheetTitle))).pop();
+          await e.settle();
+          expect(await sheet, isNull);
+
+          await debts.back();
+          await debts.waitList();
+          await debts.expectRows(overdueBuyers);
+
+          // Настройки хранятся на устройстве и должны быть исходными для следующего масштаба.
+          try {
+            await debts.tap(debts.key('debts-filters'));
+            await chooseDebtOption('filter-all');
+            await chooseDebtOption('sort-amount');
+          } finally {
+            await debts.tap(debts.key('debts-filters-done'));
           }
+          await debts.back();
+          await chartView.expectTitle();
+
+          final chartsContext = tester.element(debts.key('charts-title'));
+          unawaited(
+            GoRouter.of(chartsContext)
+                .push('/charts/receivables/overdue_31_60'),
+          );
+          await debts.expectList(debtsBackCharts);
+          await debts.expectRows(
+            buyerItems.where((i) => (i['days_overdue'] as int) > 0).toList(),
+          );
+          await debts.back();
+          await chartView.expectTitle();
         }
 
         Future<void> checkPaymentsDetail(bool listMode) async {
@@ -1555,20 +1576,12 @@ void main() {
         }
 
         /// Тело детали [id] против эталона (для обхода деталей «Графиков» и для подробностей, открытых с «Обзора»: экраны те же).
-        Future<void> checkDetailBody(
-          String id,
-          bool listMode, {
-          String label = '',
-          bool tourBuckets = false,
-        }) async {
+        Future<void> checkDetailBody(String id, bool listMode) async {
           switch (id) {
             case 'balance':
               await checkBalanceDetail(listMode);
             case 'expenses':
               await checkExpensesDetail();
-            case 'receivables':
-              await checkReceivablesDetail();
-              if (tourBuckets) await walkReceivableBuckets(listMode, label);
             case 'payments':
               await checkPaymentsDetail(listMode);
             case 'profit':
@@ -1610,12 +1623,7 @@ void main() {
               reason:
                   'деталь «$id» из «Графиков»: кнопка «назад» называет «Графики»',
             );
-            await checkDetailBody(
-              id,
-              listMode,
-              label: label,
-              tourBuckets: true,
-            );
+            await checkDetailBody(id, listMode);
             await detailView.bottom();
             expect(tester.takeException(), isNull);
             expectNothingClipped(tester, width);
@@ -1638,7 +1646,6 @@ void main() {
           'balance': 'balance',
           'profit': 'cashflow',
           'expenses': 'expenses',
-          'receivables': 'receivables',
           'payments': 'payments',
         };
         final ruleOfInsight = (insight['rule'] ?? '') as String;
@@ -1656,6 +1663,13 @@ void main() {
           // верхнего левого угла (внутри карточки, на её полях) попадает в карточку при любом масштабе
           await tester.tapAt(tester.getTopLeft(card) + const Offset(24, 24));
           await e.settle();
+          if (id == 'receivables') {
+            await debts.expectList(debtsBackOverview);
+            debts.expectRoute('/home/receivables');
+            await debts.expectSummary(customers, charts['as_of'] as String);
+            await debts.back(route: '/home');
+            return;
+          }
           await detailView.expectOpened();
           expect(
             await detailView.titleText(),
@@ -1767,6 +1781,32 @@ void main() {
             '02h_overview_hero_to_balance',
           );
           await jumpTo(0);
+          for (final (tile, side, data) in [
+            ('overdue_receivables', 'customers', customers),
+            ('payables_due', 'suppliers', suppliers),
+          ]) {
+            final entry = debts.key('hero-tile-$tile');
+            if (side == 'suppliers' && !await e.findInList(entry)) {
+              progress(
+                'INFO Долги: плитка поставщиков вне набора демо, проверяем её маршрут с «Обзора»',
+              );
+              await jumpTo(0);
+              final context = tester.element(debts.key('overview-title'));
+              GoRouter.of(context).go('/home/debts?side=suppliers');
+              await e.settle();
+            } else {
+              await debts.tap(entry);
+            }
+            await debts.expectList(debtsBackOverview);
+            debts.expectRoute(
+              side == 'suppliers'
+                  ? '/home/debts?side=suppliers'
+                  : '/home/receivables',
+            );
+            await debts.expectSummary(data, charts['as_of'] as String);
+            await debts.back(route: '/home');
+            await jumpTo(0);
+          }
 
           // запросы: Cubit создаётся лениво, на вход один запрос каждой метрики. Первый раз: остаток (карточка остатка) и метрика
           // детали по правилу; «прошлый месяц» расходов, если деталь расходов открыта. Повторно (другой масштаб): ничего.
@@ -1775,7 +1815,8 @@ void main() {
               ? const <String, int>{}
               : {
                   'balance': 1,
-                  if (insightDetail != null) detailMetric[insightDetail]!: 1,
+                  if (detailMetric.containsKey(insightDetail))
+                    detailMetric[insightDetail]!: 1,
                 };
           if (!overviewOpened && insightDetail == 'expenses') {
             expected['expenses'] = 2; // этот месяц и «прошлый месяц» (деталь расходов выбирает его при проверке)
@@ -1967,7 +2008,8 @@ void main() {
           final chartCountsBefore = await chartRequestCounts(e.requestCount);
           final preloadedByOverview = <String>{
             'balance',
-            if (insightDetail != null) detailMetric[insightDetail]!,
+            if (detailMetric.containsKey(insightDetail))
+              detailMetric[insightDetail]!,
           };
           await openTab('Графики');
           expect(
@@ -2023,6 +2065,7 @@ void main() {
           // ---- детали «Графиков»: запросов нет, кроме одного «прошлого месяца» расходов на вход (при первом обходе)
           final lastMonthLoadedBeforeTour = expensesLastMonthLoaded;
           await walkChartDetails(label);
+          await walkChartDebts(label);
           // 2) обход деталей: «прошлый месяц» расходов (period=last_month) грузится один раз на вход, остальное из загруженных Cubit.
           //    Этот запрос приходит ПОСЛЕ снимка вкладки, поэтому дальнейшие проверки сравнивают со снимком после обхода.
           final detailCounts = await chartCounts();
@@ -2032,17 +2075,18 @@ void main() {
             {
               if (!(detailsToured || lastMonthLoadedBeforeTour))
                 'expenses': chartDetailRequestsFirstTour,
-              // каждое открытие корзины «Кто должен» — свой Cubit и один запрос списка, на каждом обходе (на каждом масштабе)
-              'debtors': debtorsRequestsPerWalk,
             },
             detailsToured
-                ? 'повторный обход: «прошлый месяц» не грузится заново, списки должников по одному запросу на корзину'
-                : 'первый обход деталей: «прошлый месяц» расходов и по одному запросу списка на непустую корзину, остальное из загруженных Cubit',
+                ? 'повторный обход: «прошлый месяц» не грузится заново'
+                : 'первый обход деталей: «прошлый месяц» расходов, остальное из загруженных Cubit',
           );
           detailsToured = true;
 
           // ---- «Ещё»
-          await openTab('Ещё');
+          await debts.openMore();
+          await debts.expectSummary(customers, charts['as_of'] as String);
+          await debts.back(route: '/more');
+          await e.scrollMoreTop();
           expect(
             navStyle('Ещё').color,
             paletteOf(tester).accent,
@@ -2070,6 +2114,19 @@ void main() {
           await shot('04c_more_bottom_$label');
           await e.scrollMoreTop();
 
+          // ---- «Деньги» (с «Прогнозом» и «Движением денег») и «Настройки» («Скрывать суммы» на «Долгах»): те же шаги идут без симулятора
+          // в test/integration_support/money_settings_driver_test.dart; числа прогноза проверены тестами сервера и виджетов
+          final moneySettings = MoneySettingsDriver(
+            tester,
+            e.settle,
+            width: width,
+          );
+          await moneySettings.walkMoney();
+          await e.scrollMoreTop();
+          await shot('04d_money_$label');
+          await moneySettings.walkSettings();
+          await e.scrollMoreTop();
+
           // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
           await openTab('Обзор');
           await e.expectOverviewCard(
@@ -2091,7 +2148,37 @@ void main() {
 
         for (final (scale, label) in labels) {
           await setScale(scale);
+          Future<List<String>> debtRequests() async {
+            final answer = await e.host.call('debt_requests');
+            return answer.split(' ').skip(1).toList();
+          }
+
+          final before = await debtRequests();
           await walkTabs(label);
+          final after = await debtRequests();
+          expect(after.take(before.length), before);
+          expect(after.skip(before.length), [
+            if (insightDetail == 'receivables') 'list/customers/amount/all',
+            'list/customers/amount/all', // плитка дебиторки
+            'list/suppliers/amount/all', // переход с «Обзора»
+            'list/customers/amount/all', // «Графики»
+            'list/suppliers/amount/all',
+            'list/customers/amount/all',
+            'list/customers/amount/all/search',
+            'list/customers/amount/all',
+            'list/customers/name/all',
+            'list/customers/name/overdue',
+            'card/customers',
+            'list/customers/name/overdue', // возврат с карточки
+            'list/customers/name/all',
+            'list/customers/amount/all',
+            'list/customers/amount/overdue', // старый URL
+            'list/customers/amount/all', // «Ещё»
+            'list/customers/amount/all', // «Скрывать суммы» в настройках
+          ], reason: 'запросы «Долгов» на масштабе $label');
+          progress(
+            'OK Долги, $label: ${after.length - before.length} запросов',
+          );
         }
         await setScale(_scaleMode == 'max' ? null : 1.0);
 

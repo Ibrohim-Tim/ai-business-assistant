@@ -5,6 +5,7 @@
 import os
 import re
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "run_all.sh")
@@ -196,7 +197,12 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertRegex(text, r'-H @"\$T/hdr" "\$BASE/v1/charts/series\?metric=receivables_debtors&bucket=\$b"')
         self.assertIn('[ "$c11" = " 200 200 200 200 200 200" ]', text)
         # сверка: итог, числа, строки, остаток, сумма с рядом «Кто должен»; в сообщении только корзина и вид расхождения
-        self.assertIn('assert got["total_kopecks"] == want["total_kopecks"] == ab["amount_kopecks"]', text)
+        self.assertIn('assert got["total_kopecks"] == want["total_kopecks"]', text)
+        # карточка «Кто должен»: корзины возраста счетов и суммы те же, что экран «Долги» покупателей (эталон debts), пустые корзины тоже
+        self.assertIn('age = {b["key"]: b for b in ref["debts"]["customers"]["buckets"]}', text)
+        self.assertIn('assert [b["key"] for b in aging["buckets"]] == ["0_30", "31_60", "61_90", "91_180", "181_365", "365_plus", "no_date"]', text)
+        self.assertIn('assert ab["amount_kopecks"] == want_age["amount"] and ab["count"] == want_age["count"], ab["key"]', text)
+        self.assertIn('assert aging["total_kopecks"] == ref["debts"]["customers"]["total"]', text)
         self.assertIn('assert g["name"] == w["name"] and g["amount_kopecks"] == w["amount_kopecks"]', text)
         self.assertIn('assert g["due_date"] == w["due_date"] and g["days_overdue"] == w["days_overdue"]', text)
         self.assertIn('assert more["count"] == want["more_count"] and more["amount_kopecks"] == want["more_kopecks"]', text)
@@ -219,21 +225,26 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn('charts_debtors)     echo "ok $(count_chart_metric receivables_debtors)"; return 0', body)
         self.assertNotIn("cat ", body)
 
-    def test_debtors_expected_is_nonempty_buckets_times_walks(self):
-        text = code_lines(script_text())
-        walks = int(re.search(r"^LAYER1_DEBTORS_WALKS=(\d+)", text, re.M).group(1))
-        # обход деталей идёт на каждом масштабе: прогон A на 1.0 и 2.0, прогон B на максимуме
+    def test_legacy_chart_debtors_have_no_ui_requests(self):
+        self.assertIn("receivables_debtors) want=0", script_text())
+        self.assertNotIn("LAYER1_DEBTORS_WALKS", script_text())
         flow = self.flow_text()
-        self.assertIn("? [(null, 'cmax')]", flow)                          # прогон B: один масштаб
-        self.assertIn(": [(1.0, 'a1.0'), (2.0, 'b2.0')];", flow)         # прогон A: два масштаба
-        self.assertEqual(walks, 1 + 2)
-        self.assertIn('LAYER1_CHARTS_DEBTORS=$(( $(debtors_buckets_count "$T/ref.json") * LAYER1_DEBTORS_WALKS ))', text)
-        self.assertIn("receivables_debtors) want=$LAYER1_CHARTS_DEBTORS", text)
-        # число корзин: только с суммой больше нуля (у остальных в приложении ни шеврона, ни нажатия)
-        self.assertIn('if b["amount"] > 0', text)
-        # приложение открывает каждую непустую корзину ровно один раз за обход и считает запросы на каждом
-        self.assertIn("debtorsRequestsPerWalk", flow)
-        self.assertEqual(flow.count("await walkReceivableBuckets("), 1)
+        self.assertNotIn("walkReceivableBuckets", flow)
+        self.assertIn("await walkChartDebts(label)", flow)
+        self.assertIn("after.skip(before.length)", flow)
+        self.assertIn("'list/customers/amount/overdue'", flow)
+        self.assertIn("'card/customers'", flow)
+
+    def test_debts_reference_and_status_use_demo_run_files(self):
+        text = script_text()
+        self.assertIn('"debts": cref["debts"]', text)
+        self.assertIn('"$HERE/tools/debt_requests.py" "$SERVER_LOG" "$T/ref.json"', text)
+        self.assertIn("debt_card) lpat='/v1/debts/counterparty?'", text)
+        errors = Path(HERE, "..", "errors_test.dart").read_text(encoding="utf-8")
+        e17 = errors[errors.index("'E17 долги"):]
+        self.assertIn("await e.host.call('expire_demo_subscription')", e17)
+        self.assertIn("await e.lastStatus('debt_card'), '403'", e17)
+        self.assertIn("finally {\n                  await e.host.call('restore_demo_subscription')", e17)
 
     def test_host_command_for_charts_returns_only_a_number(self):
         text = code_lines(script_text())
@@ -277,9 +288,9 @@ class ChartsTabInLayer1(unittest.TestCase):
         flow = self.flow_text()
         self.assertIn("const chartDetailRequestsFirstTour = %d;" % detail, flow)
         # обход деталей: первый на вход даёт один запрос, повторные (другие масштабы) ни одного
-        # «прошлый месяц» — только на первом обходе, если его не выбрали раньше на «Обзоре»; списки должников — на каждом обходе
+        # «прошлый месяц» — только на первом обходе, если его не выбрали раньше на «Обзоре»
         self.assertRegex(flow, r"if \(!\(detailsToured \|\| lastMonthLoadedBeforeTour\)\)\s*'expenses': chartDetailRequestsFirstTour,")
-        self.assertRegex(flow, r"'debtors': debtorsRequestsPerWalk,")
+        self.assertIn("receivables_debtors) want=0", text)
         self.assertEqual(flow.count("await walkChartDetails(label);"), 1)
 
     def test_overview_opening_moves_requests_between_stages_but_keeps_the_totals_per_login(self):
@@ -313,8 +324,11 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn('sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]', text)
         self.assertIn('sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]', text)
         flow = self.flow_text()
-        for key in ("charts['expenses']", "charts['receivables']", "charts['payments']"):
+        for key in ("charts['expenses']", "charts['payments']"):
             self.assertIn(key, flow)
+        # превью «Кто должен» сверяется с корзинами возраста счетов экрана «Долги» (эталон debts), а не с корзинами просрочки
+        self.assertIn("referenceItems(customers, field: 'buckets')", flow)
+        self.assertNotIn("charts['receivables']", flow)
 
     def test_the_flow_switches_period_once_per_login_and_goes_back_to_the_default(self):
         flow = self.flow_text()
