@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"assistant-backend/internal/models"
 )
 
 func sumIncome(ds Dataset, month string) int64 {
@@ -340,6 +342,39 @@ func TestDeadlinesAreFutureBusinessDays(t *testing.T) {
 	for i := 1; i < len(ptrs); i++ {
 		if ptrs[i] != nil && *ptrs[i] != rub(200_000) {
 			t.Errorf("%q: сумма %d ₽, ожидалось 200 000 ₽", names[i], *ptrs[i]/100)
+		}
+	}
+}
+
+// Выплата собственнику лежит в остатке демо (по дням), поэтому она же записана прочим движением: 22 месяца с 25-м числом до даты данных,
+// ровно OwnerDrawKopecks со знаком «минус», первое числом месяца; доходы, расходы и остатки демо от неё не зависят.
+func TestDemoOwnerDrawsAreOtherMovements(t *testing.T) {
+	ds := Generate()
+	if len(ds.Withdrawals) != 22 {
+		t.Fatalf("строк прочих движений: %d, ожидалось 22 (декабрь 2024 — сентябрь 2026)", len(ds.Withdrawals))
+	}
+	first, last := ds.Withdrawals[0], ds.Withdrawals[len(ds.Withdrawals)-1]
+	if !first.Month.Equal(time.Date(2024, 12, 1, 0, 0, 0, 0, time.UTC)) || !last.Month.Equal(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("месяцы: %v … %v", first.Month, last.Month)
+	}
+	for _, w := range ds.Withdrawals {
+		if w.Kind != models.WithdrawalOtherMovement || w.AmountKopecks != -350_000_00 {
+			t.Fatalf("строка: %+v", w)
+		}
+	}
+	// каждая выплата действительно уходит из остатка: платежи 25-го числа больше расходов того дня ровно на неё
+	for _, b := range ds.Balances {
+		if b.Date.Day() != 25 || b.AccountPaymentsKopecks == nil {
+			continue
+		}
+		var expenses int64
+		for _, e := range ds.Expenses {
+			if e.Date.Equal(b.Date) {
+				expenses += e.AmountKopecks
+			}
+		}
+		if *b.AccountPaymentsKopecks != expenses+350_000_00 {
+			t.Fatalf("%s: платежей %d, расходов %d", b.Date.Format("2006-01-02"), *b.AccountPaymentsKopecks, expenses)
 		}
 	}
 }

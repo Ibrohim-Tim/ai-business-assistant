@@ -360,6 +360,10 @@ func TestHighlights_WithdrawalsLine(t *testing.T) {
 	db := testutil.NewDB(t)
 	client, token := seedDemo(t, db)
 	other := testutil.CreateClient(t, db, "Чужой клиент", "")
+	// в демо выплаты собственнику записаны прочими движениями: тест кладёт свою строку этого вида, прежние убираются
+	if err := db.Where("client_id = ? AND kind = ?", client.ID, models.WithdrawalOtherMovement).Delete(&models.CashWithdrawal{}).Error; err != nil {
+		t.Fatal(err)
+	}
 	rows := []models.CashWithdrawal{
 		{ClientID: client.ID, Month: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 400_000_00},
 		{ClientID: client.ID, Month: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 150_000_00},

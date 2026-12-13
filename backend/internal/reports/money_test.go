@@ -433,3 +433,29 @@ func TestForecastMarksAssumedTermPayables(t *testing.T) {
 		t.Fatalf("events: %+v", r.Events)
 	}
 }
+
+// Демо: выплата собственнику записана прочим движением, поэтому «Движение денег» сходится без невязки за месяц, прошлый месяц и год;
+// прочие движения периода равны числу выплат в нём (25-е число каждого месяца до даты данных) на 350 000 ₽ со знаком «минус».
+func TestMoneyFlowOnDemoHasNoUnexplainedDifference(t *testing.T) {
+	db := testutil.NewDB(t)
+	if _, err := demodata.Seed(db, demodata.Generate(), false); err != nil {
+		t.Fatal(err)
+	}
+	var demo models.Client
+	if err := db.Where("name = ?", demodata.ClientName).First(&demo).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := &reports.Service{DB: db}
+	for period, draws := range map[string]int64{"this_month": 1, "last_month": 1, "year": 9} {
+		f, err := svc.MoneyFlow(context.Background(), demo.ID, period)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.UnexplainedKopecks == nil || *f.UnexplainedKopecks != 0 {
+			t.Errorf("%s: невязка %v", period, f.UnexplainedKopecks)
+		}
+		if f.OtherMovementsKopecks == nil || *f.OtherMovementsKopecks != -draws*35_000_000 {
+			t.Errorf("%s: прочие движения %v, ожидалось %d выплат", period, f.OtherMovementsKopecks, draws)
+		}
+	}
+}

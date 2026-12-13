@@ -19,7 +19,7 @@ const batchSize = 500
 // Seed в этом случае ничего не меняет.
 var ErrDataExists = errors.New("у демо-клиента уже есть данные")
 
-// Counts — количество строк демо-клиента по шести таблицам.
+// Counts — количество строк демо-клиента по семи таблицам.
 type Counts struct {
 	BalanceSnapshots int
 	Incomes          int
@@ -27,15 +27,16 @@ type Counts struct {
 	Receivables      int
 	Payables         int
 	Deadlines        int
+	Withdrawals      int
 }
 
 func (c Counts) Total() int {
-	return c.BalanceSnapshots + c.Incomes + c.Expenses + c.Receivables + c.Payables + c.Deadlines
+	return c.BalanceSnapshots + c.Incomes + c.Expenses + c.Receivables + c.Payables + c.Deadlines + c.Withdrawals
 }
 
 func (c Counts) String() string {
-	return fmt.Sprintf("balance_snapshots=%d incomes=%d expenses=%d receivables=%d payables=%d deadlines=%d",
-		c.BalanceSnapshots, c.Incomes, c.Expenses, c.Receivables, c.Payables, c.Deadlines)
+	return fmt.Sprintf("balance_snapshots=%d incomes=%d expenses=%d receivables=%d payables=%d deadlines=%d cash_withdrawals=%d",
+		c.BalanceSnapshots, c.Incomes, c.Expenses, c.Receivables, c.Payables, c.Deadlines, c.Withdrawals)
 }
 
 // CountsOf — размеры датасета.
@@ -47,6 +48,7 @@ func CountsOf(ds Dataset) Counts {
 		Receivables:      len(ds.Receivables),
 		Payables:         len(ds.Payables),
 		Deadlines:        len(ds.Deadlines),
+		Withdrawals:      len(ds.Withdrawals),
 	}
 }
 
@@ -55,7 +57,7 @@ func CountsOf(ds Dataset) Counts {
 //
 // Если у клиента уже есть данные, а reset == false, возвращает
 // ErrDataExists и текущие счётчики — ничего не перезаписывается молча.
-// С reset == true удаляются только строки этого клиента в шести таблицах
+// С reset == true удаляются только строки этого клиента в семи таблицах
 // данных (activation_codes и auth_tokens не трогаются — выданные коды и токены
 // продолжают работать), затем датасет записывается заново.
 func Seed(db *gorm.DB, ds Dataset, reset bool) (Counts, error) {
@@ -117,7 +119,7 @@ func findOrCreateClient(tx *gorm.DB) (models.Client, error) {
 	return client, nil
 }
 
-// dataTables — шесть таблиц данных демо-клиента (без clients, activation_codes,
+// dataTables — семь таблиц данных демо-клиента (без clients, activation_codes,
 // auth_tokens).
 func dataTables(c *Counts) []struct {
 	model any
@@ -133,6 +135,7 @@ func dataTables(c *Counts) []struct {
 		{&models.Receivable{}, &c.Receivables},
 		{&models.Payable{}, &c.Payables},
 		{&models.Deadline{}, &c.Deadlines},
+		{&models.CashWithdrawal{}, &c.Withdrawals},
 	}
 }
 
@@ -158,7 +161,7 @@ func deleteRows(tx *gorm.DB, clientID uuid.UUID) error {
 	return nil
 }
 
-// insertAll пишет шесть типов данных. Внешние ключи у всех идут только на
+// insertAll пишет семь типов данных. Внешние ключи у всех идут только на
 // clients, поэтому порядок между таблицами не критичен — идём от остатков к
 // справочным данным, чтобы вывод читался.
 func insertAll(tx *gorm.DB, clientID uuid.UUID, ds Dataset) error {
@@ -179,6 +182,9 @@ func insertAll(tx *gorm.DB, clientID uuid.UUID, ds Dataset) error {
 	}
 	if err := createAll(tx, ds.Deadlines, func(r *models.Deadline) { r.ClientID = clientID }); err != nil {
 		return fmt.Errorf("deadlines: %w", err)
+	}
+	if err := createAll(tx, ds.Withdrawals, func(r *models.CashWithdrawal) { r.ClientID = clientID }); err != nil {
+		return fmt.Errorf("cash_withdrawals: %w", err)
 	}
 	return nil
 }

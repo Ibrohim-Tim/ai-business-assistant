@@ -427,6 +427,10 @@ func TestБДИнструментИзъятий(t *testing.T) {
 	}
 	other := testutil.CreateClient(t, db, "Чужой", "")
 	first := time.Date(m.asOf.Year(), m.asOf.Month(), 1, 0, 0, 0, 0, time.UTC)
+	// в демо выплаты собственнику записаны прочими движениями: тест кладёт свою строку этого вида, прежние убираются
+	if err := db.Where("client_id = ? AND kind = ?", id, models.WithdrawalOtherMovement).Delete(&models.CashWithdrawal{}).Error; err != nil {
+		t.Fatal(err)
+	}
 	rows := []models.CashWithdrawal{
 		{ClientID: id, Month: first, Kind: models.WithdrawalCashNotBooked, AmountKopecks: 250_000_00},
 		{ClientID: id, Month: first.AddDate(0, -1, 0), Kind: models.WithdrawalCashNotBooked, AmountKopecks: 100_000_00},

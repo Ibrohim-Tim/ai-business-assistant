@@ -104,6 +104,9 @@ type Dataset struct {
 	Receivables []models.Receivable
 	Payables    []models.Payable
 	Deadlines   []models.Deadline
+	// Withdrawals — прочие движения денег: выплата собственнику каждого месяца (она лежит в остатке по дням, но не в расходах),
+	// поэтому «Движение денег» в демо сходится без невязки.
+	Withdrawals []models.CashWithdrawal
 }
 
 type generator struct {
@@ -124,6 +127,7 @@ func Generate() Dataset {
 	assignExpenseKeys(g.ds.Expenses)
 
 	g.balances()
+	g.withdrawals()
 	g.receivables()
 	g.payables()
 	g.deadlines()
@@ -283,6 +287,17 @@ func (g *generator) balances() {
 		g.ds.Balances = append(g.ds.Balances, models.BalanceSnapshot{
 			Date: d, BalanceKopecks: balance, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments, CashBalanceKopecks: &cash,
 		})
+	}
+}
+
+// withdrawals — выплата собственнику (OwnerDrawKopecks в ownerDrawDay каждого месяца до даты данных) строкой «прочие движения»: минус,
+// деньги ушли со счёта. Суммы доходов, расходов и остатков демо она не меняет.
+func (g *generator) withdrawals() {
+	for m := StartDate; !m.After(AnchorToday); m = m.AddDate(0, 1, 0) {
+		if m.AddDate(0, 0, ownerDrawDay-1).After(AnchorToday) {
+			continue
+		}
+		g.ds.Withdrawals = append(g.ds.Withdrawals, models.CashWithdrawal{Month: m, Kind: models.WithdrawalOtherMovement, AmountKopecks: -OwnerDrawKopecks})
 	}
 }
 
