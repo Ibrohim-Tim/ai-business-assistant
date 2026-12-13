@@ -375,6 +375,8 @@ class _AgingCard extends StatelessWidget {
             child: SizedBox(
               height: 16,
               child: Row(
+                // без растяжения цветные участки без содержимого получали высоту 0 и полоса возраста не рисовалась
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < data.buckets.length; i++)
                     if (data.buckets[i].amountKopecks > 0)

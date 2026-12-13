@@ -314,6 +314,29 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets(
+      'полоса возраста счетов нарисована: участки высотой 16 pt и по ширине равны карточке',
+      (tester) async {
+        await openDebts(tester);
+        final boxes = find.descendant(
+          of: find.byKey(const Key('debts-aging')),
+          matching: find.byType(ColoredBox),
+        );
+        expect(boxes, findsNWidgets(4));
+        var width = 0.0;
+        for (final e in boxes.evaluate()) {
+          final r = tester.getRect(find.byWidget(e.widget));
+          expect(r.height, 16, reason: 'участок полосы без высоты не виден');
+          width += r.width;
+        }
+        final card = tester.getRect(find.byKey(const Key('debts-aging')));
+        expect(
+          width,
+          closeTo(card.width - 34, 0.5),
+        ); // внутренние поля карточки 16 pt и рамка 1 pt с каждой стороны
+      },
+    );
+
     testWidgets('переключателя авансов нет, если переплат у поставщиков нет', (
       tester,
     ) async {

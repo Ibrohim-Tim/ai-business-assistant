@@ -377,14 +377,19 @@ class _Painter extends CustomPainter {
           s: l.style.copyWith(color: strongText),
           maxWidth: l.plotW * 0.8,
         );
-        final above = l.y(0) - p.height - 2 >= l.top;
-        p.paint(
-          canvas,
-          Offset(
-            size.width - l.right - p.width,
-            above ? l.y(0) - p.height - 2 : l.y(0) + 2,
-          ),
+        final above = l.y(0) - p.height - 2 >= l.top + 2;
+        final at = Offset(
+          l.left + 4,
+          above ? l.y(0) - p.height - 2 : l.y(0) + 2,
         );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(at.dx - 3, at.dy - 1, p.width + 6, p.height + 2),
+            const Radius.circular(4),
+          ),
+          Paint()..color = card.withValues(alpha: 0.92),
+        );
+        p.paint(canvas, at);
         p.dispose();
       }
     }
@@ -480,7 +485,9 @@ class _Painter extends CustomPainter {
       );
     }
     if (l.showText) {
-      var slot = 0;
+      // Подписи крупных платежей лежат рядами у верхнего края области рисования, от точки к подписи идёт тонкая линия: подписи не
+      // налезают ни на линию остатка, ни друг на друга (вторая уходит на ряд ниже, если первая занимает то же место по ширине).
+      final placed = <Rect>[];
       for (final e in m.marks) {
         final d = daysBetween(m.asOf, e.date);
         if (d < 0 || d >= m.mid.length) continue;
@@ -497,22 +504,29 @@ class _Painter extends CustomPainter {
         final dx = (px > l.left + l.plotW / 2 ? px - w - 6 : px + 6)
             .clamp(l.left, size.width - l.right - w)
             .toDouble();
-        // Первая подпись над точкой, вторая под ней: так они не лезут друг на друга.
-        final above = slot.isEven;
-        var dy = above ? py - h - 8 : py + 8;
-        dy = dy.clamp(l.top, size.height - l.bottom - h).toDouble();
+        var dy = l.top + 2;
+        var rect = Rect.fromLTWH(dx - 3, dy - 1, w + 6, h + 2);
+        while (placed.any((r) => r.overlaps(rect)) &&
+            rect.bottom + h < size.height - l.bottom) {
+          dy = rect.bottom + 3;
+          rect = Rect.fromLTWH(dx - 3, dy - 1, w + 6, h + 2);
+        }
+        placed.add(rect);
+        canvas.drawLine(
+          Offset(px, py),
+          Offset(px, math.min(rect.bottom, py)),
+          Paint()
+            ..color = textColor.withValues(alpha: 0.6)
+            ..strokeWidth = 0.8,
+        );
         canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(dx - 3, dy - 1, w + 6, h + 2),
-            const Radius.circular(4),
-          ),
-          Paint()..color = card.withValues(alpha: 0.9),
+          RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+          Paint()..color = card.withValues(alpha: 0.92),
         );
         who.paint(canvas, Offset(dx, dy));
         what.paint(canvas, Offset(dx, dy + who.height));
         who.dispose();
         what.dispose();
-        slot++;
       }
     }
 

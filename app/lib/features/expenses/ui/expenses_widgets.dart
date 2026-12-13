@@ -75,13 +75,20 @@ class OptionSwitch<T> extends StatelessWidget {
     required this.onSelect,
     required this.label,
     required this.keyOf,
+    this.fitLabels = false,
   });
+
+  /// Подписи не переносятся и не рвутся посреди слова, а уменьшаются по ширине ячейки («Оптимистичный» в трети строки).
+  final bool fitLabels;
 
   final List<(T, String)> options;
   final T selected;
   final ValueChanged<T> onSelect;
   final String label;
   final String Function(T) keyOf;
+
+  Widget _cellText(Widget text) =>
+      fitLabels ? FittedBox(fit: BoxFit.scaleDown, child: text) : text;
 
   @override
   Widget build(BuildContext context) {
@@ -120,14 +127,16 @@ class OptionSwitch<T> extends StatelessWidget {
                         borderRadius: BorderRadius.circular(cardRadius - 4),
                       ),
                       child: CappedScale(
-                        child: Text(
-                          text,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: value == selected ? p.onAccent : p.text,
-                            fontWeight: value == selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                        child: _cellText(
+                          Text(
+                            text,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: value == selected ? p.onAccent : p.text,
+                              fontWeight: value == selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
                           ),
                         ),
                       ),

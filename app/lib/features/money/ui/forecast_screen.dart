@@ -98,6 +98,7 @@ class _ForecastBody extends StatelessWidget {
           selected: scenario,
           onSelect: onScenario,
           label: 'Сценарий прогноза',
+          fitLabels: true,
           keyOf: (key) => 'forecast-scenario-$key',
         ),
         const SizedBox(height: cardGap),
@@ -182,7 +183,7 @@ class _Spread extends StatelessWidget {
       title: 'Откуда разброс',
       children: [
         Text(
-          'Платежи одинаковы во всех сценариях. Сценарии различаются только поступлениями: ассистент берёт среднее за последние 28 дней и умножает на коэффициент.',
+          'Платежи одинаковы во всех сценариях. Сценарии различаются только поступлениями: расчёт берёт среднее за последние 28 дней и умножает на коэффициент.',
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 8),
@@ -214,7 +215,7 @@ class _Spread extends StatelessWidget {
         ],
         const SizedBox(height: 4),
         Text(
-          'Коэффициенты — допущение ассистента, а не прогноз выручки.',
+          'Коэффициенты — допущение расчёта, а не прогноз выручки.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: context.palette.textSecondary,
           ),
