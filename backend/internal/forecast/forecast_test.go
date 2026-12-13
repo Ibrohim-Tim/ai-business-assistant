@@ -1,0 +1,422 @@
+package forecast_test
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"assistant-backend/internal/forecast"
+	"assistant-backend/internal/insights"
+	"assistant-backend/internal/reports"
+)
+
+func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
+func TestForecastDailyScenarios(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	receipt, tax := int64(28_000), int64(2_000)
+	for _, h := range []int{30, 60, 90} {
+		in := forecast.Input{
+			AsOf: asOf, Horizon: h, Balance: 5_000, Receipts: &receipt,
+			Payables: []forecast.Payable{
+				{Supplier: "Поставщик 002", Amount: 500, Due: asOf},
+				{Supplier: "Неизвестный срок", Amount: 90_000},
+				{Supplier: "После горизонта", Amount: 9_000, Due: asOf.AddDate(0, 0, h+1)},
+			},
+			Deadlines: []forecast.Deadline{{Due: asOf, Label: "Налог", Amount: &tax}, {Due: asOf, Label: "Отчётность"}},
+		}
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, rate := range []int64{800, 1000, 1200} {
+			s := got.Scenarios[i]
+			// day 0 pays the tax and the supplier due today: 5000 - 2000 - 500
+			if len(s.Series) != h+1 || s.MinBalance != 2_500 || s.MinBalanceDate != "2026-09-30" || s.FirstNegativeDate != nil ||
+				*s.IncomeDaily != rate || *s.IncomeTotal != int64(h)*rate || s.TaxTotal != tax || s.OutflowTotal != 2_500 {
+				t.Fatalf("h=%d, scenario=%+v", h, s)
+			}
+			for d, point := range s.Series {
+				if want := 2_500 + int64(d)*rate; point.Balance != want || point.Date != asOf.AddDate(0, 0, d).Format(time.DateOnly) {
+					t.Fatalf("day %d, got %+v want %d", d, point, want)
+				}
+			}
+		}
+		for i, kind := range []string{forecast.KindPayable, forecast.KindTax} {
+			if got.Events[i].Kind != kind {
+				t.Fatalf("events: %+v", got.Events)
+			}
+		}
+	}
+}
+
+func TestOverdueDebtsAreSpreadOverTwoWeeksOldestFirst(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	var payables []forecast.Payable
+	for i := 0; i < 5; i++ {
+		// ages 50, 40, 30, 20, 10 days; amounts differ so that the order is visible
+		payables = append(payables, forecast.Payable{Supplier: "П" + string(rune('1'+i)), Amount: int64(100 * (i + 1)), Due: asOf.AddDate(0, 0, -(50 - 10*i))})
+	}
+	// a single overdue debt goes to day 1, not to day 0
+	one, err := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 1_000, Payables: payables[:1]})
+	if err != nil || len(one.Events) != 1 || one.Events[0].Date != "2026-10-01" || !one.Events[0].Estimated || one.Events[0].Kind != forecast.KindOverdue {
+		t.Fatalf("single overdue: %+v %v", one.Events, err)
+	}
+	got, err := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 1_000, Payables: payables})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// day = 1 + i*14/5: 1, 3, 6, 9, 12; the oldest debt first
+	wantDays := []string{"2026-10-01", "2026-10-03", "2026-10-06", "2026-10-09", "2026-10-12"}
+	var sum int64
+	for i, e := range got.Events {
+		if e.Date != wantDays[i] || e.Label != payables[i].Supplier || e.Kind != forecast.KindOverdue {
+			t.Fatalf("event %d: %+v", i, e)
+		}
+		sum += e.Amount
+	}
+	if sum != 1_500 || got.Scenarios[1].OutflowTotal != 1_500 {
+		t.Fatalf("overdue total: %d, scenario %d", sum, got.Scenarios[1].OutflowTotal)
+	}
+	// no event lies in the past or on the data date
+	for _, e := range got.Events {
+		if e.Date <= "2026-09-30" {
+			t.Fatalf("overdue event not in the future: %+v", e)
+		}
+	}
+}
+
+// Same payments in every scenario, only the receipts differ: low <= expected <= high on each day, and each step of
+// the balance equals receipts of the day minus the events of the day.
+func TestScenarioOrderAndStepsEqualEvents(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	for _, receipts := range []int64{-500_000, 0, 3_700_001} {
+		r := receipts
+		in := forecast.Input{
+			AsOf: asOf, Horizon: 90, Balance: 10_000, Receipts: &r,
+			Payables: []forecast.Payable{
+				{Supplier: "А", Amount: 4_000, Due: asOf.AddDate(0, 0, 3)},
+				{Supplier: "Б", Amount: 2_500, Due: asOf.AddDate(0, 0, -9)},
+			},
+		}
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		low, mid, high := got.Scenarios[0], got.Scenarios[1], got.Scenarios[2]
+		perDay := map[string]int64{}
+		for _, e := range got.Events {
+			perDay[e.Date] += e.Amount
+		}
+		for d := range mid.Series {
+			if low.Series[d].Balance > mid.Series[d].Balance || mid.Series[d].Balance > high.Series[d].Balance {
+				t.Fatalf("receipts %d day %d: %d %d %d", receipts, d, low.Series[d].Balance, mid.Series[d].Balance, high.Series[d].Balance)
+			}
+		}
+		for _, s := range got.Scenarios {
+			prev := in.Balance
+			for d, p := range s.Series {
+				income := int64(0)
+				if d > 0 {
+					income = *s.IncomeDaily
+				}
+				if p.Balance != prev+income-perDay[p.Date] {
+					t.Fatalf("receipts %d %s day %d: step %d, want %d", receipts, s.Key, d, p.Balance-prev, income-perDay[p.Date])
+				}
+				prev = p.Balance
+			}
+		}
+		if receipts < 0 && (*low.IncomeDaily != 0 || *high.IncomeDaily != 0 || got.ReceiptsWindow == nil || *got.ReceiptsWindow != 0) {
+			t.Fatalf("negative window must count as zero: %+v", low)
+		}
+	}
+}
+
+func TestVerdict(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	receipts := int64(28_000) // daily 800 / 1000 / 1200
+	cases := []struct {
+		name    string
+		balance int64
+		pay     int64 // paid on day 5
+		kind    string
+		date    string
+		amount  int64
+	}{
+		{"enough: the minimum is today", 5_000, 2_000, forecast.VerdictEnough, "2026-09-30", 5_000},
+		{"enough: the minimum is after a payment", 3_000, 6_000, forecast.VerdictEnough, "2026-10-05", 1_000},
+		{"gap in the expected scenario too", 1_000, 50_000, forecast.VerdictGap, "2026-10-05", -45_000},
+		{"gap only in the cautious scenario", 0, 4_500, forecast.VerdictGapCautious, "2026-10-05", -500},
+	}
+	for _, c := range cases {
+		in := forecast.Input{AsOf: asOf, Horizon: 30, Balance: c.balance, Receipts: &receipts,
+			Payables: []forecast.Payable{{Supplier: "А", Amount: c.pay, Due: asOf.AddDate(0, 0, 5)}}}
+		got, err := forecast.Run(in)
+		if err != nil || got.Verdict == nil {
+			t.Fatalf("%s: %v %+v", c.name, err, got.Verdict)
+		}
+		if v := *got.Verdict; v.Kind != c.kind || v.Date != c.date || v.Amount != c.amount {
+			t.Fatalf("%s: %+v, want %s %s %d", c.name, v, c.kind, c.date, c.amount)
+		}
+	}
+}
+
+func TestRegularMedianAndInvoiceDeduplication(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	in := forecast.Input{AsOf: asOf, Horizon: 60, RegularHistory: true}
+	for i, d := range []int{8, 11, 9} {
+		for _, row := range []struct {
+			category, supplier, part string
+			day                      int
+			amount                   int64
+		}{
+			{"Аренда", "Поставщик 001", "", d, 10_000},
+			{"Зарплата", "", "advance", 25, 4_000},
+			{"Зарплата", "", "settlement", 10, 6_000},
+		} {
+			in.RegularPayments = append(in.RegularPayments, forecast.RegularPayment{
+				Category: row.category, Supplier: row.supplier, PayrollPart: row.part,
+				Date: day(2026, time.Month(7+i), row.day), Amount: row.amount,
+			})
+		}
+	}
+	in.Payables = []forecast.Payable{{Supplier: "Поставщик 001", Due: asOf.AddDate(0, 0, 9), Amount: 10_500}}
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Events) != 6 || got.Events[0].Kind != forecast.KindPayable || got.Events[1].Amount != 6_000 ||
+		got.Events[2].Amount != 4_000 || got.Events[3].Date != "2026-11-09" || got.Events[3].Amount != 10_000 {
+		t.Fatalf("events: %+v", got.Events)
+	}
+	in.RegularPayments[1].PayrollPart = ""
+	got, err = forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Events) != 4 || got.Events[1].Label != "Зарплата" || got.Events[1].Amount != 10_000 {
+		t.Fatalf("combined payroll: %+v", got.Events)
+	}
+}
+
+// Without overdue debts, receipts and regular payments the forecast is the same series as the «кассовый разрыв» rule.
+func TestKnownPaymentsMatchCashGapWithoutOverdue(t *testing.T) {
+	asOf := day(2026, 10, 1)
+	d1, d2 := reports.NewDate(asOf.AddDate(0, 0, 1)), reports.NewDate(asOf.AddDate(0, 0, 2))
+	anchor := reports.NewDate(asOf)
+	balance := int64(1000)
+	tax := int64(600)
+	pay := reports.PayablesReport{AsOf: &anchor, Items: []reports.PayableItem{{DueDate: &d1, AmountKopecks: 700}}}
+	dl := reports.DeadlinesReport{AsOf: &anchor, Items: []reports.DeadlineItem{{DueDate: d2, AmountKopecks: &tax}}}
+	gap := insights.CashGap(reports.BalanceReport{AsOf: &anchor, BalanceKopecks: balance}, pay, dl, reports.ReceivablesReport{AsOf: &anchor})
+	if len(gap.Flags) != 1 {
+		t.Fatalf("gap: %+v", gap)
+	}
+	facts := gap.Flags[0].Facts.(insights.CashGapFacts)
+	ref := reports.CollectKnownPayments(asOf, pay, dl)
+	in := forecast.Input{AsOf: asOf, Balance: balance, Horizon: 30,
+		Payables: []forecast.Payable{{Due: d1.Time(), Amount: 700}}, Deadlines: []forecast.Deadline{{Due: d2.Time(), Amount: &tax}}}
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.Scenarios[1]
+	if s.MinBalance != facts.MinBalanceKopecks || s.FirstNegativeDate == nil || *s.FirstNegativeDate != facts.FirstGapDate.Time().Format(time.DateOnly) {
+		t.Fatalf("%+v vs %+v", s, facts)
+	}
+	for d, item := range s.Series {
+		balance -= ref.Outflows[d]
+		if item.Balance != balance {
+			t.Fatalf("day %d: %d != %d", d, item.Balance, balance)
+		}
+	}
+}
+
+func TestSameDayEventsSortByKindAmountAndName(t *testing.T) {
+	d := day(2026, 9, 29)
+	p := forecast.Input{AsOf: d, Horizon: 30, Payables: []forecast.Payable{
+		{Supplier: "Б", Amount: 100, Due: d}, {Supplier: "А", Amount: 100, Due: d},
+		{Supplier: "В", Amount: 110, Due: d}, {Supplier: "Г", Amount: 10, Due: d.AddDate(0, 0, -1)},
+	}}
+	got, err := forecast.Run(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"В", "А", "Б", "Г"} {
+		if got.Events[i].Label != want {
+			t.Fatalf("order: %+v", got.Events)
+		}
+	}
+}
+
+func TestForecastEmptyInputAndBadArguments(t *testing.T) {
+	r, err := forecast.Run(forecast.Input{Horizon: 30})
+	if err != nil || len(r.Scenarios) != 0 || len(r.Events) != 0 || r.Verdict != nil {
+		t.Fatalf("empty input: %+v, %v", r, err)
+	}
+	if _, err := forecast.Run(forecast.Input{AsOf: day(2026, 9, 1), Horizon: 45}); err != forecast.ErrHorizon {
+		t.Fatalf("horizon: %v", err)
+	}
+	if _, err := forecast.Run(forecast.Input{AsOf: day(2026, 9, 1), Horizon: 30, Multipliers: forecast.Multipliers{1200, 1000, 800}}); err != forecast.ErrMultipliers {
+		t.Fatalf("multipliers: %v", err)
+	}
+}
+
+func TestBoundariesOfHorizonAndZero(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	receipts := int64(0)
+	in := forecast.Input{AsOf: asOf, Horizon: 30, Balance: 100, Receipts: &receipts, Payables: []forecast.Payable{
+		{Supplier: "Последний день", Amount: 40, Due: asOf.AddDate(0, 0, 30)},
+		{Supplier: "За горизонтом", Amount: 1_000, Due: asOf.AddDate(0, 0, 31)},
+		{Supplier: "Ровно в ноль", Amount: 60, Due: asOf.AddDate(0, 0, 10)},
+	}}
+	got, err := forecast.Run(in)
+	if err != nil || len(got.Events) != 2 || got.Events[1].Label != "Последний день" {
+		t.Fatalf("events: %+v %v", got.Events, err)
+	}
+	s := got.Scenarios[1]
+	// 100 -60 = 40 on day 10, 0 on day 30: zero is not a gap
+	if s.MinBalance != 0 || s.MinBalanceDate != "2026-10-30" || s.FirstNegativeDate != nil || got.Verdict.Kind != forecast.VerdictEnough {
+		t.Fatalf("zero is not a gap: %+v verdict %+v", s, got.Verdict)
+	}
+	// a flat series: the minimum is on the first day
+	flat, _ := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 500, Receipts: &receipts})
+	if flat.Scenarios[0].MinBalanceDate != "2026-09-30" || flat.Scenarios[0].MinBalance != 500 {
+		t.Fatalf("flat: %+v", flat.Scenarios[0])
+	}
+}
+
+func TestRegularPaymentsNeedThreeMonthsAndStayInTheFuture(t *testing.T) {
+	asOf := day(2026, 9, 20)
+	in := forecast.Input{AsOf: asOf, Horizon: 30, RegularHistory: true}
+	add := func(cat, supplier string, m time.Month, d int, amount int64) {
+		in.RegularPayments = append(in.RegularPayments, forecast.RegularPayment{Category: cat, Supplier: supplier, Date: day(2026, m, d), Amount: amount})
+	}
+	// asOf is not the last day of September: the window is June, July, August
+	for _, m := range []time.Month{6, 7, 8} {
+		add("Связь и ПО", "", m, 20, 3_000) // the day of the data date: the payment of today is already in the balance
+		add("Аренда", "Поставщик 001", m, 5, 9_000)
+	}
+	add("Коммунальные услуги", "", 7, 12, 2_000) // two months only: not regular
+	add("Коммунальные услуги", "", 8, 12, 2_000)
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range got.Events {
+		if e.Date <= "2026-09-20" || e.Kind != forecast.KindRegular || !e.Estimated || e.Label == "Коммунальные услуги" {
+			t.Fatalf("unexpected event: %+v", e)
+		}
+	}
+	// rent on October 5 and the communication on October 20; the one of September 20 is today and is skipped
+	if len(got.Events) != 2 || got.Events[0].Date != "2026-10-05" || got.Events[0].Amount != 9_000 || got.Events[1].Date != "2026-10-20" || got.Events[1].Amount != 3_000 {
+		t.Fatalf("events: %+v", got.Events)
+	}
+}
+
+func TestInvoiceMatchingToleranceIsFivePercent(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	for _, c := range []struct {
+		amount int64
+		merged bool
+	}{{10_500, true}, {9_500, true}, {10_501, false}, {9_499, false}} {
+		in := forecast.Input{AsOf: asOf, Horizon: 30, RegularHistory: true,
+			Payables: []forecast.Payable{{Supplier: "Поставщик 001", Amount: c.amount, Due: day(2026, 10, 9)}}}
+		for _, m := range []time.Month{7, 8, 9} {
+			in.RegularPayments = append(in.RegularPayments, forecast.RegularPayment{Category: "Аренда", Supplier: "Поставщик 001", Date: day(2026, m, 9), Amount: 10_000})
+		}
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantEvents := 2
+		if c.merged {
+			wantEvents = 1
+		}
+		if len(got.Events) != wantEvents {
+			t.Fatalf("amount %d: %+v", c.amount, got.Events)
+		}
+	}
+}
+
+func TestMultipliersMustStayInRange(t *testing.T) {
+	for _, m := range []forecast.Multipliers{{99, 1000, 1200}, {800, 1000, 3001}, {800, 700, 1200}, {800, 1300, 1200}} {
+		if _, err := forecast.Run(forecast.Input{AsOf: day(2026, 9, 1), Horizon: 30, Multipliers: m}); err != forecast.ErrMultipliers {
+			t.Fatalf("%v accepted", m)
+		}
+	}
+	if _, err := forecast.Run(forecast.Input{AsOf: day(2026, 9, 1), Horizon: 30, Multipliers: forecast.Multipliers{100, 100, 3000}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Срок оплаты, принятый по умолчанию (в договоре его нет), делает дату оценочной; срок из данных остаётся известным.
+func TestAssumedTermPayablesAreEstimates(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	got, err := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 1_000, Payables: []forecast.Payable{
+		{Supplier: "Из договора", Amount: 100, Due: asOf.AddDate(0, 0, 3)},
+		{Supplier: "По умолчанию", Amount: 100, Due: asOf.AddDate(0, 0, 4), TermAssumed: true},
+	}})
+	if err != nil || len(got.Events) != 2 {
+		t.Fatalf("%v %+v", err, got.Events)
+	}
+	if got.Events[0].Label != "Из договора" || got.Events[0].Estimated || got.Events[1].Label != "По умолчанию" || !got.Events[1].Estimated {
+		t.Fatalf("events: %+v", got.Events)
+	}
+}
+
+// Тот же вход даёт тот же результат, в каком бы порядке ни пришли долги, сроки и платежи; событий в прошлом нет.
+func TestResultDoesNotDependOnInputOrder(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	receipts := int64(28_000_000)
+	tax := int64(3_000)
+	build := func(reverse bool) forecast.Input {
+		in := forecast.Input{AsOf: asOf, Horizon: 60, Balance: 90_000, Receipts: &receipts, RegularHistory: true}
+		in.Payables = []forecast.Payable{
+			{Supplier: "А", Amount: 4_000, Due: asOf.AddDate(0, 0, -20)},
+			{Supplier: "Б", Amount: 4_000, Due: asOf.AddDate(0, 0, -20)},
+			{Supplier: "В", Amount: 7_000, Due: asOf.AddDate(0, 0, -3)},
+			{Supplier: "Г", Amount: 1_500, Due: asOf.AddDate(0, 0, 12)},
+			{Supplier: "Д", Amount: 1_500, Due: asOf.AddDate(0, 0, 12)},
+		}
+		in.Deadlines = []forecast.Deadline{{Due: asOf.AddDate(0, 0, 5), Label: "Налог", Amount: &tax}, {Due: asOf.AddDate(0, 0, 5), Label: "Взносы", Amount: &tax}}
+		for _, m := range []time.Month{7, 8, 9} {
+			in.RegularPayments = append(in.RegularPayments,
+				forecast.RegularPayment{Category: "Аренда", Supplier: "Е", Date: day(2026, m, 7), Amount: 9_000},
+				forecast.RegularPayment{Category: "Связь и ПО", Date: day(2026, m, 15), Amount: 2_000},
+				forecast.RegularPayment{Category: "Зарплата", Date: day(2026, m, 10), Amount: 20_000})
+		}
+		if reverse {
+			slices.Reverse(in.Payables)
+			slices.Reverse(in.Deadlines)
+			slices.Reverse(in.RegularPayments)
+		}
+		return in
+	}
+	a, err := forecast.Run(build(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := forecast.Run(build(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	if string(ja) != string(jb) {
+		t.Fatalf("порядок входа меняет результат:\n%s\n%s", ja, jb)
+	}
+	again, _ := forecast.Run(build(false))
+	if ja2, _ := json.Marshal(again); string(ja2) != string(ja) {
+		t.Fatal("повторный расчёт даёт другой результат")
+	}
+	if len(a.Events) < 10 {
+		t.Fatalf("мало событий для проверки: %d", len(a.Events))
+	}
+	for _, e := range a.Events {
+		if e.Date < "2026-09-30" {
+			t.Fatalf("событие в прошлом: %+v", e)
+		}
+	}
+}

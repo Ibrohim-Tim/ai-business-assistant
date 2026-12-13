@@ -29,6 +29,8 @@ type PayableItem struct {
 	// срок прошёл. nil, если срока нет или as_of неизвестен.
 	DaysUntilDue *int   `json:"days_until_due"`
 	Bucket       string `json:"bucket"`
+	// TermAssumed — срок оплаты принят по умолчанию (в договоре не указан): дата оценочная. В ответ API не попадает.
+	TermAssumed bool `json:"-"`
 }
 
 // PayablesReport — кредиторская задолженность на as_of. Суммы по срокам —
@@ -65,7 +67,7 @@ func (s *Service) Payables(ctx context.Context, clientID uuid.UUID) (PayablesRep
 	var total, overdue, within7, within30 int64
 	for _, r := range rows {
 		total += r.AmountKopecks
-		item := PayableItem{Counterparty: r.CounterpartyName, AmountKopecks: r.AmountKopecks}
+		item := PayableItem{Counterparty: r.CounterpartyName, AmountKopecks: r.AmountKopecks, TermAssumed: r.TermAssumed}
 		if r.DueDate != nil {
 			item.DueDate = datePtr(*r.DueDate)
 		}

@@ -32,6 +32,8 @@ var protectedRoutes = []struct {
 	name, method, path, body string
 }{
 	{"balance", http.MethodGet, "/v1/reports/balance", ""},
+	{"forecast", http.MethodGet, "/v1/forecast?horizon=30", ""},
+	{"money flow", http.MethodGet, "/v1/money/flow?period=this_month", ""},
 	{"receivables", http.MethodGet, "/v1/reports/receivables", ""},
 	{"payables", http.MethodGet, "/v1/reports/payables", ""},
 	{"deadlines", http.MethodGet, "/v1/reports/deadlines", ""},

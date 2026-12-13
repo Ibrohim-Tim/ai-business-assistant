@@ -1,15 +1,10 @@
 package insights
 
-import (
-	"time"
-
-	"assistant-backend/internal/reports"
-)
+import "assistant-backend/internal/reports"
 
 // Параметры правила «запас хода». Пороги в днях строгие: ровно 14 дней уже не
 // critical, ровно 30 — уже не warning.
 const (
-	runwayMonths       = 3  // сколько последних завершённых месяцев дают средние расходы
 	runwayCriticalDays = 14 // запас хода меньше — critical
 	runwayWarningDays  = 30 // запас хода меньше — warning
 )
@@ -54,42 +49,15 @@ func Runway(bal reports.BalanceReport, profit reports.ProfitReport) Result {
 		return Result{}
 	}
 
-	// Последние runwayMonths завершённых месяцев подряд с известными суммами.
-	var run []reports.ProfitMonth
-	for i := len(profit.Months) - 1; i >= 0 && len(run) < runwayMonths; i-- {
-		m := profit.Months[i]
-		if m.Partial {
-			continue
-		}
-		if m.ProfitKopecks == nil || m.ExpenseKopecks == nil {
-			break
-		}
-		if len(run) > 0 && !isNextMonth(m.Key, run[len(run)-1].Key) {
-			break
-		}
-		run = append(run, m)
-	}
-	if len(run) < runwayMonths {
+	basis, ok := reports.RunwayBasis(profit)
+	if !ok {
 		return Result{}
 	}
-
-	var expense, profitSum int64
-	totalDays := 0
-	for _, m := range run {
-		start, err := time.Parse("2006-01", m.Key)
-		if err != nil {
-			return Result{}
-		}
-		totalDays += int(start.AddDate(0, 1, 0).Sub(start) / (24 * time.Hour))
-		expense += *m.ExpenseKopecks
-		profitSum += *m.ProfitKopecks
-	}
-	if expense <= 0 {
-		return Result{}
-	}
+	expense := basis.Expenses
+	totalDays := int64(basis.Days)
 
 	falling := bal.Change30dKopecks != nil && *bal.Change30dKopecks < 0
-	loss := profitSum < 0
+	loss := basis.Profit < 0
 	balance := bal.BalanceKopecks
 
 	// Запас хода меньше порога T дней ⇔ остаток·дни < T·расходы (точно, без округления).
@@ -102,23 +70,20 @@ func Runway(bal reports.BalanceReport, profit reports.ProfitReport) Result {
 		return Result{} // условие неизвестно, а не «не выполнено»
 	case !falling && !loss:
 		return res
-	case balance*int64(totalDays) < runwayCriticalDays*expense:
+	case balance*totalDays < runwayCriticalDays*expense:
 		tier = TierCritical
-	case balance*int64(totalDays) < runwayWarningDays*expense:
+	case balance*totalDays < runwayWarningDays*expense:
 		tier = TierWarning
 	default:
 		return res
 	}
 
-	days := 0
-	if balance > 0 {
-		days = int(balance * int64(totalDays) / expense)
-	}
+	days := basis.RunwayDays(balance)
 	facts := RunwayFacts{
 		Days:                days,
 		BalanceKopecks:      balance,
-		DailyExpenseKopecks: expense / int64(totalDays),
-		Months:              runwayMonths,
+		DailyExpenseKopecks: expense / totalDays,
+		Months:              reports.RunwayMonths,
 		BalanceFalling:      falling,
 		Loss:                loss,
 	}

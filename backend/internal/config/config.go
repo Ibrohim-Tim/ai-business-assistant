@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+
+	"assistant-backend/internal/forecast"
 )
 
 const minPepperLength = 32
@@ -23,15 +25,16 @@ const MaxAuthTokenLifetimeDays = 365
 const DefaultListenHost = "127.0.0.1"
 
 type Config struct {
-	DatabaseDSN    string
-	Port           string
-	ListenHost     string // IP-адрес, на котором слушает сервер; пусто читается как DefaultListenHost
-	AuthHashPepper string
-	AuthTokenTTL   time.Duration
-	LLM            LLMConfig
-	ChatLLM        ChatLLMConfig
-	Control        ControlConfig
-	Payment        PaymentConfig
+	DatabaseDSN         string
+	Port                string
+	ListenHost          string // IP-адрес, на котором слушает сервер; пусто читается как DefaultListenHost
+	AuthHashPepper      string
+	AuthTokenTTL        time.Duration
+	LLM                 LLMConfig
+	ChatLLM             ChatLLMConfig
+	Control             ControlConfig
+	Payment             PaymentConfig
+	ForecastMultipliers forecast.Multipliers
 }
 
 // host — адрес прослушивания; пустое значение (конфигурация собрана руками, не через Load)
@@ -217,16 +220,22 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	multipliers, err := loadForecastMultipliers(os.Getenv("FORECAST_MULTIPLIERS"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
-		DatabaseDSN:    dsn,
-		Port:           port,
-		ListenHost:     listenHost,
-		AuthHashPepper: pepper,
-		AuthTokenTTL:   time.Duration(ttlDays) * 24 * time.Hour,
-		LLM:            llm,
-		ChatLLM:        chatLLM,
-		Control:        control,
-		Payment:        payment,
+		DatabaseDSN:         dsn,
+		Port:                port,
+		ListenHost:          listenHost,
+		AuthHashPepper:      pepper,
+		AuthTokenTTL:        time.Duration(ttlDays) * 24 * time.Hour,
+		LLM:                 llm,
+		ChatLLM:             chatLLM,
+		Control:             control,
+		Payment:             payment,
+		ForecastMultipliers: multipliers,
 	}, nil
 }
 

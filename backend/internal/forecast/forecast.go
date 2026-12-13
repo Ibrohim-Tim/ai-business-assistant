@@ -1,0 +1,457 @@
+// Package forecast projects a daily balance from already collected accounting data.
+//
+// The package is deterministic and pure: no database, no network, no clock. Every number the user sees comes from Run.
+package forecast
+
+import (
+	"errors"
+	"slices"
+	"sort"
+	"time"
+)
+
+const (
+	// Disclaimer is shown next to every forecast; the code adds it as a separate field, never inside report data.
+	Disclaimer = "Ассистент может ошибаться: проверьте у финансового специалиста."
+	// ReceiptDays is the window of the average daily receipts.
+	ReceiptDays = 28
+	// RegularMonths is the number of completed months behind a regular payment.
+	RegularMonths = 3
+	// OverdueSpreadDays is the span over which overdue supplier debts are expected to be paid: not all in one day.
+	OverdueSpreadDays = 14
+)
+
+// Verdict kinds.
+const (
+	VerdictEnough      = "enough"       // the lowest scenario never goes below zero
+	VerdictGap         = "gap"          // the expected scenario goes below zero (so does the lowest one)
+	VerdictGapCautious = "gap_cautious" // only the lowest (cautious) scenario goes below zero
+)
+
+// Event kinds.
+const (
+	KindOverdue = "overdue"
+	KindPayable = "payable"
+	KindTax     = "tax"
+	KindRegular = "regular"
+)
+
+var ErrHorizon = errors.New("forecast: horizon must be 30, 60 or 90")
+var ErrMultipliers = errors.New("forecast: multipliers must be ordered within 0.1–3.0")
+
+// Multipliers are stored as thousandths to keep daily arithmetic in kopecks.
+type Multipliers [3]int64
+
+func DefaultMultipliers() Multipliers { return Multipliers{800, 1000, 1200} }
+
+func (m Multipliers) Valid() bool {
+	return m[0] >= 100 && m[0] <= m[1] && m[1] <= m[2] && m[2] <= 3000
+}
+
+func ValidHorizon(days int) bool { return days == 30 || days == 60 || days == 90 }
+
+type Payable struct {
+	Supplier string
+	Amount   int64
+	Due      time.Time
+	// TermAssumed — срок оплаты принят по умолчанию (в договоре не указан): дата оценочная, событие помечается оценкой.
+	TermAssumed bool
+}
+
+type Deadline struct {
+	Label     string
+	Amount    *int64
+	Due       time.Time
+	Estimated bool
+}
+
+type RegularPayment struct {
+	Category    string
+	Supplier    string
+	PayrollPart string
+	Date        time.Time
+	Amount      int64
+}
+
+type Input struct {
+	AsOf            time.Time
+	Balance         int64
+	Payables        []Payable
+	Deadlines       []Deadline
+	RegularPayments []RegularPayment
+	RegularHistory  bool
+	// Receipts is the total of the last ReceiptDays days on the accounts; nil when the window is incomplete.
+	Receipts    *int64
+	Horizon     int
+	Multipliers Multipliers
+}
+
+type Point struct {
+	Date    string `json:"date"`
+	Balance int64  `json:"balance_kopecks"`
+}
+
+type Event struct {
+	Date      string `json:"date"`
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Amount    int64  `json:"amount_kopecks"`
+	Estimated bool   `json:"estimated"`
+	day       int
+	order     int
+}
+
+type Scenario struct {
+	Key               string  `json:"key"`
+	Label             string  `json:"label"`
+	Multiplier        float64 `json:"multiplier"`
+	Series            []Point `json:"series"`
+	MinBalance        int64   `json:"min_balance_kopecks"`
+	MinBalanceDate    string  `json:"min_balance_date"`
+	FirstNegativeDate *string `json:"first_negative_date"`
+	IncomeDaily       *int64  `json:"income_daily_kopecks"`
+	IncomeTotal       *int64  `json:"income_total"`
+	OutflowTotal      int64   `json:"outflow_total"` // Includes TaxTotal.
+	TaxTotal          int64   `json:"tax_total"`
+}
+
+// Verdict is the one-sentence answer: enough money for the whole period, or a possible gap. Text is built by the caller.
+type Verdict struct {
+	Kind   string `json:"kind"`
+	Date   string `json:"date"`
+	Amount int64  `json:"amount_kopecks"`
+}
+
+type Result struct {
+	Scenarios []Scenario `json:"scenarios"`
+	Verdict   *Verdict   `json:"verdict"`
+	// ReceiptsWindow is the 28-day total behind the daily receipts, nil when unknown.
+	ReceiptsWindow *int64   `json:"receipts_window_kopecks"`
+	Events         []Event  `json:"events"`
+	Included       []string `json:"included"`
+	Excluded       []string `json:"excluded"`
+}
+
+// Run builds the three scenarios. Payments are the same in all of them: scenarios differ only in the receipts multiplier.
+func Run(in Input) (Result, error) {
+	if !ValidHorizon(in.Horizon) {
+		return Result{}, ErrHorizon
+	}
+	if in.Multipliers == (Multipliers{}) {
+		in.Multipliers = DefaultMultipliers()
+	}
+	if !in.Multipliers.Valid() {
+		return Result{}, ErrMultipliers
+	}
+	if in.AsOf.IsZero() {
+		return Result{}, nil
+	}
+	in.AsOf = date(in.AsOf)
+	if in.Receipts != nil && *in.Receipts < 0 {
+		// Storno can make a window negative; a negative base would reverse the order of the scenarios.
+		zero := int64(0)
+		in.Receipts = &zero
+	}
+	res := Result{
+		Events:         []Event{},
+		ReceiptsWindow: in.Receipts,
+		Included:       []string{"Долги поставщикам со сроком оплаты (из договора или принятым по умолчанию: такие платежи помечены «оценка»)", "Налоги и взносы с известной суммой"},
+		Excluded: []string{
+			"Налоги и взносы без известной суммы",
+			"Долги поставщикам без срока оплаты",
+			"Закупки сверх известных счетов, разовые расходы и сезонность",
+			"Оплата долгов покупателями как отдельное поступление: она уже входит в среднее",
+		},
+	}
+	var overdue []Payable
+	for _, p := range in.Payables {
+		if p.Due.IsZero() {
+			continue
+		}
+		d := days(in.AsOf, p.Due)
+		switch {
+		case d > in.Horizon:
+		case d < 0:
+			overdue = append(overdue, p)
+		default:
+			res.Events = append(res.Events, event(in.AsOf, d, 1, KindPayable, p.Supplier, p.Amount, p.TermAssumed))
+		}
+	}
+	res.addOverdue(in.AsOf, overdue)
+	for _, t := range in.Deadlines {
+		d := days(in.AsOf, t.Due)
+		if t.Amount != nil && d >= 0 && d <= in.Horizon {
+			res.Events = append(res.Events, event(in.AsOf, d, 2, KindTax, t.Label, *t.Amount, t.Estimated))
+		}
+	}
+	res.addEstimates(in)
+	sort.SliceStable(res.Events, func(i, j int) bool {
+		a, b := res.Events[i], res.Events[j]
+		if a.day != b.day {
+			return a.day < b.day
+		}
+		if a.order != b.order {
+			return a.order < b.order
+		}
+		if a.Amount != b.Amount {
+			return a.Amount > b.Amount
+		}
+		return a.Label < b.Label
+	})
+	labels := [3]string{"Осторожный", "Ожидаемый", "Оптимистичный"}
+	keys := [3]string{"conservative", "expected", "optimistic"}
+	for i, m := range in.Multipliers {
+		res.Scenarios = append(res.Scenarios, project(in, res.Events, keys[i], labels[i], m))
+	}
+	res.Verdict = verdict(res.Scenarios)
+	return res, nil
+}
+
+// addOverdue places overdue debts on the next OverdueSpreadDays days, the oldest first, at even steps: the rule is
+// «a debt that is already late is paid within two weeks», without piling every invoice on today. Each event keeps the
+// full amount, so the sum of events is unchanged; the date is an estimate.
+func (r *Result) addOverdue(asOf time.Time, overdue []Payable) {
+	sort.SliceStable(overdue, func(i, j int) bool {
+		a, b := overdue[i], overdue[j]
+		if !a.Due.Equal(b.Due) {
+			return a.Due.Before(b.Due)
+		}
+		if a.Amount != b.Amount {
+			return a.Amount > b.Amount
+		}
+		return a.Supplier < b.Supplier
+	})
+	for i, p := range overdue {
+		day := 1 + i*OverdueSpreadDays/len(overdue)
+		r.Events = append(r.Events, event(asOf, day, 0, KindOverdue, p.Supplier, p.Amount, true))
+	}
+}
+
+func (r *Result) addEstimates(in Input) {
+	if in.Receipts == nil {
+		r.Excluded = append(r.Excluded, "Поступления: нет полных данных о движении по счетам за последние 28 дней")
+	} else {
+		r.Included = append(r.Included, "Поступления на расчётные счета по среднему за последние 28 дней")
+	}
+	if !in.RegularHistory {
+		r.Excluded = append(r.Excluded, "Зарплата, аренда, коммунальные услуги и связь: нет трёх полных месяцев данных")
+		return
+	}
+	r.Included = append(r.Included, "Зарплата, аренда, коммунальные услуги и связь по среднему за три полных месяца")
+	items, salaryCombined := recurring(in)
+	if salaryCombined {
+		r.Excluded = append(r.Excluded, "Отдельные даты аванса и расчёта по зарплате: подтверждена только общая выплата")
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].day != items[j].day {
+			return items[i].day < items[j].day
+		}
+		if items[i].amount != items[j].amount {
+			return items[i].amount > items[j].amount
+		}
+		return items[i].label < items[j].label
+	})
+	used := make([]bool, len(in.Payables))
+	for _, item := range items {
+		for month := monthStart(in.AsOf); !month.After(in.AsOf.AddDate(0, 0, in.Horizon)); month = month.AddDate(0, 1, 0) {
+			last := month.AddDate(0, 1, -1).Day()
+			d := days(in.AsOf, month.AddDate(0, 0, min(item.day, last)-1))
+			if d > 0 && d <= in.Horizon && !matchesKnown(in, item, month, used) {
+				r.Events = append(r.Events, event(in.AsOf, d, 3, KindRegular, item.label, item.amount, true))
+			}
+		}
+	}
+}
+
+func project(in Input, events []Event, key, label string, multiplier int64) Scenario {
+	s := Scenario{Key: key, Label: label, Multiplier: float64(multiplier) / 1000, Series: make([]Point, 0, in.Horizon+1)}
+	var daily, receiptTotal int64
+	if in.Receipts != nil {
+		daily = *in.Receipts * multiplier / (ReceiptDays * 1000)
+		s.IncomeDaily, s.IncomeTotal = &daily, &receiptTotal
+	}
+	balance, next := in.Balance, 0
+	for d := 0; d <= in.Horizon; d++ {
+		// Day zero starts at the closing balance of the data date.
+		if d != 0 {
+			balance += daily
+			receiptTotal += daily
+		}
+		for next < len(events) && events[next].day == d {
+			e := events[next]
+			balance -= e.Amount
+			s.OutflowTotal += e.Amount
+			if e.Kind == KindTax {
+				s.TaxTotal += e.Amount
+			}
+			next++
+		}
+		day := in.AsOf.AddDate(0, 0, d).Format(time.DateOnly)
+		s.Series = append(s.Series, Point{Date: day, Balance: balance})
+		if d == 0 || balance < s.MinBalance {
+			s.MinBalance, s.MinBalanceDate = balance, day
+		}
+		if balance < 0 && s.FirstNegativeDate == nil {
+			s.FirstNegativeDate = &day
+		}
+	}
+	return s
+}
+
+// verdict reads the lowest scenario as the lower bound: a gap in the expected scenario is a gap; a gap only in the
+// cautious one is reported as such.
+func verdict(s []Scenario) *Verdict {
+	low, expected := s[0], s[1]
+	switch {
+	case expected.FirstNegativeDate != nil:
+		return &Verdict{Kind: VerdictGap, Date: *low.FirstNegativeDate, Amount: low.MinBalance}
+	case low.FirstNegativeDate != nil:
+		return &Verdict{Kind: VerdictGapCautious, Date: *low.FirstNegativeDate, Amount: low.MinBalance}
+	default:
+		return &Verdict{Kind: VerdictEnough, Date: low.MinBalanceDate, Amount: low.MinBalance}
+	}
+}
+
+func event(asOf time.Time, d, order int, kind, label string, amount int64, estimated bool) Event {
+	return Event{Date: asOf.AddDate(0, 0, d).Format(time.DateOnly), Kind: kind, Label: label, Amount: amount, Estimated: estimated, day: d, order: order}
+}
+
+func date(d time.Time) time.Time {
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+}
+func monthStart(d time.Time) time.Time {
+	return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+func days(from, to time.Time) int { return int(date(to).Sub(from) / (24 * time.Hour)) }
+
+type regular struct {
+	supplier, label string
+	day             int
+	amount          int64
+}
+
+// RegularCategories are the expense categories repeated every month; the names are the closed list of the loader.
+var RegularCategories = []string{"Зарплата", "Аренда", "Коммунальные услуги", "Связь и ПО"}
+
+// RegularWindow includes the month of asOf only when its final day is present.
+func RegularWindow(asOf time.Time) (first, last time.Time) {
+	next := monthStart(asOf)
+	if date(asOf).Equal(next.AddDate(0, 1, -1)) {
+		next = next.AddDate(0, 1, 0)
+	}
+	return next.AddDate(0, -RegularMonths, 0), next.AddDate(0, 0, -1)
+}
+
+func recurring(in Input) ([]regular, bool) {
+	start, last := RegularWindow(in.AsOf)
+	end := last.AddDate(0, 0, 1)
+	groups := map[[3]string][]RegularPayment{}
+	var salary []RegularPayment
+	for _, p := range in.RegularPayments {
+		d := date(p.Date)
+		if d.Before(start) || !d.Before(end) {
+			continue
+		}
+		if p.Category == "Зарплата" {
+			salary = append(salary, p)
+			continue
+		}
+		key := [3]string{p.Category, p.Supplier, ""}
+		groups[key] = append(groups[key], p)
+	}
+	combined := groupSalary(groups, salary)
+	var out []regular
+	for k, rows := range groups {
+		var total int64
+		var due []int
+		months := map[time.Time]int64{}
+		for _, p := range rows {
+			total += p.Amount
+			months[monthStart(p.Date)] += p.Amount
+			if p.Amount > 0 {
+				due = append(due, p.Date.Day())
+			}
+		}
+		if len(due) == 0 || total <= 0 {
+			continue
+		}
+		paidMonths := 0
+		for _, m := range months {
+			if m > 0 {
+				paidMonths++
+			}
+		}
+		if k[0] != "Зарплата" && paidMonths < RegularMonths {
+			continue
+		}
+		slices.Sort(due)
+		label := k[0]
+		if k[1] != "" {
+			label += " · " + k[1]
+		}
+		switch k[2] {
+		case "advance":
+			label += " · аванс"
+		case "settlement":
+			label += " · расчёт"
+		}
+		out = append(out, regular{supplier: k[1], label: label, day: (due[(len(due)-1)/2] + due[len(due)/2]) / 2, amount: total / RegularMonths})
+	}
+	return out, combined
+}
+
+func groupSalary(groups map[[3]string][]RegularPayment, salary []RegularPayment) bool {
+	if len(salary) == 0 {
+		return false
+	}
+	parts := map[string]map[time.Time]int64{"advance": {}, "settlement": {}}
+	for _, row := range salary {
+		months, known := parts[row.PayrollPart]
+		if !known {
+			groups[[3]string{"Зарплата", "", ""}] = salary
+			return true
+		}
+		months[monthStart(row.Date)] += row.Amount
+	}
+	for _, months := range parts {
+		if len(months) != RegularMonths {
+			groups[[3]string{"Зарплата", "", ""}] = salary
+			return true
+		}
+		for _, amount := range months {
+			if amount <= 0 {
+				groups[[3]string{"Зарплата", "", ""}] = salary
+				return true
+			}
+		}
+	}
+	for _, row := range salary {
+		key := [3]string{"Зарплата", "", row.PayrollPart}
+		groups[key] = append(groups[key], row)
+	}
+	return false
+}
+
+func matchesKnown(in Input, r regular, month time.Time, used []bool) bool {
+	if r.supplier == "" {
+		return false
+	}
+	for i, p := range in.Payables {
+		if used[i] || p.Supplier != r.supplier || p.Due.IsZero() {
+			continue
+		}
+		dueMonth := monthStart(date(p.Due))
+		if date(p.Due).Before(in.AsOf) {
+			dueMonth = monthStart(in.AsOf)
+		}
+		if !dueMonth.Equal(month) {
+			continue
+		}
+		difference := p.Amount - r.amount
+		if difference >= -(r.amount/20) && difference <= r.amount/20 {
+			used[i] = true
+			return true
+		}
+	}
+	return false
+}

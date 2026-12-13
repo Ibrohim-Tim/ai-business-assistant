@@ -99,7 +99,12 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 
 	// Отчёты: подгруппа от protected, поэтому RequireAuth наследуется. Клиент
 	// берётся только из контекста токена (см. handlers.serve).
-	reportsHandler := &handlers.ReportsHandler{Service: &reports.Service{DB: db}}
+	reportService := &reports.Service{DB: db, ForecastMultipliers: cfg.ForecastMultipliers}
+	moneyHandler := handlers.MoneyHandler{Service: reportService}
+	// «Деньги»: прогноз остатка и движение денег, за подпиской (замок на группе, как у отчётов).
+	protected.Group("/forecast", requireSubscription).GET("", moneyHandler.Forecast)
+	protected.Group("/money", requireSubscription).GET("/flow", moneyHandler.Flow)
+	reportsHandler := &handlers.ReportsHandler{Service: reportService}
 	reportsGroup := protected.Group("/reports", requireSubscription)
 	reportsGroup.GET("/balance", reportsHandler.Balance)
 	reportsGroup.GET("/receivables", reportsHandler.Receivables)
@@ -174,7 +179,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantGroup.POST("/ask", middleware.RateLimitPerClient(askLimiter), assistantHandler.Ask)
 	// Чат: вопрос текстом или чип, ответ собирает код из отчётов; свободные вопросы разбирает модель (если она включена), своя корзина
 	// квоты.
-	chatHandler := &handlers.ChatHandler{Reports: &reports.Service{DB: db}, Now: now, Model: newChatModel(db, cfg, now, consentSvc)}
+	chatHandler := &handlers.ChatHandler{Reports: reportService, Now: now, Model: newChatModel(db, cfg, now, consentSvc)}
 	assistantGroup.POST("/chat", middleware.RateLimitPerClient(chatLimiter), chatHandler.Chat)
 	// Плитки карточки «Обзора»: данные из тех же отчётов, модели нет. Своего лимитера нет (замок подписки и аутентификация как у
 	// остальных маршрутов ассистента, квота 30 в час стоит только там, где вызывается модель).
@@ -209,7 +214,7 @@ func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentS
 	if client == nil || cfg.ChatLLM.DailyLimit <= 0 || cfg.ChatLLM.BudgetTokens <= 0 {
 		return nil
 	}
-	svc := chatllm.NewService(&reports.Service{DB: db}, llm.ChatModel{C: client}, chatllm.Config{
+	svc := chatllm.NewService(&reports.Service{DB: db, ForecastMultipliers: cfg.ForecastMultipliers}, llm.ChatModel{C: client}, chatllm.Config{
 		Mode:          cfg.LLM.DataMode,
 		PlannerModel:  cfg.LLM.ModelFor(cfg.ChatLLM.PlannerModel),
 		ComposerModel: cfg.LLM.ModelFor(cfg.ChatLLM.ComposerModel),

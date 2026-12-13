@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/models"
 )
 
@@ -16,7 +17,8 @@ import (
 // контекста аутентификации — никогда из параметров запроса — и фильтруют
 // по нему каждый запрос.
 type Service struct {
-	DB *gorm.DB
+	DB                  *gorm.DB
+	ForecastMultipliers forecast.Multipliers
 }
 
 // readSnapshot выполняет fn в read-only транзакции REPEATABLE READ: все запросы fn (as_of, первый день
@@ -26,7 +28,9 @@ func readSnapshot[T any](ctx context.Context, s *Service, fn func(*Service) (T, 
 	var out T
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		out, err = fn(&Service{DB: tx})
+		snapshot := *s
+		snapshot.DB = tx
+		out, err = fn(&snapshot)
 		return err
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
