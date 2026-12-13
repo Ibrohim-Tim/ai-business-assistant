@@ -45,6 +45,14 @@ abstract final class ChartColors {
     'overdue_60_plus': Color(0xFF8F3F05),
     'no_due_date': Color(0xFFECEAE0),
     'unknown': Color(0xFFD9D6CA),
+    // Возраст счетов («Долги»): чем старше, тем темнее и теплее.
+    '0_30': Color(0xFFDCEBEE),
+    '31_60': Color(0xFFF6E3C1),
+    '61_90': Color(0xFFEDC17A),
+    '91_180': Color(0xFFD98C2F),
+    '181_365': Color(0xFFB2560F),
+    '365_plus': Color(0xFF6E2D03),
+    'no_date': Color(0xFFE7E4D8),
   };
 
   /// Столбцы «Платежи на 30 дней».
@@ -145,6 +153,13 @@ class ChartPalette {
       'overdue_60_plus': Color(0xFFFF5A36),
       'no_due_date': Color(0xFF8FA8C0),
       'unknown': Color(0xFF7C8B91),
+      '0_30': Color(0xFF78A3AF),
+      '31_60': Color(0xFFF5C264),
+      '61_90': Color(0xFFF2A55A),
+      '91_180': Color(0xFFF28B6F),
+      '181_365': Color(0xFFFF6A47),
+      '365_plus': Color(0xFFFF4A24),
+      'no_date': Color(0xFF94ABC1),
     },
     payment: Color(0xFF5BB7C9),
     lineWidth: 3.0,

@@ -244,7 +244,10 @@ class _Body extends StatelessWidget {
           ),
         ],
         const SizedBox(height: cardGap),
-        _SearchAndFilters(query: state.query),
+        _SearchAndFilters(
+          query: state.query,
+          hasAdvances: data.advancesCount > 0,
+        ),
         const SizedBox(height: cardGap),
         if (data.isEmpty && !filtersActive)
           const DetailCard(
@@ -483,9 +486,12 @@ class _AssumedNote extends StatelessWidget {
 }
 
 class _SearchAndFilters extends StatefulWidget {
-  const _SearchAndFilters({required this.query});
+  const _SearchAndFilters({required this.query, required this.hasAdvances});
 
   final DebtQuery query;
+
+  /// В данных стороны есть переплаты: только тогда в листе фильтров есть переключатель «Не показывать авансы».
+  final bool hasAdvances;
 
   @override
   State<_SearchAndFilters> createState() => _SearchAndFiltersState();
@@ -525,38 +531,46 @@ class _SearchAndFiltersState extends State<_SearchAndFilters> {
             color: p.card,
             borderRadius: BorderRadius.circular(controlRadius),
           ),
-          child: TextField(
-            key: const Key('debts-search'),
-            controller: _controller,
-            onChanged: (v) {
-              setState(() {});
-              _apply(v);
-            },
-            textInputAction: TextInputAction.search,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              hintText: debtsSearchHint,
-              filled: false,
-              prefixIcon: ExcludeSemantics(
-                child: Icon(Icons.search_rounded, color: p.hint),
-              ),
-              suffixIcon: _controller.text.isEmpty
-                  ? null
-                  : IconButton(
-                      key: const Key('debts-search-clear'),
-                      tooltip: debtsSearchClear,
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
+          child: Semantics(
+            label: debtsSearchLabel,
+            child: TextField(
+              key: const Key('debts-search'),
+              controller: _controller,
+              onChanged: (v) {
+                setState(() {});
+                _apply(v);
+              },
+              textInputAction: TextInputAction.search,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                hint: ExcludeSemantics(
+                  child: Text(
+                    debtsSearchHint,
+                    style: theme.textTheme.bodyLarge?.copyWith(color: p.hint),
+                  ),
+                ),
+                filled: false,
+                prefixIcon: ExcludeSemantics(
+                  child: Icon(Icons.search_rounded, color: p.hint),
+                ),
+                suffixIcon: _controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const Key('debts-search-clear'),
+                        tooltip: debtsSearchClear,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: () {
+                          _controller.clear();
+                          setState(() {});
+                          _apply('');
+                        },
+                        icon: const Icon(Icons.close_rounded),
                       ),
-                      onPressed: () {
-                        _controller.clear();
-                        setState(() {});
-                        _apply('');
-                      },
-                      icon: const Icon(Icons.close_rounded),
-                    ),
+              ),
             ),
           ),
         ),
@@ -567,13 +581,19 @@ class _SearchAndFiltersState extends State<_SearchAndFilters> {
             button: true,
             label: debtsFiltersButton,
             excludeSemantics: true,
-            onTap: () =>
-                showDebtsFiltersSheet(context, side: widget.query.side),
+            onTap: () => showDebtsFiltersSheet(
+              context,
+              side: widget.query.side,
+              hasAdvances: widget.hasAdvances,
+            ),
             child: InkWell(
               key: const Key('debts-filters'),
               borderRadius: BorderRadius.circular(8),
-              onTap: () =>
-                  showDebtsFiltersSheet(context, side: widget.query.side),
+              onTap: () => showDebtsFiltersSheet(
+                context,
+                side: widget.query.side,
+                hasAdvances: widget.hasAdvances,
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Row(

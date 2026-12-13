@@ -1,6 +1,7 @@
 import '../../../core/format/calendar_date.dart';
 import '../../../app/money_loader.dart' show moneyLoaderLabel;
 import '../../../core/format/money.dart';
+import '../../debts/ui/debts_messages.dart' show bucketLabel;
 
 // Тексты раздела «Графики». Слова макета (`docs/design/screens/1_grafiki_glavnaya.png`, `5_platezhi.png`) не меняются;
 // строки под графиками (`summary_text`) и озвучка (`speech_text`) приходят с сервера и здесь не пишутся. Каждая фраза,
@@ -55,7 +56,21 @@ const String agingNoDueDate = 'Срок не указан';
 const String agingUnknown = 'Возраст не определён';
 const String agingOther = 'Прочее';
 
-String agingBucketLabel(String key) => switch (key) {
+/// Корзины возраста счетов (те же, что на экране «Долги»): карточка «Кто должен» и экран «Долги» называют их одинаково.
+const Set<String> ageBucketKeys = {
+  '0_30',
+  '31_60',
+  '61_90',
+  '91_180',
+  '181_365',
+  '365_plus',
+  'no_date',
+};
+
+String agingBucketLabel(String key) =>
+    ageBucketKeys.contains(key) ? bucketLabel(key) : _overdueBucketLabel(key);
+
+String _overdueBucketLabel(String key) => switch (key) {
   'current' => agingCurrent,
   'overdue_1_30' => agingOverdue30,
   'overdue_31_60' => agingOverdue60,

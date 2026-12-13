@@ -42,6 +42,7 @@ DebtsFilterChoice filterChoiceOf(DebtFilter f) => switch (f) {
 Future<void> showDebtsFiltersSheet(
   BuildContext context, {
   required DebtSide side,
+  required bool hasAdvances,
 }) {
   final settings = context.read<SettingsCubit>();
   return showModalBottomSheet<void>(
@@ -50,13 +51,17 @@ Future<void> showDebtsFiltersSheet(
     useSafeArea: true,
     builder: (sheetContext) => BlocProvider<SettingsCubit>.value(
       value: settings,
-      child: _FiltersSheet(side: side),
+      child: _FiltersSheet(side: side, hasAdvances: hasAdvances),
     ),
   );
 }
 
 class _FiltersSheet extends StatelessWidget {
-  const _FiltersSheet({required this.side});
+  const _FiltersSheet({required this.side, required this.hasAdvances});
+
+  /// Переключатель авансов показывается, только если у стороны есть переплаты или он уже включён (иначе его нечем было бы выключить:
+  /// при включённом скрытии сервер переплат не отдаёт).
+  final bool hasAdvances;
 
   final DebtSide side;
 
@@ -124,7 +129,8 @@ class _FiltersSheet extends StatelessWidget {
                   value: s.debtsHideSmall,
                   onChanged: (v) => cubit.setDebtsView(hideSmall: v),
                 ),
-                if (side == DebtSide.suppliers)
+                if (side == DebtSide.suppliers &&
+                    (hasAdvances || s.debtsHideAdvances))
                   _SwitchRow(
                     key: const Key('hide-advances'),
                     label: sheetHideAdvances,

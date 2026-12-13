@@ -12,7 +12,8 @@ const String debtsEmpty = 'Долгов нет';
 const String debtsNothingFound = 'Ничего не найдено';
 const String debtsNothingFoundHint =
     'Попробуйте другое слово или сбросьте фильтры.';
-const String debtsSearchHint = 'Найти контрагента';
+const String debtsSearchHint = 'Поиск';
+const String debtsSearchLabel = 'Поиск контрагента';
 const String debtsSearchClear = 'Очистить поиск';
 const String debtsFiltersButton = 'Сортировка и фильтры';
 const String debtsAgingTitle = 'Возраст счетов';

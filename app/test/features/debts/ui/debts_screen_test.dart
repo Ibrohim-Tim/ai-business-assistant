@@ -2,15 +2,20 @@ import 'package:app/app/router.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/core/storage/settings_store.dart';
 import 'package:app/features/debts/data/debts_models.dart';
+import 'package:app/features/debts/ui/debts_screen.dart' show DebtsScreen;
 import 'package:app/features/settings/bloc/settings_cubit.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../integration_test/support/debts_checks.dart'
+    show expectDebtsFrameNotClipped;
 import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/debts_fixture.dart';
+import '../../../support/layout_checks.dart';
 import '../../../support/roboto.dart';
 
 // Экран «Долги»: сумма, корзины возраста, список контрагентов, сторона, сортировка и фильтры (запоминаются), поиск, «Ещё N», заметка о
@@ -39,16 +44,21 @@ Future<DebtsFixture> openDebts(
   return f;
 }
 
-Future<void> toTop(WidgetTester tester) async {
-  await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
-  await tester.pumpAndSettle();
-}
-
 Future<void> tapKey(WidgetTester tester, String key) async {
-  if (key.startsWith('side-')) await toTop(tester);
-  await tester.ensureVisible(find.byKey(Key(key)));
+  final target = find.byKey(Key(key));
+  if (key.startsWith('side-') && target.evaluate().isEmpty) {
+    final list = find
+        .descendant(
+          of: find.byType(DebtsScreen),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(target, -200, scrollable: list);
+  }
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(Key(key)));
+  expect(target.hitTestable(), findsOneWidget);
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 
@@ -63,9 +73,7 @@ String money(int kopecks) {
 }
 
 void main() {
-  setUpAll(() {
-    loadRoboto();
-  });
+  setUpAll(loadRoboto);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('вход и содержимое', () {
@@ -306,6 +314,38 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('переключателя авансов нет, если переплат у поставщиков нет', (
+      tester,
+    ) async {
+      await openDebts(tester, fixture: DebtsFixture(advances: false));
+      await tapKey(tester, 'side-suppliers');
+      await tapKey(tester, 'debts-filters');
+      expect(find.byKey(const Key('hide-advances')), findsNothing);
+      expect(find.byKey(const Key('hide-small')), findsOneWidget);
+    });
+
+    testWidgets(
+      'авансы скрыты, сервер их не отдаёт: переключатель остаётся, чтобы их вернуть',
+      (tester) async {
+        final settings = SettingsCubit(
+          MemorySettingsStore(),
+          const AppSettings(debtsHideAdvances: true),
+        );
+        final f = await openDebts(
+          tester,
+          settings: settings,
+          fixture: DebtsFixture(),
+        );
+        await tapKey(tester, 'side-suppliers');
+        expect(f.queries.last.hideAdvances, isTrue);
+        await tapKey(tester, 'debts-filters');
+        expect(find.byKey(const Key('hide-advances')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('hide-advances')));
+        await tester.pumpAndSettle();
+        expect(f.queries.last.hideAdvances, isFalse);
+      },
+    );
+
     testWidgets(
       'подпись «Крупные, от 100 тыс. ₽» не скрывается настройкой «Скрывать суммы»',
       (tester) async {
@@ -326,18 +366,95 @@ void main() {
 
     testWidgets('поиск уходит на сервер после паузы набора', (tester) async {
       final f = await openDebts(tester);
-      await tester.ensureVisible(find.byKey(const Key('debts-search')));
-      await tester.enterText(find.byKey(const Key('debts-search')), 'Покуп');
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(f.queries.last.text, '');
-      await tester.pump(const Duration(milliseconds: 400));
+      final before = f.queries.length;
+      final field = find.byKey(const Key('debts-search'));
+      await tester.ensureVisible(field);
       await tester.pumpAndSettle();
-      expect(f.queries.last.text, 'Покуп');
-      await tester.tap(find.byKey(const Key('debts-search-clear')));
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(field);
+      await tester.showKeyboard(field);
+      final input = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(input).focusNode.hasFocus, isTrue);
+      tester.testTextInput.enterText('По');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(f.queries, hasLength(before));
+
+      const fullQuery = 'Покупатель 001';
+      tester.testTextInput.enterText(fullQuery);
+      await tester.pump(const Duration(milliseconds: 349));
+      expect(tester.widget<TextField>(field).controller!.text, fullQuery);
+      final search = find.bySemanticsLabel('Поиск контрагента');
+      expect(search, findsOneWidget);
+      expect(tester.getSemantics(search).value, fullQuery);
+      expect(f.queries, hasLength(before));
+
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(f.queries, hasLength(before + 1));
+      expect(f.queries.last.text, fullQuery);
       await tester.pumpAndSettle();
+      final clear = find.byKey(const Key('debts-search-clear'));
+      expect(clear.hitTestable(), findsOneWidget);
+      expect(tester.getSize(clear).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(clear).height, greaterThanOrEqualTo(48));
+      await tester.tap(clear);
+      await tester.pump(const Duration(milliseconds: 349));
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      expect(tester.widget<EditableText>(input).focusNode.hasFocus, isTrue);
+      expect(clear, findsNothing);
+      expect(f.queries, hasLength(before + 1));
+
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(f.queries, hasLength(before + 2));
       expect(f.queries.last.text, '');
     });
+
+    for (final size in [const Size(320, 568), const Size(402, 874)]) {
+      for (final scale in [1.0, 2.0, 3.1176]) {
+        for (final brightness in Brightness.values) {
+          testWidgets(
+            'подсказка поиска: ${size.width.toInt()} pt, $scale, ${brightness.name}',
+            (tester) async {
+              tester.platformDispatcher.platformBrightnessTestValue =
+                  brightness;
+              await openDebts(tester, size: size, scale: scale);
+              final field = find.byKey(const Key('debts-search'));
+              await tester.ensureVisible(field);
+              await tester.pumpAndSettle();
+              expect(field.hitTestable(), findsOneWidget);
+              expect(Theme.of(tester.element(field)).brightness, brightness);
+              expect(tester.widget<TextField>(field).maxLines, 1);
+              expectDebtsFrameNotClipped(tester, size.width);
+
+              final hint = find.descendant(
+                of: field,
+                matching: find.text('Поиск'),
+              );
+              expect(hint, findsOneWidget);
+              final paragraph = tester.renderObject<RenderParagraph>(
+                find.descendant(of: hint, matching: find.byType(RichText)),
+              );
+              final fontSize = paragraph.text.style!.fontSize!;
+              expect(
+                paragraph.textScaler.scale(fontSize),
+                closeTo(fontSize * scale, 0.001),
+              );
+              final search = find.bySemanticsLabel(
+                RegExp('Поиск|Найти контрагента'),
+              );
+              expect(search, findsOneWidget);
+              final data = tester.getSemantics(search).getSemanticsData();
+              expect(data.label, 'Поиск контрагента');
+              expect(data.hint, isEmpty);
+              expect(data.flagsCollection.isTextField, isTrue);
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
   });
 
   group('«Ещё N контрагентов» и заметка о сроке', () {
@@ -551,6 +668,26 @@ void main() {
       },
     );
 
+    testWidgets('старый URL из «Графиков»: один запрос просрочки и возврат', (
+      tester,
+    ) async {
+      final f = DebtsFixture();
+      await pumpShell(tester, debts: f);
+      await openTab(tester, 'Графики');
+      final context = tester.element(find.byKey(const Key('charts-title')));
+      GoRouter.of(context).push('/charts/receivables/overdue_31_60');
+      await tester.pumpAndSettle();
+      expect(f.queries, hasLength(1));
+      expect(f.queries.single.side, DebtSide.customers);
+      expect(f.queries.single.filter, DebtFilter.overdue);
+      expect(f.queries.single.bucket, isNull);
+      await tapKey(tester, 'detail-back');
+      expect(
+        GoRouter.of(context).routeInformationProvider.value.uri.path,
+        '/charts',
+      );
+    });
+
     testWidgets(
       '«назад» по происхождению: из «Обзора» на «Обзор», из «Графиков» на «Графики»',
       (tester) async {
@@ -593,21 +730,88 @@ void main() {
     });
   });
 
-  group('крупный шрифт', () {
-    for (final scale in [2.0, 3.1176]) {
+  group('320 pt', () {
+    testWidgets('список и таблица истории при масштабе 2.0', (tester) async {
+      await openDebts(tester, size: const Size(320, 640), scale: 2.0);
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, 'debt-Покупатель 001');
+      await tester.ensureVisible(find.byKey(const Key('card-history')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('card-history-table')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final brightness in Brightness.values) {
       testWidgets(
-        'список и карточка на 320 pt, масштаб $scale: без переполнения',
+        'максимальный шрифт, ${brightness.name}: фильтры, карточка и лист срока доступны',
         (tester) async {
-          await openDebts(tester, size: const Size(320, 640), scale: scale);
-          expect(tester.takeException(), isNull);
-          await tapKey(tester, 'debt-Покупатель 001');
-          expect(tester.takeException(), isNull);
-          await tester.ensureVisible(find.byKey(const Key('card-history')));
-          expect(
-            find.byKey(const Key('card-history-table')),
-            findsOneWidget,
-            reason: 'при крупном шрифте таблица вместо столбцов',
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
           );
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          await openDebts(tester, size: const Size(320, 640), scale: 3.1176);
+          expect(
+            Theme.of(tester.element(find.byType(Scaffold).first)).brightness,
+            brightness,
+          );
+          await tapKey(tester, 'side-suppliers');
+          final search = find.byKey(const Key('debts-search'));
+          await tester.ensureVisible(search);
+          await tester.pumpAndSettle();
+          expect(search.hitTestable(), findsOneWidget);
+          expectDebtsFrameNotClipped(tester, 320);
+          await tapKey(tester, 'debts-filters');
+          for (final id in [
+            'sort-name',
+            'filter-overdue',
+            'hide-small',
+            'hide-advances',
+            'debts-filters-done',
+          ]) {
+            final control = find.byKey(Key(id));
+            await tester.ensureVisible(control);
+            await tester.pumpAndSettle();
+            expect(control.hitTestable(), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          }
+          expectDebtsFrameNotClipped(tester, 320);
+          await tapKey(tester, 'debts-filters-done');
+          await tapKey(tester, 'side-customers');
+          await tapKey(tester, 'debt-Покупатель 001');
+          await tapKey(tester, 'card-term-change');
+          final term = find.byKey(const Key('term-120'));
+          await tester.ensureVisible(term);
+          await tester.pumpAndSettle();
+          expect(term.hitTestable(), findsOneWidget);
+          expectNothingClipped(tester, 320);
+          expect(tester.takeException(), isNull);
+          Navigator.of(tester.element(term)).pop();
+          await tester.pumpAndSettle();
+
+          final history = find.byKey(const Key('card-history-table'));
+          await tester.ensureVisible(history);
+          await tester.pumpAndSettle();
+          for (final (label, amount) in [
+            ('июл 2026', 25000000),
+            ('авг 2026', 25000000),
+            ('сен 2026', 40000000),
+          ]) {
+            final row = find
+                .ancestor(
+                  of: find.descendant(of: history, matching: find.text(label)),
+                  matching: find.byType(Row),
+                )
+                .first;
+            expect(
+              find.descendant(of: row, matching: find.text(money(amount))),
+              findsOneWidget,
+            );
+          }
+          final fifo = find.byKey(const Key('card-fifo'));
+          await tester.ensureVisible(fifo);
+          await tester.pumpAndSettle();
+          expect(fifo.hitTestable(), findsOneWidget);
+          expectNothingClipped(tester, 320);
           expect(tester.takeException(), isNull);
         },
       );

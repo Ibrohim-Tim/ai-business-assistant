@@ -150,7 +150,8 @@ DebtCard cardOf(Map<String, Object?> json) => DebtCard.fromJson(json);
 
 /// Фальшивый `DebtsApi`: по умолчанию отвечает образцами; запросы запоминаются.
 class DebtsFixture {
-  DebtsFixture() {
+  /// [advances] — у стороны «Я должен» есть переплаты; при включённом скрытии сервер их, как и настоящий, не отдаёт.
+  DebtsFixture({bool advances = true}) {
     registerFallbackValue(const DebtQuery(side: DebtSide.customers));
     registerFallbackValue(DebtSide.customers);
     when(
@@ -181,7 +182,9 @@ class DebtsFixture {
                 total: 100000000,
                 overdue: 70000000,
                 overdueCount: 1,
-                advances: {'amount_kopecks': 500000, 'count': 1},
+                advances: advances && !q.hideAdvances
+                    ? {'amount_kopecks': 500000, 'count': 1}
+                    : null,
               )
             : overviewJson(),
       );

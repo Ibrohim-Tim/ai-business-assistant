@@ -1066,6 +1066,21 @@ void main() {
       );
       expect(ChartColors.aging.values.toSet().length, ChartColors.aging.length);
     });
+    test('корзины возраста счетов («Долги»): цвет у каждой, чем старше, тем темнее', () {
+      double l(Color c) => c.computeLuminance();
+      final keys = ['0_30', '31_60', '61_90', '91_180', '181_365', '365_plus'];
+      for (final key in [...keys, 'no_date']) {
+        expect(ChartColors.aging[key], isNotNull, reason: key);
+        expect(ChartPalette.dark.aging[key], isNotNull, reason: key);
+      }
+      for (var i = 1; i < keys.length; i++) {
+        expect(
+          l(ChartColors.aging[keys[i - 1]]!) > l(ChartColors.aging[keys[i]]!),
+          isTrue,
+          reason: '${keys[i]} темнее ${keys[i - 1]} на светлой теме',
+        );
+      }
+    });
     test('чем старше долг, тем темнее цвет (DESIGN.md)', () {
       double l(Color c) => c.computeLuminance();
       expect(
@@ -1109,6 +1124,13 @@ void main() {
         'overdue_60_plus': Color(0xFF8F3F05),
         'no_due_date': Color(0xFFECEAE0),
         'unknown': Color(0xFFD9D6CA),
+        '0_30': Color(0xFFDCEBEE),
+        '31_60': Color(0xFFF6E3C1),
+        '61_90': Color(0xFFEDC17A),
+        '91_180': Color(0xFFD98C2F),
+        '181_365': Color(0xFFB2560F),
+        '365_plus': Color(0xFF6E2D03),
+        'no_date': Color(0xFFE7E4D8),
       });
       expect(l.lineWidth, 2.5);
       expect(l.segmentGap, 0);
@@ -1141,6 +1163,13 @@ void main() {
         'overdue_60_plus': Color(0xFFFF5A36),
         'no_due_date': Color(0xFF8FA8C0),
         'unknown': Color(0xFF7C8B91),
+        '0_30': Color(0xFF78A3AF),
+        '31_60': Color(0xFFF5C264),
+        '61_90': Color(0xFFF2A55A),
+        '91_180': Color(0xFFF28B6F),
+        '181_365': Color(0xFFFF6A47),
+        '365_plus': Color(0xFFFF4A24),
+        'no_date': Color(0xFF94ABC1),
       });
       expect(d.lineWidth, 3.0);
       expect(d.segmentGap, 2.0);
@@ -1175,6 +1204,13 @@ void main() {
         'overdue_60_plus',
         'no_due_date',
         'unknown',
+        '0_30',
+        '31_60',
+        '61_90',
+        '91_180',
+        '181_365',
+        '365_plus',
+        'no_date',
       ]);
     });
 
