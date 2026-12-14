@@ -282,6 +282,15 @@ func KindOf(title string) string {
 	return KindReport
 }
 
+// KindOfRow classifies a calendar row by its title and its sum: a row with a known sum is a payment whatever its title (reports and
+// notifications have no sum), a row without a sum is classified by its title.
+func KindOfRow(title string, hasAmount bool) string {
+	if hasAmount {
+		return KindPayment
+	}
+	return KindOf(title)
+}
+
 // Amount tags of a calendar row.
 const (
 	TagKnown    = "known"    // the amount is known from the accounting data

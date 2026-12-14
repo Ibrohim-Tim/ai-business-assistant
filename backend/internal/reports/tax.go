@@ -287,7 +287,7 @@ func (s *Service) taxCalendar(ctx context.Context, id uuid.UUID, b tax.Book, fil
 	}
 	items := []TaxCalendarItem{}
 	for _, row := range rows {
-		kind := tax.KindOf(row.Title)
+		kind := tax.KindOfRow(row.Title, row.AmountKopecks != nil)
 		if (filter == "payments" && kind != tax.KindPayment) || (filter == "reports" && kind != tax.KindReport) {
 			continue
 		}

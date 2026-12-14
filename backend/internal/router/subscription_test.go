@@ -17,7 +17,6 @@ import (
 	"gorm.io/gorm"
 
 	"assistant-backend/internal/config"
-	"assistant-backend/internal/models"
 	"assistant-backend/internal/router"
 	"assistant-backend/internal/subscription"
 	"assistant-backend/internal/testutil"
@@ -105,11 +104,8 @@ var noon = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 func TestSubscription_EveryProtectedRouteByStatus(t *testing.T) {
 	db := testutil.NewDB(t)
 	client, token := seedDemo(t, db)
-	// маршруты «Налогов» отвечают 200 только клиенту с налоговым профилем, карточка магазина только при магазине
+	// у демо есть налоговый профиль (маршруты «Налогов» отвечают 200), карточка магазина только при магазине
 	seedStore(t, db, client.ID)
-	if err := db.Create(&models.TaxProfile{ClientID: client.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100}).Error; err != nil {
-		t.Fatal(err)
-	}
 	r := subRouter(db, newClock(noon).now, nil)
 
 	cases := []struct {

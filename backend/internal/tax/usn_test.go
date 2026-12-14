@@ -300,3 +300,24 @@ func TestKindOf(t *testing.T) {
 		}
 	}
 }
+
+// Строка с известной суммой это платёж, как бы она ни называлась: у отчётов и уведомлений суммы нет; без суммы решает название.
+func TestKindOfRow(t *testing.T) {
+	cases := []struct {
+		title string
+		sum   bool
+		want  string
+	}{
+		{"РСВ и 6-НДФЛ за 9 месяцев", false, tax.KindReport},
+		{"ЕНП: НДФЛ и страховые взносы за сентябрь", true, tax.KindPayment},
+		{"Авансовый платёж по УСН за 9 месяцев", true, tax.KindPayment},
+		{tax.TitleAdvance, false, tax.KindPayment},
+		{"Единый налоговый платёж", false, tax.KindPayment},
+		{"Уведомление об исчисленных суммах", false, tax.KindReport},
+	}
+	for _, c := range cases {
+		if got := tax.KindOfRow(c.title, c.sum); got != c.want {
+			t.Errorf("%q (сумма %v): %s, ждали %s", c.title, c.sum, got, c.want)
+		}
+	}
+}

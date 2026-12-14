@@ -313,8 +313,10 @@ func TestDeadlinesAreFutureBusinessDays(t *testing.T) {
 		t.Error("у первого срока (РСВ и 6-НДФЛ) сумма должна быть неизвестна")
 	}
 	usn := ds.Deadlines[1].AmountKopecks
-	if usn == nil || *usn < rub(140_000) || *usn > rub(148_000) {
-		t.Errorf("аванс УСН должен быть ≈144 000 ₽ (15%% прибыли III квартала), получено %v", usn)
+	// сумма аванса — то, что считает «Расчёт УСН» по профилю демо (налог за 9 месяцев минус налог за полугодие, до тысячи рублей):
+	// 215 040 ₽ (минимальный налог 1% от 21 504 000 ₽ больше расчётного 140 834 ₽) минус 140 040 ₽ = 75 000 ₽
+	if usn == nil || *usn != rub(75_000) {
+		t.Errorf("аванс УСН должен быть 75 000 ₽ (по профилю 5%% и 1%% и доходам демо), получено %v", usn)
 	}
 	if usn != nil {
 		t.Logf("аванс УСН: %d ₽", *usn/100)
@@ -376,5 +378,36 @@ func TestDemoOwnerDrawsAreOtherMovements(t *testing.T) {
 		if *b.AccountPaymentsKopecks != expenses+350_000_00 {
 			t.Fatalf("%s: платежей %d, расходов %d", b.Date.Format("2006-01-02"), *b.AccountPaymentsKopecks, expenses)
 		}
+	}
+}
+
+// Налоговый профиль демо-клиента: УСН «доходы минус расходы», 5% и минимальный налог 1%; он один и открывает экраны «Налоги».
+func TestDemoHasATaxProfile(t *testing.T) {
+	ds := Generate()
+	if len(ds.TaxProfiles) != 1 {
+		t.Fatalf("налоговых профилей %d, ожидался один", len(ds.TaxProfiles))
+	}
+	p := ds.TaxProfiles[0]
+	if p.Regime != models.TaxRegimeUSNIncomeExpense || p.RateBps != 500 || p.MinTaxBps != 100 {
+		t.Errorf("профиль: %+v", p)
+	}
+	if got := CountsOf(ds).TaxProfiles; got != 1 {
+		t.Errorf("счётчик профилей %d", got)
+	}
+}
+
+// Доходы и расходы демо профиль не менял: суммы за год и по категориям закреплены (отпечаток до добавления профиля).
+func TestTaxProfileDidNotChangeIncomesAndExpenses(t *testing.T) {
+	ds := Generate()
+	var in, ex int64
+	for _, r := range ds.Incomes {
+		in += r.AmountKopecks
+	}
+	for _, r := range ds.Expenses {
+		ex += r.AmountKopecks
+	}
+	// числа сняты с датасета до добавления профиля (коммит перед этой правкой): 270 доходов и 508 расходов
+	if len(ds.Incomes) != 270 || in != 5_303_400_000 || len(ds.Expenses) != 508 || ex != 4_500_451_800 {
+		t.Errorf("доходов %d на %d коп., расходов %d на %d коп.", len(ds.Incomes), in, len(ds.Expenses), ex)
 	}
 }

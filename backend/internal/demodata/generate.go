@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/tax"
 )
 
 const (
@@ -107,6 +108,8 @@ type Dataset struct {
 	// Withdrawals — прочие движения денег: выплата собственнику каждого месяца (она лежит в остатке по дням, но не в расходах),
 	// поэтому «Движение денег» в демо сходится без невязки.
 	Withdrawals []models.CashWithdrawal
+	// TaxProfiles — налоговый профиль демо-клиента: УСН «доходы минус расходы», 5% и минимальный налог 1%; он открывает экраны «Налоги».
+	TaxProfiles []models.TaxProfile
 }
 
 type generator struct {
@@ -342,10 +345,11 @@ func (g *generator) payables() {
 }
 
 // deadlines — сроки по календарю 2026 с учётом переносов на рабочие дни.
-// Аванс УСН за 9 месяцев — 15% от прибыли III квартала (авансы за I и II
-// кварталы уже уплачены), округлён до тысячи рублей.
+// Аванс УСН за 9 месяцев — то, что считает экран «Расчёт УСН» по профилю демо-клиента (5% и минимальный налог 1%): налог за 9 месяцев
+// нарастающим итогом минус налог за полугодие, округлён до тысячи рублей. Сумма и экран «Налоги» сходятся по построению.
 func (g *generator) deadlines() {
-	usn := rub(int64(math.Round(0.15*float64(g.profit(date(2026, time.July, 1), AnchorToday))/100/1000)) * 1000)
+	g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}}
+	usn := rub(int64(math.Round(float64(g.usnAdvanceNineMonths())/100/1000)) * 1000)
 	enp := rub(200_000)
 
 	rows := []struct {
@@ -366,20 +370,21 @@ func (g *generator) deadlines() {
 	}
 }
 
-// profit — доходы минус расходы в копейках за [from, to].
-func (g *generator) profit(from, to time.Time) int64 {
-	var sum int64
-	for _, r := range g.ds.Incomes {
-		if !r.Date.Before(from) && !r.Date.After(to) {
-			sum += r.AmountKopecks
+// usnAdvanceNineMonths — оценка аванса УСН за девять месяцев 2026 года по доходам и расходам демо-клиента и профилю демо (пакет tax).
+func (g *generator) usnAdvanceNineMonths() int64 {
+	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: AnchorToday}
+	for _, in := range g.ds.Incomes {
+		b.Incomes = append(b.Incomes, tax.Income{Date: in.Date, Amount: in.AmountKopecks})
+	}
+	for _, e := range g.ds.Expenses {
+		b.Expenses = append(b.Expenses, tax.Expense{Date: e.Date, Category: e.Category, Amount: e.AmountKopecks})
+	}
+	for _, q := range b.Year(AnchorToday.Year()) {
+		if q.Key == tax.PeriodM9 {
+			return q.Increment
 		}
 	}
-	for _, r := range g.ds.Expenses {
-		if !r.Date.Before(from) && !r.Date.After(to) {
-			sum -= r.AmountKopecks
-		}
-	}
-	return sum
+	return 0
 }
 
 // split делит сумму (кратную рублю) на n положительных частей, тоже кратных
