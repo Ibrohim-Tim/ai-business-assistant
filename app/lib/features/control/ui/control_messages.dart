@@ -7,7 +7,7 @@ const String controlTitle = 'Контроль учёта';
 const String controlMoreLabel = 'Контроль учёта';
 const String controlBackLabel = 'Контроль учёта';
 const String controlBackSemantics = 'Назад к контролю учёта';
-const String allClearText = 'Всё в порядке: замечаний к учёту нет.';
+const String allClearText = 'Замечаний по проверенным правилам нет.';
 const String noDataYetText =
     'Данных пока нет: синхронизация с учётом ещё не прошла.';
 const String qualityRowLabel = 'Качество данных';
@@ -23,7 +23,7 @@ const String checksTitle = 'Проверки';
 const String qualitySourceLabel = 'Источник';
 const String qualityUpdatedLabel = 'Обновлено';
 const String qualityPeriodLabel = 'Период данных';
-const String noChecksText = 'Сверки с внешними данными пока не загружены.';
+const String noChecksText = 'Сверка не проводилась: нет данных.';
 
 String importanceLabel(Importance i) => switch (i) {
   Importance.important => 'Важно',

@@ -122,6 +122,12 @@ Map<String, Object?> qualityJson({bool empty = false}) => {
             'result': 'issues',
             'detail': 'Сверено значений: 20, расхождений: 2',
           },
+          {
+            'id': 'recon_osv',
+            'label': 'Сверка с оборотной ведомостью',
+            'result': 'not_run',
+            'detail': 'Сверка не проводилась: нет данных',
+          },
         ],
   'manual': {'checked': 1, 'total': 3},
 };

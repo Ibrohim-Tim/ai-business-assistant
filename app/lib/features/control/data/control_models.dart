@@ -258,6 +258,7 @@ class QualityCheck extends Equatable {
     required this.label,
     required this.ok,
     required this.detail,
+    this.notRun = false,
   });
 
   factory QualityCheck.fromJson(Map<String, dynamic> json) => QualityCheck(
@@ -265,6 +266,7 @@ class QualityCheck extends Equatable {
     label: _text(json, 'label'),
     ok: json['result'] == 'ok',
     detail: _text(json, 'detail'),
+    notRun: json['result'] == 'not_run',
   );
 
   final String id;
@@ -272,8 +274,11 @@ class QualityCheck extends Equatable {
   final bool ok;
   final String detail;
 
+  /// Сверка не проводилась: для неё нет данных (не «без расхождений» и не «есть расхождения»).
+  final bool notRun;
+
   @override
-  List<Object?> get props => [id, label, ok, detail];
+  List<Object?> get props => [id, label, ok, detail, notRun];
 }
 
 /// Ответ `GET /v1/control/quality`. Чего сервер не знает, того в ответе нет.

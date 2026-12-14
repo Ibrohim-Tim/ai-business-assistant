@@ -112,18 +112,28 @@ class _Body extends StatelessWidget {
                 child: Semantics(
                   container: true,
                   label: context.masked(
-                    '${c.label}: ${c.ok ? 'без расхождений' : 'есть расхождения'}. ${c.detail}',
+                    '${c.label}: ${c.notRun
+                        ? 'сверка не проводилась'
+                        : c.ok
+                        ? 'без расхождений'
+                        : 'есть расхождения'}. ${c.detail}',
                   ),
                   excludeSemantics: true,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(
-                        c.ok
+                        c.notRun
+                            ? Icons.info_outline_rounded
+                            : c.ok
                             ? Icons.check_circle_outline_rounded
                             : Icons.error_outline_rounded,
                         size: 20,
-                        color: c.ok ? p.calmText : p.alertText,
+                        color: c.notRun
+                            ? p.textSecondary
+                            : c.ok
+                            ? p.calmText
+                            : p.alertText,
                       ),
                       const SizedBox(width: 10),
                       Expanded(

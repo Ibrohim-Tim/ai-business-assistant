@@ -124,7 +124,7 @@ void main() {
         await openControl(tester, f);
         expect(find.byKey(const Key('control-clear')), findsOneWidget);
         expect(
-          find.text('Всё в порядке: замечаний к учёту нет.'),
+          find.text('Замечаний по проверенным правилам нет.'),
           findsOneWidget,
         );
         expect(find.byKey(const Key('control-quality')), findsOneWidget);
@@ -139,6 +139,26 @@ void main() {
       await openControl(tester, f);
       expect(find.byKey(const Key('control-nodata')), findsOneWidget);
       expect(find.byKey(const Key('counter-important')), findsNothing);
+    });
+
+    test('результат проверки: ok, issues и not_run читаются по-разному', () {
+      final checks = ControlQuality.fromJson(qualityJson()).checks;
+      final byId = {for (final c in checks) c.id: c};
+      expect(byId['loader_control']!.ok, isTrue);
+      expect(byId['loader_control']!.notRun, isFalse);
+      expect(byId['recon_bank']!.ok, isFalse);
+      expect(byId['recon_bank']!.notRun, isFalse);
+      expect(byId['recon_osv']!.ok, isFalse);
+      expect(byId['recon_osv']!.notRun, isTrue);
+      // незнакомый результат не выдаётся за «без расхождений» и за «не проводилась»
+      final odd = QualityCheck.fromJson({
+        'id': 'x',
+        'label': 'Проверка',
+        'result': 'новое',
+        'detail': '',
+      });
+      expect(odd.ok, isFalse);
+      expect(odd.notRun, isFalse);
     });
 
     testWidgets('ошибка: «Повторить»', (tester) async {
@@ -296,6 +316,9 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Сверка с выпиской банка'), findsOneWidget);
+        // сверка без данных: строка называет это прямо и не выдаётся ни за «без расхождений», ни за «есть расхождения»
+        expect(find.text('Сверка с оборотной ведомостью'), findsOneWidget);
+        expect(find.text('Сверка не проводилась: нет данных'), findsOneWidget);
         expect(find.text('Вручную проверено 1 из 3'), findsOneWidget);
       },
     );
@@ -306,10 +329,7 @@ void main() {
       final f = ControlFixture()..qualityReturns(sampleQuality(empty: true));
       await openQuality(tester, f);
       expect(find.byKey(const Key('quality-coverage')), findsNothing);
-      expect(
-        find.text('Сверки с внешними данными пока не загружены.'),
-        findsOneWidget,
-      );
+      expect(find.text('Сверка не проводилась: нет данных.'), findsOneWidget);
     });
 
     testWidgets('ошибка: «Повторить»', (tester) async {
