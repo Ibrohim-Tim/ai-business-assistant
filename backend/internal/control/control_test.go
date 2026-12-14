@@ -426,8 +426,17 @@ func TestFindingsAreIsolatedBetweenClients(t *testing.T) {
 func TestQuality(t *testing.T) {
 	e := newEnv(t, sep30)
 	q, err := e.s.Quality(context.Background(), e.id)
-	if err != nil || len(q.Coverage) != 0 || len(q.Checks) != 0 || q.UpdatedAt != nil || q.Source != "" || q.Manual != (ManualProgress{}) || q.Period.To == nil || q.Period.From == nil {
+	if err != nil || len(q.Coverage) != 0 || q.UpdatedAt != nil || q.Source != "" || q.Manual != (ManualProgress{}) || q.Period.To == nil || q.Period.From == nil {
 		t.Fatalf("пустой клиент: %+v %v", q, err)
+	}
+	// у пустого клиента сверки не проводились: каждая строка называет это прямо, а не молчит
+	if len(q.Checks) != 4 {
+		t.Fatalf("строк проверок %d, ждали 4: %+v", len(q.Checks), q.Checks)
+	}
+	for _, c := range q.Checks {
+		if c.Result != "not_run" || c.Detail != "Сверка не проводилась: нет данных" || c.Label == "" {
+			t.Errorf("проверка без данных: %+v", c)
+		}
 	}
 	e.expense(t, d(2026, 9, 1), "Аренда", 100, "a")
 	e.expense(t, d(2026, 9, 2), "Аренда", 100, "b")
@@ -467,7 +476,8 @@ func TestQuality(t *testing.T) {
 	for _, c := range q.Checks {
 		checks[c.ID] = c
 	}
-	if len(q.Checks) != 2 || checks[models.FactLoaderControl].Result != "ok" || checks[models.FactReconBank].Result != "issues" || !strings.Contains(checks[models.FactReconBank].Detail, "расхождений: 2") {
+	if len(q.Checks) != 4 || checks[models.FactLoaderControl].Result != "ok" || checks[models.FactReconBank].Result != "issues" || !strings.Contains(checks[models.FactReconBank].Detail, "расхождений: 2") ||
+		checks[models.FactReconOSV].Result != "not_run" || checks[models.FactReconReports].Result != "not_run" {
 		t.Errorf("проверки: %+v", q.Checks)
 	}
 	if q.Source != "1С, выгрузка проводок" || q.UpdatedAt == nil || q.UpdatedAt.Time().Format("2006-01-02") != "2026-12-03" {
@@ -717,7 +727,8 @@ func TestReconFactsFeedFindingAndChecks(t *testing.T) {
 	for _, c := range q.Checks {
 		checks[c.ID] = c
 	}
-	if len(q.Checks) != 4 || checks[models.FactReconOSV].Result != "issues" || checks[models.FactReconReports].Result != "ok" ||
+	if len(q.Checks) != 5 || checks[models.FactLoaderControl].Result != "not_run" || checks[models.FactReconOSV].Result != "issues" || checks[models.FactReconReports].Result != "ok" ||
+		checks[models.FactReconReports].Label != "Сверка с карточкой банковского счёта и анализом выручки и расходов" ||
 		checks[models.FactReconManual].Result != "ok" || checks[models.FactReconManual].Detail != "Разобрано 9 из 9 расхождений" {
 		t.Errorf("проверки: %+v", q.Checks)
 	}

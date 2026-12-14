@@ -22,7 +22,7 @@ type CoverageItem struct {
 	ShareBps int    `json:"share_bps"`
 }
 
-// Check — проверка данных: результат ok или issues и пояснение.
+// Check — проверка данных: результат ok, issues или not_run (сверка не проводилась: для неё нет данных) и пояснение.
 type Check struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
@@ -57,6 +57,16 @@ func share(count, total int) int {
 		return 0
 	}
 	return (count*10_000 + total/2) / total
+}
+
+// loaderControlLabel — подпись проверки загрузчика; notRun — проверка, для которой нет данных: строка называет это прямо, а не молчит.
+const (
+	loaderControlLabel = "Сверка загрузчика с книгой проводок"
+	notRunDetail       = "Сверка не проводилась: нет данных"
+)
+
+func notRun(id, label string) Check {
+	return Check{ID: id, Label: label, Result: "not_run", Detail: notRunDetail}
 }
 
 // Quality считает экран «Качество данных».
@@ -124,19 +134,23 @@ func (s *Service) Quality(ctx context.Context, clientID uuid.UUID) (Quality, err
 
 		// проверки: только то, что загрузчик передал
 		if f, ok := byKey[models.FactLoaderControl]; ok {
-			c := Check{ID: models.FactLoaderControl, Label: "Сверка загрузчика с книгой проводок", Result: "ok", Detail: fmt.Sprintf("Сверено значений: %d, расхождений: %d", f.Count, f.AmountKopecks)}
+			c := Check{ID: models.FactLoaderControl, Label: loaderControlLabel, Result: "ok", Detail: fmt.Sprintf("Сверено значений: %d, расхождений: %d", f.Count, f.AmountKopecks)}
 			if f.AmountKopecks > 0 {
 				c.Result = "issues"
 			}
 			out.Checks = append(out.Checks, c)
+		} else {
+			out.Checks = append(out.Checks, notRun(models.FactLoaderControl, loaderControlLabel))
 		}
 		var gaps int64
 		for _, k := range []struct{ key, label string }{
 			{models.FactReconOSV, "Сверка с оборотной ведомостью"},
 			{models.FactReconBank, "Сверка с выпиской банка"},
-			{models.FactReconReports, "Сверка с карточкой счёта 51 и анализом счетов 90 и 44"},
+			{models.FactReconReports, "Сверка с карточкой банковского счёта и анализом выручки и расходов"},
 		} {
-			if f, ok := byKey[k.key]; ok {
+			if f, ok := byKey[k.key]; !ok {
+				out.Checks = append(out.Checks, notRun(k.key, k.label))
+			} else {
 				gaps += f.AmountKopecks
 				c := Check{ID: k.key, Label: k.label, Result: "ok", Detail: fmt.Sprintf("Сверено значений: %d, расхождений: %d", f.Count, f.AmountKopecks)}
 				if f.AmountKopecks > 0 {
