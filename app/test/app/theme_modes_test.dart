@@ -48,6 +48,7 @@ import '../support/tax_fixture.dart';
 
 import 'package:app/features/stores/data/stores_api.dart';
 
+import 'package:app/features/messages/data/messages_api.dart';
 import 'package:app/features/tax/data/tax_api.dart';
 
 import '../support/settings_fixture.dart';
@@ -90,6 +91,7 @@ Future<void> _shell(
   DebtsFixture? debts,
   MoneyApi? money,
   TaxApi? tax,
+  MessagesApi? messages,
   StoresApi? stores,
   bool stale = false,
   String? tab,
@@ -108,6 +110,7 @@ Future<void> _shell(
     debts: debts,
     money: money,
     tax: tax,
+    messages: messages,
     stores: stores,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
@@ -383,7 +386,8 @@ final List<Scenario> scenarios = [
     ('Налоговый календарь', taxCalendarPath),
   ])
     Scenario(title, (t, b) async {
-      await _shell(t, b, tab: 'Ещё', tax: TaxFixture().api);
+      final tf = TaxFixture();
+      await _shell(t, b, tab: 'Ещё', tax: tf.api, messages: tf.messages);
       GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
       await t.pumpAndSettle();
       expect(find.text(title), findsWidgets);

@@ -26,6 +26,7 @@ import 'features/debts/data/debts_api.dart';
 import 'features/money/data/money_api.dart';
 import 'features/stores/data/store_scope.dart';
 import 'features/stores/data/stores_api.dart';
+import 'features/messages/data/messages_api.dart';
 import 'features/tax/data/tax_api.dart';
 import 'features/settings/bloc/settings_cubit.dart';
 import 'features/settings/data/settings_api.dart';
@@ -84,6 +85,7 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       debts: DebtsApi(client),
       money: MoneyApi(client),
       tax: TaxApi(client),
+      messages: MessagesApi(client),
       stores: StoresApi(client),
       storeScope: storeScope,
       storeFilter: SharedPrefsStoreFilterStore(),

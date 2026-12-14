@@ -1,18 +1,39 @@
+import 'package:app/features/control/data/control_models.dart' show Importance;
+import 'package:app/features/messages/data/messages_api.dart';
+import 'package:app/features/messages/data/messages_models.dart';
 import 'package:app/features/tax/data/tax_api.dart';
 import 'package:app/features/tax/data/tax_models.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _TaxApi extends Mock implements TaxApi {}
 
+class _MessagesApi extends Mock implements MessagesApi {}
+
 // Название не пишется строкой целиком: охрана `brand_name_guard_test` запрещает старое имя продукта в коде и тестах.
 const taxDisclaimer =
     'Оценка по данным учёта. Ставки и состав принимаемых расходов подтверждает бухгалтер.';
 
-const taxQuestions = [
-  'Ставка и минимальный налог взяты из профиля клиента (5% и 1%), региональная ставка не проверялась.',
+/// Сообщения «К проверке у бухгалтера» в порядке показа: первые три сразу, остальные по «Ещё 2».
+const taxMessageTexts = [
+  'Платежи без категории на 50\u00a0000\u00a0₽ не приняты в расходы.',
+  'Ставка 5% и минимальный налог 1% взяты из профиля клиента, региональная ставка не проверялась.',
   'Закупка товара принята в расходы целиком; по правилам УСН товары принимаются, когда проданы, поэтому при товаре на остатке расходы могут быть завышены.',
-  'Платежи без категории («Требует проверки») в расходы не приняты.',
+  'Убытки прошлых лет и перенос убытка не учтены.',
+  'Авансы по УСН в учёте не выделены: аванс за квартал считается как разница налога нарастающим итогом, при условии что прежние авансы уплачены.',
 ];
+
+ScreenMessages taxMessages({required bool all}) => ScreenMessages(
+  items: [
+    for (var i = 0; i < (all ? taxMessageTexts.length : 3); i++)
+      ScreenMessage(
+        id: 'tax.$i',
+        key: 'tax.$i||year',
+        importance: i == 0 ? Importance.attention : Importance.info,
+        text: taxMessageTexts[i],
+      ),
+  ],
+  more: all ? 0 : taxMessageTexts.length - 3,
+);
 
 const taxPaidNote =
     'Авансы по УСН в учёте не выделены: платёж идёт единым налоговым платежом. Аванс за период — оценка.';
@@ -81,7 +102,6 @@ Map<String, Object?> _overviewBase({bool empty = false}) => empty
         'year_due_date': '2027-03-25',
         'paid_note': taxPaidNote,
         'disclaimer': taxDisclaimer,
-        'questions': taxQuestions,
         'message': 'Данных пока нет',
       }
     : {
@@ -146,13 +166,13 @@ Map<String, Object?> _overviewBase({bool empty = false}) => empty
         'year_due_date': '2027-03-25',
         'paid_note': taxPaidNote,
         'disclaimer': taxDisclaimer,
-        'questions': taxQuestions,
       };
 
 Map<String, Object?> taxUsnJson(
   String period, {
   bool minApplies = false,
   bool noExcluded = false,
+  bool noReview = false,
 }) {
   final q = (taxOverviewJson()['quarters']! as List<Object?>)
       .cast<Map<String, Object?>>()
@@ -191,12 +211,12 @@ Map<String, Object?> taxUsnJson(
         ? <Object?>[]
         : [
             {'category': 'Основные средства', 'amount_kopecks': 7000000},
-            {'category': 'Требует проверки', 'amount_kopecks': 5000000},
+            if (!noReview)
+              {'category': 'Требует проверки', 'amount_kopecks': 5000000},
           ],
     'rate_bps': 500,
     'min_tax_bps': 100,
     'disclaimer': taxDisclaimer,
-    'questions': taxQuestions,
   };
 }
 
@@ -267,6 +287,7 @@ class TaxFixture {
     bool minApplies = false,
     bool noExtra = false,
     bool noExcluded = false,
+    bool noReview = false,
   }) {
     when(() => api.overview()).thenAnswer((_) async {
       overviewCalls++;
@@ -283,8 +304,27 @@ class TaxFixture {
       final period = call.positionalArguments.single as String;
       periods.add(period);
       return TaxUsn.fromJson(
-        taxUsnJson(period, minApplies: minApplies, noExcluded: noExcluded),
+        taxUsnJson(
+          period,
+          minApplies: minApplies,
+          noExcluded: noExcluded,
+          noReview: noReview,
+        ),
       );
+    });
+    when(
+      () => messages.screen(
+        any(),
+        period: any(named: 'period'),
+        all: any(named: 'all'),
+      ),
+    ).thenAnswer((call) async {
+      messageCalls.add((
+        call.positionalArguments.single as String,
+        call.namedArguments[#period] as String?,
+        call.namedArguments[#all] as bool,
+      ));
+      return taxMessages(all: call.namedArguments[#all] as bool);
     });
     when(() => api.calendar(any())).thenAnswer((call) async {
       final filter = call.positionalArguments.single as String;
@@ -294,6 +334,8 @@ class TaxFixture {
   }
 
   final TaxApi api = _TaxApi();
+  final MessagesApi messages = _MessagesApi();
+  final messageCalls = <(String, String?, bool)>[];
   int overviewCalls = 0;
   final periods = <String>[];
   final filters = <String>[];

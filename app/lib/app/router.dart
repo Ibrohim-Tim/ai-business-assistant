@@ -64,6 +64,8 @@ import '../features/stores/data/store_scope.dart';
 import '../features/stores/data/stores_api.dart';
 import '../features/stores/data/stores_models.dart';
 import '../features/stores/ui/stores_screens.dart';
+import '../features/messages/bloc/messages_cubit.dart';
+import '../features/messages/data/messages_api.dart';
 import '../features/tax/bloc/tax_cubits.dart';
 import '../features/tax/data/tax_api.dart';
 import '../features/tax/domain/tax_view.dart';
@@ -510,28 +512,34 @@ GoRoute _storesRoute(StoresApi? api, StoreScope? scope) => GoRoute(
   ],
 );
 
-GoRoute _taxRoute(TaxApi? api) => GoRoute(
+GoRoute _taxRoute(TaxApi? api, MessagesApi? messages) => GoRoute(
   path: 'tax',
   builder: (_, _) => api == null
       ? const SizedBox.shrink()
-      : BlocProvider(
-          create: (_) => TaxOverviewCubit(api)..load(),
+      : MultiBlocProvider(
+          providers: [
+            BlocProvider(create: (_) => TaxOverviewCubit(api)..load()),
+            BlocProvider(create: (_) => MessagesCubit(messages, 'tax')..load()),
+          ],
           child: const TaxScreen(),
         ),
   routes: [
     GoRoute(
       path: 'usn',
       builder: (_, state) {
-        final period = state.uri.queryParameters['period'];
+        final raw = state.uri.queryParameters['period'];
+        final period = taxPeriodOptions.any((o) => o.$1 == raw) ? raw! : 'year';
         return api == null
             ? const SizedBox.shrink()
-            : BlocProvider(
-                create: (_) => TaxUsnCubit(
-                  api,
-                  taxPeriodOptions.any((o) => o.$1 == period)
-                      ? period!
-                      : 'year',
-                )..load(),
+            : MultiBlocProvider(
+                providers: [
+                  BlocProvider(create: (_) => TaxUsnCubit(api, period)..load()),
+                  BlocProvider(
+                    create: (_) =>
+                        MessagesCubit(messages, 'tax_usn', period: period)
+                          ..load(),
+                  ),
+                ],
                 child: const TaxUsnScreen(),
               );
       },
@@ -697,6 +705,7 @@ GoRouter buildRouter(
   DebtsApi? debtsApi,
   MoneyApi? moneyApi,
   TaxApi? taxApi,
+  MessagesApi? messagesApi,
   StoresApi? storesApi,
   StoreScope? storeScope,
   StoreFilterStore? storeFilterStore,
@@ -898,7 +907,7 @@ GoRouter buildRouter(
                     ],
                   ),
                   _moneyRoute(moneyApi),
-                  _taxRoute(taxApi),
+                  _taxRoute(taxApi, messagesApi),
                   _storesRoute(storesApi, storeScope),
                   GoRoute(
                     path: 'settings',

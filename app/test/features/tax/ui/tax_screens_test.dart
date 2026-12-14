@@ -34,6 +34,7 @@ Future<TaxFixture> openTax(
   bool minApplies = false,
   bool noExtra = false,
   bool noExcluded = false,
+  bool noReview = false,
 }) async {
   final fixture = TaxFixture(
     empty: empty,
@@ -41,11 +42,13 @@ Future<TaxFixture> openTax(
     minApplies: minApplies,
     noExtra: noExtra,
     noExcluded: noExcluded,
+    noReview: noReview,
   );
   await pumpShell(
     t,
     authFixture: AuthFixture(hasTaxProfile: true),
     tax: fixture.api,
+    messages: fixture.messages,
   );
   await openTab(t, 'Ещё');
   await tapVisible(t, find.byKey(const Key('open-tax')));
@@ -109,9 +112,16 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      for (final q in taxQuestions) {
-        expect(find.text('• $q'), findsOneWidget);
+      // первые три сообщения сразу, остальные по «Ещё 2»
+      for (final q in taxMessageTexts.take(3)) {
+        expect(find.text(q), findsOneWidget);
       }
+      expect(find.text(taxMessageTexts[3]), findsNothing);
+      await tapVisible(t, find.byKey(const Key('messages-more')));
+      for (final q in taxMessageTexts) {
+        expect(find.text(q), findsOneWidget);
+      }
+      expect(find.byKey(const Key('messages-more')), findsNothing);
       await t.scrollUntilVisible(
         find.text(taxDisclaimer),
         200,
@@ -204,8 +214,14 @@ void main() {
       String key, {
       bool minApplies = false,
       bool noExcluded = false,
+      bool noReview = false,
     }) async {
-      await openTax(t, minApplies: minApplies, noExcluded: noExcluded);
+      await openTax(
+        t,
+        minApplies: minApplies,
+        noExcluded: noExcluded,
+        noReview: noReview,
+      );
       await tapVisible(t, find.byKey(Key('tax-period-$key')));
     }
 
@@ -237,7 +253,49 @@ void main() {
       );
       expect(find.text('Всё учтено.'), findsOneWidget);
       expect(find.text('Основные средства'), findsNothing);
+      // подсказки про «Расходы» нет: платежей без категории в списке нет
+      expect(
+        find.textContaining('Платежи без категории проверьте'),
+        findsNothing,
+      );
     });
+
+    testWidgets(
+      'не учтено только другое: подсказки про платежи без категории нет',
+      (t) async {
+        await openUsn(t, 'h1', noReview: true);
+        await t.scrollUntilVisible(
+          find.text('Не учтено'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Основные средства'), findsOneWidget);
+        expect(find.text('Требует проверки'), findsNothing);
+        expect(
+          find.textContaining('Платежи без категории проверьте'),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'подсказка про «Расходы» есть, пока в «Не учтено» стоят платежи без категории',
+      (t) async {
+        await openUsn(t, 'h1');
+        await t.scrollUntilVisible(
+          find.text('Не учтено'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Требует проверки'), findsOneWidget);
+        expect(
+          find.textContaining('Платежи без категории проверьте'),
+          findsOneWidget,
+        );
+      },
+    );
 
     testWidgets('при обычных данных текста «Всё учтено.» нет', (t) async {
       await openUsn(t, 'h1');

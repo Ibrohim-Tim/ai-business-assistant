@@ -129,6 +129,7 @@ void main() {
   setUpAll(loadRoboto);
 
   Future<SemanticsHandle> pump(WidgetTester tester, bool hide) async {
+    final taxFixture = TaxFixture();
     await pumpShell(
       tester,
       chat: ChatFixture(),
@@ -136,7 +137,8 @@ void main() {
       control: ControlFixture(),
       debts: DebtsFixture(),
       money: MoneyFixture().api,
-      tax: TaxFixture().api,
+      tax: taxFixture.api,
+      messages: taxFixture.messages,
       stores: StoresFixture().api,
       settings: SettingsCubit(
         MemorySettingsStore(),

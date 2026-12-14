@@ -196,6 +196,7 @@ const Set<String> protectedDataPaths = {
   '/v1/forecast',
   '/v1/money/flow',
   '/v1/tax/overview',
+  '/v1/messages',
   '/v1/tax/usn',
   '/v1/tax/calendar',
   '/v1/dimensions',

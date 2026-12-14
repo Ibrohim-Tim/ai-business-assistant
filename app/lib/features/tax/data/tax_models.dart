@@ -83,7 +83,6 @@ class TaxOverview {
       yearDueDate = _date(json['year_due_date']),
       paidNote = json['paid_note'] as String? ?? '',
       disclaimer = json['disclaimer'] as String,
-      questions = _strings(json['questions']),
       message = json['message'] as String?;
 
   final CalendarDate? asOf;
@@ -98,7 +97,6 @@ class TaxOverview {
   final CalendarDate? yearDueDate;
   final String paidNote;
   final String disclaimer;
-  final List<String> questions;
   final String? message;
 }
 
@@ -135,7 +133,6 @@ class TaxUsn {
       rateBps = json['rate_bps'] as int,
       minTaxBps = json['min_tax_bps'] as int,
       disclaimer = json['disclaimer'] as String,
-      questions = _strings(json['questions']),
       message = json['message'] as String?;
 
   final CalendarDate? asOf;
@@ -160,7 +157,6 @@ class TaxUsn {
   final int rateBps;
   final int minTaxBps;
   final String disclaimer;
-  final List<String> questions;
   final String? message;
 }
 
@@ -205,6 +201,3 @@ List<T> _list<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
     (value as List<dynamic>? ?? const [])
         .map((row) => parse(row as Map<String, dynamic>))
         .toList();
-
-List<String> _strings(Object? value) =>
-    (value as List<dynamic>? ?? const []).cast<String>();

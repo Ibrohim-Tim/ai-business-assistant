@@ -23,6 +23,7 @@ import '../features/debts/data/debts_api.dart';
 import '../features/money/data/money_api.dart';
 import '../features/stores/data/store_scope.dart';
 import '../features/stores/data/stores_api.dart';
+import '../features/messages/data/messages_api.dart';
 import '../features/tax/data/tax_api.dart';
 import '../features/settings/bloc/reminder_sync.dart';
 import '../features/settings/bloc/settings_cubit.dart';
@@ -53,6 +54,7 @@ class AssistantApp extends StatefulWidget {
     this.debts,
     this.money,
     this.tax,
+    this.messages,
     this.stores,
     this.storeScope,
     this.storeFilter,
@@ -93,6 +95,7 @@ class AssistantApp extends StatefulWidget {
 
   /// Запросы «Налогов»; без них экраны пусты (тесты других экранов).
   final TaxApi? tax;
+  final MessagesApi? messages;
 
   /// Запросы «Магазинов», общий выбор магазина для слоя запросов и его хранилище на устройстве; без них блока нет (тесты других экранов).
   final StoresApi? stores;
@@ -144,6 +147,7 @@ class _AssistantAppState extends State<AssistantApp>
     debtsApi: widget.debts,
     moneyApi: widget.money,
     taxApi: widget.tax,
+    messagesApi: widget.messages,
     storesApi: widget.stores,
     storeScope: widget.storeScope,
     storeFilterStore: widget.storeFilter,

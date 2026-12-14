@@ -7,6 +7,7 @@ import 'package:app/app/router.dart';
 import 'package:app/features/money/data/money_api.dart';
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/data/stores_api.dart';
+import 'package:app/features/messages/data/messages_api.dart';
 import 'package:app/features/tax/data/tax_api.dart';
 import 'package:app/app/shell.dart';
 import 'package:app/app/theme.dart';
@@ -67,6 +68,7 @@ Future<Harness> pumpShell(
   DebtsFixture? debts,
   MoneyApi? money,
   TaxApi? tax,
+  MessagesApi? messages,
   StoresApi? stores,
   StoreScope? storeScope,
   StoreFilterStore? storeFilter,
@@ -100,6 +102,7 @@ Future<Harness> pumpShell(
       debts: debts?.api,
       money: money,
       tax: tax,
+      messages: messages,
       stores: stores,
       storeScope: storeScope,
       storeFilter: storeFilter,

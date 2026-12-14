@@ -18,6 +18,9 @@ import '../../settings/bloc/settings_cubit.dart';
 import '../../settings/ui/settings_messages.dart' show reminderLabel;
 import '../../settings/ui/settings_screen.dart' show chooseReminders;
 import '../../../core/storage/settings_store.dart';
+import '../../expenses/ui/expenses_messages.dart' show reviewTitle;
+import '../../messages/bloc/messages_cubit.dart';
+import '../../messages/ui/screen_messages.dart';
 import '../bloc/tax_cubits.dart';
 import '../data/tax_models.dart';
 import '../domain/tax_view.dart';
@@ -161,28 +164,12 @@ class _TaxBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: cardGap),
-        _Questions(questions: data.questions),
+        const ScreenMessagesCard(title: 'К проверке у бухгалтера'),
         const SizedBox(height: cardGap),
         Disclaimer(data.disclaimer),
       ],
     );
   }
-}
-
-/// Список «К проверке у бухгалтера»: допущения расчёта, которые данные учёта подтвердить не могут.
-class _Questions extends StatelessWidget {
-  const _Questions({required this.questions});
-
-  final List<String> questions;
-
-  @override
-  Widget build(BuildContext context) => DetailCard(
-    title: 'К проверке у бухгалтера',
-    children: [
-      for (final q in questions)
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('• $q')),
-    ],
-  );
 }
 
 /// «Расчёт УСН» по шагам за период нарастающим итогом, с составом расходов: что принято и что не учтено.
@@ -202,7 +189,10 @@ class TaxUsnScreen extends StatelessWidget {
               OptionSwitch<String>(
                 options: taxPeriodOptions,
                 selected: state.key,
-                onSelect: c.select,
+                onSelect: (period) {
+                  c.select(period);
+                  context.read<MessagesCubit>().selectPeriod(period);
+                },
                 label: 'Период расчёта',
                 keyOf: (key) => 'tax-usn-$key',
               ),
@@ -314,15 +304,18 @@ class _UsnBody extends StatelessWidget {
                 label: context.masked(l.category),
                 value: _rub(context, l.amount),
               ),
-            const SizedBox(height: 4),
-            Text(
-              'Платежи без категории проверьте в «Расходах»: после выбора категории расчёт обновится.',
-              style: muted,
-            ),
+            // подсказка про «Расходы» только когда такие платежи есть в списке «Не учтено»
+            if (data.excluded.any((l) => l.category == reviewTitle)) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Платежи без категории проверьте в «Расходах»: после выбора категории расчёт обновится.',
+                style: muted,
+              ),
+            ],
           ],
         ),
         const SizedBox(height: cardGap),
-        _Questions(questions: data.questions),
+        const ScreenMessagesCard(title: 'К проверке у бухгалтера'),
         const SizedBox(height: cardGap),
         Disclaimer(data.disclaimer),
       ],

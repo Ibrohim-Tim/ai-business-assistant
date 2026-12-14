@@ -40,6 +40,7 @@ import '../support/tax_fixture.dart';
 
 import 'package:app/features/stores/data/stores_api.dart';
 
+import 'package:app/features/messages/data/messages_api.dart';
 import 'package:app/features/tax/data/tax_api.dart';
 
 import 'package:app/features/debts/data/debts_api.dart';
@@ -168,6 +169,7 @@ class Server {
       ..[forecastApiPath] = (status: 200, body: forecastJson(30))
       ..[moneyFlowApiPath] = (status: 200, body: moneyFlowJson)
       ..[taxOverviewApiPath] = (status: 200, body: taxOverviewJson())
+      ..[messagesApiPath] = (status: 200, body: messagesJson)
       ..[dimensionsApiPath] = (status: 200, body: sf.dimensionsJson())
       ..[storesOverviewApiPath] = (status: 200, body: sf.overviewJson('year'))
       ..[storesStoreApiPath] = (
@@ -340,6 +342,7 @@ Future<Rig> pumpFlow(
       debts: DebtsApi(client),
       money: MoneyApi(client),
       tax: TaxApi(client),
+      messages: MessagesApi(client),
       stores: StoresApi(client),
       clock: testClock,
     ),
@@ -359,6 +362,7 @@ const Set<String> expensesPaths = {
   forecastApiPath,
   moneyFlowApiPath,
   taxOverviewApiPath,
+  messagesApiPath,
   taxUsnApiPath,
   taxCalendarApiPath,
   storesOverviewApiPath,
@@ -460,6 +464,19 @@ Future<void> openStores(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+const Map<String, Object?> messagesJson = {
+  'screen': 'tax',
+  'items': [
+    {
+      'id': 'tax.advances',
+      'key': 'tax.advances||year',
+      'importance': 'info',
+      'text': 'Убытки прошлых лет и перенос убытка не учтены.',
+    },
+  ],
+  'more': 0,
+};
+
 final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   dimensionsApiPath: (
     tester,
@@ -481,6 +498,7 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
     await tester.pumpAndSettle();
   },
   taxOverviewApiPath: openTax,
+  messagesApiPath: openTax, // сообщения грузятся вместе с экраном «Налоги»
   taxUsnApiPath: (tester) async {
     await openTax(tester);
     final period = find.byKey(const Key('tax-period-year'));
@@ -740,6 +758,7 @@ void main() {
             forecastApiPath => forecastJson(30),
             moneyFlowApiPath => moneyFlowJson,
             taxOverviewApiPath => taxOverviewJson(),
+            messagesApiPath => messagesJson,
             dimensionsApiPath => sf.dimensionsJson(),
             storesOverviewApiPath => sf.overviewJson('year'),
             storesStoreApiPath => sf.storeJson(sf.s1Id, 'year'),
