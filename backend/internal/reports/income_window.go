@@ -45,7 +45,7 @@ func (s *Service) incomeWindow(ctx context.Context, clientID uuid.UUID, days int
 
 	var sum int64
 	err = s.DB.WithContext(ctx).Raw(
-		`SELECT CAST(COALESCE(SUM(amount_kopecks), 0) AS bigint) FROM incomes WHERE client_id = ? AND date >= ? AND date <= ?`,
+		`SELECT CAST(COALESCE(SUM(amount_kopecks), 0) AS bigint) FROM `+incomeTable(ctx)+` WHERE client_id = ? AND date >= ? AND date <= ?`,
 		clientID, from, asOf,
 	).Scan(&sum).Error
 	if err != nil {

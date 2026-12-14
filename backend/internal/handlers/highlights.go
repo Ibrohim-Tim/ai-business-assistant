@@ -27,6 +27,8 @@ type TileReply struct {
 	Trend   *TrendReply `json:"trend,omitempty"`
 	Tone    string      `json:"tone"`
 	Target  string      `json:"target"`
+	// Scope — по чему посчитана плитка: store (выбран магазин и плитка делится по магазинам) или company.
+	Scope string `json:"scope"`
 }
 
 // HighlightsResponse — ответ GET /v1/assistant/highlights. as_of — дата самых старых данных среди показанных плиток (null, если
@@ -48,9 +50,18 @@ type WithdrawalsLine struct {
 // Highlights — GET /v1/assistant/highlights. Модель не вызывается: плитки строит код по тем же отчётам, что daily-insight. Клиент
 // только из токена (serve); ответ не кэшируется (no-store), данные читаются из БД при каждом запросе.
 func (h *AssistantHandler) Highlights(c *gin.Context) {
+	storeRaw := c.Query("store_id")
 	serve(c, "highlights", func(ctx context.Context, clientID uuid.UUID) (HighlightsResponse, error) {
 		if h.HighlightSource == nil {
 			return HighlightsResponse{}, errors.New("highlights: источник плиток не задан")
+		}
+		if h.StoreChecker != nil {
+			var err error
+			if ctx, err = scopeStore(ctx, h.StoreChecker, clientID, storeRaw); err != nil {
+				return HighlightsResponse{}, err
+			}
+		} else if storeRaw != "" {
+			return HighlightsResponse{}, badRequest("invalid_store")
 		}
 		hl, err := insights.BuildHighlights(ctx, h.HighlightSource, clientID)
 		if err != nil {
@@ -75,7 +86,7 @@ func highlightsResponseOf(hl insights.Highlights) HighlightsResponse {
 	resp := HighlightsResponse{Tiles: make([]TileReply, 0, len(hl.Tiles))}
 	for _, t := range hl.Tiles {
 		reply := TileReply{
-			ID: string(t.ID), Value: t.Value, Caption: t.Caption, Tone: string(t.Tone), Target: string(t.Target),
+			ID: string(t.ID), Value: t.Value, Caption: t.Caption, Tone: string(t.Tone), Target: string(t.Target), Scope: string(t.Scope),
 		}
 		if t.Trend != nil {
 			reply.Trend = &TrendReply{Direction: string(t.Trend.Direction), Text: t.Trend.Text}

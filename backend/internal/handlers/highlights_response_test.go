@@ -70,8 +70,8 @@ func TestHighlightsResponseFieldsAndTrend(t *testing.T) {
 			}
 		}
 	}
-	wantKeys(first, "id", "value", "caption", "trend", "tone", "target")
-	wantKeys(second, "id", "value", "caption", "tone", "target") // тренда нет: ключа нет совсем
+	wantKeys(first, "id", "value", "caption", "trend", "tone", "target", "scope")
+	wantKeys(second, "id", "value", "caption", "tone", "target", "scope") // тренда нет: ключа нет совсем
 	if !reflect.DeepEqual(first["trend"], map[string]any{"direction": "up", "text": "+8% за 30 дн."}) {
 		t.Errorf("trend: %v", first["trend"])
 	}

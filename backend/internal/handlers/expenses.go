@@ -40,9 +40,14 @@ func (h *ReportsHandler) ExpensesCategory(c *gin.Context) {
 	})
 }
 
-// scopeToStore читает необязательный параметр store_id (магазин тестовой разбивки): пусто — все магазины, не uuid — 400 invalid_store,
+// StoreChecker проверяет, что магазин принадлежит клиенту.
+type StoreChecker interface {
+	StoreExists(ctx context.Context, clientID, storeID uuid.UUID) (bool, error)
+}
+
+// scopeStore читает необязательный параметр store_id (магазин тестовой разбивки): пусто — все магазины, не uuid — 400 invalid_store,
 // чужой или неизвестный магазин — 404 unknown_store (чужие данные не раскрываются).
-func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, raw string) (context.Context, error) {
+func scopeStore(ctx context.Context, checker StoreChecker, clientID uuid.UUID, raw string) (context.Context, error) {
 	if raw == "" {
 		return ctx, nil
 	}
@@ -50,7 +55,7 @@ func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, r
 	if err != nil || storeID.String() != raw {
 		return ctx, badRequest("invalid_store")
 	}
-	ok, err := h.Service.StoreExists(ctx, clientID, storeID)
+	ok, err := checker.StoreExists(ctx, clientID, storeID)
 	if err != nil {
 		return ctx, err
 	}
@@ -58,6 +63,11 @@ func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, r
 		return ctx, &requestError{status: http.StatusNotFound, code: "unknown_store"}
 	}
 	return reports.WithStore(ctx, storeID), nil
+}
+
+// scopeToStore — для отчётов «Расходы».
+func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, raw string) (context.Context, error) {
+	return scopeStore(ctx, h.Service, clientID, raw)
 }
 
 // ExpensesReview — GET /v1/reports/expenses/review?offset=&limit= (платежи без категории).

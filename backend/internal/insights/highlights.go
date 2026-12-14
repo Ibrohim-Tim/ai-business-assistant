@@ -29,6 +29,18 @@ const (
 	TileExpensesMonth      TileID = "expenses_month_change"
 )
 
+// TileScope — по чему посчитана плитка. Когда выбран магазин, делятся по магазинам только поступления, прибыль и расходы месяца;
+// остаток, долги, налоговые сроки и запас хода всегда по всей компании, и клиент подписывает такие плитки честно.
+type TileScope string
+
+const (
+	ScopeCompany TileScope = "company"
+	ScopeStore   TileScope = "store"
+)
+
+// storeScopedTiles — плитки, которые считаются по магазину, когда он выбран.
+var storeScopedTiles = map[TileID]bool{TileIncome7d: true, TileProfitMonth: true, TileExpensesMonth: true}
+
 // TileTone — тон плитки: нейтральная, внимание, тревога.
 type TileTone string
 
@@ -75,6 +87,7 @@ type Tile struct {
 	Tone    TileTone
 	Target  TileTarget
 	AsOf    time.Time
+	Scope   TileScope
 }
 
 // Размеры карточки: не больше MaxTiles плиток, меньше MinTiles — карточка без плиток.
@@ -112,7 +125,9 @@ type tileInput struct {
 	receivables reports.ReceivablesReport
 	payables    reports.PayablesReport
 	deadlines   reports.DeadlinesReport
-	profit      reports.ProfitReport // текущий месяц (period ""): его же берёт правило runway
+	profit      reports.ProfitReport // текущий месяц (period ""): его же берёт правило runway, всегда по компании
+	profitShown reports.ProfitReport // текущий месяц для плитки прибыли: по магазину, когда он выбран, иначе тот же отчёт, что profit
+	scoped      bool                 // выбран магазин: поступления, прибыль и расходы плиток по магазину
 	profitLast  reports.ProfitReport // последний завершённый месяц
 	expenses    reports.ExpensesReport
 	income      reports.IncomeWindowReport
@@ -121,13 +136,23 @@ type tileInput struct {
 // BuildHighlights собирает отчёты клиента и выбирает плитки. Сбой отчёта — ошибка (обработчик ответит 500): тихо превращать его в
 // «нет данных» значило бы выдавать сбой инфраструктуры за пустую карточку.
 func BuildHighlights(ctx context.Context, src HighlightReports, clientID uuid.UUID) (Highlights, error) {
-	live, err := collectLive(ctx, src, clientID)
+	// остаток, долги, сроки и запас хода не делятся по магазинам: они всегда по компании
+	live, err := collectLive(reports.WithoutStore(ctx), src, clientID)
 	if err != nil {
 		return Highlights{}, err
 	}
 	in := tileInput{
 		balance: live.balance, receivables: live.receivables, payables: live.payables,
-		deadlines: live.deadlines, profit: live.profit, expenses: live.expenses,
+		deadlines: live.deadlines, profit: live.profit, profitShown: live.profit, expenses: live.expenses,
+		scoped: reports.HasStore(ctx),
+	}
+	if in.scoped {
+		if in.profitShown, err = src.Profit(ctx, clientID, ""); err != nil {
+			return Highlights{}, err
+		}
+		if in.expenses, err = src.Expenses(ctx, clientID, ""); err != nil {
+			return Highlights{}, err
+		}
 	}
 	if in.profitLast, err = src.Profit(ctx, clientID, reports.PeriodLastMonth); err != nil {
 		return Highlights{}, err
@@ -147,11 +172,17 @@ func highlightsFrom(in tileInput) Highlights {
 		nextDeadlineTile(in.deadlines),
 	)
 	extras := collectTiles(
-		profitMonthTile(in.profit, in.profitLast),
+		profitMonthTile(in.profitShown, in.profitLast),
 		payablesDueTile(in.payables),
 		expensesMonthTile(in.expenses),
 	)
 	tiles := selectTiles(defaults, runwayTile(in.balance, in.profit), extras)
+	for i := range tiles {
+		tiles[i].Scope = ScopeCompany
+		if in.scoped && storeScopedTiles[tiles[i].ID] {
+			tiles[i].Scope = ScopeStore
+		}
+	}
 	h := Highlights{Tiles: tiles}
 	if len(tiles) > 0 {
 		oldest := tiles[0].AsOf

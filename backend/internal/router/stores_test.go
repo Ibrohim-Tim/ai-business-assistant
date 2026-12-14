@@ -107,3 +107,76 @@ func TestExpensesStoreFilterOverHTTP(t *testing.T) {
 }
 
 func ptrUUID(id uuid.UUID) *uuid.UUID { return &id }
+
+// store_id у «Графиков» и плиток «Обзора»: плохой и чужой магазин дают 400 и 404, свой магазин без долей даёт нулевой ряд, метрики без деления
+// по магазинам параметр не читают, плитки несут метку области.
+func TestStoreIDOnChartsAndHighlights(t *testing.T) {
+	db := testutil.NewDB(t)
+	client, token := seedDemo(t, db)
+	other := testutil.CreateClient(t, db, "Чужой магазин в графиках", "")
+	r := subRouter(db, newClock(noon).now, nil)
+	scoped := []string{
+		"/v1/charts/series?metric=cashflow&store_id=",
+		"/v1/charts/series?metric=expenses_by_category&store_id=",
+		"/v1/assistant/highlights?store_id=",
+	}
+	for _, base := range scoped {
+		if w := call(t, r, http.MethodGet, base+"abc", "", token); w.Code != 400 {
+			t.Errorf("%s: плохой id %d", base, w.Code)
+		}
+		if w := call(t, r, http.MethodGet, base+strings.ToUpper(testStoreID), "", token); w.Code != 400 {
+			t.Errorf("%s: id не в каноническом виде %d", base, w.Code)
+		}
+		if w := call(t, r, http.MethodGet, base+testStoreID, "", token); w.Code != 404 {
+			t.Errorf("%s: неизвестный магазин %d", base, w.Code)
+		}
+	}
+	seedStore(t, db, other.ID)
+	for _, base := range scoped {
+		if w := call(t, r, http.MethodGet, base+testStoreID, "", token); w.Code != 404 {
+			t.Errorf("%s: чужой магазин %d", base, w.Code)
+		}
+	}
+	// метрики без деления по магазинам параметр не читают
+	for _, metric := range []string{"balance", "receivables_aging", "payments_30d"} {
+		if w := call(t, r, http.MethodGet, "/v1/charts/series?metric="+metric+"&store_id=abc", "", token); w.Code != 200 {
+			t.Errorf("%s с лишним store_id: %d", metric, w.Code)
+		}
+	}
+	// без параметра ответ тот же, что с пустым
+	a := call(t, r, http.MethodGet, "/v1/charts/series?metric=cashflow", "", token)
+	b := call(t, r, http.MethodGet, "/v1/charts/series?metric=cashflow&store_id=", "", token)
+	if a.Code != 200 || a.Body.String() != b.Body.String() {
+		t.Errorf("пустой store_id меняет ответ: %d", a.Code)
+	}
+	// свой магазин без долей: ряд нулевой, плитки с метками
+	own := models.Store{BaseModel: models.BaseModel{ID: uuid.New()}, ClientID: client.ID, Code: "S9", Name: "Магазин №9", Address: "ул. Тестовая, 9", AreaM2: 90,
+		OpenedOn: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), Origin: models.OriginInvented}
+	if err := db.Create(&own).Error; err != nil {
+		t.Fatal(err)
+	}
+	w := call(t, r, http.MethodGet, "/v1/assistant/highlights?store_id="+own.ID.String(), "", token)
+	var hl struct {
+		Tiles []struct {
+			ID    string `json:"id"`
+			Scope string `json:"scope"`
+		} `json:"tiles"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &hl) != nil {
+		t.Fatalf("плитки магазина: %d %s", w.Code, w.Body.String())
+	}
+	for _, tile := range hl.Tiles {
+		want := "company"
+		if tile.ID == "income_7d" || tile.ID == "profit_month" || tile.ID == "expenses_month_change" {
+			want = "store"
+		}
+		if tile.Scope != want {
+			t.Errorf("плитка %s: область %q, ожидалась %q", tile.ID, tile.Scope, want)
+		}
+	}
+	// без параметра плитки по компании
+	w = call(t, r, http.MethodGet, "/v1/assistant/highlights", "", token)
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"scope":"store"`) || !strings.Contains(w.Body.String(), `"scope":"company"`) {
+		t.Errorf("плитки без магазина: %d %s", w.Code, w.Body.String())
+	}
+}

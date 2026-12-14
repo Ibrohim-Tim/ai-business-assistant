@@ -180,6 +180,7 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	assistantHandler := &handlers.AssistantHandler{
 		Reports:          &reports.Service{DB: db},
 		HighlightSource:  &reports.Service{DB: db},
+		StoreChecker:     &reports.Service{DB: db},
 		WithdrawalSource: &reports.Service{DB: db},
 		Narrator:         insights.NewConsentNarrator(formulator, consentSvc.Given),
 		ModelDeadline:    AssistantModelDeadline,

@@ -164,7 +164,7 @@ func (s *Service) periodSums(ctx context.Context, clientID uuid.UUID, period, pr
 	args := []any{
 		period.From, period.To, previous.From, previous.To, clientID, previous.From, period.To,
 	}
-	query := fmt.Sprintf(part, "income", "incomes") + " UNION ALL " + fmt.Sprintf(part, "expense", "expenses")
+	query := fmt.Sprintf(part, "income", incomeTable(ctx)) + " UNION ALL " + fmt.Sprintf(part, "expense", expenseTable(ctx))
 
 	var rows []struct {
 		Kind            string
@@ -203,7 +203,7 @@ func (s *Service) profitMonths(ctx context.Context, clientID uuid.UUID, months [
 		GROUP BY to_char(date, 'YYYY-MM')`
 
 	args := []any{clientID, months[0].From, months[len(months)-1].To}
-	query := fmt.Sprintf(part, "income", "incomes") + " UNION ALL " + fmt.Sprintf(part, "expense", "expenses")
+	query := fmt.Sprintf(part, "income", incomeTable(ctx)) + " UNION ALL " + fmt.Sprintf(part, "expense", expenseTable(ctx))
 
 	var rows []struct {
 		Kind  string

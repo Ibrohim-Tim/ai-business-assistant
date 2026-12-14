@@ -27,6 +27,9 @@ type AssistantHandler struct {
 	Narrator *insights.Narrator
 	// HighlightSource — источник плиток (GET /v1/assistant/highlights): отчёты и поступления за окно. Модель не нужна.
 	HighlightSource insights.HighlightReports
+
+	// StoreChecker проверяет магазин из параметра store_id плиток; nil: параметр не принимается.
+	StoreChecker StoreChecker
 	// ModelDeadline — сколько этот маршрут ждёт модель. Короче клиентского таймаута
 	// (там верхняя граница для остальных маршрутов): по истечении берётся шаблон.
 	ModelDeadline time.Duration

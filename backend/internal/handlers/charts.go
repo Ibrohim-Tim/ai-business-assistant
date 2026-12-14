@@ -21,6 +21,8 @@ type ChartsHandler struct {
 //	metric=balance|cashflow         period (как у отчётов: "", this_month, last_month, YYYY-MM — последний месяц ряда),
 //	                                months (1–24, по умолчанию 6)
 //	metric=expenses_by_category     period (месяц), top (1–10, по умолчанию 6)
+//	                                store_id (необязательно, только cashflow и expenses_by_category): ряд по магазину тестовой разбивки;
+//	                                у остальных метрик параметр не используется (баланс, долги и платежи по магазинам не делятся)
 //	metric=receivables_aging|payments_30d  без параметров
 //	metric=receivables_debtors      bucket (обязателен: current, overdue_1_30, overdue_31_60, overdue_60_plus, no_due_date, unknown)
 //
@@ -30,7 +32,7 @@ type ChartsHandler struct {
 // собирается через serve: клиент только из токена, Cache-Control: no-store, сбой БД — 500 без подробностей. Подписка
 // проверяется до обработчика (группа /v1/charts за RequireSubscription).
 func (h *ChartsHandler) Series(c *gin.Context) {
-	metric, period := c.Query("metric"), c.Query("period")
+	metric, period, storeRaw := c.Query("metric"), c.Query("period"), c.Query("store_id")
 	monthsRaw, topRaw, bucket := c.Query("months"), c.Query("top"), c.Query("bucket")
 
 	// Параметры разбираются внутри compute, уже после проверки клиента из токена (как тело запроса у /ask).
@@ -66,6 +68,9 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 			if err != nil {
 				return reports.CashflowChart{}, err
 			}
+			if ctx, err = scopeStore(ctx, h.Service, id, storeRaw); err != nil {
+				return reports.CashflowChart{}, err
+			}
 			out, err := h.Service.ChartCashflowSeries(ctx, id, period, months)
 			return out, chartError(err)
 		})
@@ -73,6 +78,9 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 		serve(c, "charts expenses_by_category", func(ctx context.Context, id uuid.UUID) (reports.ExpensesChart, error) {
 			_, top, err := params()
 			if err != nil {
+				return reports.ExpensesChart{}, err
+			}
+			if ctx, err = scopeStore(ctx, h.Service, id, storeRaw); err != nil {
 				return reports.ExpensesChart{}, err
 			}
 			out, err := h.Service.ChartExpensesByCategorySeries(ctx, id, period, top)

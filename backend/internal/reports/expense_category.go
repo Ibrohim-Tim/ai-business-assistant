@@ -36,9 +36,47 @@ func WithStore(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, storeScopeKey{}, id)
 }
 
+// WithoutStore снимает магазин с контекста: часть отчётов (баланс, долги, налоговые сроки, запас хода) не делится по магазинам и
+// всегда считается по компании, даже когда выбран магазин.
+func WithoutStore(ctx context.Context) context.Context {
+	return context.WithValue(ctx, storeScopeKey{}, nil)
+}
+
+// HasStore сообщает, сужен ли контекст до магазина.
+func HasStore(ctx context.Context) bool {
+	_, ok := storeFrom(ctx)
+	return ok
+}
+
+func storeFrom(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(storeScopeKey{}).(uuid.UUID)
+	return id, ok
+}
+
+// incomeTable — откуда читать доходы: таблица клиента как есть или, когда выбран магазин, доли строк дохода этого магазина с теми же
+// колонками (client_id, date, amount_kopecks). Идентификатор — uuid.UUID, в запрос попадают только шестнадцатеричные цифры и дефисы.
+func incomeTable(ctx context.Context) string {
+	id, ok := storeFrom(ctx)
+	if !ok {
+		return "incomes"
+	}
+	return `(SELECT i.client_id, i.date, a.amount AS amount_kopecks FROM incomes i
+		JOIN (SELECT income_id, SUM(amount_kopecks) AS amount FROM income_allocations WHERE store_id = '` + id.String() + `' GROUP BY income_id) a ON a.income_id = i.id) AS incomes_by_store`
+}
+
+// expenseTable — то же для расходов: доли строк расхода магазина (без склада и офиса, у них магазина нет).
+func expenseTable(ctx context.Context) string {
+	id, ok := storeFrom(ctx)
+	if !ok {
+		return "expenses"
+	}
+	return `(SELECT x.client_id, x.date, a.amount AS amount_kopecks FROM expenses x
+		JOIN (SELECT expense_id, SUM(amount_kopecks) AS amount FROM expense_allocations WHERE store_id = '` + id.String() + `' GROUP BY expense_id) a ON a.expense_id = x.id) AS expenses_by_store`
+}
+
 // effectiveSQL — подзапрос расходов клиента с учётом магазина из контекста; параметр один, id клиента, как у EffectiveExpensesSQL.
 func effectiveSQL(ctx context.Context) string {
-	id, ok := ctx.Value(storeScopeKey{}).(uuid.UUID)
+	id, ok := storeFrom(ctx)
 	if !ok {
 		return EffectiveExpensesSQL
 	}
