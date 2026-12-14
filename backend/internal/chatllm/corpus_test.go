@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"assistant-backend/internal/chat"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/format"
@@ -266,6 +268,17 @@ var modelCases = []modelCase{
 	{"Сколько изъято из кассы в этом месяце?", plan1("get_withdrawals", `{"period":"this_month"}`), []string{ToolWithdrawals}, func(m indep) []string { return []string{rub(corpusWithdrawalKopecks)} }, nil},
 	{"Проанализируй график платежей", plan1("show_chart", `{"metric":"payments_30d"}`), []string{ToolChart}, nil, nil},
 	{"Мне нужен анализ возраста долгов клиентов", plan1("show_chart", `{"metric":"receivables_aging"}`), []string{ToolChart}, nil, nil},
+	{"Что требует внимания по учёту?", plan1("get_messages", `{}`), []string{ToolMessages}, nil, func(indep) []string { return []string{corpusMessageText} }},
+	{"Какие есть замечания к учёту?", plan1("get_messages", `{}`), []string{ToolMessages}, nil, func(indep) []string { return []string{corpusMessageText} }},
+}
+
+// corpusMessageText — сообщение реестра, которое подставной источник отдаёт набору: тексты реестра приходят в строки результата слово в слово.
+const corpusMessageText = "Возможен кассовый разрыв с 12\u00a0октября, до \u221235\u00a0000\u00a0\u20bd."
+
+type corpusMessages struct{}
+
+func (corpusMessages) ChatMessages(context.Context, uuid.UUID) ([]ChatMessage, error) {
+	return []ChatMessage{{ID: "money.cash_gap", Importance: "important", Text: corpusMessageText}}, nil
 }
 
 func joinLines(outs []Output) string {
@@ -318,13 +331,17 @@ func TestБДКорпусМодель(t *testing.T) {
 		if len(wantNums) > 0 {
 			say = "Ключевое значение: " + wantNums[0] + ". " + say
 		}
+		if len(c.tools) == 1 && c.tools[0] == ToolMessages {
+			// у сообщений реестра даты данных нет: дата в тексте модели была бы чужой, поэтому говорит только то, что в сообщении
+			say = "Есть замечание: " + corpusMessageText
+		}
 		fm := &fakeModel{fn: func(n int, _ Request) (Reply, error) {
 			if n == 0 {
 				return Reply{Text: c.plan, Tokens: 100}, nil
 			}
 			return Reply{Text: say, Tokens: 100}, nil
 		}}
-		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000}, allowTestModel)
+		svc := NewService(backendOf(db), fm, Config{Mode: ModeFull, PlannerModel: "p", ComposerModel: "c", DailyLimit: 100, BudgetTokens: 10_000_000}, allowTestModel).WithMessages(corpusMessages{})
 		svc.Now = func() time.Time { return today.Add(12 * time.Hour) }
 		out, err := svc.Ask(context.Background(), id, c.q, Context{}, m.asOf, today)
 		if err != nil || out.Fixed != nil || len(out.Outputs) != len(c.tools) {
@@ -435,8 +452,8 @@ func TestНаборДляЖивойОценкиСовпадаетСТаблиц�
 	for _, q := range []string{"Придумай мне слоган для компании", "Расскажи анекдот про бухгалтера", "Как нам лучше переоформить договор аренды в целом?", "Хм, ну ты понял"} {
 		want = append(want, EvalCase{Q: q, Path: EvalModel, Fixed: true})
 	}
-	if len(EvalCases) != len(want) || len(want) != 76 {
-		t.Fatalf("в списке %d вопросов, в таблицах %d, ждали 76", len(EvalCases), len(want))
+	if len(EvalCases) != len(want) || len(want) != 78 {
+		t.Fatalf("в списке %d вопросов, в таблицах %d, ждали 78", len(EvalCases), len(want))
 	}
 	for i, w := range want {
 		g := EvalCases[i]

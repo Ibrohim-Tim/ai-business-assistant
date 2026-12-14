@@ -31,6 +31,8 @@ var _ Backend = (*reports.Service)(nil)
 type Executor struct {
 	B   Backend
 	asm *chat.Assembler
+	// Messages — источник сообщений реестра для инструмента get_messages; nil — реестр не подключён.
+	Messages MessageSource
 }
 
 // NewExecutor создаёт исполнитель.
@@ -121,6 +123,8 @@ func (e *Executor) one(ctx context.Context, id uuid.UUID, c Resolved, nm *Namer,
 		return e.viaChat(ctx, id, c.Tool, []chat.Result{route(chat.Overview, "")}, nm, lines, false, today)
 	case ToolWithdrawals:
 		return e.withdrawals(ctx, id, c, nm, lines, today)
+	case ToolMessages:
+		return e.attention(ctx, id, c, nm, lines)
 	case ToolBalanceSeries, ToolCashflow, ToolChart:
 		return e.chart(ctx, id, c, nm, lines, today)
 	case ToolCompare:

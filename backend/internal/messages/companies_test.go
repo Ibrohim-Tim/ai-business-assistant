@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"assistant-backend/internal/control"
 	"assistant-backend/internal/format"
 	"assistant-backend/internal/messages"
 	"assistant-backend/internal/tax"
@@ -159,6 +160,46 @@ func TestNoFactsNoMessages(t *testing.T) {
 	for _, s := range []string{messages.ScreenExpenses, messages.ScreenControl, messages.ScreenMoney, messages.ScreenOverview, messages.ScreenTax, messages.ScreenTaxUsn} {
 		if got := messages.Compute(s, messages.Facts{}); len(got) != 0 {
 			t.Errorf("%s: %+v", s, got)
+		}
+	}
+}
+
+// Факты чата у разных компаний: только сообщения с признаком Chat (кассовый разрыв, расходы без категории), по важности; налоговые
+// допущения, находки «Контроля» и сроки в факты чата не входят, как бы много их ни было.
+func TestChatFactsOfOtherCompanies(t *testing.T) {
+	asOf := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	gap := &messages.CashGapFacts{Gap: true, Text: "Возможен кассовый разрыв с 3 февраля, до −10 ₽.", Sum: 10}
+	banner := &messages.ExpensesFacts{Period: "p", ShareBps: 450, TotalKopecks: 300_00}
+	tiny := &messages.ExpensesFacts{Period: "p", ShareBps: 99, TotalKopecks: 1_00}
+	qs := tax.Questions(tax.QuestionFacts{RateBps: 500, MinTaxBps: 100, ReviewKopecks: 1})
+	cases := []struct {
+		name  string
+		facts messages.Facts
+		want  []string
+	}{
+		{"разрыв и расходы без категории", messages.Facts{CashGap: gap, Expenses: banner}, []string{"money.cash_gap", "expenses.uncategorized"}},
+		{"только расходы без категории", messages.Facts{Expenses: banner}, []string{"expenses.uncategorized"}},
+		{"только разрыв", messages.Facts{CashGap: gap}, []string{"money.cash_gap"}},
+		{"расходов без категории меньше порога", messages.Facts{Expenses: tiny}, nil},
+		{"ничего не сработало", messages.Facts{}, nil},
+		{
+			"налоги, находки и сроки в чат не идут",
+			messages.Facts{
+				TaxQuestions: qs, TaxPeriod: "year", AsOf: asOf, Deadlines: []messages.DeadlineFact{{Title: "Срок", Due: asOf}},
+				Findings: []control.Finding{{ID: "overdue_payables", Key: "k", Importance: "important", Title: "Т", Headline: "Г"}},
+			},
+			nil,
+		},
+	}
+	screens := []string{messages.ScreenMoney, messages.ScreenExpenses, messages.ScreenTax, messages.ScreenTaxUsn, messages.ScreenControl, messages.ScreenDeadlines, messages.ScreenOverview}
+	for _, c := range cases {
+		var all []messages.Message
+		for _, s := range screens {
+			all = append(all, messages.Compute(s, c.facts)...)
+		}
+		got := ids(messages.ChatFacts(messages.Sort(messages.Dedup(all))))
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: факты чата %v, ждали %v", c.name, got, c.want)
 		}
 	}
 }

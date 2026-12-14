@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"assistant-backend/internal/control"
-	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/messages"
 	"assistant-backend/internal/reports"
 )
@@ -28,7 +27,7 @@ type MessagesReply struct {
 	More   int                `json:"more"`
 }
 
-// Get — GET /v1/messages?screen=tax|tax_usn|expenses|control|money|overview[&period=…][&year=…][&range=…][&store_id=…][&all=1].
+// Get — GET /v1/messages?screen=tax|tax_usn|expenses|control|money|overview|deadlines[&period=…][&year=…][&range=…][&store_id=…][&all=1].
 func (h *MessagesHandler) Get(c *gin.Context) {
 	screen, period, year, rng, storeRaw, all := c.Query("screen"), c.Query("period"), c.Query("year"), c.Query("range"), c.Query("store_id"), c.Query("all")
 	serve(c, "messages", func(ctx context.Context, id uuid.UUID) (MessagesReply, error) {
@@ -75,14 +74,23 @@ func (h *MessagesHandler) Get(c *gin.Context) {
 				return MessagesReply{}, err
 			}
 			f.Findings = l.Findings
+		case messages.ScreenDeadlines:
+			r, err := h.Reports.Deadlines(ctx, id)
+			if err != nil {
+				return MessagesReply{}, err
+			}
+			if r.AsOf != nil {
+				f.AsOf = r.AsOf.Time()
+				for _, it := range r.Items {
+					f.Deadlines = append(f.Deadlines, messages.DeadlineFact{Title: it.Title, Due: it.DueDate.Time(), Amount: it.AmountKopecks})
+				}
+			}
 		case messages.ScreenMoney, messages.ScreenOverview:
 			r, err := h.Reports.Forecast(ctx, id, 30)
 			if err != nil {
 				return MessagesReply{}, err
 			}
-			if v := r.Verdict; v != nil && (v.Kind == forecast.VerdictGap || v.Kind == forecast.VerdictGapCautious) {
-				f.CashGap = &messages.CashGapFacts{Gap: true, Text: v.Text, Sum: -v.Amount}
-			}
+			f.CashGap = cashGapOf(r.Verdict)
 		}
 		items := messages.Compute(screen, f)
 		more := 0

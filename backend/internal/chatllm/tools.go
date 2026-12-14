@@ -29,6 +29,7 @@ const (
 	ToolCompare       = "compare_periods"
 	ToolChart         = "show_chart"
 	ToolWithdrawals   = "get_withdrawals"
+	ToolMessages      = "get_messages"
 )
 
 // Tool — описание инструмента для планировщика.
@@ -52,6 +53,7 @@ var catalogTools = []Tool{
 	{ToolOverview, "общая картина: что важно сейчас (карточка «Обзора»)"},
 	{ToolCompare, "сравнить два месяца по расходам, выручке или прибыли (metric: expenses, income, profit; a и b: периоды)"},
 	{ToolWithdrawals, "изъято из кассы за месяц: деньги, которые поступили в кассу и не дошли до остатка на счетах, это не расход (аргументы: period или month)"},
+	{ToolMessages, "что требует внимания: замечания по учёту из реестра сообщений (кассовый разрыв, расходы без категории), без аргументов"},
 	{ToolChart, "показать график (metric: balance, cashflow, expenses_by_category, receivables_aging, payments_30d, receivables_debtors; параметры как у метрики)"},
 }
 
@@ -201,7 +203,7 @@ func Resolve(c Call, rc ResolveContext) (Resolved, error) {
 		default:
 			return r, ErrBadArgs
 		}
-	case ToolBalance, ToolDeadlines, ToolRunway, ToolOverview:
+	case ToolBalance, ToolDeadlines, ToolRunway, ToolOverview, ToolMessages:
 		return r, onlyArgs(a)
 	case ToolBalanceSeries, ToolCashflow:
 		if err := onlyArgs(a, "period", "month", "year", "months"); err != nil {

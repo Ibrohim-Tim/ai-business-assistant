@@ -8,10 +8,10 @@ import (
 
 var rc = ResolveContext{Ref: time.Date(2026, time.September, 29, 0, 0, 0, 0, time.UTC), Text: "как прошёл август?"}
 
-func TestПятнадцатьИнструментов(t *testing.T) {
+func TestШестнадцатьИнструментов(t *testing.T) {
 	names := ToolNames()
-	if len(names) != 15 {
-		t.Fatalf("инструментов %d, ждали 15", len(names))
+	if len(names) != 16 {
+		t.Fatalf("инструментов %d, ждали 16", len(names))
 	}
 	seen := map[string]bool{}
 	for _, tl := range Tools() {
@@ -36,6 +36,7 @@ func TestКаждыйИнструментКаталогаРазбирается(
 		ToolCompare:     {Metric: "expenses", A: &PeriodArg{Period: "this_month"}, B: &PeriodArg{Period: "last_month"}},
 		ToolChart:       {Metric: "cashflow"},
 		ToolWithdrawals: {PeriodArg: PeriodArg{Period: "last_month"}},
+		ToolMessages:    {},
 	}
 	for _, name := range ToolNames() {
 		args, ok := typical[name]

@@ -38,6 +38,9 @@ func TestWindowsNamedInTextsMatchTheConstants(t *testing.T) {
 		{"../../../app/lib/features/money/ui/money_screen.dart", "поступлениях за 28 дней", "ReceiptDays"},
 		{"../../../app/lib/features/money/ui/forecast_screen.dart", "последние 28 дней", "ReceiptDays"},
 	}
+	if _, err := os.Stat("../../../app/lib"); err != nil {
+		t.Skip("рядом нет каталога app (копия backend без приложения, например для мутаций)")
+	}
 	for _, p := range places {
 		b, err := os.ReadFile(p.file)
 		if err != nil {

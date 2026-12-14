@@ -40,12 +40,14 @@ const (
 	ScreenControl  = "control"
 	ScreenMoney    = "money"
 	ScreenOverview = "overview"
+	// ScreenDeadlines — сроки отчётности и налогов: сообщения с датой, из которых приложение ставит напоминания (S4).
+	ScreenDeadlines = "deadlines"
 )
 
 // ValidScreen reports whether screen is a known screen.
 func ValidScreen(screen string) bool {
 	switch screen {
-	case ScreenTax, ScreenTaxUsn, ScreenExpenses, ScreenControl, ScreenMoney, ScreenOverview:
+	case ScreenTax, ScreenTaxUsn, ScreenExpenses, ScreenControl, ScreenMoney, ScreenOverview, ScreenDeadlines:
 		return true
 	}
 	return false
@@ -68,6 +70,9 @@ type Message struct {
 	Text       string     `json:"text"`
 	Amount     int64      `json:"amount_kopecks,omitempty"`
 	Link       *Link      `json:"link,omitempty"`
+	// Title и DueDate есть у сообщений с датой (срок): название срока и день в виде 2006-01-02; из них приложение ставит напоминание.
+	Title   string `json:"title,omitempty"`
+	DueDate string `json:"due_date,omitempty"`
 	// Main is the main screen of the message; Chat tells whether the message may be used as a fact of the chat; Order is the reading
 	// order inside equal importance and sum.
 	Main  string `json:"-"`
@@ -86,6 +91,7 @@ func Compute(screen string, f Facts) []Message {
 	}
 	all = append(all, taxMessages(screen, f)...)
 	all = append(all, controlMessages(screen, f)...)
+	all = append(all, deadlineMessages(screen, f)...)
 	for i := range all {
 		if all[i].Main != screen && all[i].Main != "" {
 			all[i].Link = &Link{Screen: all[i].Main}

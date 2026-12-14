@@ -102,6 +102,12 @@ func NewService(b Backend, m Model, cfg Config, checkConsent func(context.Contex
 	return &Service{cfg: cfg, exec: NewExecutor(b), model: m, limits: NewLimits(cfg.DailyLimit), budget: NewBudget(cfg.BudgetTokens), sem: make(chan struct{}, cfg.MaxParallel), checkConsent: checkConsent}
 }
 
+// WithMessages подключает реестр сообщений для инструмента get_messages и возвращает сервис.
+func (s *Service) WithMessages(src MessageSource) *Service {
+	s.exec.Messages = src
+	return s
+}
+
 func (s *Service) hasConsent(ctx context.Context, clientID uuid.UUID) bool {
 	if s.checkConsent == nil || clientID == uuid.Nil || ctx.Err() != nil {
 		return false

@@ -243,5 +243,7 @@ func newChatModel(db *gorm.DB, cfg config.Config, now func() time.Time, consentS
 		BudgetTokens:  cfg.ChatLLM.BudgetTokens,
 	}, consentSvc.Given)
 	svc.Now = now
+	// инструмент get_messages читает сработавшие сообщения реестра, допущенные в чат
+	svc.WithMessages(handlers.ChatMessageSource{Reports: reportService})
 	return svc
 }

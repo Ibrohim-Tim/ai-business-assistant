@@ -7,8 +7,11 @@
 package chatllm
 
 import (
+	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/google/uuid"
 
 	"assistant-backend/internal/chat"
 )
@@ -83,4 +86,17 @@ type Args struct {
 type Call struct {
 	Tool string `json:"tool"`
 	Args Args   `json:"args"`
+}
+
+// ChatMessage — сообщение реестра, допущенное в чат как факт (признак Chat записи): готовый текст сервера без имён контрагентов.
+// Чат показывает его слово в слово; модель текст не переписывает, числа в её тексте проверяются по этим же строкам.
+type ChatMessage struct {
+	ID         string
+	Importance string
+	Text       string
+}
+
+// MessageSource отдаёт сработавшие сообщения клиента, допущенные в чат. Реализация живёт вне пакета (реестру нужны база и отчёты).
+type MessageSource interface {
+	ChatMessages(ctx context.Context, clientID uuid.UUID) ([]ChatMessage, error)
 }

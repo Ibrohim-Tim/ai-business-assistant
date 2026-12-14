@@ -5,8 +5,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"assistant-backend/internal/control"
+	"assistant-backend/internal/format"
 	"assistant-backend/internal/messages"
 	"assistant-backend/internal/tax"
 )
@@ -221,5 +223,95 @@ func TestRegistryTemplatesHaveNoLiteralNumbers(t *testing.T) {
 			t.Errorf("повтор ID %s", e.ID)
 		}
 		seen[e.ID] = true
+	}
+}
+
+// Защитная ветка «Допущений для проверки не выявлено» доходит до экрана тем же путём, что остальные строки списка.
+func TestNoQuestionsBranchReachesTheScreen(t *testing.T) {
+	got := messages.Compute(messages.ScreenTaxUsn, messages.Facts{TaxPeriod: "year", TaxQuestions: tax.NoQuestions()})
+	if len(got) != 1 || got[0].ID != "tax.none" || got[0].Text != "Допущений для проверки не выявлено." || got[0].Importance != messages.Info {
+		t.Fatalf("%+v", got)
+	}
+	if got[0].Key != "tax.none||year" {
+		t.Errorf("ключ: %q", got[0].Key)
+	}
+}
+
+func deadline(title string, due time.Time, amount *int64) messages.DeadlineFact {
+	return messages.DeadlineFact{Title: title, Due: due, Amount: amount}
+}
+
+// Срок это сообщение с датой: название, день, при известной сумме сумма; близкий срок важнее; прошедшего срока и срока без даты данных нет.
+func TestDeadlinesBecomeMessagesWithDates(t *testing.T) {
+	asOf := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	plus := func(d int) time.Time { return asOf.AddDate(0, 0, d) }
+	sum := int64(75_000_00)
+	f := messages.Facts{AsOf: asOf, Deadlines: []messages.DeadlineFact{
+		deadline("Прошедший срок", plus(-1), nil),
+		deadline("Сегодня", plus(0), nil),
+		deadline("Близкий с суммой", plus(messages.DeadlineSoonDays), &sum),
+		deadline("Дальний", plus(messages.DeadlineSoonDays+1), nil),
+		deadline("Дальний", plus(messages.DeadlineSoonDays+1), nil),
+	}}
+	got := messages.Compute(messages.ScreenDeadlines, f)
+	byTitle := map[string]messages.Message{}
+	for _, m := range got {
+		byTitle[m.Title] = m
+	}
+	if len(got) != 3 {
+		t.Fatalf("сообщений %d, ждали 3 (прошедший срок пропущен, повтор схлопнут): %+v", len(got), got)
+	}
+	if m := byTitle["Сегодня"]; m.DueDate != "2026-09-29" || m.Importance != messages.Attention || m.Text != "Сегодня: срок 29 сентября" {
+		t.Errorf("срок сегодня: %+v", m)
+	}
+	m := byTitle["Близкий с суммой"]
+	if m.Importance != messages.Attention || m.Amount != sum || m.DueDate != "2026-10-06" || !strings.HasSuffix(m.Text, ", "+format.Rubles(sum)) {
+		t.Errorf("граница «близкого» срока и сумма: %+v", m)
+	}
+	if m := byTitle["Дальний"]; m.Importance != messages.Info || m.Amount != 0 || strings.Contains(m.Text, "₽") {
+		t.Errorf("дальний срок: %+v", m)
+	}
+	if byTitle["Близкий с суммой"].Key != "deadline.due|Близкий с суммой|2026-10-06" {
+		t.Errorf("ключ: %q", byTitle["Близкий с суммой"].Key)
+	}
+	// на других экранах сроков нет; без даты данных сроков нет
+	if len(messages.Compute(messages.ScreenMoney, f)) != 0 {
+		t.Error("сроки вне своего экрана")
+	}
+	if got := messages.Compute(messages.ScreenDeadlines, messages.Facts{Deadlines: f.Deadlines}); len(got) != 0 {
+		t.Errorf("без даты данных: %+v", got)
+	}
+}
+
+// Порог баннера «без категории» задан числом, а не только константой: 0,99% баннера нет, ровно 1% есть.
+func TestUncategorizedThresholdIsOnePercent(t *testing.T) {
+	for _, c := range []struct {
+		bps  int
+		want int
+	}{{99, 0}, {100, 1}, {101, 1}} {
+		got := messages.Compute(messages.ScreenExpenses, messages.Facts{Expenses: &messages.ExpensesFacts{ShareBps: c.bps}})
+		if len(got) != c.want {
+			t.Errorf("%d б.п.: сообщений %d, ждали %d", c.bps, len(got), c.want)
+		}
+	}
+	if messages.UncategorizedMinBps != 100 {
+		t.Errorf("порог %d, ждали 100 б.п. (1%%)", messages.UncategorizedMinBps)
+	}
+}
+
+// Сроки в сообщениях идут в порядке отчёта «Сроки» (по дате), если важность и сумма равны.
+func TestDeadlineMessagesKeepTheReportOrder(t *testing.T) {
+	asOf := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC)
+	var ds []messages.DeadlineFact
+	for i, name := range []string{"А", "Б", "В", "Г"} {
+		ds = append(ds, deadline(name, asOf.AddDate(0, 0, 20+i), nil))
+	}
+	got := messages.Compute(messages.ScreenDeadlines, messages.Facts{AsOf: asOf, Deadlines: ds})
+	var titles []string
+	for _, m := range got {
+		titles = append(titles, m.Title)
+	}
+	if strings.Join(titles, ",") != "А,Б,В,Г" {
+		t.Errorf("порядок сроков: %v", titles)
 	}
 }

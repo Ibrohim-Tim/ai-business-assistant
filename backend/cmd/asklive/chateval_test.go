@@ -87,8 +87,8 @@ func TestChatEvalAggregatesOnAFakeModel(t *testing.T) {
 	d := pilotDeps(t, m, chatllm.ModeFull, 200)
 	var details, summary bytes.Buffer
 	rows := runEval(context.Background(), d, &details)
-	if len(rows) != 76 {
-		t.Fatalf("строк %d, ждали 76", len(rows))
+	if len(rows) != 78 {
+		t.Fatalf("строк %d, ждали 78", len(rows))
 	}
 	summarizeEval(&summary, rows, chatllm.ModeFull, m.calls, d.cap)
 	writeEvalDetails(&details, rows)
@@ -101,9 +101,9 @@ func TestChatEvalAggregatesOnAFakeModel(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"режим данных full", "вопросов обработано 76 из 76", "Вопросы роутера: интент и период верны 25 из 25 (100%)",
-		"план с ожидаемым набором инструментов: " + pct(wantBalancePlans, 47),
-		"фиксированный ответ вместо данных (откат): 0 из 47 (0%)",
+		"режим данных full", "вопросов обработано 78 из 78", "Вопросы роутера: интент и период верны 25 из 25 (100%)",
+		"план с ожидаемым набором инструментов: " + pct(wantBalancePlans, 49),
+		"фиксированный ответ вместо данных (откат): 0 из 49 (0%)",
 		"планировщик отказал или попросил уточнить: 4 из 4 (100%)", "причина number",
 	} {
 		if !strings.Contains(out, want) {
@@ -111,8 +111,8 @@ func TestChatEvalAggregatesOnAFakeModel(t *testing.T) {
 		}
 	}
 	// ровно по два вызова на вопрос с данными и один на отказ
-	if m.calls != 47*2+4 {
-		t.Errorf("вызовов модели %d, ждали %d", m.calls, 47*2+4)
+	if m.calls != 49*2+4 {
+		t.Errorf("вызовов модели %d, ждали %d", m.calls, 49*2+4)
 	}
 	// тексты ответов только в подробностях, не в итоге
 	if strings.Contains(out, "Секретный-текст") || strings.Contains(out, "Остаток 999") {
@@ -136,7 +136,7 @@ func TestChatEvalAggregatesOnAFakeModel(t *testing.T) {
 			rejected++
 		}
 	}
-	if accepted+rejected != 47 || rejected == 0 || accepted == 0 {
+	if accepted+rejected != 49 || rejected == 0 || accepted == 0 {
 		t.Errorf("принято %d, отброшено %d", accepted, rejected)
 	}
 }
@@ -147,16 +147,16 @@ func TestChatEvalPlannerModeNeverCallsTheComposer(t *testing.T) {
 	var details, summary bytes.Buffer
 	rows := runEval(context.Background(), d, &details)
 	summarizeEval(&summary, rows, chatllm.ModePlanner, m.calls, d.cap)
-	if m.calls != 51 {
-		t.Errorf("вызовов %d, в режиме planner по одному на вопрос к модели (51)", m.calls)
+	if m.calls != 53 {
+		t.Errorf("вызовов %d, в режиме planner по одному на вопрос к модели (53)", m.calls)
 	}
 	if !strings.Contains(summary.String(), "режим planner: составитель не вызывается") {
 		t.Errorf("итог:\n%s", summary.String())
 	}
-	if _, n := plannedCalls(chatllm.ModePlanner); n != 51 {
+	if _, n := plannedCalls(chatllm.ModePlanner); n != 53 {
 		t.Errorf("план planner %d", n)
 	}
-	if _, n := plannedCalls(chatllm.ModeFull); n != 102 {
+	if _, n := plannedCalls(chatllm.ModeFull); n != 106 {
 		t.Errorf("план full %d", n)
 	}
 }
@@ -235,10 +235,10 @@ func TestChatEvalRefusesOtherDatabasesAndAsksForConfirmation(t *testing.T) {
 	cfg.DatabaseDSN = strings.Replace(cfg.DatabaseDSN, "dbname=assistant ", "dbname=assistant_pilot ", 1)
 	stdout.Reset()
 	stderr.Reset()
-	if rc := runChatEvalMode(options{}, cfg, strings.NewReader("n\n"), &stdout, &stderr); rc != 0 || !strings.Contains(stdout.String(), "ПЛАТНЫХ ВЫЗОВОВ НЕ БОЛЬШЕ: 102") || !strings.Contains(stdout.String(), "отменено") || !strings.Contains(stdout.String(), "ВНИМАНИЕ: в облако") {
+	if rc := runChatEvalMode(options{}, cfg, strings.NewReader("n\n"), &stdout, &stderr); rc != 0 || !strings.Contains(stdout.String(), "ПЛАТНЫХ ВЫЗОВОВ НЕ БОЛЬШЕ: 106") || !strings.Contains(stdout.String(), "отменено") || !strings.Contains(stdout.String(), "ВНИМАНИЕ: в облако") {
 		t.Errorf("без подтверждения: код %d\n%s%s", rc, stdout.String(), stderr.String())
 	}
-	if rc := runChatEvalMode(options{maxCalls: 51, maxCallsSet: true, yes: true}, cfg, strings.NewReader(""), &stdout, &stderr); rc != 2 {
+	if rc := runChatEvalMode(options{maxCalls: 53, maxCallsSet: true, yes: true}, cfg, strings.NewReader(""), &stdout, &stderr); rc != 2 {
 		t.Errorf("потолок меньше плана: код %d", rc)
 	}
 	cfg.LLM.APIKey = ""

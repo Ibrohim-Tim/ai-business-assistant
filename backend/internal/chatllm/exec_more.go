@@ -295,3 +295,33 @@ func (e *Executor) withdrawals(ctx context.Context, id uuid.UUID, c Resolved, nm
 	}
 	return out, nil
 }
+
+const (
+	noAttentionText = "Замечаний по проверенным правилам нет."
+	noRegistryText  = "Замечания по учёту сейчас недоступны."
+)
+
+// attention — «что требует внимания»: сработавшие сообщения реестра, допущенные в чат, слово в слово. Данных, из которых они
+// строятся, у этого инструмента нет: тексты готовит реестр, а здесь они только показываются и отдаются модели как строки фактов.
+func (e *Executor) attention(ctx context.Context, id uuid.UUID, c Resolved, nm *Namer, lines bool) (Output, error) {
+	if e.Messages == nil {
+		return emptyOutput(c.Tool, noRegistryText, nm, lines), nil
+	}
+	msgs, err := e.Messages.ChatMessages(ctx, id)
+	if err != nil {
+		return Output{}, err
+	}
+	if len(msgs) == 0 {
+		return emptyOutput(c.Tool, noAttentionText, nm, lines), nil
+	}
+	out := Output{Tool: c.Tool, Title: "Показываю: что требует внимания"}
+	notes := make([]string, len(msgs))
+	for i, m := range msgs {
+		notes[i] = m.Text
+	}
+	out.Blocks = []Block{{Type: "notes", Notes: notes}}
+	if lines {
+		out.Lines = maskLines(nm, notes, true)
+	}
+	return out, nil
+}

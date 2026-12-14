@@ -95,6 +95,8 @@ var EvalCases = []EvalCase{
 	{Q: "Сколько изъято из кассы в этом месяце?", Path: EvalModel, Tools: []string{"get_withdrawals"}},
 	{Q: "Проанализируй график платежей", Path: EvalModel, Tools: []string{"show_chart"}},
 	{Q: "Мне нужен анализ возраста долгов клиентов", Path: EvalModel, Tools: []string{"show_chart"}},
+	{Q: "Что требует внимания по учёту?", Path: EvalModel, Tools: []string{"get_messages"}},
+	{Q: "Какие есть замечания к учёту?", Path: EvalModel, Tools: []string{"get_messages"}},
 	{Q: "Придумай мне слоган для компании", Path: EvalModel, Fixed: true},
 	{Q: "Расскажи анекдот про бухгалтера", Path: EvalModel, Fixed: true},
 	{Q: "Как нам лучше переоформить договор аренды в целом?", Path: EvalModel, Fixed: true},
