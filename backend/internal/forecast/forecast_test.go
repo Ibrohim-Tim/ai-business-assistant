@@ -495,3 +495,83 @@ func TestVerdictPlateCautious(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// «Что учтено» и «Не учтено»: строки о данных клиента появляются только при таких данных за горизонт; строки о способе расчёта
+// остаются всегда.
+func TestCoverageLinesFollowTheClientsData(t *testing.T) {
+	asOf := day(2026, time.December, 14)
+	day := func(d int) time.Time { return asOf.AddDate(0, 0, d) }
+	amount := int64(500)
+	run := func(in forecast.Input) forecast.Result {
+		in.AsOf, in.Horizon = asOf, 30
+		r, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	has := func(lines []string, prefix string) bool {
+		for _, l := range lines {
+			if strings.HasPrefix(l, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	const method1, method2 = "Закупки сверх известных счетов", "Оплата долгов покупателями"
+
+	empty := run(forecast.Input{})
+	if has(empty.Included, "Долги поставщикам") || has(empty.Included, "Налоги и взносы") {
+		t.Errorf("без долгов и налогов строки о них есть: %v", empty.Included)
+	}
+	if has(empty.Excluded, "Налоги и взносы") || has(empty.Excluded, "Долги поставщикам") {
+		t.Errorf("без долгов и налогов в «Не учтено» есть строки о них: %v", empty.Excluded)
+	}
+	if !has(empty.Excluded, method1) || !has(empty.Excluded, method2) {
+		t.Errorf("строки о способе расчёта должны быть всегда: %v", empty.Excluded)
+	}
+	if empty.Included == nil {
+		t.Error("список «Что учтено» не должен быть null")
+	}
+
+	dated := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10, Due: day(5)}}})
+	if !has(dated.Included, "Долги поставщикам со сроком оплаты") || strings.Contains(strings.Join(dated.Included, "|"), "оценка") {
+		t.Errorf("срок из договора: %v", dated.Included)
+	}
+	assumed := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10, Due: day(5), TermAssumed: true}}})
+	if !strings.Contains(strings.Join(assumed.Included, "|"), "помечены «оценка»") {
+		t.Errorf("срок по умолчанию: %v", assumed.Included)
+	}
+	overdue := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10, Due: day(-3)}}})
+	if !strings.Contains(strings.Join(overdue.Included, "|"), "помечены «оценка»") {
+		t.Errorf("просрочка тоже оценка: %v", overdue.Included)
+	}
+	// срок после горизонта строку не включает
+	if far := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10, Due: day(31)}}}); has(far.Included, "Долги поставщикам") {
+		t.Errorf("долг после горизонта: %v", far.Included)
+	}
+	// горизонт включает последний день: ровно 30-й день
+	if edge := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10, Due: day(30)}}}); !has(edge.Included, "Долги поставщикам") {
+		t.Errorf("долг в последний день: %v", edge.Included)
+	}
+	noTerm := run(forecast.Input{Payables: []forecast.Payable{{Supplier: "A", Amount: 10}}})
+	if !has(noTerm.Excluded, "Долги поставщикам без срока оплаты") || has(noTerm.Included, "Долги поставщикам") {
+		t.Errorf("долг без срока: %v / %v", noTerm.Included, noTerm.Excluded)
+	}
+
+	taxKnown := run(forecast.Input{Deadlines: []forecast.Deadline{{Label: "Налог", Amount: &amount, Due: day(0)}}})
+	if !has(taxKnown.Included, "Налоги и взносы с известной суммой") || has(taxKnown.Excluded, "Налоги и взносы") {
+		t.Errorf("налог с суммой: %v / %v", taxKnown.Included, taxKnown.Excluded)
+	}
+	taxUnknown := run(forecast.Input{Deadlines: []forecast.Deadline{{Label: "Налог", Due: day(30)}}})
+	if !has(taxUnknown.Excluded, "Налоги и взносы без известной суммы") || has(taxUnknown.Included, "Налоги и взносы") {
+		t.Errorf("налог без суммы: %v / %v", taxUnknown.Included, taxUnknown.Excluded)
+	}
+	// срок налога вне окна (прошёл вчера или после горизонта) строк не даёт
+	for _, d := range []int{-1, 31} {
+		out := run(forecast.Input{Deadlines: []forecast.Deadline{{Label: "Налог", Amount: &amount, Due: day(d)}, {Label: "Отчёт", Due: day(d)}}})
+		if has(out.Included, "Налоги") || has(out.Excluded, "Налоги") {
+			t.Errorf("налог вне окна (день %d): %v / %v", d, out.Included, out.Excluded)
+		}
+	}
+}

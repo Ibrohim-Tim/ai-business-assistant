@@ -168,14 +168,8 @@ func Run(in Input) (Result, error) {
 	res := Result{
 		Events:         []Event{},
 		ReceiptsWindow: in.Receipts,
-		Included:       []string{"Долги поставщикам со сроком оплаты (из договора или принятым по умолчанию: такие платежи помечены «оценка»)", "Налоги и взносы с известной суммой"},
-		Excluded: []string{
-			"Налоги и взносы без известной суммы",
-			"Долги поставщикам без срока оплаты",
-			"Закупки сверх известных счетов, разовые расходы и сезонность",
-			"Оплата долгов покупателями как отдельное поступление: она уже входит в среднее",
-		},
 	}
+	res.Included, res.Excluded = baseCoverage(in)
 	var overdue []Payable
 	for _, p := range in.Payables {
 		if p.Due.IsZero() {
@@ -514,4 +508,63 @@ func matchesKnown(in Input, r regular, month time.Time, used []bool) bool {
 		}
 	}
 	return false
+}
+
+// Строки «Что учтено» и «Не учтено», зависящие от данных клиента: попадают в список только при наличии таких данных за горизонт.
+// Строки о способе расчёта («закупки сверх известных счетов», «оплата долгов покупателями») верны для любого клиента и остаются всегда.
+const (
+	coverPayablesDated    = "Долги поставщикам со сроком оплаты"
+	coverPayablesEstimate = " (из договора или принятым по умолчанию: такие платежи помечены «оценка»)"
+	coverTaxKnown         = "Налоги и взносы с известной суммой"
+	coverTaxUnknown       = "Налоги и взносы без известной суммы"
+	coverPayablesNoTerm   = "Долги поставщикам без срока оплаты"
+	coverOneOffs          = "Закупки сверх известных счетов, разовые расходы и сезонность"
+	coverDebtorsPayments  = "Оплата долгов покупателями как отдельное поступление: она уже входит в среднее"
+)
+
+func baseCoverage(in Input) (included, excluded []string) {
+	included = []string{}
+	var dated, estimated, noTerm bool
+	for _, p := range in.Payables {
+		if p.Due.IsZero() {
+			noTerm = true
+			continue
+		}
+		if days(in.AsOf, p.Due) > in.Horizon {
+			continue
+		}
+		dated = true
+		if p.TermAssumed || p.Due.Before(in.AsOf) {
+			estimated = true
+		}
+	}
+	var taxKnown, taxUnknown bool
+	for _, t := range in.Deadlines {
+		d := days(in.AsOf, t.Due)
+		if d < 0 || d > in.Horizon {
+			continue
+		}
+		if t.Amount != nil {
+			taxKnown = true
+		} else {
+			taxUnknown = true
+		}
+	}
+	if dated {
+		line := coverPayablesDated
+		if estimated {
+			line += coverPayablesEstimate
+		}
+		included = append(included, line)
+	}
+	if taxKnown {
+		included = append(included, coverTaxKnown)
+	}
+	if taxUnknown {
+		excluded = append(excluded, coverTaxUnknown)
+	}
+	if noTerm {
+		excluded = append(excluded, coverPayablesNoTerm)
+	}
+	return included, append(excluded, coverOneOffs, coverDebtorsPayments)
 }
