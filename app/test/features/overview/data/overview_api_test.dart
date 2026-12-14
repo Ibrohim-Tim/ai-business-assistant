@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/overview/data/overview_api.dart';
+import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 class Setup {
-  Setup(this.response) {
+  Setup(this.response, {StoreScope? scope}) {
     api = OverviewApi(
       ApiClient(
         baseUrl: Uri.parse('http://127.0.0.1:8080'),
@@ -20,6 +21,7 @@ class Setup {
         readToken: () => 'session-token',
         onUnauthorized: () => unauthorized++,
       ),
+      storeScope: scope,
     );
   }
 
@@ -145,5 +147,21 @@ void main() {
         );
       },
     );
+  });
+
+  test('плитки: store_id только при выбранном магазине', () async {
+    final scope = StoreScope();
+    final s = Setup(
+      (r) => json(200, {'as_of': null, 'tiles': <Object?>[]}),
+      scope: scope,
+    );
+    await s.api.highlights();
+    expect(
+      s.requests.last.url.queryParameters.containsKey('store_id'),
+      isFalse,
+    );
+    scope.id = '22222222-2222-4222-8222-222222222222';
+    await s.api.highlights();
+    expect(s.requests.last.url.queryParameters, {'store_id': scope.id});
   });
 }

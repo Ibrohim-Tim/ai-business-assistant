@@ -13,7 +13,7 @@ import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../bloc/expenses_cubit.dart';
 import '../../stores/bloc/stores_cubits.dart';
-import '../../stores/ui/stores_screens.dart' show StoreFilterBar;
+import '../../stores/ui/store_filter.dart' show StoreFilterBar;
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';

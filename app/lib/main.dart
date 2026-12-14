@@ -74,9 +74,9 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
   runApp(
     AssistantApp(
       auth: auth,
-      overview: OverviewApi(client),
+      overview: OverviewApi(client, storeScope: storeScope),
       deadlines: DeadlinesApi(client),
-      charts: ChartsApi(client),
+      charts: ChartsApi(client, storeScope: storeScope),
       chat: ChatApi(client),
       expenses: ExpensesApi(client, storeScope: storeScope),
       control: ControlApi(client),

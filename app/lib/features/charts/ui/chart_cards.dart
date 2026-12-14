@@ -15,6 +15,7 @@ import '../bloc/chart_cubit.dart';
 import '../data/charts_models.dart';
 import 'chart_colors.dart';
 import 'chart_layout.dart' show barScaleOf, lineScaleOf, lineTicks;
+import '../../stores/ui/store_filter.dart' show CompanyOnlyNote;
 import 'chart_painters.dart';
 import 'chart_widgets.dart';
 import 'charts_messages.dart';
@@ -30,10 +31,14 @@ class ChartSectionCard<T> extends StatelessWidget {
     this.skeleton = const ChartCardSkeleton(),
     this.onOpen,
     this.openKey,
+    this.companyOnly = false,
   });
 
   final String title;
   final Widget Function(BuildContext context, T data) builder;
+
+  /// Карточка не делится по магазинам (остаток, долги, платежи): пока выбран магазин, под заголовком подпись «по всей компании».
+  final bool companyOnly;
 
   /// Заглушка загрузки по форме содержимого карточки (под настоящим заголовком).
   final Widget skeleton;
@@ -53,6 +58,7 @@ class ChartSectionCard<T> extends StatelessWidget {
           onOpen: onOpen,
           openKey: openKey,
           children: [
+            if (companyOnly) const CompanyOnlyNote(),
             builder(context, data),
             if (state.failure != null)
               SectionProblem(

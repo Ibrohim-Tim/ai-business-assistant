@@ -2,6 +2,7 @@ import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
 import 'package:app/app/router.dart' show storePath;
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/data/stores_models.dart' show MonthPart;
+import 'package:app/features/stores/ui/store_filter.dart';
 import 'package:app/features/stores/ui/stores_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

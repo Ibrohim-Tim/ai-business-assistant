@@ -103,6 +103,7 @@ class HighlightTile extends Equatable {
     this.trend,
     this.tone = HighlightTone.neutral,
     this.target = HighlightTarget.unknown,
+    this.byStore = false,
   });
 
   /// Идентификатор плитки как прислал сервер (список расширяется: незнакомый id не ошибка).
@@ -112,6 +113,9 @@ class HighlightTile extends Equatable {
   final HighlightTrend? trend;
   final HighlightTone tone;
   final HighlightTarget target;
+
+  /// Плитка посчитана по выбранному магазину (`scope: store`); иначе по всей компании. Незнакомая или пустая область читается как «по компании».
+  final bool byStore;
 
   /// Плитка требует внимания (полоска и пометка в семантике).
   bool get needsAttention => tone != HighlightTone.neutral;
@@ -131,11 +135,12 @@ class HighlightTile extends Equatable {
       trend: HighlightTrend.parse(raw['trend']),
       tone: HighlightTone.parse(raw['tone']),
       target: HighlightTarget.parse(raw['target']),
+      byStore: raw['scope'] == 'store',
     );
   }
 
   @override
-  List<Object?> get props => [id, value, caption, trend, tone, target];
+  List<Object?> get props => [id, value, caption, trend, tone, target, byStore];
 }
 
 /// Строка «Изъято из кассы» под карточкой компании (`withdrawals` в ответе highlights): готовые тексты сервера. Ключа нет,

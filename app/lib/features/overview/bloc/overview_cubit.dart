@@ -25,6 +25,13 @@ class OverviewCubit extends Cubit<OverviewState> {
 
   Future<void> refresh() => _fetch();
 
+  /// Плитки заново, когда сменили магазин общего фильтра: остальное на экране не зависит от магазина.
+  Future<void> refreshHighlights() async {
+    if (isClosed) return;
+    _emit(state.copyWith(highlights: state.highlights.started()));
+    await _loadHighlights();
+  }
+
   Future<void> _fetch() {
     if (isClosed) return Future<void>.value();
     final running = _running;

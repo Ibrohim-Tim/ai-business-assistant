@@ -22,6 +22,8 @@ import '../../../app/router.dart'
         chartsProfitPath,
         chartsReceivablesPath;
 import '../data/charts_models.dart';
+import '../../stores/bloc/stores_cubits.dart';
+import '../../stores/ui/store_filter.dart';
 import 'chart_cards.dart';
 import 'charts_messages.dart';
 
@@ -46,6 +48,13 @@ class _ChartsScreenState extends State<ChartsScreen> {
     _months = context.read<ChartCubit<BalanceChart>>().months;
   }
 
+  /// Смена магазина общего фильтра: заново только ряды, которые от него зависят.
+  Future<void> _reloadForStore() => Future.wait([
+    context.read<ChartCubit<CashflowChart>>().refresh(),
+    context.read<ChartCubit<ExpensesChart>>().refresh(),
+    context.read<ExpensesLastMonthCubit>().refresh(),
+  ]);
+
   Future<void> _refresh() => Future.wait([
     context.read<ChartCubit<BalanceChart>>().refresh(),
     context.read<ChartCubit<CashflowChart>>().refresh(),
@@ -62,7 +71,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final body = Scaffold(
       body: SafeArea(
         child: PullToRefresh(
           onRefresh: _refresh,
@@ -78,12 +87,18 @@ class _ChartsScreenState extends State<ChartsScreen> {
             ),
             children: [
               const _Header(),
+              // общий фильтр магазина: доходы, расходы, прибыль и расходы по статьям делятся по магазину, остальное по всей компании
+              if (StoreFilterBar.available(context))
+                const StoreScopeBlock(
+                  note: 'доходы, расходы, прибыль и статьи расходов по нему, остальное по всей компании.',
+                ),
               const SizedBox(height: cardGap),
               PeriodChips(selected: _months, onSelected: _selectMonths),
               const SizedBox(height: cardGap),
               ChartSectionCard<BalanceChart>(
                 key: const Key('chart-balance'),
                 title: balanceCardTitle,
+                companyOnly: true,
                 builder: _balance,
                 onOpen: () => context.go(chartsBalancePath),
                 openKey: const Key('detail-open-balance'),
@@ -116,6 +131,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
               ChartSectionCard<AgingChart>(
                 key: const Key('chart-receivables'),
                 title: receivablesCardTitle,
+                companyOnly: true,
                 builder: _aging,
                 skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 6),
                 onOpen: () => context.go(chartsReceivablesPath),
@@ -125,6 +141,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
               ChartSectionCard<PaymentsChart>(
                 key: const Key('chart-payments'),
                 title: paymentsCardTitle,
+                companyOnly: true,
                 builder: _payments,
                 onOpen: () => context.go(chartsPaymentsPath),
                 openKey: const Key('detail-open-payments'),
@@ -133,6 +150,11 @@ class _ChartsScreenState extends State<ChartsScreen> {
           ),
         ),
       ),
+    );
+    if (!StoreFilterBar.available(context)) return body;
+    return BlocListener<StoreFilterCubit, String?>(
+      listener: (context, _) => _reloadForStore(),
+      child: body,
     );
   }
 }

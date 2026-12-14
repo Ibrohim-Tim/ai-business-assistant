@@ -761,6 +761,25 @@ void main() {
       },
     );
 
+    test('refreshHighlights (смена магазина): грузятся только плитки, старые видны до ответа', () async {
+      final b = Backend()
+        ..highlightsReply = () async => jsonResponse(200, highlightsJson);
+      final cubit = OverviewCubit(api: b.api);
+      await cubit.load();
+      final before = (b.insightCalls, b.balanceCalls);
+      final gate = Completer<http.Response>();
+      b.highlightsReply = () => gate.future;
+      final done = cubit.refreshHighlights();
+      await pumpEventQueue();
+      expect(cubit.state.highlights, highlightsData(tiles, loading: true));
+      gate.complete(jsonResponse(200, highlightsJson2));
+      await done;
+      expect(cubit.state.highlights, highlightsData(tiles2));
+      expect((b.insightCalls, b.balanceCalls), before);
+      expect(b.highlightsCalls, 2);
+      await cubit.close();
+    });
+
     test('обновление не удалось: плитки остаются, причина запомнена; удачное её снимает', () async {
       final b = Backend()
         ..highlightsReply = () async => jsonResponse(200, highlightsJson);

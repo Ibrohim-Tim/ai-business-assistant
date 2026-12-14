@@ -30,6 +30,8 @@ import '../bloc/overview_state.dart';
 import '../data/overview_models.dart';
 import 'balance_view.dart';
 import '../data/highlights_models.dart';
+import '../../stores/bloc/stores_cubits.dart';
+import '../../stores/ui/store_filter.dart';
 import 'withdrawals_line.dart';
 import 'hero_card.dart';
 import 'insight_target.dart';
@@ -61,19 +63,38 @@ class OverviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: PullToRefresh(
-          onRefresh: () => context.read<OverviewCubit>().refresh(),
-          child: BlocBuilder<OverviewCubit, OverviewState>(
-            builder: (context, state) => _Body(
-              state: state,
-              header: const _Header(),
-              companyName: companyName,
-              stage: stage,
-              controlCard: controlCard,
+        child: _OnStoreChange(
+          child: PullToRefresh(
+            onRefresh: () => context.read<OverviewCubit>().refresh(),
+            child: BlocBuilder<OverviewCubit, OverviewState>(
+              builder: (context, state) => _Body(
+                state: state,
+                header: const _Header(),
+                companyName: companyName,
+                stage: stage,
+                controlCard: controlCard,
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Смена магазина общего фильтра обновляет плитки: остальные блоки «Обзора» от магазина не зависят.
+class _OnStoreChange extends StatelessWidget {
+  const _OnStoreChange({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!StoreFilterBar.available(context)) return child;
+    return BlocListener<StoreFilterCubit, String?>(
+      listener: (context, _) =>
+          context.read<OverviewCubit>().refreshHighlights(),
+      child: child,
     );
   }
 }
@@ -152,6 +173,14 @@ class _Body extends StatelessWidget {
         ),
         if (sharedDate != null)
           CascadeItem(index: 1, child: _Freshness(sharedDate)),
+        // общий фильтр магазина: плитки поступлений, прибыли и расходов делятся по магазину, остальное по всей компании
+        if (StoreFilterBar.available(context))
+          const CascadeItem(
+            index: 1,
+            child: StoreScopeBlock(
+              note: 'плитки поступлений, прибыли и расходов по нему, остальное по всей компании.',
+            ),
+          ),
         if (state.highlights.data?.withdrawals case final line?) ...[
           const SizedBox(height: cardGap),
           CascadeItem(

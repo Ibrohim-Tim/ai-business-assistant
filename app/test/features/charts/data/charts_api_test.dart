@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/charts/data/charts_api.dart';
+import 'package:app/features/stores/data/store_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,7 +13,10 @@ import '../../../support/charts_json.dart';
 // Запросы раздела «Графики»: один путь, метрика и период в параметрах, ответ разбирается типом метрики.
 
 class Rig {
-  Rig({Map<String, Object?> Function(String metric)? answer}) {
+  Rig({
+    Map<String, Object?> Function(String metric)? answer,
+    StoreScope? scope,
+  }) {
     client = ApiClient(
       baseUrl: Uri.parse('http://127.0.0.1:8080'),
       httpClient: MockClient((request) async {
@@ -26,7 +30,7 @@ class Rig {
       readToken: () => 'token-1',
       onUnauthorized: () {},
     );
-    api = ChartsApi(client);
+    api = ChartsApi(client, storeScope: scope);
   }
 
   final List<http.Request> requests = [];
@@ -87,6 +91,30 @@ void main() {
     expect(a.buckets.length, 6);
     expect(p.weeks.length, 5);
   });
+
+  test(
+    'магазин из общего фильтра добавляется только к рядам, которые делятся',
+    () async {
+      final scope = StoreScope()..id = '11111111-1111-4111-8111-111111111111';
+      final r = Rig(scope: scope);
+      await r.api.cashflow(months: 6);
+      await r.api.expensesByCategory();
+      await r.api.expensesLastMonth();
+      await r.api.balance(months: 6);
+      await r.api.receivablesAging();
+      await r.api.payments30d();
+      String? store(int i) => r.requests[i].url.queryParameters['store_id'];
+      expect([store(0), store(1), store(2)], everyElement(scope.id));
+      expect([store(3), store(4), store(5)], everyElement(isNull));
+      // сняли выбор: параметра нет у всех
+      scope.id = null;
+      await r.api.cashflow(months: 6);
+      expect(
+        r.requests.last.url.queryParameters.containsKey('store_id'),
+        isFalse,
+      );
+    },
+  );
 
   test(
     'расходы за прошлый месяц: тот же путь, period=last_month, без months',
