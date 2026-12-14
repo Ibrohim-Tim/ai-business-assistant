@@ -188,6 +188,50 @@ void main() {
       },
     );
 
+    // «Данные на …» не дублируется: дату называет шапка карточки, отдельной строки под ней нет
+    HighlightTile dateTile(String id) => HighlightTile(
+      id: id,
+      value: '1\u00a0₽',
+      caption: 'подпись',
+      tone: HighlightTone.neutral,
+      target: HighlightTarget.profit,
+    );
+
+    testWidgets(
+      'в шапке карточки есть дата: отдельной строки свежести нет, дата одна',
+      (tester) async {
+        final highlights = Highlights(
+          asOf: CalendarDate(2026, 9, 29),
+          tiles: [dateTile('a'), dateTile('b')],
+        );
+        await pumpScreen(tester, OverviewFixture(highlightsValue: highlights));
+        expect(find.byKey(const Key('hero-date')), findsOneWidget);
+        expect(find.byKey(const Key('freshness')), findsNothing);
+        expect(find.text(date29), findsOneWidget);
+      },
+    );
+
+    testWidgets('у карточки нет плиток и даты: строка свежести остаётся', (
+      tester,
+    ) async {
+      await pumpScreen(tester, OverviewFixture());
+      expect(find.byKey(const Key('hero-date')), findsNothing);
+      expect(find.byKey(const Key('freshness')), findsOneWidget);
+    });
+
+    testWidgets(
+      'даты карточки и разделов разные: строка свежести остаётся, у каждой даты свой смысл',
+      (tester) async {
+        final highlights = Highlights(
+          asOf: CalendarDate(2026, 9, 28),
+          tiles: [dateTile('a'), dateTile('b')],
+        );
+        await pumpScreen(tester, OverviewFixture(highlightsValue: highlights));
+        expect(find.byKey(const Key('hero-date')), findsOneWidget);
+        expect(find.byKey(const Key('freshness')), findsOneWidget);
+      },
+    );
+
     testWidgets('разные даты: у каждой секции своя подпись, общей нет', (
       tester,
     ) async {

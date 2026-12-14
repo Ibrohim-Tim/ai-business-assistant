@@ -149,6 +149,11 @@ class _Body extends StatelessWidget {
     final sharedDate = insightDate != null && insightDate == balanceDate
         ? insightDate
         : null;
+    // дата в шапке карточки: она есть, пока в карточке есть плитки
+    final highlights = state.highlights.data;
+    final heroDate = highlights == null || highlights.tiles.isEmpty
+        ? null
+        : highlights.asOf;
 
     final slotShift = controlCard == null ? 0 : 1;
     return ListView(
@@ -172,7 +177,14 @@ class _Body extends StatelessWidget {
           onOpen: (target) => _openHighlight(context, target),
         ),
         if (sharedDate != null)
-          CascadeItem(index: 1, child: _Freshness(sharedDate)),
+          CascadeItem(
+            index: 1,
+            child: _Freshness(
+              sharedDate,
+              // шапка карточки уже называет эту дату: вторая такая же строка «Данные на …» была бы дублем
+              cardShowsDate: sharedDate == heroDate,
+            ),
+          ),
         // общий фильтр магазина: плитки поступлений, прибыли и расходов делятся по магазину, остальное по всей компании
         if (StoreFilterBar.available(context))
           const CascadeItem(
@@ -241,9 +253,12 @@ bool _isStale(BuildContext context, CalendarDate date) =>
 /// Одна строка свежести под заголовком. Если данные устарели, на её месте плашка «Данные на … Они могли устареть»
 /// ([StaleDataNotice]): дата в ней та же, второй «Данные на …» рядом нет.
 class _Freshness extends StatelessWidget {
-  const _Freshness(this.date);
+  const _Freshness(this.date, {this.cardShowsDate = false});
 
   final CalendarDate date;
+
+  /// Шапка карточки уже показывает эту дату: обычная строка свежести не нужна (предупреждение об устаревших данных остаётся).
+  final bool cardShowsDate;
 
   @override
   Widget build(BuildContext context) {
@@ -253,6 +268,7 @@ class _Freshness extends StatelessWidget {
         child: StaleDataNotice(asOf: date),
       );
     }
+    if (cardShowsDate) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: CappedScale(

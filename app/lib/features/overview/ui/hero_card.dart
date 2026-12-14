@@ -58,6 +58,9 @@ const String heroCardLabel = 'Карточка компании';
 /// Заглушка плиток: два ряда по две.
 const int heroSkeletonRows = 2;
 
+/// До какого масштаба шрифта название клиента может занять две строки.
+const double heroTitleTwoLinesUpTo = 1.3;
+
 /// Карточка. [companyName] — название компании (`ClientProfile.name`); `null` — шапка без названия. [onOpen] отдаёт нажатие по
 /// плитке: `null` у плитки без перехода (payables, незнакомый target): она не выглядит нажимаемой. [stage] — сцена схлопывания
 /// приветствия: ключи для положения и сигнал проявления содержимого.
@@ -182,7 +185,13 @@ class OverviewHeroCard extends StatelessWidget {
                           child: Text(
                             companyName ?? '',
                             key: stage?.titleKey ?? const Key('hero-title'),
-                            maxLines: 1,
+                            // на обычном шрифте название клиента переносится на вторую строку, а не режется многоточием; на крупном
+                            // шрифте остаётся одна строка (карточка не растёт вниз)
+                            maxLines:
+                                MediaQuery.textScalerOf(context).scale(1) <=
+                                    heroTitleTwoLinesUpTo
+                                ? 2
+                                : 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: heroTitleSize,

@@ -79,6 +79,7 @@ AppPalette paletteOf(Brightness b) => AppPalette.of(b);
 
 void main() {
   setUpAll(loadRoboto);
+  longTextTests();
 
   for (final brightness in Brightness.values) {
     group('тема ${brightness.name}', () {
@@ -675,3 +676,106 @@ const List<ChatChip> chatBubblesChips = [
   ChatChip(label: 'Кто просрочил платёж?', intent: 'receivables_overdue'),
   ChatChip(label: 'Какие платежи на этой неделе?', intent: 'payables_due_week'),
 ];
+
+// Мелкие замечания по ответам с длинным текстом (масштаб 1,0).
+void longTextTests() {
+  const longTitle =
+      'РСВ и 6-НДФЛ за 9 месяцев (25.10 — воскресенье), уведомление об исчисленных суммах';
+
+  ChatAnswer deadlines(String amount) => ChatAnswer(
+    status: ChatStatus.ok,
+    intent: 'deadlines_next',
+    title: 'Показываю: ближайшие сроки',
+    items: [
+      ChatItem(
+        name: longTitle,
+        detail: 'через ${nb('27 дней')}',
+        amount: amount,
+      ),
+    ],
+    asOf: '2026-09-29',
+    dataLine: 'Данные на ${nb('29 сентября 2026 года')}',
+  );
+
+  for (final width in [320.0, 360.0, 402.0]) {
+    testWidgets(
+      'срок без суммы: подпись «сумма пока неизвестна» под названием, оно не сжато (ширина $width)',
+      (tester) async {
+        await pump(
+          tester,
+          ChatAnswerBubble(answer: deadlines('сумма пока неизвестна')),
+          width: width,
+        );
+        final name = tester.getRect(find.text(longTitle));
+        final amount = tester.getRect(find.text('сумма пока неизвестна'));
+        expect(
+          amount.top,
+          greaterThanOrEqualTo(name.bottom - 0.5),
+          reason: 'подпись под названием, а не рядом',
+        );
+        final bubble = tester.getRect(find.byType(ChatAnswerBubble));
+        // название занимает почти всю ширину пузыря за вычетом полей, а не узкий столбец рядом с подписью
+        expect(name.width, greaterThan(bubble.width - 60));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('срок с суммой: сумма справа от названия (ширина $width)', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        ChatAnswerBubble(answer: deadlines(nb('75 000 ₽'))),
+        width: width,
+      );
+      final name = tester.getRect(find.text(longTitle));
+      final amount = tester.getRect(find.text(nb('75 000 ₽')));
+      expect(amount.left, greaterThanOrEqualTo(name.right - 0.5));
+      expect(amount.top, lessThan(name.bottom));
+    });
+
+    testWidgets(
+      'длинный текст ответа: всё внутри пузыря, переполнения нет (ширина $width)',
+      (tester) async {
+        final answer = ChatAnswer(
+          status: ChatStatus.ok,
+          intent: 'overview',
+          title: 'Показываю: общая картина по компании за последние три завершённых месяца работы',
+          headline: ChatHeadline(
+            label: 'Прибыль за три последних завершённых месяца',
+            value: nb('-1 234 567 890,12 ₽'),
+          ),
+          message:
+              'Сообщение подлиннее, чтобы переносилось на несколько строк и не обрезалось ни справа, ни снизу в пузыре ответа. ' *
+              3,
+          notes: ['Заметка ${'очень длинная ' * 12}.'],
+          items: const [],
+          asOf: '2026-09-29',
+          dataLine: 'Данные на ${nb('29 сентября 2026 года')}',
+        );
+        await pump(tester, ChatAnswerBubble(answer: answer), width: width);
+        expect(tester.takeException(), isNull);
+        final bubble = tester.getRect(find.byType(ChatAnswerBubble));
+        for (final t in tester.widgetList<Text>(
+          find.descendant(
+            of: find.byType(ChatAnswerBubble),
+            matching: find.byType(Text),
+          ),
+        )) {
+          final r = tester.getRect(find.byWidget(t));
+          expect(r.left, greaterThanOrEqualTo(bubble.left - 0.5));
+          expect(
+            r.right,
+            lessThanOrEqualTo(bubble.right + 0.5),
+            reason: '«${t.data}» выходит вправо',
+          );
+          expect(
+            r.bottom,
+            lessThanOrEqualTo(bubble.bottom + 0.5),
+            reason: '«${t.data}» выходит вниз',
+          );
+        }
+      },
+    );
+  }
+}

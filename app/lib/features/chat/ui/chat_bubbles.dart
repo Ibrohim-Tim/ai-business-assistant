@@ -274,7 +274,7 @@ class ChatAnswerBubble extends StatelessWidget {
 }
 
 /// Строка списка: имя и подробности слева (подробность про просрочку цветом ошибки), сумма справа. На крупном шрифте сумма уходит
-/// под имя: рядом им не хватает ширины.
+/// под имя: рядом им не хватает ширины; так же ведёт себя подпись словами вместо суммы.
 class ChatItemRow extends StatelessWidget {
   const ChatItemRow({super.key, required this.item});
 
@@ -307,7 +307,10 @@ class ChatItemRow extends StatelessWidget {
         fontWeight: FontWeight.w600,
       ),
     );
+    // Слова вместо суммы («сумма пока неизвестна») длинные: рядом с названием они сжали бы его в узкий столбец, поэтому идут под ним.
+    final textual = !item.amount.contains(RegExp(r'\d'));
     final stacked =
+        textual ||
         MediaQuery.textScalerOf(context).scale(1) >= chatStackItemsFrom;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),

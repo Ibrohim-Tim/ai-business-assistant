@@ -344,7 +344,7 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           final text = tester.widget<Text>(title);
-          expect(text.maxLines, 1);
+          expect(text.maxLines, scale <= heroTitleTwoLinesUpTo ? 2 : 1);
           expect(text.overflow, TextOverflow.ellipsis);
           final paragraph = tester.renderObject<RenderParagraph>(
             find.descendant(of: title, matching: find.byType(RichText)),
@@ -360,6 +360,43 @@ void main() {
         },
       );
     }
+
+    for (final width in [320.0, 360.0, 402.0]) {
+      testWidgets(
+        'название средней длины на обычном шрифте помещается целиком в две строки (ширина $width)',
+        (tester) async {
+          const medium = 'ООО «Северный ветер»';
+          await pumpCard(tester, loaded(four), name: medium, width: width);
+          expect(tester.takeException(), isNull);
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: title, matching: find.byType(RichText)),
+          );
+          expect(
+            paragraph.didExceedMaxLines,
+            isFalse,
+            reason: 'название не обрезано многоточием',
+          );
+          final card = tester.getRect(cardBox);
+          expect(
+            tester.getRect(title).right,
+            lessThanOrEqualTo(card.right - heroCardPadding + 0.5),
+          );
+        },
+      );
+    }
+
+    testWidgets('на крупном шрифте название по-прежнему одна строка', (
+      tester,
+    ) async {
+      await pumpCard(
+        tester,
+        loaded(four),
+        name: 'ООО «Северный ветер»',
+        width: 320,
+        textScale: 2,
+      );
+      expect(tester.widget<Text>(title).maxLines, 1);
+    });
 
     testWidgets(
       'название не вытесняет логотип: слот логотипа справа и не пуст',
