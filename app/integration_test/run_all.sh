@@ -36,6 +36,8 @@
 #                                        меняются, слой 4 = УПАЛ); без --layers идут все слои, для одного приёма достаточно
 #                                        `--layers 1,4 --update-goldens`
 #   bash run_all.sh --layer-timeout 25   предел на один прогон теста, минуты (по умолчанию 30)
+#   bash run_all.sh --check              только проверки перед прогоном (симулятор слоёв не симулятор владельца, место, загрузка машины, порт,
+#                                        чужой flutter на симуляторе слоёв, база, git) и выход: ничего не запускает и не меняет
 #   bash run_all.sh --fresh-sim          перед прогоном остановить, СТЕРЕТЬ (erase) и заново запустить симулятор и снова включить Face ID;
 #                                        по умолчанию выключено, нужно при застрявших системных окнах (стирает данные симулятора, не базы)
 #
@@ -53,8 +55,13 @@ set +x
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-SIM_PINNED="2C82C3AB-F85E-40FC-9694-9DBE26410D6D"   # iPhone 16 Pro, iOS 18.1 (как в прежних проверках)
-SIM_NAME_RE='iPhone 16 Pro \('
+# Отдельный симулятор слоёв (iPhone 16 Pro, iOS 18.1), создан командой
+#   xcrun simctl create "Niysa layers (iPhone 16 Pro)" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro com.apple.CoreSimulator.SimRuntime.iOS-18-1
+# Слои идут только на нём: симулятор владельца (там его ручной flutter run) скрипт не выбирает, не перезагружает и не трогает, запасного выбора
+# «первый iPhone 16 Pro из списка» нет. На другой машине создать свой симулятор той же командой и заменить id здесь.
+SIM_PINNED="DEC3E31F-164B-430A-A2A4-4BED22DD6837"
+SIM_OWNER="2C82C3AB-F85E-40FC-9694-9DBE26410D6D"
+MIN_FREE_GB=10           # свободное место на томе домашнего каталога до прогона
 # Идентификатор приложения берётся из проекта (цель Runner, не RunnerTests), а не дублируется строкой.
 BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$REPO/app/ios/Runner.xcodeproj/project.pbxproj" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
 case "$BUNDLE_ID" in ''|*[!A-Za-z0-9.-]*) echo "не удалось прочитать идентификатор приложения из app/ios/Runner.xcodeproj/project.pbxproj"; exit 1 ;; esac
@@ -106,9 +113,10 @@ ACTIVE_BEFORE_MAX=5      # больше активных токенов у де�
 LAYERS="1,2,3,4,5"
 UPDATE_GOLDENS=0
 FRESH_SIM=0
+CHECK_ONLY=0
 LAYER_TIMEOUT_MIN=30   # слой 2 с 8В длиннее (пять сценариев, две паузы по 30 с), с этапа 6 ещё четыре сценария чата (у каждого перезапуск сервера, приложения и вход); предел включает сборку; данных о длительности зелёного прогона нет, запас взят с запасом
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -116,6 +124,7 @@ while [ $# -gt 0 ]; do
     --only) LAYERS="${2:-}"; shift 2 ;;
     --update-goldens) UPDATE_GOLDENS=1; shift ;;
     --fresh-sim) FRESH_SIM=1; shift ;;
+    --check) CHECK_ONLY=1; shift ;;
     --layer-timeout) LAYER_TIMEOUT_MIN="${2:-30}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
@@ -975,15 +984,12 @@ fi
 if ! grep -q 'func OtherText' backend/internal/insights/text.go; then
   echo "    в коде нет OtherText: эталон был бы без оговорок в others"; exit 1
 fi
-if xcrun simctl list devices available | grep -qF "$SIM_PINNED"; then
-  SIM_ID="$SIM_PINNED"
-else
-  SIM_ID="$(xcrun simctl list devices available | grep -E "$SIM_NAME_RE" | head -n 1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}' | head -n 1)"
-  echo "    закреплённый симулятор не найден, беру первый iPhone 16 Pro из списка"
-fi
-[ -n "$SIM_ID" ] || { echo "    симулятор iPhone 16 Pro не найден (xcrun simctl list devices available)"; exit 1; }
+SIM_ID="$SIM_PINNED"
+if [ "$SIM_ID" = "$SIM_OWNER" ]; then echo "    SIM_PINNED совпадает с симулятором владельца ($SIM_OWNER): там идёт его ручной flutter run, остановка"; exit 1; fi
+python3 "$HERE/tools/preflight_sim.py" --sim "$SIM_ID" --owner "$SIM_OWNER" --port 8080 --min-free-gb "$MIN_FREE_GB" || { echo "    проверки перед прогоном не пройдены, остановка"; exit 1; }
 echo "    симулятор: $(xcrun simctl list devices available | grep -F "$SIM_ID" | sed 's/^ *//')"
 echo "    среда выполнения: $(xcrun simctl list devices available | awk -v id="$SIM_ID" '/^-- /{rt=$0} index($0,id){print rt; exit}')"
+if [ "$CHECK_ONLY" = "1" ]; then echo "    проверки пройдены; прогон не запускался (--check)"; exit 0; fi
 
 # ================================================================ 1. Сборка
 say "1. Сборка сервера и команд"
