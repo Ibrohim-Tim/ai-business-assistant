@@ -59,14 +59,13 @@ type TaxOverviewReport struct {
 	NextPayment *TaxPayment    `json:"next_payment"`
 	Quarters    []TaxQuarter   `json:"quarters"`
 	// YearEstimate — оценка налога за год по данным на дату: к уплате и доплата после уплаты авансов к сроку в марте.
-	YearEstimateKopecks int64    `json:"year_estimate_kopecks"`
-	YearMinTaxApplies   bool     `json:"year_min_tax_applies"`
-	YearExtraKopecks    int64    `json:"year_extra_kopecks"`
-	YearDueDate         Date     `json:"year_due_date"`
-	PaidNote            string   `json:"paid_note"`
-	Disclaimer          string   `json:"disclaimer"`
-	Questions           []string `json:"questions"`
-	Message             string   `json:"message,omitempty"`
+	YearEstimateKopecks int64  `json:"year_estimate_kopecks"`
+	YearMinTaxApplies   bool   `json:"year_min_tax_applies"`
+	YearExtraKopecks    int64  `json:"year_extra_kopecks"`
+	YearDueDate         Date   `json:"year_due_date"`
+	PaidNote            string `json:"paid_note"`
+	Disclaimer          string `json:"disclaimer"`
+	Message             string `json:"message,omitempty"`
 }
 
 // TaxLine — сумма по статье.
@@ -99,7 +98,6 @@ type TaxUsnReport struct {
 	RateBps          int       `json:"rate_bps"`
 	MinTaxBps        int       `json:"min_tax_bps"`
 	Disclaimer       string    `json:"disclaimer"`
-	Questions        []string  `json:"questions"`
 	Message          string    `json:"message,omitempty"`
 }
 
@@ -163,6 +161,14 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 	for _, r := range rows {
 		b.Expenses = append(b.Expenses, tax.Expense{Date: day(r.Date), Category: r.Category, Amount: r.Amount})
 	}
+	var moves []models.CashWithdrawal
+	if err := s.DB.WithContext(ctx).Where("client_id = ? AND month BETWEEN ? AND ? AND kind IN ?", id, from, asOf,
+		[]string{models.WithdrawalOtherMovement, models.WithdrawalOwnerPayout}).Find(&moves).Error; err != nil {
+		return b, view, false, err
+	}
+	for _, m := range moves {
+		b.Movements = append(b.Movements, tax.Movement{Month: day(m.Month), Kind: m.Kind, Amount: m.AmountKopecks})
+	}
 	return b, view, true, nil
 }
 
@@ -175,7 +181,7 @@ func toQuarter(q tax.Quarter) TaxQuarter {
 func (s *Service) TaxOverview(ctx context.Context, id uuid.UUID) (TaxOverviewReport, error) {
 	return readSnapshot(ctx, s, func(tx *Service) (TaxOverviewReport, error) {
 		b, view, ok, err := tx.taxBook(ctx, id)
-		r := TaxOverviewReport{Profile: view, Disclaimer: tax.Disclaimer, Questions: tax.Questions, PaidNote: paidNote, Quarters: []TaxQuarter{}}
+		r := TaxOverviewReport{Profile: view, Disclaimer: tax.Disclaimer, PaidNote: paidNote, Quarters: []TaxQuarter{}}
 		if err != nil {
 			return r, err
 		}
@@ -210,7 +216,7 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 	}
 	return readSnapshot(ctx, s, func(tx *Service) (TaxUsnReport, error) {
 		b, view, ok, err := tx.taxBook(ctx, id)
-		r := TaxUsnReport{Period: period, Disclaimer: tax.Disclaimer, Questions: tax.Questions, PaidNote: paidNote, Included: []TaxLine{}, Excluded: []TaxLine{},
+		r := TaxUsnReport{Period: period, Disclaimer: tax.Disclaimer, PaidNote: paidNote, Included: []TaxLine{}, Excluded: []TaxLine{},
 			RateBps: view.RateBps, MinTaxBps: view.MinTaxBps}
 		if err != nil {
 			return r, err
@@ -317,4 +323,29 @@ func taxLess(a, b TaxCalendarItem) bool {
 		return a.DueDate.Time().Before(b.DueDate.Time())
 	}
 	return a.Title < b.Title
+}
+
+// TaxQuestions — список «К проверке у бухгалтера» за период года (по умолчанию год нарастающим итогом), вычисленный по данным клиента.
+// Нет профиля — ErrNoTaxProfile; нет данных об остатке — пустой список без вывода (экран показывает сообщение «нет данных»).
+func (s *Service) TaxQuestions(ctx context.Context, id uuid.UUID, period string, year int) ([]tax.Question, error) {
+	if period == "" {
+		period = tax.PeriodYear
+	}
+	if !tax.ValidPeriod(period) {
+		return nil, ErrInvalidPeriod
+	}
+	qs, err := readSnapshot(ctx, s, func(tx *Service) ([]tax.Question, error) {
+		b, _, ok, err := tx.taxBook(ctx, id)
+		if err != nil || !ok {
+			return nil, err
+		}
+		if year == 0 {
+			year = b.AsOf.Year()
+		}
+		if year != b.AsOf.Year() && year != b.AsOf.Year()-1 {
+			return nil, ErrInvalidTaxYear
+		}
+		return tax.QuestionsOrNone(b.QuestionFacts(b.Compute(year, period))), nil
+	})
+	return qs, err
 }

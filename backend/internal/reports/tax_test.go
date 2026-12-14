@@ -3,12 +3,14 @@ package reports_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/format"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 	"assistant-backend/internal/tax"
@@ -71,7 +73,7 @@ func TestTaxOverviewAndUsnAgainstHandCalculation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.AsOf == nil || o.Year != 2026 || len(o.Quarters) != 4 || o.Profile.RateBps != 500 || o.Disclaimer != tax.Disclaimer || len(o.Questions) < 5 || o.PaidNote == "" {
+	if o.AsOf == nil || o.Year != 2026 || len(o.Quarters) != 4 || o.Profile.RateBps != 500 || o.Disclaimer != tax.Disclaimer || o.PaidNote == "" {
 		t.Fatalf("обзор: %+v", o)
 	}
 	wantPay := []int64{kop(15_000), kop(85_000), kop(155_000), kop(170_000)}
@@ -229,5 +231,86 @@ func TestTaxUsesEffectiveCategories(t *testing.T) {
 	after, err := svc.TaxUsn(context.Background(), c.ID, "q1", 0)
 	if err != nil || after.AcceptedKopecks != kop(710_000) || after.ExpensesKopecks != before.ExpensesKopecks {
 		t.Fatalf("после исправления: принято %d, всего %d, было %d", after.AcceptedKopecks, after.ExpensesKopecks, before.ExpensesKopecks)
+	}
+}
+
+// Список «К проверке у бухгалтера» считается по данным клиента и периода: строки только при причине, сумма платежей без категории
+// своя у каждого периода, движения не из расходов читаются из таблицы изъятий, чужие данные в список не попадают.
+func TestTaxQuestionsFollowTheClientsData(t *testing.T) {
+	db := testutil.NewDB(t)
+	svc := &reports.Service{DB: db}
+	ctx := context.Background()
+	c := taxClient(t, db, "Вопросы налогов")
+	other := taxClient(t, db, "Чужие вопросы")
+	if err := db.Create(&models.Expense{ClientID: other.ID, Date: dayOf(2026, 2, 2), Category: models.ExpenseNeedsReview, AmountKopecks: kop(999_999)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	texts := func(period string, id uuid.UUID) map[string]string {
+		qs, err := svc.TaxQuestions(ctx, id, period, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, q := range qs {
+			out[q.ID] = q.Text
+		}
+		return out
+	}
+	q1 := texts("q1", c.ID)
+	if q1[tax.QReviewPayments] != "Платежи без категории на "+format.Rubles(kop(50_000))+" не приняты в расходы." {
+		t.Errorf("сумма без категории за 1 квартал: %q", q1[tax.QReviewPayments])
+	}
+	if _, ok := q1[tax.QGoodsPurchase]; !ok {
+		t.Error("закупка товара есть в данных, строки нет")
+	}
+	if _, ok := q1[tax.QOtherMovements]; !ok {
+		t.Error("основные средства есть в данных, строки нет")
+	}
+	if _, ok := q1[tax.QTaxesAndDues]; ok {
+		t.Error("«Налогов и взносов» нет в данных, строка есть")
+	}
+	if !strings.Contains(q1[tax.QRateBasis], "Ставка 5% и минимальный налог 1%") {
+		t.Errorf("ставка: %q", q1[tax.QRateBasis])
+	}
+	// период не указан: год нарастающим итогом, как у «year»; платёж без категории в октябре меняет год, но не 1 квартал
+	if err := db.Create(&models.Expense{ClientID: c.ID, Date: dayOf(2026, 10, 3), Category: models.ExpenseNeedsReview, AmountKopecks: kop(10_000)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	def, year := texts("", c.ID), texts("year", c.ID)
+	if def[tax.QReviewPayments] != year[tax.QReviewPayments] || !strings.Contains(year[tax.QReviewPayments], format.Rubles(kop(60_000))) {
+		t.Errorf("период по умолчанию: %q / год %q", def[tax.QReviewPayments], year[tax.QReviewPayments])
+	}
+	if got := texts("q1", c.ID)[tax.QReviewPayments]; !strings.Contains(got, format.Rubles(kop(50_000))) {
+		t.Errorf("1 квартал не должен видеть октябрь: %q", got)
+	}
+	// профиль 6% и 2%: ставка в тексте другая
+	if err := db.Model(&models.TaxProfile{}).Where("client_id = ?", c.ID).Updates(map[string]any{"rate_bps": 600, "min_tax_bps": 200}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := texts("year", c.ID)[tax.QRateBasis]; !strings.Contains(got, "Ставка 6% и минимальный налог 2%") {
+		t.Errorf("ставка из профиля: %q", got)
+	}
+	// выплата собственнику: прошлый месяц до даты данных входит, после даты данных нет
+	if err := db.Create(&models.CashWithdrawal{ClientID: c.ID, Month: dayOf(2026, 12, 1), Kind: models.WithdrawalOwnerPayout, AmountKopecks: kop(10)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := texts("year", c.ID)[tax.QOtherMovements]; !strings.Contains(got, "выплаты собственнику") {
+		t.Errorf("выплаты: %q", got)
+	}
+	// чужие платежи без категории в список не попали: у «чужого» своя сумма
+	if got := texts("q1", other.ID)[tax.QReviewPayments]; !strings.Contains(got, format.Rubles(kop(999_999+50_000))) {
+		t.Errorf("свои суммы у другого клиента: %q", got)
+	}
+	// плохой период и год
+	if _, err := svc.TaxQuestions(ctx, c.ID, "q2", 0); !errors.Is(err, reports.ErrInvalidPeriod) {
+		t.Errorf("период: %v", err)
+	}
+	if _, err := svc.TaxQuestions(ctx, c.ID, "year", 2019); !errors.Is(err, reports.ErrInvalidTaxYear) {
+		t.Errorf("год: %v", err)
+	}
+	// клиент без профиля
+	bare := testutil.CreateClient(t, db, "Без профиля", "")
+	if _, err := svc.TaxQuestions(ctx, bare.ID, "", 0); !errors.Is(err, reports.ErrNoTaxProfile) {
+		t.Errorf("без профиля: %v", err)
 	}
 }

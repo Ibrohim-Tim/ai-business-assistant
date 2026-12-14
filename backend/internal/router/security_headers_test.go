@@ -46,7 +46,7 @@ var allRoutes = []string{
 	"GET /v1/reports/expenses/overview", "GET /v1/reports/expenses/category", "GET /v1/reports/expenses/review", "POST /v1/expenses/category",
 	"PATCH /v1/me/settings", "GET /v1/me/consents", "PUT /v1/me/consents/cloud_llm",
 	"GET /v1/control/findings", "GET /v1/control/finding", "POST /v1/control/status", "GET /v1/control/quality", "GET /v1/control/summary",
-	"GET /v1/forecast", "GET /v1/money/flow", "GET /v1/tax/overview", "GET /v1/tax/usn", "GET /v1/tax/calendar", "GET /v1/dimensions", "GET /v1/stores/overview", "GET /v1/stores/store", "GET /v1/stores/employees",
+	"GET /v1/forecast", "GET /v1/money/flow", "GET /v1/messages", "GET /v1/tax/overview", "GET /v1/tax/usn", "GET /v1/tax/calendar", "GET /v1/dimensions", "GET /v1/stores/overview", "GET /v1/stores/store", "GET /v1/stores/employees",
 	"GET /v1/debts", "GET /v1/debts/counterparty", "PUT /v1/debts/term", "DELETE /v1/debts/term",
 	"GET /v1/charts/series",
 	"GET /v1/assistant/daily-insight", "POST /v1/assistant/ask", "POST /v1/assistant/chat", "GET /v1/assistant/highlights",
@@ -58,6 +58,8 @@ func requestFor(route string) (method, target, body string) {
 	switch route {
 	case "GET /v1/stores/store":
 		return method, path + "?id=" + testStoreID, ""
+	case "GET /v1/messages":
+		return method, path + "?screen=control", ""
 	case "GET /v1/charts/series":
 		return method, path + "?metric=balance", ""
 	case "POST /v1/assistant/ask":

@@ -147,6 +147,9 @@ func NewWithClock(db *gorm.DB, cfg config.Config, now func() time.Time) *gin.Eng
 	controlGroup.POST("/status", controlHandler.Status)
 	controlGroup.GET("/quality", controlHandler.Quality)
 	controlGroup.GET("/summary", controlHandler.Summary)
+	// Реестр сообщений экранов (docs/design/messages.md): на закрытой группе за подпиской, как отчёты.
+	messagesHandler := &handlers.MessagesHandler{Reports: reportService, Control: controlHandler.Control, StoreChecker: &reports.Service{DB: db}}
+	protected.Group("/messages", requireSubscription).GET("", messagesHandler.Get)
 
 	// «Долги»: список, карточка контрагента и срок оплаты контрагента (за подпиской, клиент из токена).
 	debtsHandler := &handlers.DebtsHandler{Service: debtsService, DB: db}

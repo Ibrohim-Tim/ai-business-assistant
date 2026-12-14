@@ -22,17 +22,6 @@ var DeductibleCategories = []string{
 	"Транспорт и логистика", "Банк и эквайринг", "Профессиональные услуги", "Прочее",
 }
 
-// Questions is the list «К проверке у бухгалтера»: what the estimate assumes and can not know.
-var Questions = []string{
-	"Ставка и минимальный налог взяты из профиля клиента (5% и 1%), региональная ставка не проверялась.",
-	"Закупка товара принята в расходы целиком; по правилам УСН товары принимаются, когда проданы, поэтому при товаре на остатке расходы могут быть завышены.",
-	"Убытки прошлых лет и перенос убытка не учтены.",
-	"«Налоги и взносы» в учёте идут единым платежом: доля страховых взносов, НДФЛ и самого налога УСН не разделена, расходы могут быть завышены.",
-	"Платежи без категории («Требует проверки») в расходы не приняты.",
-	"Основные средства, займы, взносы собственника и выплаты собственнику в расходы не приняты.",
-	"Авансы по УСН в учёте не выделены: аванс за квартал считается как разница налога нарастающим итогом, при условии что прежние авансы уплачены.",
-}
-
 // Profile is the client's tax profile in basis points.
 type Profile struct {
 	RateBps   int64
@@ -106,6 +95,9 @@ type Book struct {
 	AsOf     time.Time
 	Incomes  []Income
 	Expenses []Expense
+	// Movements are the monthly sums of money that is not an expense (other movements, owner payouts); they only feed the questions
+	// list «К проверке у бухгалтера» and never the calculation.
+	Movements []Movement
 	// Deductible overrides DeductibleCategories (a test or a changed table); nil uses the default table.
 	Deductible []string
 }

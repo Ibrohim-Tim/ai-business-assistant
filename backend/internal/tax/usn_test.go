@@ -228,7 +228,7 @@ func TestEstimateForCalendarRows(t *testing.T) {
 	}
 }
 
-func TestTableAndQuestions(t *testing.T) {
+func TestTable(t *testing.T) {
 	// таблица допустимости записана отдельно от кода: ровно эти двенадцать статей, без «Требует проверки»
 	want := map[string]bool{"Закупка товара": true, "Материалы": true, "Аренда": true, "Зарплата": true, "Налоги и взносы": true,
 		"Коммунальные услуги": true, "Связь и ПО": true, "Реклама": true, "Транспорт и логистика": true, "Банк и эквайринг": true,
@@ -241,8 +241,8 @@ func TestTableAndQuestions(t *testing.T) {
 			t.Errorf("лишняя статья %q", c)
 		}
 	}
-	if len(tax.Questions) < 5 || tax.Disclaimer == "" || !tax.ValidPeriod("h1") || tax.ValidPeriod("q2") {
-		t.Fatalf("вопросы %d, оговорка %q", len(tax.Questions), tax.Disclaimer)
+	if tax.Disclaimer == "" || !tax.ValidPeriod("h1") || tax.ValidPeriod("q2") {
+		t.Fatalf("оговорка %q", tax.Disclaimer)
 	}
 }
 

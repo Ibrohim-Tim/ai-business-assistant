@@ -36,6 +36,7 @@ var protectedRoutes = []struct {
 	{"forecast", http.MethodGet, "/v1/forecast?horizon=30", ""},
 	{"money flow", http.MethodGet, "/v1/money/flow?period=this_month", ""},
 	{"tax overview", http.MethodGet, "/v1/tax/overview", ""},
+	{"messages", http.MethodGet, "/v1/messages?screen=tax", ""},
 	{"tax usn", http.MethodGet, "/v1/tax/usn?period=year", ""},
 	{"tax calendar", http.MethodGet, "/v1/tax/calendar", ""},
 	{"dimensions", http.MethodGet, "/v1/dimensions", ""},

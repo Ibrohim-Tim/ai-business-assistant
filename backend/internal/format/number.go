@@ -113,6 +113,21 @@ func PercentExact(bps, thresholdBps int, fired bool) string {
 	return Percent(bps)
 }
 
+// Rate — налоговая ставка из базисных пунктов без округления до целого: "6%", "7,5%", "0,25%". Для долей и изменений есть Percent;
+// ставка должна читаться ровно такой, какая записана в профиле клиента.
+func Rate(bps int) string {
+	if bps < 0 {
+		bps = 0
+	}
+	whole, rest := bps/100, bps%100
+	if rest == 0 {
+		return strconv.Itoa(whole) + "%"
+	}
+	frac := fmt.Sprintf("%02d", rest)
+	frac = strings.TrimSuffix(frac, "0")
+	return strconv.Itoa(whole) + "," + frac + "%"
+}
+
 // SignedPercent — как Percent, но рост помечен плюсом: "+33%", "−38%", "0%".
 func SignedPercent(bps int) string {
 	p := Percent(bps) // единственное место, где величина округляется и форматируется

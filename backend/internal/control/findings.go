@@ -50,6 +50,9 @@ type Finding struct {
 	amount     int64
 }
 
+// Amount — сумма находки в копейках: ею упорядочиваются находки одной важности (в ответ клиенту не идёт).
+func (f Finding) Amount() int64 { return f.amount }
+
 // Counts — число открытых находок по важности.
 type Counts struct {
 	Important int `json:"important"`

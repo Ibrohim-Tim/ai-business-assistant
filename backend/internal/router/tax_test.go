@@ -51,11 +51,10 @@ func TestTaxContractAndProfileInMe(t *testing.T) {
 	var got struct {
 		Year       int        `json:"year"`
 		Disclaimer string     `json:"disclaimer"`
-		Questions  []string   `json:"questions"`
 		Quarters   []struct{} `json:"quarters"`
 	}
 	w := call(t, r, http.MethodGet, "/v1/tax/overview", "", token)
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Year != 2026 || got.Disclaimer != tax.Disclaimer || len(got.Questions) != len(tax.Questions) || len(got.Quarters) != 4 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Year != 2026 || got.Disclaimer != tax.Disclaimer || len(got.Quarters) != 4 {
 		t.Fatalf("обзор: %d %s", w.Code, w.Body.String())
 	}
 	var usn struct {
