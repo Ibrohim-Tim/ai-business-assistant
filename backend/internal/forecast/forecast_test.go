@@ -463,7 +463,7 @@ func TestVerdictPlateWords(t *testing.T) {
 		{"минимум позже первого минуса: день минимума отдельно", 5_000_000, []pay{{6_000_000, asOf.AddDate(0, 0, 2)}, {3_000_000, asOf.AddDate(0, 0, 6)}}, forecast.VerdictGap, "2026-12-20", "Возможен кассовый разрыв",
 			"С 16{nb}декабря денег может не хватать. Самый низкий остаток: {minus}35{nb}тыс.{nb}{rub} (20{nb}декабря).", ""},
 		{"остаток уже отрицательный, просрочки нет: причины нет", -1_000_000, nil, forecast.VerdictGap, "2026-12-14", "Возможен кассовый разрыв",
-			"С 14{nb}декабря денег может не хватать. Самый низкий остаток: {minus}10{nb}тыс.{nb}{rub} (14{nb}декабря).", ""},
+			"Денег может не хватать уже сейчас. Самый низкий остаток: {minus}10{nb}тыс.{nb}{rub} (14{nb}декабря).", ""},
 		{"просрочка ровно равна остатку: причины нет", 5_000_000, []pay{{5_000_000, asOf.AddDate(0, 0, -3)}, {20_000_000, asOf.AddDate(0, 0, 4)}}, forecast.VerdictGap, "2026-12-18", "Возможен кассовый разрыв",
 			"С 18{nb}декабря денег может не хватать. Самый низкий остаток: {minus}197{nb}тыс.{nb}{rub} (18{nb}декабря).", ""},
 	}
@@ -574,4 +574,37 @@ func TestCoverageLinesFollowTheClientsData(t *testing.T) {
 			t.Errorf("налог вне окна (день %d): %v / %v", d, out.Included, out.Excluded)
 		}
 	}
+}
+
+// Разрыв с даты данных называется «уже сейчас», а не «с <сегодняшней даты>»; со следующего дня остаются прежние слова. Относится к
+// плашке и к тексту вердикта (его читают «Обзор» и чат).
+func TestGapFromTheDataDateReadsAsRightNow(t *testing.T) {
+	asOf := day(2026, time.December, 14)
+	run := func(balance int64, receipts int64) *forecast.Verdict {
+		r, err := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: balance, Receipts: &receipts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Verdict
+	}
+	// остаток уже отрицательный: разрыв с дня данных
+	v := run(-5_000_00, 0)
+	if v.Kind != forecast.VerdictGap || v.Date != "2026-12-14" || !strings.HasPrefix(v.Text, "Возможен кассовый разрыв уже сейчас, до ") || strings.Contains(v.Text, "с 14") {
+		t.Errorf("отрицательный остаток: %+v", v)
+	}
+	if !strings.HasPrefix(v.Detail, "Денег может не хватать уже сейчас. Самый низкий остаток: ") {
+		t.Errorf("плашка: %q", v.Detail)
+	}
+	// остаток положительный, минус со следующего дня: прежние слова с датой
+	payables := []forecast.Payable{{Supplier: "A", Amount: 10_000_00, Due: asOf.AddDate(0, 0, 1)}}
+	r, err := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 5_000_00, Payables: payables})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(r.Verdict.Text, "Возможен кассовый разрыв с 15\u00a0декабря, до ") || !strings.HasPrefix(r.Verdict.Detail, "С 15\u00a0декабря денег может не хватать.") {
+		t.Errorf("со следующего дня: %q / %q", r.Verdict.Text, r.Verdict.Detail)
+	}
+	// день данных у всех сценариев одинаков (поступления начинаются со следующего дня), поэтому «уже сейчас» бывает только у вердикта gap,
+	// а в осторожном сценарии разрыв всегда со следующего дня или позже
+
 }

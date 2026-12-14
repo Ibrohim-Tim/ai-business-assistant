@@ -316,9 +316,9 @@ func verdict(s []Scenario, asOf time.Time) *Verdict {
 	low, expected := s[0], s[1]
 	switch {
 	case expected.FirstNegativeDate != nil:
-		return gapVerdict(VerdictGap, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
+		return gapVerdict(asOf, VerdictGap, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
 	case low.FirstNegativeDate != nil:
-		return gapVerdict(VerdictGapCautious, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
+		return gapVerdict(asOf, VerdictGapCautious, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
 	}
 	when := parseDay(low.MinBalanceDate)
 	date := format.DayMonth(when)
@@ -343,7 +343,12 @@ func (v *Verdict) addPlate(asOf time.Time, balance, overdue int64) {
 		return
 	}
 	v.Headline = "Возможен кассовый разрыв"
-	v.Detail = "С " + format.DayMonth(parseDay(v.Date)) + " денег может не хватать. Самый низкий остаток: " + format.RublesCompact(v.Amount) + " (" + low + ")."
+	if parseDay(v.Date).Equal(asOf) {
+		v.Detail = "Денег может не хватать уже сейчас."
+	} else {
+		v.Detail = "С " + format.DayMonth(parseDay(v.Date)) + " денег может не хватать."
+	}
+	v.Detail += " Самый низкий остаток: " + format.RublesCompact(v.Amount) + " (" + low + ")."
 	if v.Kind == VerdictGapCautious {
 		v.Headline = "Только в осторожном сценарии"
 		v.Detail += " В ожидаемом сценарии денег хватает."
@@ -353,10 +358,19 @@ func (v *Verdict) addPlate(asOf time.Time, balance, overdue int64) {
 	}
 }
 
-func gapVerdict(kind, date, minDate string, amount int64) *Verdict {
-	text := "Возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + "."
+// sinceWhen — с какого дня не хватает денег: «с 3 февраля», а когда это день данных, то «уже сейчас» (остаток отрицателен на дату данных,
+// ждать нечего; «с <сегодняшняя дата>» читалось бы как будущее).
+func sinceWhen(date string, asOf time.Time) string {
+	if parseDay(date).Equal(asOf) {
+		return "уже сейчас"
+	}
+	return "с " + format.DayMonth(parseDay(date))
+}
+
+func gapVerdict(asOf time.Time, kind, date, minDate string, amount int64) *Verdict {
+	text := "Возможен кассовый разрыв " + sinceWhen(date, asOf) + ", до " + format.Rubles(amount) + "."
 	if kind == VerdictGapCautious {
-		text = "В осторожном сценарии возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + ". В ожидаемом денег хватает."
+		text = "В осторожном сценарии возможен кассовый разрыв " + sinceWhen(date, asOf) + ", до " + format.Rubles(amount) + ". В ожидаемом денег хватает."
 	}
 	return &Verdict{Kind: kind, Date: date, MinDate: minDate, Amount: amount, Text: text}
 }
