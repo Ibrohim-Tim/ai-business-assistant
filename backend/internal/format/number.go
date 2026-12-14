@@ -53,6 +53,29 @@ func RublesShort(kopecks int64) string {
 	}
 }
 
+// RublesCompact — сумма для плашек экрана «Деньги на счёте»: от миллиона в миллионах с двумя знаками ("−6,15 млн ₽", "2,00 млн ₽"),
+// от 10 000 ₽ в тысячах ("232 тыс. ₽"), меньше — целыми рублями ("9 500 ₽"). Те же правила, что у компактной суммы приложения.
+func RublesCompact(kopecks int64) string {
+	rub := divRound(kopecks, 100)
+	r := abs(rub)
+	s := sign(rub)
+	switch {
+	case r >= 999_500: // от 999 500 ₽ округление до тысяч дало бы «1000 тыс.»
+		hundredths := (r + 5_000) / 10_000 // миллионы с точностью до 0,01
+		return s + group(hundredths/100) + "," + twoDigits(hundredths%100) + nbsp + "млн" + nbsp + rubleSign
+	case r >= 10_000:
+		return s + strconv.FormatInt(thousands(r), 10) + nbsp + "тыс." + nbsp + rubleSign
+	}
+	return s + group(r) + nbsp + rubleSign
+}
+
+func twoDigits(n int64) string {
+	if n < 10 {
+		return "0" + strconv.FormatInt(n, 10)
+	}
+	return strconv.FormatInt(n, 10)
+}
+
 // thousands — тысячи рублей, округлённые половинами вверх (r ≥ 0).
 func thousands(r int64) int64 { return (r + 500) / 1_000 }
 

@@ -292,3 +292,33 @@ func TestNegativeIsPositiveWithRealMinus(t *testing.T) {
 		}
 	}
 }
+
+func TestRublesCompact(t *testing.T) {
+	r := strings.NewReplacer("{nb}", "\u00a0", "{rub}", "\u20bd", "{minus}", "\u2212")
+	cases := []struct {
+		kop  int64
+		want string
+	}{
+		{0, "0{nb}{rub}"},
+		{95_000, "950{nb}{rub}"},
+		{999_900, "9{nb}999{nb}{rub}"},
+		{1_000_000, "10{nb}тыс.{nb}{rub}"},
+		{23_159_400, "232{nb}тыс.{nb}{rub}"},
+		{99_949_900, "999{nb}тыс.{nb}{rub}"},
+		{99_950_000, "1,00{nb}млн{nb}{rub}"},
+		{100_000_000, "1,00{nb}млн{nb}{rub}"},
+		{200_000_000, "2,00{nb}млн{nb}{rub}"},
+		{105_000_000, "1,05{nb}млн{nb}{rub}"},
+		{101_000_000, "1,01{nb}млн{nb}{rub}"},
+		{356_000_000, "3,56{nb}млн{nb}{rub}"},
+		{-615_439_163, "{minus}6,15{nb}млн{nb}{rub}"},
+		{-23_159_400, "{minus}232{nb}тыс.{nb}{rub}"},
+		{-95_000, "{minus}950{nb}{rub}"},
+		{123_456_700_000, "1{nb}234,57{nb}млн{nb}{rub}"},
+	}
+	for _, c := range cases {
+		if got := RublesCompact(c.kop); got != r.Replace(c.want) {
+			t.Errorf("%d коп.: %q, ожидалось %q", c.kop, got, r.Replace(c.want))
+		}
+	}
+}

@@ -57,8 +57,8 @@ func TestMoneyReportsUseOneClientAndAccountReceipts(t *testing.T) {
 		*got.Scenarios[1].IncomeTotal != 9000 || *got.Scenarios[2].IncomeDaily != 150 || got.Disclaimer != forecast.Disclaimer {
 		t.Fatalf("forecast: balance %v, scenarios %v", got.BalanceKopecks, len(got.Scenarios))
 	}
-	if len(got.History) != reports.HistoryDays+1 || got.History[0].Date != "2026-08-31" || got.History[reports.HistoryDays].Date != "2026-09-30" ||
-		got.History[reports.HistoryDays].Balance != 2030 || got.History[0].Balance != 2031 {
+	if len(got.History) != reports.HistoryDays+1 || got.History[0].Date != "2026-08-16" || got.History[reports.HistoryDays].Date != "2026-09-30" ||
+		got.History[reports.HistoryDays].Balance != 2030 || got.History[0].Balance != 2016 {
 		t.Fatalf("history: %d points, first %+v, last %+v", len(got.History), got.History[0], got.History[len(got.History)-1])
 	}
 	if got.ReceiptsWindow == nil || *got.ReceiptsWindow != 2800 || got.Verdict == nil || got.Verdict.Kind != forecast.VerdictEnough {

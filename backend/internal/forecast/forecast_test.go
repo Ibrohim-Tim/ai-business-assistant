@@ -430,3 +430,68 @@ func TestResultDoesNotDependOnInputOrder(t *testing.T) {
 		}
 	}
 }
+
+// Слова плашки на экране «Деньги на счёте»: заголовок, подробность, причина и день минимума считает сервер. Ожидаемые числа посчитаны
+// вручную: осторожный сценарий берёт 800 ₽ в день, например 231 594 + 800 − 3 560 000 = −3 327 606 ₽ в первый день после просрочки.
+func TestVerdictPlateWords(t *testing.T) {
+	asOf := day(2026, 12, 14)
+	receipts := int64(2_800_000) // 28 000 ₽ за 28 дней: по 1 000 ₽ в день
+	repl := strings.NewReplacer("{nb}", "\u00a0", "{rub}", "\u20bd", "{minus}", "\u2212")
+	type pay struct {
+		amount int64
+		due    time.Time
+	}
+	cases := []struct {
+		name     string
+		balance  int64
+		pays     []pay
+		kind     string
+		minDate  string
+		headline string
+		detail   string
+		reason   string
+	}{
+		{"денег хватает, минимум сегодня", 5_000_000, nil, forecast.VerdictEnough, "2026-12-14", "",
+			"Денег хватает на весь период. Самый низкий остаток: 50{nb}тыс.{nb}{rub} (сегодня).", ""},
+		{"денег хватает, минимум позже", 5_000_000, []pay{{4_000_000, asOf.AddDate(0, 0, 3)}}, forecast.VerdictEnough, "2026-12-17", "",
+			"Денег хватает на весь период. Самый низкий остаток: 12{nb}тыс.{nb}{rub} (17{nb}декабря).", ""},
+		{"разрыв из-за просрочки: причина названа", 23_159_400, []pay{{356_000_000, asOf.AddDate(0, 0, -20)}}, forecast.VerdictGap, "2026-12-15", "Возможен кассовый разрыв",
+			"С 15{nb}декабря денег может не хватать. Самый низкий остаток: {minus}3,33{nb}млн{nb}{rub} (15{nb}декабря).",
+			"Причина: просрочено 3,56{nb}млн{nb}{rub} поставщикам, а на счетах 232{nb}тыс.{nb}{rub}."},
+		{"разрыв не из-за просрочки: причины нет", 1_000_000, []pay{{5_000_000, asOf.AddDate(0, 0, 5)}}, forecast.VerdictGap, "2026-12-19", "Возможен кассовый разрыв",
+			"С 19{nb}декабря денег может не хватать. Самый низкий остаток: {minus}36{nb}тыс.{nb}{rub} (19{nb}декабря).", ""},
+		{"минимум позже первого минуса: день минимума отдельно", 5_000_000, []pay{{6_000_000, asOf.AddDate(0, 0, 2)}, {3_000_000, asOf.AddDate(0, 0, 6)}}, forecast.VerdictGap, "2026-12-20", "Возможен кассовый разрыв",
+			"С 16{nb}декабря денег может не хватать. Самый низкий остаток: {minus}35{nb}тыс.{nb}{rub} (20{nb}декабря).", ""},
+		{"остаток уже отрицательный, просрочки нет: причины нет", -1_000_000, nil, forecast.VerdictGap, "2026-12-14", "Возможен кассовый разрыв",
+			"С 14{nb}декабря денег может не хватать. Самый низкий остаток: {minus}10{nb}тыс.{nb}{rub} (14{nb}декабря).", ""},
+		{"просрочка ровно равна остатку: причины нет", 5_000_000, []pay{{5_000_000, asOf.AddDate(0, 0, -3)}, {20_000_000, asOf.AddDate(0, 0, 4)}}, forecast.VerdictGap, "2026-12-18", "Возможен кассовый разрыв",
+			"С 18{nb}декабря денег может не хватать. Самый низкий остаток: {minus}197{nb}тыс.{nb}{rub} (18{nb}декабря).", ""},
+	}
+	for _, c := range cases {
+		in := forecast.Input{AsOf: asOf, Horizon: 30, Balance: c.balance, Receipts: &receipts}
+		for i, p := range c.pays {
+			in.Payables = append(in.Payables, forecast.Payable{Supplier: "П" + string(rune('1'+i)), Amount: p.amount, Due: p.due})
+		}
+		got, err := forecast.Run(in)
+		if err != nil || got.Verdict == nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		v := *got.Verdict
+		if v.Kind != c.kind || v.MinDate != c.minDate || v.Headline != c.headline || v.Detail != repl.Replace(c.detail) || v.Reason != repl.Replace(c.reason) {
+			t.Errorf("%s:\n  вид %s, день минимума %s\n  заголовок %q\n  подробность %q\n  причина %q\nожидалось:\n  %s %s\n  %q\n  %q\n  %q", c.name, v.Kind, v.MinDate, v.Headline, v.Detail, v.Reason, c.kind, c.minDate, c.headline, repl.Replace(c.detail), repl.Replace(c.reason))
+		}
+	}
+}
+
+// Только в осторожном сценарии: заголовок и приписка про ожидаемый сценарий.
+func TestVerdictPlateCautious(t *testing.T) {
+	asOf := day(2026, 12, 14)
+	receipts := int64(2_800_000)
+	got, _ := forecast.Run(forecast.Input{AsOf: asOf, Horizon: 30, Balance: 0, Receipts: &receipts,
+		Payables: []forecast.Payable{{Supplier: "А", Amount: 450_000, Due: asOf.AddDate(0, 0, 5)}}})
+	v := *got.Verdict
+	if v.Kind != forecast.VerdictGapCautious || v.Headline != "Только в осторожном сценарии" ||
+		!strings.HasSuffix(v.Detail, " В ожидаемом сценарии денег хватает.") || !strings.HasPrefix(v.Detail, "С 19\u00a0декабря денег может не хватать.") || v.Reason != "" {
+		t.Fatalf("%+v", v)
+	}
+}

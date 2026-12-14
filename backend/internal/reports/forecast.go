@@ -28,7 +28,7 @@ type ForecastReport struct {
 }
 
 // HistoryDays — сколько дней остатка до даты данных отдаётся для графика.
-const HistoryDays = 30
+const HistoryDays = 45
 
 func (s *Service) Forecast(ctx context.Context, id uuid.UUID, horizon int) (ForecastReport, error) {
 	if !forecast.ValidHorizon(horizon) {

@@ -14,7 +14,7 @@ import (
 
 const (
 	// Disclaimer is shown next to every forecast; the code adds it as a separate field, never inside report data.
-	Disclaimer = "Ассистент может ошибаться: проверьте у финансового специалиста."
+	Disclaimer = "Это оценка, а не обещание: ассистент может ошибаться, проверьте у финансового специалиста."
 	// ReceiptDays is the window of the average daily receipts.
 	ReceiptDays = 28
 	// RegularMonths is the number of completed months behind a regular payment.
@@ -124,6 +124,15 @@ type Verdict struct {
 	Date   string `json:"date"`
 	Amount int64  `json:"amount_kopecks"`
 	Text   string `json:"text"`
+	// MinDate is the day of the lowest balance of the lowest scenario (Amount is its value); at a gap Date is the first negative day.
+	MinDate string `json:"min_date"`
+	// Headline and Detail are the words of the plate on the screen «Деньги на счёте» (amounts in millions with two digits): the
+	// same date and amount as Text, shown in a plate instead of one sentence. Headline is empty when there is no gap.
+	Headline string `json:"headline"`
+	Detail   string `json:"detail"`
+	// Reason names the cause when it is the overdue supplier debts that exceed the balance; empty otherwise (the cause is computed from
+	// the data, not guessed by the screen).
+	Reason string `json:"reason"`
 }
 
 type Result struct {
@@ -207,7 +216,12 @@ func Run(in Input) (Result, error) {
 	for i, m := range in.Multipliers {
 		res.Scenarios = append(res.Scenarios, project(in, res.Events, keys[i], labels[i], m))
 	}
+	var overdueTotal int64
+	for _, p := range overdue {
+		overdueTotal += p.Amount
+	}
 	res.Verdict = verdict(res.Scenarios, in.AsOf)
+	res.Verdict.addPlate(in.AsOf, in.Balance, overdueTotal)
 	return res, nil
 }
 
@@ -308,25 +322,49 @@ func verdict(s []Scenario, asOf time.Time) *Verdict {
 	low, expected := s[0], s[1]
 	switch {
 	case expected.FirstNegativeDate != nil:
-		return gapVerdict(VerdictGap, *low.FirstNegativeDate, low.MinBalance)
+		return gapVerdict(VerdictGap, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
 	case low.FirstNegativeDate != nil:
-		return gapVerdict(VerdictGapCautious, *low.FirstNegativeDate, low.MinBalance)
+		return gapVerdict(VerdictGapCautious, *low.FirstNegativeDate, low.MinBalanceDate, low.MinBalance)
 	}
 	when := parseDay(low.MinBalanceDate)
 	date := format.DayMonth(when)
 	if when.Equal(asOf) {
 		date = "сегодня"
 	}
-	return &Verdict{Kind: VerdictEnough, Date: low.MinBalanceDate, Amount: low.MinBalance,
+	return &Verdict{Kind: VerdictEnough, Date: low.MinBalanceDate, MinDate: low.MinBalanceDate, Amount: low.MinBalance,
 		Text: "Денег хватает на весь период. Минимум: " + format.Rubles(low.MinBalance) + " (" + date + ")."}
 }
 
-func gapVerdict(kind, date string, amount int64) *Verdict {
+// addPlate fills the words of the plate and the day of the lowest balance. The cause is named only for a gap and only when the
+// overdue debts alone exceed the money on the accounts.
+func (v *Verdict) addPlate(asOf time.Time, balance, overdue int64) {
+	lowest := v.MinDate
+	when := parseDay(lowest)
+	low := format.DayMonth(when)
+	if v.Kind == VerdictEnough {
+		if when.Equal(asOf) {
+			low = "сегодня"
+		}
+		v.Detail = "Денег хватает на весь период. Самый низкий остаток: " + format.RublesCompact(v.Amount) + " (" + low + ")."
+		return
+	}
+	v.Headline = "Возможен кассовый разрыв"
+	v.Detail = "С " + format.DayMonth(parseDay(v.Date)) + " денег может не хватать. Самый низкий остаток: " + format.RublesCompact(v.Amount) + " (" + low + ")."
+	if v.Kind == VerdictGapCautious {
+		v.Headline = "Только в осторожном сценарии"
+		v.Detail += " В ожидаемом сценарии денег хватает."
+	}
+	if overdue > 0 && overdue > balance {
+		v.Reason = "Причина: просрочено " + format.RublesCompact(overdue) + " поставщикам, а на счетах " + format.RublesCompact(balance) + "."
+	}
+}
+
+func gapVerdict(kind, date, minDate string, amount int64) *Verdict {
 	text := "Возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + "."
 	if kind == VerdictGapCautious {
 		text = "В осторожном сценарии возможен кассовый разрыв с " + format.DayMonth(parseDay(date)) + ", до " + format.Rubles(amount) + ". В ожидаемом денег хватает."
 	}
-	return &Verdict{Kind: kind, Date: date, Amount: amount, Text: text}
+	return &Verdict{Kind: kind, Date: date, MinDate: minDate, Amount: amount, Text: text}
 }
 
 func parseDay(s string) time.Time {
