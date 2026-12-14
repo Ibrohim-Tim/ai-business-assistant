@@ -4,7 +4,12 @@ import 'package:app/core/storage/settings_store.dart';
 import 'package:app/core/time/app_clock.dart';
 import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
 import 'package:app/features/money/data/money_models.dart';
+import 'package:app/features/money/domain/money_view.dart';
 import 'package:app/features/money/ui/forecast_chart.dart';
+import 'package:app/features/money/ui/money_screen.dart'
+    show MoneyNumbers, moneyHowText;
+import 'package:app/app/theme.dart';
+import 'package:app/core/format/calendar_date.dart';
 import 'package:app/features/settings/bloc/settings_cubit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +72,11 @@ Future<MoneyFixture> openMoney(
   return fixture;
 }
 
+/// Прокручивает экран к началу: заголовок и подзаголовок лежат в ленивом списке и после прокрутки к кнопке не построены.
+void scrollToTop(WidgetTester t) {
+  t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+}
+
 String textOf(WidgetTester t, String key) {
   final f = find.byKey(Key(key));
   final w = t.widget(f);
@@ -83,162 +93,229 @@ DetailValueRow row(WidgetTester t, String label) => t.widget<DetailValueRow>(
 void main() {
   setUpAll(loadRoboto);
 
-  group('главный ответ сверху', () {
-    testWidgets('разрыв: красная плашка со словами, дата и низшая точка', (
+  group('заголовок, подзаголовок и горизонт', () {
+    testWidgets('«Деньги на счёте», подзаголовок с месяцем истории, кнопки', (
+      t,
+    ) async {
+      final fixture = await openMoney(t);
+      expect(find.text('Деньги на счёте'), findsWidgets);
+      // история на месяц: последние 14 дней от 29 сентября, то есть с 15 сентября
+      expect(
+        find.text('История с сентября и прогноз на месяц вперёд'),
+        findsOneWidget,
+      );
+      for (final label in ['Месяц', '2 месяца', '3 месяца']) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(find.text('30 дней'), findsNothing);
+      await tapVisible(t, find.byKey(const Key('option-money-horizon-60')));
+      scrollToTop(t);
+      await t.pumpAndSettle();
+      expect(
+        find.text('История с августа и прогноз на 2 месяца вперёд'),
+        findsOneWidget,
+      );
+      await tapVisible(t, find.byKey(const Key('option-money-horizon-90')));
+      scrollToTop(t);
+      await t.pumpAndSettle();
+      expect(
+        find.text('История с августа и прогноз на 3 месяца вперёд'),
+        findsOneWidget,
+      );
+      expect(fixture.horizons, [30, 60, 90]);
+    });
+
+    test('слова горизонта и длина истории', () {
+      expect(horizonWord(30), 'месяц');
+      expect(horizonWord(60), '2 месяца');
+      expect(horizonWord(90), '3 месяца');
+      expect(horizonButton(30), 'Месяц');
+      expect(horizonButton(60), '2 месяца');
+      expect([30, 60, 90].map(historyDaysFor).toList(), [14, 30, 45]);
+      expect(
+        moneySubtitle(horizon: 30, historyStart: CalendarDate(2026, 11, 30)),
+        'История с ноября и прогноз на месяц вперёд',
+      );
+      expect(moneySubtitle(horizon: 90), 'Прогноз на 3 месяца вперёд');
+    });
+  });
+
+  group('фраза: остаток сейчас и ожидаемый, диапазон', () {
+    testWidgets('разрыв: числа до 0,1 млн, нижняя граница в тысячах', (
       t,
     ) async {
       await openMoney(t);
+      expect(
+        find.text(
+          'Сейчас на счёте 200${nb}000$nb₽. На 29$nbоктября, скорее всего,',
+        ),
+        findsOneWidget,
+      );
+      // ожидаемый остаток на 29 октября 850 000 ₽: меньше миллиона, в тысячах
+      expect(textOf(t, 'money-end-expected'), 'около 850$nbтыс.$nb₽');
+      // нижняя 310 000 ₽ (тысячи), верхняя 1 390 000 ₽ (1,4 млн): у каждой своя единица
+      expect(
+        textOf(t, 'money-end-range'),
+        'Диапазон: от 310$nbтыс.$nb₽ до 1,4$nbмлн$nb₽',
+      );
+    });
+
+    testWidgets('денег хватает: единица один раз в конце диапазона', (t) async {
+      await openMoney(t, kind: MoneyCase.enough);
+      expect(textOf(t, 'money-end-expected'), 'около 3,1$nbмлн$nb₽');
+      expect(textOf(t, 'money-end-range'), 'Диапазон: от 2,5 до 3,6$nbмлн$nb₽');
+    });
+
+    test('округление до 0,1 млн, тысячи и ноль', () {
+      expect(
+        formatTenthMillions(-510000000),
+        '$minus'
+        '5,1$nbмлн$nb₽',
+      );
+      expect(formatTenthMillions(305000000), '3,1$nbмлн$nb₽');
+      expect(formatTenthMillions(100000000), '1,0$nbмлн$nb₽');
+      expect(formatTenthMillions(99950000), '1,0$nbмлн$nb₽');
+      expect(formatTenthMillions(99949999), '999$nbтыс.$nb₽');
+      expect(formatTenthMillions(23159400), '232$nbтыс.$nb₽');
+      expect(
+        formatTenthMillions(-23159400),
+        '$minus'
+        '232$nbтыс.$nb₽',
+      );
+      expect(formatTenthMillions(40000), '0$nb₽');
+      expect(formatTenthMillions(0), '0$nb₽');
+      expect(
+        formatPhraseRange(-550000000, -480000000),
+        'от $minus'
+        '5,5 до $minus'
+        '4,8$nbмлн$nb₽',
+      );
+      expect(formatPhraseRange(23000000, 41000000), 'от 230 до 410$nbтыс.$nb₽');
+      expect(
+        formatPhraseRange(-510000000, -510000000),
+        '$minus'
+        '5,1$nbмлн$nb₽',
+      );
+      expect(
+        formatPhraseRange(-100000, 150000000),
+        'от $minus'
+        '1$nbтыс.$nb₽ до 1,5$nbмлн$nb₽',
+      );
+    });
+  });
+
+  group('плашка вердикта: три вида, слова считает сервер', () {
+    testWidgets('разрыв: красная, заголовок, подробность и причина', (t) async {
+      await openMoney(t);
       expect(find.byKey(const Key('money-negative-warning')), findsOneWidget);
       expect(find.byKey(const Key('money-enough')), findsNothing);
+      expect(find.byKey(const Key('money-cautious-warning')), findsNothing);
+      expect(textOf(t, 'money-verdict-headline'), 'Возможен кассовый разрыв');
       expect(
         textOf(t, 'money-verdict'),
-        'Возможен кассовый разрыв с 30$nbсентября, до $minus'
-        '712${nb}000$nb₽.',
+        'С 30$nbсентября денег может не хватать. Самый низкий остаток: $minus'
+        '712$nbтыс.$nb₽ (3$nbоктября).',
+      );
+      expect(
+        textOf(t, 'money-verdict-reason'),
+        'Причина: просрочено 1,20$nbмлн$nb₽ поставщикам, а на счетах 200$nbтыс.$nb₽.',
       );
       expect(t.takeException(), isNull);
     });
 
-    testWidgets('денег хватает: спокойная плашка с минимумом и днём', (
-      t,
-    ) async {
+    testWidgets('денег хватает: зелёная, без заголовка и причины', (t) async {
       await openMoney(t, kind: MoneyCase.enough);
       expect(find.byKey(const Key('money-enough')), findsOneWidget);
       expect(find.byKey(const Key('money-negative-warning')), findsNothing);
+      expect(find.byKey(const Key('money-verdict-headline')), findsNothing);
+      expect(find.byKey(const Key('money-verdict-reason')), findsNothing);
       expect(
         textOf(t, 'money-verdict'),
-        'Денег хватает на весь период. Минимум: 1${nb}452${nb}000$nb₽ (30$nbсентября).',
+        'Денег хватает на весь период. Самый низкий остаток: 1,45$nbмлн$nb₽ (30$nbсентября).',
       );
     });
 
-    testWidgets('разрыв только в осторожном сценарии назван так', (t) async {
+    testWidgets('разрыв только в осторожном сценарии: жёлтая', (t) async {
       await openMoney(t, kind: MoneyCase.cautious);
-      expect(find.byKey(const Key('money-negative-warning')), findsOneWidget);
+      expect(find.byKey(const Key('money-cautious-warning')), findsOneWidget);
+      expect(find.byKey(const Key('money-negative-warning')), findsNothing);
+      expect(
+        textOf(t, 'money-verdict-headline'),
+        'Только в осторожном сценарии',
+      );
       expect(
         textOf(t, 'money-verdict'),
-        'В осторожном сценарии возможен кассовый разрыв с 2$nbоктября, до $minus'
-        '24${nb}000$nb₽. В ожидаемом денег хватает.',
+        'С 2$nbоктября денег может не хватать. Самый низкий остаток: $minus'
+        '24$nbтыс.$nb₽ (2$nbоктября). В ожидаемом сценарии денег хватает.',
       );
+      // просрочки в наборе нет: причину сервер не называет
+      expect(find.byKey(const Key('money-verdict-reason')), findsNothing);
     });
   });
 
-  group('диапазон без копеек и ложной точности', () {
-    testWidgets('«От … до …» в миллионах и тысячах, ожидаемое отдельно', (
-      t,
-    ) async {
-      await openMoney(t, kind: MoneyCase.enough);
-      expect(
-        textOf(t, 'money-end-range'),
-        'От 2,51$nbмлн$nb₽ до 3,59$nbмлн$nb₽',
-      );
-      expect(textOf(t, 'money-end-expected'), 'Ожидаемо: 3,05$nbмлн$nb₽');
-      expect(find.textContaining('Остаток на 29$nbоктября'), findsOneWidget);
-    });
-
-    testWidgets('нижняя граница в тысячах, верхняя в миллионах', (t) async {
-      await openMoney(t);
-      expect(
-        textOf(t, 'money-end-range'),
-        'От 310$nbтыс.$nb₽ до 1,39$nbмлн$nb₽',
-      );
-    });
-  });
-
-  group('кнопка и ближайшие события', () {
-    testWidgets('«Как посчитан прогноз» — настоящая кнопка, не ниже 48 pt', (
-      t,
-    ) async {
-      final fixture = await openMoney(t);
-      final button = find.byKey(const Key('money-open-forecast'));
-      await t.ensureVisible(button);
-      expect(
-        find.widgetWithText(FilledButton, 'Как посчитан прогноз'),
-        findsOneWidget,
-      );
-      expect(find.text('Разобрать прогноз'), findsNothing);
-      expect(t.getSize(button).height, greaterThanOrEqualTo(48));
-      await tapVisible(t, button);
-      expect(find.text('Прогноз'), findsWidgets);
-      expect(fixture.horizons, [30, 30]);
-    });
-
+  group('ключевые цифры и ссылки', () {
     testWidgets(
-      'три строки: дата, кому, сумма со знаком; «Все события» ведёт на «Прогноз»',
+      'запас хода, известные платежи, поступления, изъято, движение',
       (t) async {
         await openMoney(t);
-        await t.ensureVisible(find.text('Ближайшие события'));
-        for (final (label, amount) in [
-          (
-            'Поставщик 017',
-            '$minus'
-                '900${nb}000$nb₽',
-          ),
-          (
-            'Поставщик 021',
-            '$minus'
-                '300${nb}000$nb₽',
-          ),
-          (
-            'Налог УСН',
-            '$minus'
-                '250${nb}000$nb₽',
-          ),
-        ]) {
-          final r = row(t, label);
-          expect(r.value, amount, reason: label);
-          expect(r.notes.length, 2, reason: label);
-        }
-        expect(find.widgetWithText(DetailValueRow, 'Зарплата'), findsNothing);
-        expect(row(t, 'Поставщик 017').notes.first, contains('30$nbсентября'));
-        expect(
-          row(t, 'Поставщик 017').notes.last,
-          'Просрочено, срок оплаты оценён',
+        Finder valueIn(String key) => find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(Text),
         );
-        await tapVisible(t, find.byKey(const Key('money-all-events')));
-        final title = t.element(find.byKey(const Key('detail-title')));
-        expect(GoRouter.of(title).state.uri.path, forecastDetailPath);
-        expect(find.widgetWithText(DetailValueRow, 'Зарплата'), findsOneWidget);
+        String rowValue(String key) =>
+            (t.widgetList<Text>(valueIn(key)).last).data!;
+        await t.ensureVisible(find.byKey(const Key('money-runway')));
+        // разрыв со следующего дня после даты данных: хватит на один день
+        expect(rowValue('money-runway'), 'хватит на 1$nbдень');
+        // долги и налог без платежей по средним: 900 000 + 300 000 + 250 000 ₽
+        expect(rowValue('money-known-payments'), '1,5$nbмлн$nb₽');
+        // 9 000 000 коп. в день за 30 дней
+        expect(rowValue('money-expected-receipts'), '2,7$nbмлн$nb₽');
+        expect(rowValue('money-withdrawals'), '5$nbтыс.$nb₽');
+        expect(find.text('Движение денег за месяц'), findsOneWidget);
+        expect(find.text('Запас хода'), findsOneWidget);
       },
     );
 
-    testWidgets('без событий: «Событий в этом периоде нет» и без ссылки', (
-      t,
-    ) async {
-      final fixture = MoneyFixture();
-      when(() => fixture.api.forecast(any())).thenAnswer(
-        (_) async => MoneyForecast.fromJson(
-          forecastJson(30, kind: MoneyCase.enough, events: const []),
-        ),
-      );
-      await pumpShell(t, money: fixture.api);
-      await openTab(t, 'Ещё');
-      await tapVisible(t, find.byKey(const Key('open-money')));
-      expect(find.text('Событий в этом периоде нет'), findsOneWidget);
-      expect(find.byKey(const Key('money-all-events')), findsNothing);
-    });
-  });
-
-  group('ключевые цифры и оговорка', () {
     testWidgets(
-      'запас в днях, известные платежи, поступления, изъято из кассы, оговорка',
+      'запас хода: «денег уже не хватает» красным и «хватает на весь период»',
       (t) async {
-        await openMoney(t);
-        await t.ensureVisible(find.text('Ключевые цифры'));
-        expect(row(t, 'Запас хода').value, '17$nbдней');
-        // долги и налог без платежей по средним: 900 000 + 300 000 + 250 000 ₽
-        expect(row(t, 'Известные платежи').value, '1${nb}450${nb}000$nb₽');
-        // 9 000 000 коп. в день за 30 дней
-        expect(row(t, 'Ожидаемые поступления').value, '2${nb}700${nb}000$nb₽');
-        expect(row(t, 'Изъято из кассы (30 дн.)').value, '4${nb}500$nb₽');
-        await t.ensureVisible(find.byKey(const Key('money-disclaimer')));
-        expect(textOf(t, 'money-disclaimer'), moneyDisclaimer);
-        expect(moneyDisclaimer.endsWith('.'), isTrue);
+        // разрыв с сегодняшнего дня: просроченный платёж в день данных
+        final fixture = MoneyFixture();
+        when(() => fixture.api.forecast(any())).thenAnswer(
+          (_) async => MoneyForecast.fromJson(
+            forecastJson(
+              30,
+              events: const [(0, 'overdue', 'Поставщик 181', 90000000)],
+            ),
+          ),
+        );
+        await pumpShell(t, money: fixture.api);
+        await openTab(t, 'Ещё');
+        await tapVisible(t, find.byKey(const Key('open-money')));
+        await t.ensureVisible(find.byKey(const Key('money-runway')));
+        final today = t.widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('money-runway')),
+            matching: find.text('денег уже не хватает'),
+          ),
+        );
+        expect(
+          today.style?.color,
+          t.element(find.byKey(const Key('money-runway'))).palette.error,
+        );
+        expect(find.text('денег уже не хватает'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await openMoney(t, kind: MoneyCase.enough);
+        await t.ensureVisible(find.byKey(const Key('money-runway')));
+        expect(find.text('хватает на весь период'), findsOneWidget);
       },
     );
 
     testWidgets('«Изъято из кассы» только при ненулевой сумме', (t) async {
       for (final amount in <int?>[0, null]) {
         await openMoney(t, withdrawals: amount);
-        await t.ensureVisible(find.text('Ключевые цифры'));
+        await t.ensureVisible(find.byKey(const Key('money-runway')));
         expect(
           find.text('Изъято из кассы (30 дн.)'),
           findsNothing,
@@ -248,27 +325,89 @@ void main() {
       }
     });
 
+    testWidgets('нет данных о поступлениях: «Нет данных», не нули', (t) async {
+      final fixture = MoneyFixture(receiptsWindow: null);
+      when(() => fixture.api.forecast(any())).thenAnswer(
+        (_) async => MoneyForecast.fromJson(
+          forecastJson(30, receiptsWindow: null, runway: null),
+        ),
+      );
+      await pumpShell(t, money: fixture.api);
+      await openTab(t, 'Ещё');
+      await tapVisible(t, find.byKey(const Key('open-money')));
+      await t.ensureVisible(find.byKey(const Key('money-runway')));
+      expect(find.text('Нет данных'), findsOneWidget);
+      expect(
+        find.text(
+          'Нет полных данных о поступлениях за 28 дней: прогноз без них.',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets(
-      'нет данных о запасе хода и о поступлениях: «Нет данных», не нули',
+      '«Изъято из кассы» и «Движение денег за месяц» ведут на «Движение денег»',
       (t) async {
-        final fixture = MoneyFixture(receiptsWindow: null);
-        when(() => fixture.api.forecast(any())).thenAnswer(
-          (_) async => MoneyForecast.fromJson(
-            forecastJson(30, receiptsWindow: null, runway: null),
-          ),
-        );
-        await pumpShell(t, money: fixture.api);
-        await openTab(t, 'Ещё');
-        await tapVisible(t, find.byKey(const Key('open-money')));
-        await t.ensureVisible(find.text('Ключевые цифры'));
-        expect(row(t, 'Запас хода').value, 'Нет данных');
-        expect(row(t, 'Ожидаемые поступления').value, 'Нет данных');
+        await openMoney(t);
+        await tapVisible(t, find.byKey(const Key('money-withdrawals')));
+        var title = t.element(find.byKey(const Key('detail-title')));
+        expect(GoRouter.of(title).state.uri.path, moneyFlowPath);
         expect(
-          find.text(
-            'Нет полных данных о поступлениях за 28 дней: прогноз без них.',
-          ),
-          findsOneWidget,
+          GoRouter.of(title).state.uri.queryParameters['show'],
+          'withdrawals',
         );
+        await tapVisible(t, find.byKey(const Key('detail-back')), delta: -180);
+        await tapVisible(t, find.byKey(const Key('money-open-flow')));
+        title = t.element(find.byKey(const Key('detail-title')));
+        expect(GoRouter.of(title).state.uri.path, moneyFlowPath);
+        expect(GoRouter.of(title).state.uri.queryParameters, isEmpty);
+      },
+    );
+  });
+
+  group('«Как посчитано», «Расчёт по шагам» и оговорка', () {
+    testWidgets('текст блока, ссылка ведёт на «Расчёт прогноза» с горизонтом', (
+      t,
+    ) async {
+      final fixture = await openMoney(t);
+      await t.ensureVisible(find.text('Как посчитано'));
+      expect(find.text(moneyHowText), findsOneWidget);
+      expect(find.text('Расчёт по шагам ›'), findsOneWidget);
+      // кнопок «Разобрать прогноз» и «Как посчитан прогноз» нет
+      expect(find.text('Разобрать прогноз'), findsNothing);
+      expect(find.text('Как посчитан прогноз'), findsNothing);
+      final link = find.byKey(const Key('money-open-forecast'));
+      expect(t.getSize(link).height, greaterThanOrEqualTo(48));
+      await tapVisible(t, link);
+      expect(find.text('Расчёт прогноза'), findsWidgets);
+      expect(fixture.horizons, [30, 30]);
+    });
+
+    testWidgets(
+      'оговорка серой плашкой, текст сервера, без фразы про «8 из 10»',
+      (t) async {
+        await openMoney(t);
+        await t.ensureVisible(find.byKey(const Key('money-disclaimer')));
+        expect(textOf(t, 'money-disclaimer'), moneyDisclaimer);
+        final plate = t.widget<Container>(
+          find
+              .ancestor(
+                of: find.byKey(const Key('money-disclaimer')),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (plate.decoration! as BoxDecoration).color,
+          Theme.of(t.element(find.byKey(const Key('money-disclaimer'))))
+                      .brightness ==
+                  Brightness.light
+              ? AppPalette.light.note
+              : AppPalette.dark.note,
+        );
+        expect(moneyDisclaimer.endsWith('.'), isTrue);
+        expect(find.textContaining('8 случаях'), findsNothing);
+        expect(find.textContaining('из 10'), findsNothing);
       },
     );
 
@@ -307,103 +446,90 @@ void main() {
     });
   });
 
-  group('график', () {
-    testWidgets(
-      'нажатие выбирает день: дата, диапазон и ожидаемое под графиком',
-      (t) async {
-        await openMoney(t, kind: MoneyCase.enough);
-        final chart = find.byKey(const Key('money-forecast-range'));
-        await t.ensureVisible(chart);
-        expect(textOf(t, 'money-chart-info'), forecastChartHint);
-        final box = t.getRect(chart);
-        // правая граница области рисования — последний день прогноза
-        await t.tapAt(Offset(box.right - 10, box.center.dy));
-        await t.pumpAndSettle();
-        expect(
-          textOf(t, 'money-chart-info'),
-          '29$nbокт: от 2,51$nbмлн$nb₽ до 3,59$nbмлн$nb₽, ожидаемо 3,05$nbмлн$nb₽',
-        );
-        // левее «Сегодня» дней прогноза нет: выбирается сегодняшний
-        final again = t.getRect(chart);
-        await t.tapAt(Offset(again.left + 40, again.center.dy));
-        await t.pumpAndSettle();
-        expect(textOf(t, 'money-chart-info'), startsWith('29$nbсен: '));
-      },
-    );
-
-    testWidgets(
-      'одна фраза для чтения с экрана: итог, минимум, без перечисления точек',
-      (t) async {
-        final handle = t.ensureSemantics();
-        await openMoney(t, kind: MoneyCase.enough);
-        final chart = find.byKey(const Key('money-forecast-range'));
-        await t.ensureVisible(chart);
-        final node = t.getSemantics(
-          find.ancestor(of: chart, matching: find.byType(Semantics)).first,
-        );
-        final speech = node.label;
-        expect(
-          speech,
-          'График остатка на 30 дней. Сейчас 1${nb}500${nb}000$nb₽. '
-          'На 29$nbоктября от 2${nb}510${nb}000$nb₽ до 3${nb}590${nb}000$nb₽, ожидаемо 3${nb}050${nb}000$nb₽. '
-          'Минимум по осторожному сценарию 1${nb}452${nb}000$nb₽, 30$nbсентября.',
-        );
-        handle.dispose();
-      },
-    );
-
-    testWidgets('легенда одной строкой, без длинного описания', (t) async {
+  group('график: легенда и нажатие', () {
+    testWidgets('легенда: названия, значения на конце горизонта и проценты', (
+      t,
+    ) async {
       await openMoney(t);
-      await t.ensureVisible(find.text(forecastLegend));
-      expect(find.text(forecastLegend), findsOneWidget);
-      expect(find.textContaining('Горизонтальная черта'), findsNothing);
-    });
-
-    test('шкала: ноль в диапазоне только когда он действительно виден', () {
-      // все значения выше нуля: деления не доходят до нуля, линии нуля нет
-      final enough = MoneyForecast.fromJson(
-        forecastJson(30, kind: MoneyCase.enough),
-      );
-      expect(ForecastChartModel(enough).zeroVisible, isFalse);
-      expect(ForecastChartModel(enough).ticks.first, greaterThan(0));
-      // разрыв: ряд уходит в минус, ноль внутри деления
-      final gap = MoneyForecast.fromJson(forecastJson(30));
-      final model = ForecastChartModel(gap);
-      expect(model.zeroVisible, isTrue);
-      expect(model.ticks.first, lessThan(0));
-      expect(model.ticks.last, greaterThan(0));
-    });
-
-    test('подписи шкалы и событий при «Скрывать суммы»: суммы не рисуются', () {
-      final f = MoneyForecast.fromJson(forecastJson(30));
-      final model = ForecastChartModel(f);
-      expect(tickLabels(model, hide: true), isEmpty);
-      final shown = tickLabels(model, hide: false);
-      expect(shown, hasLength(model.ticks.length));
-      expect(shown.every((t) => t.isNotEmpty), isTrue);
-      final e = f.events.first;
-      expect(eventCaption(e, hide: true), '30\u{A0}сен');
+      await t.ensureVisible(find.byKey(const Key('money-legend-optimistic')));
+      // конец горизонта: 310, 850 тысяч и 1,39 млн; график в тысячах и миллионах, единица по крупнейшему значению
+      expect(find.text('Оптимистичный: 1,4$nbмлн$nb₽'), findsOneWidget);
+      expect(find.text('Ожидаемый: 0,9$nbмлн$nb₽'), findsOneWidget);
+      expect(find.text('Осторожный: 0,3$nbмлн$nb₽'), findsOneWidget);
       expect(
-        eventCaption(e, hide: false),
-        '30\u{A0}сен · \u2212900\u{A0}тыс.\u{A0}₽',
+        find.text('верхняя граница: поступления на 20% выше обычных'),
+        findsOneWidget,
       );
-      expect(maskAmounts(eventCaption(e, hide: false)), contains('•••'));
+      expect(
+        find.text(
+          'самое вероятное значение: известные платежи и обычные поступления',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('нижняя граница: поступления на 20% ниже обычных'),
+        findsOneWidget,
+      );
+      expect(find.text(forecastChartHint), findsOneWidget);
     });
 
-    test('история: только последние 14 дней и только до даты данных', () {
-      final m = ForecastChartModel(
-        MoneyForecast.fromJson(forecastJson(30, kind: MoneyCase.enough)),
+    testWidgets('нажатие выбирает день: дата и три сценария одной строкой', (
+      t,
+    ) async {
+      await openMoney(t, kind: MoneyCase.enough);
+      final chart = find.byKey(const Key('money-forecast-range'));
+      await t.ensureVisible(chart);
+      expect(textOf(t, 'money-chart-info'), forecastChartHint);
+      final box = t.getRect(chart);
+      // правая граница области рисования: подписи концов линий справа, поэтому берём точку в области рисования
+      await t.tapAt(Offset(box.right - 60, box.center.dy));
+      await t.pumpAndSettle();
+      final shown = textOf(t, 'money-chart-info');
+      expect(
+        shown,
+        matches(
+          RegExp(r'^\d+ \S+: оптим\. .* · ожид\. .* · осторожн\. .* млн ₽$'),
+        ),
       );
-      expect(m.first, -forecastHistoryDays);
-      expect(m.historyPoints.every((p) => p.$1 < 0 && p.$1 >= -14), isTrue);
-      expect(m.historyPoints, hasLength(14));
+      final numbers = RegExp('[$minus]?\\d+,\\d')
+          .allMatches(shown)
+          .map(
+            (m) =>
+                double.parse(m[0]!.replaceAll(minus, '-').replaceAll(',', '.')),
+          )
+          .toList();
+      // три значения: оптимистичное не ниже ожидаемого, ожидаемое не ниже осторожного
+      expect(numbers, hasLength(3));
+      expect(numbers[0] >= numbers[1] && numbers[1] >= numbers[2], isTrue);
+      // левее «сегодня» дней прогноза нет: выбирается сегодняшний
+      final again = t.getRect(chart);
+      await t.tapAt(Offset(again.left + 40, again.center.dy));
+      await t.pumpAndSettle();
+      expect(textOf(t, 'money-chart-info'), startsWith('29$nbсен: '));
+    });
+
+    testWidgets('одна фраза для чтения с экрана без перечисления точек', (
+      t,
+    ) async {
+      final handle = t.ensureSemantics();
+      await openMoney(t, kind: MoneyCase.enough);
+      final chart = find.byKey(const Key('money-forecast-range'));
+      await t.ensureVisible(chart);
+      final node = t.getSemantics(
+        find.ancestor(of: chart, matching: find.byType(Semantics)).first,
+      );
+      expect(
+        node.label,
+        'График остатка на 30 дней. Сейчас 1${nb}500${nb}000$nb₽. '
+        'На 29$nbоктября от 2${nb}510${nb}000$nb₽ до 3${nb}590${nb}000$nb₽, ожидаемо 3${nb}050${nb}000$nb₽. '
+        'Минимум по осторожному сценарию 1${nb}452${nb}000$nb₽, 30$nbсентября.',
+      );
+      handle.dispose();
     });
   });
 
   group('скрывать суммы', () {
-    testWidgets('вердикт, диапазон, события и ключевые цифры без цифр', (
-      t,
-    ) async {
+    testWidgets('плашка, фраза, ключевые цифры и легенда без цифр', (t) async {
       final cubit = SettingsCubit(
         MemorySettingsStore(),
         const AppSettings(hideAmounts: true),
@@ -412,6 +538,7 @@ void main() {
       await openMoney(t, settings: cubit);
       for (final key in [
         'money-verdict',
+        'money-verdict-reason',
         'money-end-range',
         'money-end-expected',
       ]) {
@@ -419,12 +546,27 @@ void main() {
         expect(shown, contains(amountMaskText), reason: key);
         expect(shown, isNot(matches(RegExp(r'\d\s?₽'))), reason: key);
       }
-      await t.ensureVisible(find.text('Ключевые цифры'));
-      expect(row(t, 'Известные платежи').value, contains(amountMaskText));
+      await t.ensureVisible(find.byKey(const Key('money-runway')));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('money-known-payments')),
+          matching: find.textContaining(amountMaskText),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('money-legend-optimistic')),
+          matching: find.textContaining(amountMaskText),
+        ),
+        findsOneWidget,
+      );
+      // единицы над осью нет, выбор дня показывает только дату
+      expect(find.byKey(const Key('money-chart-unit')), findsNothing);
     });
   });
 
-  group('«Прогноз»: расчёт по шагам и откуда разброс', () {
+  group('«Расчёт прогноза»: расчёт по шагам и откуда разброс', () {
     testWidgets('сценарии переключаются, шаги сходятся с платежами сценария', (
       t,
     ) async {
@@ -435,6 +577,7 @@ void main() {
         row(t, 'Поступления: 100% от среднего за 28 дней').value,
         '2${nb}700${nb}000$nb₽',
       );
+      expect(row(t, 'Известные платежи').value, '1${nb}450${nb}000$nb₽');
       expect(
         row(t, 'Минус долги поставщикам').value,
         '$minus'
@@ -468,6 +611,23 @@ void main() {
     });
 
     testWidgets(
+      'заголовок, названия сценариев и блок «Как посчитано» те же, что на главном',
+      (t) async {
+        await openMoney(t);
+        await tapVisible(t, find.byKey(const Key('money-open-forecast')));
+        expect(find.text('Расчёт прогноза'), findsWidgets);
+        expect(find.text('Прогноз'), findsNothing);
+        for (final name in ['Осторожный', 'Ожидаемый', 'Оптимистичный']) {
+          expect(find.text(name), findsWidgets, reason: name);
+        }
+        await t.ensureVisible(find.text(moneyHowText));
+        expect(find.text(moneyHowText), findsOneWidget);
+        expect(find.text('Что учтено'), findsOneWidget);
+        expect(find.text('Не учтено'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
       '«Откуда разброс»: платежи общие, различаются поступления, разница сходится',
       (t) async {
         await openMoney(t);
@@ -484,7 +644,7 @@ void main() {
         );
         expect(row(t, 'Осторожный: 80%').value, '2${nb}160${nb}000$nb₽');
         expect(row(t, 'Оптимистичный: 120%').value, '3${nb}240${nb}000$nb₽');
-        // оптимистичный минус осторожный на конец: 1 390 000 \u2212 310 000 = 1 080 000 = 3 240 000 \u2212 2 160 000
+        // оптимистичный минус осторожный на конец: 1 390 000 − 310 000 = 1 080 000 = 3 240 000 − 2 160 000
         expect(
           find.textContaining(
             'Разница между крайними сценариями: 1${nb}080${nb}000$nb₽',
@@ -503,12 +663,69 @@ void main() {
         find.text('• Налоги и взносы без известной суммы'),
         findsOneWidget,
       );
+      await t.ensureVisible(find.text('Поставщик 017'));
+      expect(
+        row(t, 'Поставщик 017').value,
+        '$minus'
+        '900${nb}000$nb₽',
+      );
+      expect(
+        row(t, 'Поставщик 017').notes.last,
+        'Просрочено, срок оплаты оценён',
+      );
+      expect(find.widgetWithText(DetailValueRow, 'Зарплата'), findsOneWidget);
       await t.ensureVisible(find.byKey(const Key('money-disclaimer')));
       expect(textOf(t, 'money-disclaimer'), moneyDisclaimer);
       // внутренних терминов в человеческих подписях нет
       for (final bad in ['51', '57', 'kopecks', 'TemplateOnly']) {
         expect(find.textContaining(bad), findsNothing, reason: bad);
       }
+    });
+  });
+
+  group('числа на трёх экранах согласованы', () {
+    testWidgets('остаток, известные платежи, поступления, минимум и его день', (
+      t,
+    ) async {
+      final report = MoneyForecast.fromJson(forecastJson(30));
+      final n = MoneyNumbers(report);
+      await openMoney(t);
+      // главный: те же числа через компактную запись
+      expect(
+        textOf(t, 'money-end-expected'),
+        'около ${formatTenthMillions(n.endExpected)}',
+      );
+      expect(
+        textOf(t, 'money-verdict'),
+        contains(formatCompactRubles(n.minBalance)),
+      );
+      expect(textOf(t, 'money-verdict'), contains(formatDayMonth(n.minDate)));
+      await tapVisible(t, find.byKey(const Key('money-open-forecast')));
+      // «Расчёт прогноза»: те же числа целыми рублями
+      expect(row(t, 'Известные платежи').value, formatWholeRubles(n.known));
+      expect(
+        row(t, 'Остаток на ${formatDayMonth(n.endDate)}').value,
+        formatWholeRubles(n.endExpected),
+      );
+      expect(
+        row(t, 'Поступления: 100% от среднего за 28 дней').value,
+        formatWholeRubles(n.receipts!),
+      );
+      await tapVisible(
+        t,
+        find.byKey(const Key('option-forecast-scenario-conservative')),
+      );
+      expect(
+        find.textContaining(
+          'Самый низкий остаток: ${formatWholeRubles(n.minBalance)} (${formatDayMonth(n.minDate)})',
+        ),
+        findsOneWidget,
+      );
+      // округлённое на главном экране равно целому рублёвому на втором
+      expect(
+        formatTenthMillions(n.known),
+        formatTenthMillions((n.known + 50) ~/ 100 * 100),
+      );
     });
   });
 

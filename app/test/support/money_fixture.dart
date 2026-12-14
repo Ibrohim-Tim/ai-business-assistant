@@ -1,5 +1,7 @@
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
+import 'package:app/features/money/domain/money_view.dart'
+    show formatCompactRubles;
 import 'package:app/features/money/data/money_api.dart';
 import 'package:app/features/money/data/money_models.dart';
 import 'package:mocktail/mocktail.dart';
@@ -8,8 +10,8 @@ class _MoneyApi extends Mock implements MoneyApi {}
 
 // Название не пишется строкой целиком: охрана `brand_name_guard_test` запрещает старое имя продукта в коде и тестах.
 const moneyDisclaimer =
-    'Ас'
-    'систент может ошибаться: проверьте у финансового специалиста.';
+    'Это оценка, а не обещание: ас'
+    'систент может ошибаться, проверьте у финансового специалиста.';
 
 const noMoneyForecastJson = {
   'as_of': null,
@@ -126,28 +128,51 @@ Map<String, Object?> forecastJson(
   }
 
   final lowMin = formatKopecks(low['min_balance_kopecks'] as int);
+  final lowMinShort = formatCompactRubles(low['min_balance_kopecks'] as int);
+  // Причина: просроченные долги больше остатка на счетах (так же считает сервер).
+  final overdueSum = specs
+      .where((e) => e.$2 == 'overdue')
+      .fold<int>(0, (s, e) => s + e.$4);
+  final reason = overdueSum > 0 && overdueSum > balance
+      ? 'Причина: просрочено ${formatCompactRubles(overdueSum)} поставщикам, а на счетах ${formatCompactRubles(balance)}.'
+      : '';
+  String gapDetail() =>
+      'С ${day(low['first_negative_date'])} денег может не хватать. Самый низкий остаток: $lowMinShort (${day(low['min_balance_date'])}).';
   final verdict = expected['first_negative_date'] != null
       ? {
           'kind': 'gap',
           'date': low['first_negative_date'],
+          'min_date': low['min_balance_date'],
           'amount_kopecks': low['min_balance_kopecks'],
           'text':
               'Возможен кассовый разрыв с ${day(low['first_negative_date'])}, до $lowMin.',
+          'headline': 'Возможен кассовый разрыв',
+          'detail': gapDetail(),
+          'reason': reason,
         }
       : low['first_negative_date'] != null
       ? {
           'kind': 'gap_cautious',
           'date': low['first_negative_date'],
+          'min_date': low['min_balance_date'],
           'amount_kopecks': low['min_balance_kopecks'],
           'text':
               'В осторожном сценарии возможен кассовый разрыв с ${day(low['first_negative_date'])}, до $lowMin. В ожидаемом денег хватает.',
+          'headline': 'Только в осторожном сценарии',
+          'detail': '${gapDetail()} В ожидаемом сценарии денег хватает.',
+          'reason': reason,
         }
       : {
           'kind': 'enough',
           'date': low['min_balance_date'],
+          'min_date': low['min_balance_date'],
           'amount_kopecks': low['min_balance_kopecks'],
           'text':
               'Денег хватает на весь период. Минимум: $lowMin (${low['min_balance_date'] == _date(moneyAsOf) ? 'сегодня' : day(low['min_balance_date'])}).',
+          'headline': '',
+          'detail':
+              'Денег хватает на весь период. Самый низкий остаток: $lowMinShort (${low['min_balance_date'] == _date(moneyAsOf) ? 'сегодня' : day(low['min_balance_date'])}).',
+          'reason': '',
         };
   return {
     'as_of': _date(moneyAsOf),
@@ -160,7 +185,7 @@ Map<String, Object?> forecastJson(
     'receipts_window_kopecks': receiptsWindow,
     'verdict': verdict,
     'history': [
-      for (var d = -30; d <= 0; d++)
+      for (var d = -45; d <= 0; d++)
         {
           'date': _date(moneyAsOf.add(Duration(days: d))),
           'balance_kopecks': balance + (-d) * 1500000,

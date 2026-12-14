@@ -8,6 +8,10 @@ import '../../../core/format/money.dart';
 import '../data/money_models.dart';
 
 const String _nbsp = '\u{A0}';
+const String _minus = '\u{2212}';
+
+/// Название экрана, пункта в «Ещё» и ссылок на него.
+const String moneyTitle = 'Деньги на счёте';
 
 /// Целые рубли без копеек: «1 381 581 ₽», минус 11 265 ₽ с настоящим минусом. Копейки в прогнозе были бы ложной точностью. Половина округляется от нуля.
 String formatWholeRubles(int kopecks) {
@@ -108,4 +112,85 @@ String runwayDaysText(int days) {
       ? 'дня'
       : 'дней';
   return '$days\u{A0}$word';
+}
+
+/// Слова горизонта в подзаголовке и на кнопках: «месяц», «2 месяца», «3 месяца» (внутри и в запросах остаются 30, 60 и 90).
+String horizonWord(int horizon) => switch (horizon) {
+  60 => '2 месяца',
+  90 => '3 месяца',
+  _ => 'месяц',
+};
+
+/// Метка кнопки горизонта: «Месяц», «2 месяца», «3 месяца».
+String horizonButton(int horizon) =>
+    horizon == 30 ? 'Месяц' : horizonWord(horizon);
+
+const List<String> _monthsGenitive = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+];
+
+/// Подзаголовок экрана: «История с ноября и прогноз на месяц вперёд». Месяц начала берётся из первой точки нарисованной истории.
+String moneySubtitle({required int horizon, CalendarDate? historyStart}) {
+  final tail = 'прогноз на ${horizonWord(horizon)} вперёд';
+  return historyStart == null
+      ? 'Прогноз на ${horizonWord(horizon)} вперёд'
+      : 'История с ${_monthsGenitive[historyStart.month - 1]} и $tail';
+}
+
+/// Сколько дней истории рисуется слева от «сегодня»: последняя половина горизонта (14, 30 и 45 дней).
+int historyDaysFor(int horizon) => switch (horizon) {
+  60 => 30,
+  90 => 45,
+  _ => 14,
+};
+
+const int _million = 100000000; // копеек в миллионе рублей
+const int _tenthMillion = 10000000;
+
+/// Число и единица суммы для крупной фразы: от 999 950 ₽ в миллионах с одним знаком, меньше в тысячах рублей целыми, ноль в рублях.
+({String number, String unit}) _phrasePart(int kopecks) {
+  final abs = kopecks.abs();
+  if (abs >= _million - 50000) {
+    final t = (abs + _tenthMillion ~/ 2) ~/ _tenthMillion;
+    return (
+      number: '${kopecks < 0 ? _minus : ''}${t ~/ 10},${t % 10}',
+      unit: AxisUnit.millions.label,
+    );
+  }
+  final k = (abs + 50000) ~/ 100000;
+  if (k == 0) return (number: '0', unit: AxisUnit.rubles.label);
+  return (
+    number: '${kopecks < 0 ? _minus : ''}$k',
+    unit: AxisUnit.thousands.label,
+  );
+}
+
+/// Сумма для крупной фразы и подписей графика: от миллиона в миллионах с одним знаком («−5,1 млн ₽»), меньше миллиона в тысячах
+/// рублей целыми («232 тыс. ₽»), ноль «0 ₽». Половины округляются от нуля.
+String formatTenthMillions(int kopecks) {
+  final p = _phrasePart(kopecks);
+  return '${p.number}$_nbsp${p.unit}';
+}
+
+/// «от −5,5 до −4,8 млн ₽»: единица один раз в конце, когда у обеих границ она общая; при разных единицах у каждой своя. Равные
+/// после округления границы называются одним числом.
+String formatPhraseRange(int low, int high) {
+  final a = _phrasePart(low);
+  final b = _phrasePart(high);
+  if (a.number == b.number && a.unit == b.unit) {
+    return formatTenthMillions(low);
+  }
+  if (a.unit == b.unit) return 'от ${a.number} до ${b.number}$_nbsp${a.unit}';
+  return 'от ${formatTenthMillions(low)} до ${formatTenthMillions(high)}';
 }

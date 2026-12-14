@@ -19,7 +19,12 @@ void main() {
       ]);
       expect(f.verdict!.kind, 'gap');
       expect(f.verdict!.date, CalendarDate(2026, 9, 30));
-      expect(f.history, hasLength(31));
+      // слова плашки и день минимума приходят с сервера
+      expect(f.verdict!.minDate, CalendarDate(2026, 10, 3));
+      expect(f.verdict!.headline, 'Возможен кассовый разрыв');
+      expect(f.verdict!.detail, startsWith('С 30'));
+      expect(f.verdict!.reason, startsWith('Причина: просрочено'));
+      expect(f.history, hasLength(46));
       expect(f.history.last.date, CalendarDate(2026, 9, 29));
       expect(f.scenarios[0].minBalance, -71200000);
       expect(f.scenarios[0].minDate, CalendarDate(2026, 10, 3));

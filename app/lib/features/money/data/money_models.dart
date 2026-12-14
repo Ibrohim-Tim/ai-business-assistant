@@ -59,11 +59,24 @@ class ForecastVerdict {
     : kind = json['kind'] as String,
       date = _date(json['date'])!,
       amount = json['amount_kopecks'] as int,
-      text = json['text'] as String;
+      text = json['text'] as String,
+      minDate = _date(json['min_date']) ?? _date(json['date'])!,
+      headline = json['headline'] as String? ?? '',
+      detail = json['detail'] as String? ?? '',
+      reason = json['reason'] as String? ?? '';
 
   final String kind;
   final CalendarDate date;
   final int amount;
+
+  /// День самого низкого остатка (у разрыва [date] — первый день минуса).
+  final CalendarDate minDate;
+
+  /// Слова плашки «Деньги на счёте», собранные сервером: заголовок (пуст, когда разрыва нет), подробность с датой и суммой и причина
+  /// (пуста, если дело не в просрочке). Экран ничего не додумывает: причина считается из данных на сервере.
+  final String headline;
+  final String detail;
+  final String reason;
 
   /// Предложение вердикта слово в слово: его же называют карточка «Обзора» и чат, поэтому дата и сумма везде одни.
   final String text;

@@ -55,6 +55,12 @@ abstract final class ChartColors {
     'no_date': Color(0xFFE7E4D8),
   };
 
+  /// Сценарии прогноза остатка: оптимистичный (синий), ожидаемый (зелёный), осторожный (янтарный). Различаются ещё штрихом линии,
+  /// подписями и легендой: цвет не единственный признак.
+  static const Color scenarioHigh = Color(0xFF1F4E8C);
+  static const Color scenarioMid = Color(0xFF1B7A4B);
+  static const Color scenarioLow = Color(0xFFB45F06);
+
   /// Столбцы «Платежи на 30 дней».
   static const Color payment = AppColors.accent;
 
@@ -83,6 +89,9 @@ class ChartPalette {
     required this.otherCategory,
     required this.aging,
     required this.payment,
+    required this.scenarioHigh,
+    required this.scenarioMid,
+    required this.scenarioLow,
     required this.lineWidth,
     required this.segmentGap,
   });
@@ -101,6 +110,11 @@ class ChartPalette {
   final Color otherCategory;
   final Map<String, Color> aging;
   final Color payment;
+
+  /// Линии сценариев прогноза остатка: оптимистичный, ожидаемый, осторожный.
+  final Color scenarioHigh;
+  final Color scenarioMid;
+  final Color scenarioLow;
 
   /// Толщина линии остатка и прибыли: на тёмной теме на 0,5 pt толще.
   final double lineWidth;
@@ -121,6 +135,9 @@ class ChartPalette {
     otherCategory: ChartColors.otherCategory,
     aging: ChartColors.aging,
     payment: ChartColors.payment,
+    scenarioHigh: ChartColors.scenarioHigh,
+    scenarioMid: ChartColors.scenarioMid,
+    scenarioLow: ChartColors.scenarioLow,
     lineWidth: 2.5,
     segmentGap: 0,
   );
@@ -162,6 +179,9 @@ class ChartPalette {
       'no_date': Color(0xFF94ABC1),
     },
     payment: Color(0xFF5BB7C9),
+    scenarioHigh: Color(0xFF6FA8F0),
+    scenarioMid: Color(0xFF5FD0B0),
+    scenarioLow: Color(0xFFF2B544),
     lineWidth: 3.0,
     segmentGap: 2,
   );

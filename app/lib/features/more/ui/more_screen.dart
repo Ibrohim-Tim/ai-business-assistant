@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
+import '../../money/domain/money_view.dart' show moneyTitle;
 import '../../../app/router.dart'
     show
         controlPath,
@@ -115,7 +116,7 @@ class _MoreScreenState extends State<MoreScreen> {
                 child: _ActionRow(
                   key: const Key('open-money'),
                   icon: Icons.account_balance_outlined,
-                  label: 'Деньги',
+                  label: moneyTitle,
                   onTap: () => context.push(moneyPath),
                 ),
               ),

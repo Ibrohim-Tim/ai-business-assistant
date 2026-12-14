@@ -1,5 +1,4 @@
 import 'package:app/core/format/amount_mask.dart' show amountMaskText;
-import 'package:app/features/money/ui/forecast_chart.dart' show forecastLegend;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -77,33 +76,26 @@ class MoneySettingsDriver {
   Future<void> walkMoney() async {
     await tap(key('open-money'));
     await show(key('money-verdict'), name: 'главный ответ «Денег»');
-    final verdict = textOf('money-verdict');
+    // «Деньги на счёте»: подробности плашки (дата и сумма) и заголовок только при разрыве; точный текст проверяют виджет-тесты
+    final detail = textOf('money-verdict');
+    final gap = !detail.startsWith('Денег хватает на весь период.');
     expect(
-      verdict.startsWith('Денег хватает на весь период.') ||
-          verdict.startsWith('Возможен кассовый разрыв с ') ||
-          verdict.startsWith(
-            'В осторожном сценарии возможен кассовый разрыв с ',
-          ),
-      isTrue,
-      reason: 'вердикт: «$verdict»',
+      key('money-verdict-headline'),
+      gap ? findsOneWidget : findsNothing,
+      reason: 'плашка: «$detail»',
     );
-    final gap = !verdict.startsWith('Денег хватает');
-    expect(key('money-negative-warning'), gap ? findsOneWidget : findsNothing);
-    expect(key('money-enough'), gap ? findsNothing : findsOneWidget);
     await show(key('money-end-range'));
-    expect(textOf('money-end-range'), startsWith('От '));
-    expect(textOf('money-end-expected'), startsWith('Ожидаемо: '));
+    expect(textOf('money-end-range'), startsWith('Диапазон: от '));
+    expect(textOf('money-end-expected'), startsWith('около '));
     await show(key('money-forecast-range'), name: 'график прогноза');
-    expect(find.text(forecastLegend), findsOneWidget);
-    expect(find.text('Как посчитан прогноз'), findsOneWidget);
+    expect(find.text('Расчёт по шагам ›'), findsOneWidget);
     expect(find.text('Разобрать прогноз'), findsNothing);
-    await show(find.text('Ближайшие события'));
-    await show(find.text('Ключевые цифры'));
+    await show(find.text('Как посчитано'));
     await show(key('money-disclaimer'));
     expect(
       textOf('money-disclaimer'),
-      'Ас'
-      'систент может ошибаться: проверьте у финансового специалиста.',
+      'Это оценка, а не обещание: ас'
+      'систент может ошибаться, проверьте у финансового специалиста.',
     );
     expect(tester.takeException(), isNull);
     expectNothingClipped(tester, width);

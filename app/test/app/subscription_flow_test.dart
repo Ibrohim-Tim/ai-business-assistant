@@ -500,7 +500,7 @@ final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
   forecastApiPath: openMoney,
   moneyFlowApiPath: (tester) async {
     await openMoney(tester);
-    final flow = find.text('Движение денег');
+    final flow = find.byKey(const Key('money-open-flow'));
     await tester.ensureVisible(flow);
     await tester.pumpAndSettle();
     expect(flow.hitTestable(), findsOneWidget);

@@ -367,8 +367,8 @@ final List<Scenario> scenarios = [
       await openDetail(t, id);
     }),
   for (final (title, path) in [
-    ('Деньги', moneyPath),
-    ('Прогноз', forecastDetailPath),
+    ('Деньги на счёте', moneyPath),
+    ('Расчёт прогноза', forecastDetailPath),
     ('Движение денег', moneyFlowPath),
   ])
     Scenario(title, (t, b) async {

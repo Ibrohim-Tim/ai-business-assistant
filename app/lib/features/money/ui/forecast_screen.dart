@@ -12,9 +12,16 @@ import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';
 import 'money_screen.dart'
-    show Disclaimer, MoneyEmpty, eventRow, moneyBackToMoney, moneyRow;
+    show
+        Disclaimer,
+        MoneyEmpty,
+        MoneyNumbers,
+        eventRow,
+        moneyBackToMoney,
+        moneyHowText,
+        moneyRow;
 
-/// «Как посчитан прогноз»: выбранный сценарий по шагам, откуда берётся разброс между сценариями, все события, что учтено и что нет.
+/// «Расчёт прогноза»: выбранный сценарий по шагам, откуда берётся разброс между сценариями, все события, что учтено и что нет.
 class ForecastScreen extends StatefulWidget {
   const ForecastScreen({super.key});
 
@@ -31,7 +38,7 @@ class _ForecastScreenState extends State<ForecastScreen> {
         builder: (context, state) {
           final c = context.read<ForecastCubit>();
           return ChartDetailPage(
-            title: 'Прогноз',
+            title: 'Расчёт прогноза',
             back: moneyBackToMoney,
             onRefresh: c.load,
             children: [
@@ -87,6 +94,7 @@ class _ForecastBody extends StatelessWidget {
       orElse: () => data.scenarios[1],
     );
     final totals = eventTotals(data.events);
+    final numbers = MoneyNumbers(data);
     final percent = (selected.multiplier * 100).round();
     final theme = Theme.of(context);
     return Column(
@@ -103,7 +111,7 @@ class _ForecastBody extends StatelessWidget {
         ),
         const SizedBox(height: cardGap),
         DetailCard(
-          title: 'Расчёт на ${data.horizon} дней',
+          title: 'Расчёт на ${horizonWord(data.horizon)}',
           children: [
             moneyRow(
               context,
@@ -119,6 +127,7 @@ class _ForecastBody extends StatelessWidget {
               moneyRow(context, 'В день', selected.dailyIncome),
             ] else
               const DetailValueRow(label: 'Поступления', value: 'Нет данных'),
+            moneyRow(context, 'Известные платежи', numbers.known),
             moneyRow(context, 'Минус долги поставщикам', -totals.debts),
             moneyRow(context, 'Минус налоги и взносы', -totals.taxes),
             moneyRow(
@@ -132,7 +141,7 @@ class _ForecastBody extends StatelessWidget {
               selected.endBalance,
             ),
             Text(
-              'Самый низкий остаток: ${formatWholeRubles(selected.minBalance)}, ${formatDayMonth(selected.minDate)}.',
+              'Самый низкий остаток: ${context.masked(formatWholeRubles(selected.minBalance))} (${formatDayMonth(selected.minDate)}).',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: context.palette.textSecondary,
               ),
@@ -148,6 +157,11 @@ class _ForecastBody extends StatelessWidget {
             if (data.events.isEmpty) const Text('Событий в этом периоде нет'),
             for (final event in data.events) eventRow(context, event),
           ],
+        ),
+        const SizedBox(height: cardGap),
+        DetailCard(
+          title: 'Как посчитано',
+          children: [Text(moneyHowText, mask: false)],
         ),
         const SizedBox(height: cardGap),
         DetailCard(
