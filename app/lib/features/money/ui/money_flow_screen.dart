@@ -116,7 +116,11 @@ class _FlowBody extends StatelessWidget {
           title: 'Почему прибыль и остаток отличаются',
           children: [
             Text(
-              'Прибыль — это доходы минус расходы по учёту. Остаток — деньги на счетах. Между ними стоят выплаты собственнику, деньги в кассе и займы.',
+              profitBridgeText(
+                withdrawals: data.withdrawals,
+                cash: data.cash,
+                other: data.other,
+              ),
               style: theme.textTheme.bodyMedium,
             ),
             const SizedBox(height: 8),

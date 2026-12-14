@@ -194,3 +194,21 @@ String formatPhraseRange(int low, int high) {
   if (a.unit == b.unit) return 'от ${a.number} до ${b.number}$_nbsp${a.unit}';
   return 'от ${formatTenthMillions(low)} до ${formatTenthMillions(high)}';
 }
+
+/// Пояснение к «Почему прибыль и остаток отличаются»: что стоит между прибылью и остатком называется только из того, что есть у клиента
+/// в периоде (выплаты собственнику, деньги в кассе, прочие движения денег). Нет ни одного движения: только определения.
+String profitBridgeText({int? withdrawals, int? cash, int? other}) {
+  const base =
+      'Прибыль — это доходы минус расходы по учёту. Остаток — деньги на счетах.';
+  final parts = [
+    if ((withdrawals ?? 0) != 0) 'выплаты собственнику',
+    if ((cash ?? 0) != 0) 'деньги в кассе',
+    if ((other ?? 0) != 0)
+      'прочие движения денег (займы, взносы, основные средства)',
+  ];
+  if (parts.isEmpty) return base;
+  final list = parts.length == 1
+      ? parts.single
+      : '${parts.sublist(0, parts.length - 1).join(', ')} и ${parts.last}';
+  return '$base Между ними стоят $list.';
+}

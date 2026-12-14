@@ -51,15 +51,18 @@ Future<MoneyFixture> openMoney(
   double textScale = 1.0,
   SettingsCubit? settings,
   AppClock? clock,
+  MoneyFixture? fixture,
 }) async {
-  final fixture = MoneyFixture(
-    kind: kind,
-    receiptsWindow: receiptsWindow,
-    withdrawals: withdrawals,
-  );
+  final fx =
+      fixture ??
+      MoneyFixture(
+        kind: kind,
+        receiptsWindow: receiptsWindow,
+        withdrawals: withdrawals,
+      );
   await pumpShell(
     t,
-    money: fixture.api,
+    money: fx.api,
     expenses: ExpensesFixture(),
     control: ControlFixture(),
     size: size,
@@ -69,7 +72,7 @@ Future<MoneyFixture> openMoney(
   );
   await openTab(t, 'Ещё');
   await tapVisible(t, find.byKey(const Key('open-money')));
-  return fixture;
+  return fx;
 }
 
 /// Прокручивает экран к началу: заголовок и подзаголовок лежат в ленивом списке и после прокрутки к кнопке не построены.
@@ -626,6 +629,41 @@ void main() {
         expect(find.text('Не учтено'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'пустые «Что учтено» и «Не учтено»: карточек нет, остальное на месте',
+      (t) async {
+        final f = MoneyFixture();
+        when(() => f.api.forecast(any())).thenAnswer((call) async {
+          final json = forecastJson(call.positionalArguments.single as int);
+          json['included'] = <String>[];
+          json['excluded'] = <String>[];
+          return MoneyForecast.fromJson(json);
+        });
+        await openMoney(t, fixture: f);
+        await tapVisible(t, find.byKey(const Key('money-open-forecast')));
+        await t.ensureVisible(find.text(moneyHowText));
+        expect(find.text('Как посчитано'), findsOneWidget);
+        expect(find.text('Что учтено'), findsNothing);
+        expect(find.text('Не учтено'), findsNothing);
+      },
+    );
+
+    testWidgets('только «Не учтено»: карточка «Что учтено» не рисуется', (
+      t,
+    ) async {
+      final f = MoneyFixture();
+      when(() => f.api.forecast(any())).thenAnswer((call) async {
+        final json = forecastJson(call.positionalArguments.single as int);
+        json['included'] = <String>[];
+        return MoneyForecast.fromJson(json);
+      });
+      await openMoney(t, fixture: f);
+      await tapVisible(t, find.byKey(const Key('money-open-forecast')));
+      await t.ensureVisible(find.text('Не учтено'));
+      expect(find.text('Что учтено'), findsNothing);
+      expect(find.text('Не учтено'), findsOneWidget);
+    });
 
     testWidgets(
       '«Откуда разброс»: платежи общие, различаются поступления, разница сходится',

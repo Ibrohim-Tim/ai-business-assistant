@@ -33,6 +33,39 @@ ForecastEvent event(
 });
 
 void main() {
+  group('пояснение между прибылью и остатком называет только то, что есть', () {
+    const base =
+        'Прибыль — это доходы минус расходы по учёту. Остаток — деньги на счетах.';
+    test('нет движений: только определения', () {
+      expect(profitBridgeText(), base);
+      expect(profitBridgeText(withdrawals: 0, cash: 0, other: 0), base);
+    });
+    test('по одному', () {
+      expect(
+        profitBridgeText(withdrawals: 5),
+        '$base Между ними стоят выплаты собственнику.',
+      );
+      expect(
+        profitBridgeText(cash: -3),
+        '$base Между ними стоят деньги в кассе.',
+      );
+      expect(
+        profitBridgeText(other: 1),
+        '$base Между ними стоят прочие движения денег (займы, взносы, основные средства).',
+      );
+    });
+    test('два и три через «и» и запятую', () {
+      expect(
+        profitBridgeText(withdrawals: 1, cash: 1),
+        '$base Между ними стоят выплаты собственнику и деньги в кассе.',
+      );
+      expect(
+        profitBridgeText(withdrawals: 1, cash: 1, other: 1),
+        '$base Между ними стоят выплаты собственнику, деньги в кассе и прочие движения денег (займы, взносы, основные средства).',
+      );
+    });
+  });
+
   final today = CalendarDate(2026, 9, 29);
 
   group('суммы без ложной точности', () {

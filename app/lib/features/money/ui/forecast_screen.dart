@@ -163,16 +163,21 @@ class _ForecastBody extends StatelessWidget {
           title: 'Как посчитано',
           children: [Text(moneyHowText, mask: false)],
         ),
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Что учтено',
-          children: [for (final item in data.included) Text('• $item')],
-        ),
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Не учтено',
-          children: [for (final item in data.excluded) Text('• $item')],
-        ),
+        // пустой список — нет карточки: заголовок без строк ничего не утверждает, но и места занимать нечему
+        if (data.included.isNotEmpty) ...[
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Что учтено',
+            children: [for (final item in data.included) Text('• $item')],
+          ),
+        ],
+        if (data.excluded.isNotEmpty) ...[
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Не учтено',
+            children: [for (final item in data.excluded) Text('• $item')],
+          ),
+        ],
         const SizedBox(height: cardGap),
         Disclaimer(data.disclaimer),
       ],
