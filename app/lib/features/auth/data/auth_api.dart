@@ -67,6 +67,7 @@ class ClientProfile extends Equatable {
     this.subscription,
     this.payment = PaymentInfo.empty,
     this.settings = const ClientSettings(),
+    this.hasTaxProfile = false,
   });
 
   final String name;
@@ -74,6 +75,9 @@ class ClientProfile extends Equatable {
   final SubscriptionInfo? subscription;
   final PaymentInfo payment;
   final ClientSettings settings;
+
+  /// У клиента есть налоговый профиль (`tax_profile` в `GET /v1/me`): только тогда в «Ещё» есть «Налоги».
+  final bool hasTaxProfile;
 
   /// Подписка не действует: показывается «Оплата истекла» вместо основного приложения.
   bool get accessClosed => subscription?.status.closesAccess ?? false;
@@ -85,6 +89,7 @@ class ClientProfile extends Equatable {
     subscription: subscription,
     payment: payment,
     settings: next,
+    hasTaxProfile: hasTaxProfile,
   );
 
   /// Тот же клиент с подпиской в статусе [status] (дата сохраняется): так профиль отражает `403 subscription_inactive`.
@@ -97,10 +102,18 @@ class ClientProfile extends Equatable {
             SubscriptionInfo(status: status),
         payment: payment,
         settings: settings,
+        hasTaxProfile: hasTaxProfile,
       );
 
   @override
-  List<Object?> get props => [name, industry, subscription, payment, settings];
+  List<Object?> get props => [
+    name,
+    industry,
+    subscription,
+    payment,
+    settings,
+    hasTaxProfile,
+  ];
 }
 
 /// Вызовы авторизации. Ошибки — [ApiException] из [ApiClient]; для `activate` `401` означает неверный код.
@@ -163,6 +176,7 @@ class AuthApi {
       subscription: SubscriptionInfo.fromJson(json['subscription']),
       payment: PaymentInfo.fromJson(json['payment']),
       settings: ClientSettings.fromJson(json['settings']),
+      hasTaxProfile: json['tax_profile'] is Map<String, dynamic>,
     );
   }
 }

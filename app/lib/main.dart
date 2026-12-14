@@ -24,6 +24,9 @@ import 'features/deadlines/data/deadlines_api.dart';
 import 'features/overview/data/overview_api.dart';
 import 'features/debts/data/debts_api.dart';
 import 'features/money/data/money_api.dart';
+import 'features/stores/data/store_scope.dart';
+import 'features/stores/data/stores_api.dart';
+import 'features/tax/data/tax_api.dart';
 import 'features/settings/bloc/settings_cubit.dart';
 import 'features/settings/data/settings_api.dart';
 
@@ -49,6 +52,8 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
   }
 
   final now = clock ?? systemNow;
+  // выбранный магазин общего фильтра: один объект на «Расходы» (запросы) и сам фильтр (выбор)
+  final storeScope = StoreScope();
   late final AuthCubit auth;
   final client = buildSessionClient(
     baseUrl: config.baseUrl,
@@ -73,11 +78,15 @@ AuthCubit? startApp({DateTime Function()? clock, SettingsCubit? settings}) {
       deadlines: DeadlinesApi(client),
       charts: ChartsApi(client),
       chat: ChatApi(client),
-      expenses: ExpensesApi(client),
+      expenses: ExpensesApi(client, storeScope: storeScope),
       control: ControlApi(client),
       settingsApi: SettingsApi(client),
       debts: DebtsApi(client),
       money: MoneyApi(client),
+      tax: TaxApi(client),
+      stores: StoresApi(client),
+      storeScope: storeScope,
+      storeFilter: SharedPrefsStoreFilterStore(),
       reminders: MethodChannelReminderScheduler(),
       settings: settings,
       clock: AppClock(now),

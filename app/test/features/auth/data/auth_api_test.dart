@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app/core/network/api_client.dart';
 import 'package:app/core/network/api_error.dart';
 import 'package:app/features/auth/data/auth_api.dart';
+import 'package:app/features/subscription/data/subscription_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -226,6 +227,50 @@ void main() {
       expect(
         s.requests.single.headers['authorization'],
         'Bearer session-token',
+      );
+    });
+
+    test(
+      'налоговый профиль: есть объект — true, нет или null — false',
+      () async {
+        Future<bool> flag(Object? taxProfile) async {
+          final s = Setup(
+            (_) => json(200, {
+              'name': 'ООО Ромашка',
+              if (taxProfile != 'absent') 'tax_profile': taxProfile,
+            }),
+          );
+          return (await s.api.me()).hasTaxProfile;
+        }
+
+        expect(
+          await flag({
+            'regime': 'usn_income_expense',
+            'rate_bps': 500,
+            'min_tax_bps': 100,
+          }),
+          isTrue,
+        );
+        expect(await flag(null), isFalse);
+        expect(await flag('absent'), isFalse);
+        expect(await flag('строка'), isFalse);
+      },
+    );
+
+    test('флаг налогового профиля переживает смену настроек и подписки', () {
+      const base = ClientProfile(
+        name: 'ООО Ромашка',
+        industry: 'Розница',
+        hasTaxProfile: true,
+      );
+      expect(base.withSettings(const ClientSettings()).hasTaxProfile, isTrue);
+      expect(
+        base.withSubscriptionStatus(SubscriptionStatus.expired).hasTaxProfile,
+        isTrue,
+      );
+      expect(
+        base == const ClientProfile(name: 'ООО Ромашка', industry: 'Розница'),
+        isFalse,
       );
     });
 

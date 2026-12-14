@@ -472,43 +472,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _chooseReminders(
-    BuildContext context,
-    ReminderChoice current,
-  ) async {
-    final settings = context.read<SettingsCubit>();
-    final sync = context.read<ReminderSync>();
-    final messenger = ScaffoldMessenger.of(context);
-    final picked = await showChoiceSheet<ReminderChoice>(
-      context,
-      title: remindersTitle,
-      note: remindersSheetNote,
-      options: ReminderChoice.values,
-      current: current,
-      labelOf: reminderLabel,
-      keyPrefix: 'reminders',
-    );
-    if (picked == null || picked == current) return;
-    if (picked.enabled) {
-      // разрешение системы просится при включении; без него напоминания не включаются
-      final permission = await sync.requestPermission();
-      if (permission != ReminderPermission.granted) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                permission == ReminderPermission.denied
-                    ? remindersDeniedText
-                    : remindersUnavailableText,
-              ),
-            ),
-          );
-        return;
-      }
-    }
-    await settings.setReminders(picked);
-  }
+  Future<void> _chooseReminders(BuildContext context, ReminderChoice current) =>
+      chooseReminders(context);
 
   Future<void> _showAbout(BuildContext context) {
     final auth = context.read<AuthCubit>().state;
@@ -1087,4 +1052,41 @@ class _CloudConsentSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Выбор напоминаний о сроках: один и тот же для «Настроек» и «Налогового календаря». Разрешение системы просится при включении; без него
+/// напоминания не включаются.
+Future<void> chooseReminders(BuildContext context) async {
+  final settings = context.read<SettingsCubit>();
+  final sync = context.read<ReminderSync>();
+  final messenger = ScaffoldMessenger.of(context);
+  final current = settings.state.reminders;
+  final picked = await showChoiceSheet<ReminderChoice>(
+    context,
+    title: remindersTitle,
+    note: remindersSheetNote,
+    options: ReminderChoice.values,
+    current: current,
+    labelOf: reminderLabel,
+    keyPrefix: 'reminders',
+  );
+  if (picked == null || picked == current) return;
+  if (picked.enabled) {
+    final permission = await sync.requestPermission();
+    if (permission != ReminderPermission.granted) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              permission == ReminderPermission.denied
+                  ? remindersDeniedText
+                  : remindersUnavailableText,
+            ),
+          ),
+        );
+      return;
+    }
+  }
+  await settings.setReminders(picked);
 }

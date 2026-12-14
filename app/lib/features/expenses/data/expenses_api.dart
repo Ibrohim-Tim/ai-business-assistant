@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../../stores/data/store_scope.dart';
 import 'expenses_models.dart';
 
 const String expensesOverviewPath = '/v1/reports/expenses/overview';
@@ -12,9 +13,12 @@ const int reviewPageSize = 50;
 /// Вызовы экранов «Расходы». Ошибки — [ApiException] из [ApiClient]; `401`, `403` и `503` подписки ведёт сам клиент. Названия статей
 /// и ключи платежей нигде не сохраняются и не пишутся в журнал.
 class ExpensesApi {
-  ExpensesApi(this._client);
+  ExpensesApi(this._client, {this.storeScope});
 
   final ApiClient _client;
+
+  /// Выбранный магазин общего фильтра: у «Расходов» добавляется `store_id`; пусто или без фильтра запрос прежний.
+  final StoreScope? storeScope;
 
   Future<ExpensesOverview> overview(
     ExpensesRange range, {
@@ -22,7 +26,11 @@ class ExpensesApi {
   }) async => ExpensesOverview.fromJson(
     await _client.getJson(
       expensesOverviewPath,
-      query: {'range': range.key, 'period': ?period},
+      query: {
+        'range': range.key,
+        'period': ?period,
+        'store_id': ?storeScope?.id,
+      },
     ),
   );
 
@@ -39,6 +47,7 @@ class ExpensesApi {
         'range': range.key,
         'period': ?period,
         'by': by.key,
+        'store_id': ?storeScope?.id,
       },
     ),
   );

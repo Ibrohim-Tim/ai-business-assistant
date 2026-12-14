@@ -35,6 +35,12 @@ import '../support/expenses_fixture.dart'
 import '../support/debts_fixture.dart' as dj;
 import '../support/roboto.dart';
 import '../support/money_fixture.dart';
+import '../support/stores_fixture.dart' as sf;
+import '../support/tax_fixture.dart';
+
+import 'package:app/features/stores/data/stores_api.dart';
+
+import 'package:app/features/tax/data/tax_api.dart';
 
 import 'package:app/features/debts/data/debts_api.dart';
 import 'package:app/features/settings/data/settings_api.dart';
@@ -161,6 +167,16 @@ class Server {
       )
       ..[forecastApiPath] = (status: 200, body: forecastJson(30))
       ..[moneyFlowApiPath] = (status: 200, body: moneyFlowJson)
+      ..[taxOverviewApiPath] = (status: 200, body: taxOverviewJson())
+      ..[dimensionsApiPath] = (status: 200, body: sf.dimensionsJson())
+      ..[storesOverviewApiPath] = (status: 200, body: sf.overviewJson('year'))
+      ..[storesStoreApiPath] = (
+        status: 200,
+        body: sf.storeJson(sf.s1Id, 'year'),
+      )
+      ..[storesEmployeesApiPath] = (status: 200, body: sf.employeesJson())
+      ..[taxUsnApiPath] = (status: 200, body: taxUsnJson('year'))
+      ..[taxCalendarApiPath] = (status: 200, body: taxCalendarJson('all'))
       ..['/v1/debts'] = (status: 200, body: dj.overviewJson())
       ..['/v1/debts/counterparty'] = (status: 200, body: dj.cardJson())
       ..['/v1/debts/term'] = (
@@ -204,6 +220,11 @@ class Server {
   }) => {
     'name': 'ООО Ромашка',
     'industry': 'Розница',
+    'tax_profile': {
+      'regime': 'usn_income_expense',
+      'rate_bps': 500,
+      'min_tax_bps': 100,
+    },
     'subscription': {
       'status': status,
       'paid_until': status == 'none' ? null : '2026-10-28',
@@ -318,6 +339,8 @@ Future<Rig> pumpFlow(
       settingsApi: SettingsApi(client),
       debts: DebtsApi(client),
       money: MoneyApi(client),
+      tax: TaxApi(client),
+      stores: StoresApi(client),
       clock: testClock,
     ),
   );
@@ -335,6 +358,12 @@ final navBar = find.byKey(const Key('nav-Ещё'));
 const Set<String> expensesPaths = {
   forecastApiPath,
   moneyFlowApiPath,
+  taxOverviewApiPath,
+  taxUsnApiPath,
+  taxCalendarApiPath,
+  storesOverviewApiPath,
+  storesStoreApiPath,
+  storesEmployeesApiPath,
   '/v1/debts',
   '/v1/debts/counterparty',
   '/v1/debts/term',
@@ -387,7 +416,10 @@ Future<void> openDebts(WidgetTester tester) async {
 /// «Ещё» → «Настройки».
 Future<void> openSettings(WidgetTester tester) async {
   await openTab(tester, 'Ещё');
-  await tester.tap(find.byKey(const Key('open-settings')));
+  final row = find.byKey(const Key('open-settings'));
+  await tester.ensureVisible(row);
+  await tester.pumpAndSettle();
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
@@ -412,7 +444,59 @@ Future<void> openMoney(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> openTax(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  final row = find.byKey(const Key('open-tax'));
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+}
+
+Future<void> openStores(WidgetTester tester) async {
+  await openTab(tester, 'Ещё');
+  final row = find.byKey(const Key('open-stores'));
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+}
+
 final Map<String, Future<void> Function(WidgetTester)> entryPoints = {
+  dimensionsApiPath: (
+    tester,
+  ) async {}, // справочники грузятся при входе в оболочку
+  storesOverviewApiPath: openStores,
+  storesStoreApiPath: (tester) async {
+    await openStores(tester);
+    final store = find.byKey(const Key('store-S1'));
+    await tester.ensureVisible(store);
+    await tester.pumpAndSettle();
+    await tester.tap(store);
+    await tester.pumpAndSettle();
+  },
+  storesEmployeesApiPath: (tester) async {
+    await openTab(tester, 'Ещё');
+    final row = find.byKey(const Key('open-employees'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+  },
+  taxOverviewApiPath: openTax,
+  taxUsnApiPath: (tester) async {
+    await openTax(tester);
+    final period = find.byKey(const Key('tax-period-year'));
+    await tester.ensureVisible(period);
+    await tester.pumpAndSettle();
+    await tester.tap(period);
+    await tester.pumpAndSettle();
+  },
+  taxCalendarApiPath: (tester) async {
+    await openTax(tester);
+    final open = find.byKey(const Key('tax-open-calendar'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+  },
   forecastApiPath: openMoney,
   moneyFlowApiPath: (tester) async {
     await openMoney(tester);
@@ -655,6 +739,13 @@ void main() {
             '/v1/control/summary' => <String, Object?>{'important_count': 1},
             forecastApiPath => forecastJson(30),
             moneyFlowApiPath => moneyFlowJson,
+            taxOverviewApiPath => taxOverviewJson(),
+            dimensionsApiPath => sf.dimensionsJson(),
+            storesOverviewApiPath => sf.overviewJson('year'),
+            storesStoreApiPath => sf.storeJson(sf.s1Id, 'year'),
+            storesEmployeesApiPath => sf.employeesJson(),
+            taxUsnApiPath => taxUsnJson('year'),
+            taxCalendarApiPath => taxCalendarJson('all'),
             '/v1/debts' => dj.overviewJson(),
             '/v1/debts/counterparty' => dj.cardJson(),
             '/v1/debts/term' => dj.cardJson(source: 'counterparty', term: 30),

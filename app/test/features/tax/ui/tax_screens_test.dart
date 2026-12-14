@@ -1,0 +1,395 @@
+import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
+import 'package:app/features/settings/ui/settings_messages.dart'
+    show remindersTitle;
+import 'package:app/features/tax/data/tax_models.dart';
+import 'package:app/features/tax/domain/tax_view.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../app/shell_test.dart' show openTab, pumpShell;
+import '../../../support/auth_fixture.dart';
+import '../../../support/roboto.dart';
+import '../../../support/tax_fixture.dart';
+
+const nb = '\u{A0}';
+
+Future<void> tapVisible(WidgetTester t, Finder f) async {
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      f,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await t.ensureVisible(f);
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
+Future<TaxFixture> openTax(
+  WidgetTester t, {
+  bool empty = false,
+  bool future = false,
+  bool minApplies = false,
+  bool noExtra = false,
+  bool noExcluded = false,
+}) async {
+  final fixture = TaxFixture(
+    empty: empty,
+    future: future,
+    minApplies: minApplies,
+    noExtra: noExtra,
+    noExcluded: noExcluded,
+  );
+  await pumpShell(
+    t,
+    authFixture: AuthFixture(hasTaxProfile: true),
+    tax: fixture.api,
+  );
+  await openTab(t, 'Ещё');
+  await tapVisible(t, find.byKey(const Key('open-tax')));
+  return fixture;
+}
+
+DetailValueRow row(WidgetTester t, String label) => t.widget<DetailValueRow>(
+  find.byWidgetPredicate((w) => w is DetailValueRow && w.label == label),
+);
+
+void main() {
+  setUpAll(loadRoboto);
+
+  group('«Ещё»: строка «Налоги»', () {
+    testWidgets('есть только у клиента с налоговым профилем', (t) async {
+      await pumpShell(t, tax: TaxFixture().api);
+      await openTab(t, 'Ещё');
+      expect(find.byKey(const Key('open-tax')), findsNothing);
+    });
+
+    testWidgets('профиль есть, экраны не подключены: строки нет', (t) async {
+      await pumpShell(t, authFixture: AuthFixture(hasTaxProfile: true));
+      await openTab(t, 'Ещё');
+      expect(find.byKey(const Key('open-tax')), findsNothing);
+    });
+  });
+
+  group('«Налоги»', () {
+    testWidgets('ближайший платёж, четыре периода, год и вопросы бухгалтеру', (
+      t,
+    ) async {
+      await openTax(t);
+      expect(find.text('Налоги'), findsWidgets);
+      expect(find.text('Ближайший платёж'), findsOneWidget);
+      expect(row(t, 'Единый налоговый платёж').value, '42${nb}091$nb₽');
+      for (final (key, pay) in [
+        ('q1', '15${nb}000$nb₽'),
+        ('h1', '85${nb}000$nb₽'),
+        ('m9', '155${nb}000$nb₽'),
+        ('year', '170${nb}000$nb₽'),
+      ]) {
+        final r = t.widget<DetailValueRow>(find.byKey(Key('tax-period-$key')));
+        expect(r.value, pay, reason: key);
+        expect(r.onOpen, isNotNull, reason: key);
+      }
+      final year = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-year')),
+      );
+      expect(
+        year.notes,
+        contains('Период идёт: расчёт по данным на последнюю дату'),
+      );
+      expect(
+        t.widget<DetailValueRow>(find.byKey(const Key('tax-period-h1'))).notes,
+        contains('Аванс за период (оценка): 70${nb}000$nb₽'),
+      );
+      expect(find.text('Оценка за год'), findsOneWidget);
+      expect(find.textContaining('Доплата к'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('К проверке у бухгалтера'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      for (final q in taxQuestions) {
+        expect(find.text('• $q'), findsOneWidget);
+      }
+      await t.scrollUntilVisible(
+        find.text(taxDisclaimer),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(taxDisclaimer), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('нет данных: сообщение сервера вместо цифр', (t) async {
+      await openTax(t, empty: true);
+      expect(find.text('Данных пока нет'), findsOneWidget);
+      expect(find.byKey(const Key('tax-period-q1')), findsNothing);
+    });
+
+    testWidgets('строка периода ведёт на расчёт этого периода', (t) async {
+      final f = await openTax(t);
+      await tapVisible(t, find.byKey(const Key('tax-period-h1')));
+      expect(find.text('Расчёт УСН'), findsWidgets);
+      expect(f.periods, ['h1']);
+      expect(find.text('Полугодие 2026'), findsOneWidget);
+    });
+  });
+
+  group('«Налоги»: варианты данных', () {
+    testWidgets('период ещё не начался: «—», без перехода и без аванса', (
+      t,
+    ) async {
+      await openTax(t, future: true);
+      final m9 = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-m9')),
+      );
+      expect(m9.value, '—');
+      expect(m9.onOpen, isNull);
+      expect(m9.notes, ['Период ещё не начался']);
+      final year = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-year')),
+      );
+      expect(year.onOpen, isNull);
+      final h1 = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-h1')),
+      );
+      expect(h1.onOpen, isNotNull);
+    });
+
+    testWidgets('минимальный налог больше расчётного: пометка у строки', (
+      t,
+    ) async {
+      await openTax(t, minApplies: true);
+      final h1 = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-h1')),
+      );
+      expect(h1.notes, contains('Минимальный налог больше расчётного'));
+      final q1 = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-q1')),
+      );
+      expect(q1.notes, isNot(contains('Минимальный налог больше расчётного')));
+    });
+
+    testWidgets('доплаты нет: строки «Доплата к…» нет', (t) async {
+      await openTax(t, noExtra: true);
+      expect(find.textContaining('Доплата к'), findsNothing);
+      expect(find.text('Оценка за год'), findsOneWidget);
+    });
+
+    testWidgets('ближайший платёж: сумма и метка «сумма известна»', (t) async {
+      await openTax(t);
+      final next = row(t, 'Единый налоговый платёж');
+      expect(next.notes.length, 2);
+      expect(next.notes.first, contains('28'));
+      expect(next.notes.last, 'сумма известна');
+    });
+
+    testWidgets('период «Год» подписан как доплата, а не аванс', (t) async {
+      await openTax(t);
+      final year = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-year')),
+      );
+      expect(
+        year.notes,
+        contains('Доплата по итогам года (оценка): 15${nb}000$nb₽'),
+      );
+      expect(year.notes.where((n) => n.startsWith('Аванс')), isEmpty);
+    });
+  });
+
+  group('«Расчёт УСН»: варианты', () {
+    Future<void> openUsn(
+      WidgetTester t,
+      String key, {
+      bool minApplies = false,
+      bool noExcluded = false,
+    }) async {
+      await openTax(t, minApplies: minApplies, noExcluded: noExcluded);
+      await tapVisible(t, find.byKey(Key('tax-period-$key')));
+    }
+
+    testWidgets('год: шаг 8 называется доплатой', (t) async {
+      await openUsn(t, 'year');
+      expect(
+        row(t, '8. Доплата по итогам года (оценка)').value,
+        '15${nb}000$nb₽',
+      );
+      expect(find.text('8. Аванс за период (оценка)'), findsNothing);
+    });
+
+    testWidgets('минимальный налог больше расчётного: пометка у шага 7', (
+      t,
+    ) async {
+      await openUsn(t, 'h1', minApplies: true);
+      final topay = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-usn-topay')),
+      );
+      expect(topay.notes, ['Минимальный налог больше расчётного']);
+    });
+
+    testWidgets('всё учтено: сообщение вместо списка', (t) async {
+      await openUsn(t, 'h1', noExcluded: true);
+      await t.scrollUntilVisible(
+        find.text('Не учтено'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Всё учтено.'), findsOneWidget);
+      expect(find.text('Основные средства'), findsNothing);
+    });
+
+    testWidgets('при обычных данных текста «Всё учтено.» нет', (t) async {
+      await openUsn(t, 'h1');
+      await t.scrollUntilVisible(
+        find.text('Не учтено'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Всё учтено.'), findsNothing);
+    });
+  });
+
+  group('«Расчёт УСН»', () {
+    Future<TaxFixture> openUsn(WidgetTester t, String key) async {
+      final f = await openTax(t);
+      await tapVisible(t, find.byKey(Key('tax-period-$key')));
+      return f;
+    }
+
+    testWidgets('шаги расчёта сходятся с ответом сервера', (t) async {
+      await openUsn(t, 'h1');
+      expect(row(t, '1. Доходы').value, '3${nb}000${nb}000$nb₽');
+      expect(row(t, '3. Из них принимаются').value, '1${nb}300${nb}000$nb₽');
+      expect(
+        row(t, '4. База (1 − 3, не меньше нуля)').value,
+        '1${nb}700${nb}000$nb₽',
+      );
+      expect(row(t, '5. Налог 5% от базы').value, '85${nb}000$nb₽');
+      expect(
+        row(t, '6. Минимальный налог 1% от доходов').value,
+        '30${nb}000$nb₽',
+      );
+      expect(
+        t.widget<DetailValueRow>(find.byKey(const Key('tax-usn-topay'))).value,
+        '85${nb}000$nb₽',
+      );
+      expect(row(t, '8. Аванс за период (оценка)').value, '70${nb}000$nb₽');
+    });
+
+    testWidgets('показано, что вошло в расходы и что не учтено', (t) async {
+      await openUsn(t, 'h1');
+      await t.scrollUntilVisible(
+        find.text('Не учтено'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(row(t, 'Закупка товара').value, '1${nb}000${nb}000$nb₽');
+      expect(row(t, 'Аренда').value, '300${nb}000$nb₽');
+      expect(row(t, 'Основные средства').value, '70${nb}000$nb₽');
+      expect(row(t, 'Требует проверки').value, '50${nb}000$nb₽');
+    });
+
+    testWidgets('переключатель периода запрашивает новый период', (t) async {
+      final f = await openUsn(t, 'q1');
+      await tapVisible(t, find.byKey(const Key('option-tax-usn-m9')));
+      expect(f.periods, ['q1', 'm9']);
+      expect(find.text('9 месяцев 2026'), findsOneWidget);
+    });
+  });
+
+  group('«Налоговый календарь»', () {
+    Future<TaxFixture> openCalendar(WidgetTester t) async {
+      final f = await openTax(t);
+      await tapVisible(t, find.byKey(const Key('tax-open-calendar')));
+      return f;
+    }
+
+    testWidgets('строки с метками суммы и отчёт без суммы', (t) async {
+      await openCalendar(t);
+      expect(find.text('Налоговый календарь'), findsWidgets);
+      final known = row(t, 'Единый налоговый платёж');
+      expect(known.value, '42${nb}091$nb₽');
+      expect(known.notes, contains('сумма известна'));
+      final estimate = row(t, 'Налог по УСН за год и декларация');
+      expect(estimate.value, '15${nb}000$nb₽');
+      expect(estimate.notes, contains('оценка'));
+      final unknown = row(t, 'Аванс по УСН');
+      expect(unknown.value, 'сумма неизвестна');
+      final report = row(t, 'Уведомление об исчисленных налогах и взносах');
+      expect(report.notes, contains('Отчёт или уведомление'));
+      expect(report.value, 'без суммы');
+      expect(find.textContaining('через 11 дн.'), findsOneWidget);
+    });
+
+    testWidgets('фильтр «Платежи» и «Отчёты» запрашивает сервер', (t) async {
+      final f = await openCalendar(t);
+      await tapVisible(t, find.byKey(const Key('option-tax-calendar-reports')));
+      expect(f.filters, ['all', 'reports']);
+      expect(
+        find.text('Уведомление об исчисленных налогах и взносах'),
+        findsOneWidget,
+      );
+      expect(find.text('Аванс по УСН'), findsNothing);
+      await tapVisible(
+        t,
+        find.byKey(const Key('option-tax-calendar-payments')),
+      );
+      expect(find.text('Аванс по УСН'), findsOneWidget);
+      expect(
+        find.text('Уведомление об исчисленных налогах и взносах'),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'нажатие на напоминания открывает тот же выбор, что в «Настройках»',
+      (t) async {
+        await openCalendar(t);
+        await tapVisible(t, find.byKey(const Key('tax-reminders')));
+        expect(find.text(remindersTitle), findsWidgets);
+        expect(find.byKey(const Key('reminders-oneDay')), findsOneWidget);
+      },
+    );
+
+    testWidgets('напоминания: то же значение, что в настройках', (t) async {
+      await openCalendar(t);
+      final tile = find.byKey(const Key('tax-reminders'));
+      expect(tile, findsOneWidget);
+      expect(
+        find.descendant(of: tile, matching: find.text('Выключены')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('тексты', () {
+    test('ставка словами', () {
+      expect(formatRate(500), '5%');
+      expect(formatRate(100), '1%');
+      expect(formatRate(650), '6,5%');
+      expect(formatRate(605), '6,05%');
+    });
+
+    test('периоды в порядке года, фильтры календаря', () {
+      expect(taxPeriodOptions.map((o) => o.$1), ['q1', 'h1', 'm9', 'year']);
+      expect(taxCalendarFilters.map((o) => o.$1), [
+        'all',
+        'payments',
+        'reports',
+      ]);
+    });
+
+    test('метки суммы и срока', () {
+      expect(tagLabel(TaxAmountTag.known), 'сумма известна');
+      expect(tagLabel(TaxAmountTag.estimate), 'оценка');
+      expect(tagLabel(TaxAmountTag.unknown), 'сумма неизвестна');
+      expect(TaxAmountTag.parse('что-то новое'), TaxAmountTag.unknown);
+      expect(TaxPeriodStatus.parse('что-то новое'), TaxPeriodStatus.partial);
+      expect(dueNote(0), 'сегодня');
+      expect(dueNote(1), 'завтра');
+      expect(dueNote(11), 'через 11 дн.');
+      expect(dueNote(-3), 'просрочено на 3 дн.');
+    });
+  });
+}

@@ -76,6 +76,7 @@ class AuthFixture {
     bool withPin = true,
     bool faceId = true,
     int failures = 0,
+    bool hasTaxProfile = false,
   }) {
     if (withPin) {
       pins
@@ -97,7 +98,15 @@ class AuthFixture {
     });
     when(() => biometrics.authenticate(reason: any(named: 'reason')))
         .thenAnswer((_) async => UnlockResult.success);
-    when(() => api.me()).thenAnswer((_) async => testProfile);
+    when(() => api.me()).thenAnswer(
+      (_) async => hasTaxProfile
+          ? const ClientProfile(
+              name: 'ООО Ромашка',
+              industry: 'Розница',
+              hasTaxProfile: true,
+            )
+          : testProfile,
+    );
     when(() => api.logout()).thenAnswer((_) async {});
     when(() => api.revokeToken(any())).thenAnswer((_) async {});
     when(

@@ -12,6 +12,8 @@ import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../bloc/expenses_cubit.dart';
+import '../../stores/bloc/stores_cubits.dart';
+import '../../stores/ui/stores_screens.dart' show StoreFilterBar;
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
@@ -25,13 +27,16 @@ class ExpensesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final cubit = context.read<ExpensesCubit>();
     final base = expensesBaseOf(context, isRoot: true);
-    return BlocBuilder<ExpensesCubit, ExpensesState>(
+    final storeFilter = StoreFilterBar.available(context);
+    Widget screen = BlocBuilder<ExpensesCubit, ExpensesState>(
       builder: (context, state) => ChartDetailPage(
         title: expensesTitle,
         subtitle: state.section.data?.periodLabel,
         back: expensesRootBack(base),
         onRefresh: cubit.refresh,
         children: [
+          // общий фильтр магазина: у клиента с разбивкой «Расходы» сужаются до выбранного магазина (суммы по долям)
+          if (storeFilter) const StoreFilterBar(),
           OptionSwitch<ExpensesRange>(
             label: rangeGroupLabel,
             options: [for (final r in ExpensesRange.values) (r, r.label)],
@@ -49,6 +54,13 @@ class ExpensesScreen extends StatelessWidget {
         ],
       ),
     );
+    if (storeFilter) {
+      screen = BlocListener<StoreFilterCubit, String?>(
+        listener: (_, _) => cubit.refresh(),
+        child: screen,
+      );
+    }
+    return screen;
   }
 }
 

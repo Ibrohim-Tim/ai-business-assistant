@@ -21,6 +21,9 @@ import '../features/overview/data/overview_api.dart';
 import '../core/notifications/reminder_scheduler.dart';
 import '../features/debts/data/debts_api.dart';
 import '../features/money/data/money_api.dart';
+import '../features/stores/data/store_scope.dart';
+import '../features/stores/data/stores_api.dart';
+import '../features/tax/data/tax_api.dart';
 import '../features/settings/bloc/reminder_sync.dart';
 import '../features/settings/bloc/settings_cubit.dart';
 import '../features/settings/data/settings_api.dart';
@@ -49,6 +52,10 @@ class AssistantApp extends StatefulWidget {
     this.settingsApi,
     this.debts,
     this.money,
+    this.tax,
+    this.stores,
+    this.storeScope,
+    this.storeFilter,
     this.reminders = const NoReminderScheduler(),
     this.settings,
     this.readLabel = readDeviceLabel,
@@ -83,6 +90,14 @@ class AssistantApp extends StatefulWidget {
   /// Запросы экрана «Долги»; без них экран пуст (тесты других экранов).
   final DebtsApi? debts;
   final MoneyApi? money;
+
+  /// Запросы «Налогов»; без них экраны пусты (тесты других экранов).
+  final TaxApi? tax;
+
+  /// Запросы «Магазинов», общий выбор магазина для слоя запросов и его хранилище на устройстве; без них блока нет (тесты других экранов).
+  final StoresApi? stores;
+  final StoreScope? storeScope;
+  final StoreFilterStore? storeFilter;
 
   /// Локальные уведомления телефона (напоминания о сроках); по умолчанию их нет.
   final ReminderScheduler reminders;
@@ -128,6 +143,10 @@ class _AssistantAppState extends State<AssistantApp>
     settingsApi: widget.settingsApi,
     debtsApi: widget.debts,
     moneyApi: widget.money,
+    taxApi: widget.tax,
+    storesApi: widget.stores,
+    storeScope: widget.storeScope,
+    storeFilterStore: widget.storeFilter,
     readLabel: widget.readLabel,
     introGate: _introGate,
     splash: _splash,

@@ -1,0 +1,308 @@
+import 'package:app/features/stores/data/store_scope.dart';
+import 'package:app/features/stores/data/stores_api.dart';
+import 'package:app/features/stores/data/stores_models.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _StoresApi extends Mock implements StoresApi {}
+
+const s1Id = '11111111-1111-4111-8111-111111111111';
+const s2Id = '22222222-2222-4222-8222-222222222222';
+const deptS1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const deptO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+
+Map<String, Object?> _store(
+  String id,
+  String code,
+  String name,
+  int area, {
+  String? closed,
+}) => {
+  'id': id,
+  'code': code,
+  'name': name,
+  'address': 'ул. Тестовая, 1',
+  'area_m2': area,
+  'opened_on': '2025-01-01',
+  'closed_on': closed,
+  'status': closed == null ? 'open' : 'closed',
+  'origin': 'invented',
+};
+
+final _s1 = _store(s1Id, 'S1', 'Магазин №1 (ул. Тестовая)', 100);
+final _s2 = _store(
+  s2Id,
+  'S2',
+  'Магазин №2 (ул. Выдуманная)',
+  150,
+  closed: '2026-05-31',
+);
+
+Map<String, Object?> dimensionsJson({bool hasSplit = true}) => {
+  'has_split': hasSplit,
+  'stores': hasSplit ? [_s1, _s2] : <Object?>[],
+  'departments': hasSplit
+      ? [
+          {
+            'id': deptS1,
+            'code': 'S1',
+            'kind': 'store',
+            'name': 'Магазин S1',
+            'store_id': s1Id,
+            'origin': 'invented',
+          },
+          {
+            'id': deptO,
+            'code': 'O',
+            'kind': 'office',
+            'name': 'Офис',
+            'store_id': null,
+            'origin': 'invented',
+          },
+        ]
+      : <Object?>[],
+  'employees': <Object?>[],
+};
+
+Map<String, Object?> _row(
+  Map<String, Object?> store,
+  int revenue,
+  int expenses,
+  int employees,
+) => {
+  ...store,
+  'revenue_kopecks': revenue,
+  'expenses_kopecks': expenses,
+  'profit_kopecks': revenue - expenses,
+  'employees': employees,
+};
+
+Map<String, Object?> overviewJson(String range, {String? storeId}) {
+  final rows = [
+    _row(_s1, 600000000, 450000000, 6),
+    _row(_s2, 400000000, 380000000, 0),
+  ].where((r) => storeId == null || r['id'] == storeId).toList();
+  final revenue = rows.fold<int>(
+    0,
+    (s, r) => s + (r['revenue_kopecks']! as int),
+  );
+  final expenses = rows.fold<int>(
+    0,
+    (s, r) => s + (r['expenses_kopecks']! as int),
+  );
+  final shared = storeId == null ? 90000000 : 0;
+  return {
+    'as_of': '2026-12-14',
+    'has_split': true,
+    'range': range,
+    'period': range == 'year' ? '2026' : range,
+    'label': range == 'year'
+        ? '2026 год'
+        : range == 'month'
+        ? 'Декабрь 2026'
+        : 'Всё время',
+    'from': '2026-01-01',
+    'to': '2026-12-14',
+    'partial': true,
+    'stores': rows,
+    'months': [
+      {
+        'month': '2026-01',
+        'by_store': [
+          {'store_id': s1Id, 'revenue_kopecks': 40000000},
+          if (storeId == null) {'store_id': s2Id, 'revenue_kopecks': 30000000},
+        ],
+      },
+      {
+        'month': '2026-02',
+        'by_store': [
+          {'store_id': s1Id, 'revenue_kopecks': 55000000},
+          if (storeId == null) {'store_id': s2Id, 'revenue_kopecks': 20000000},
+        ],
+      },
+    ],
+    'shared_expenses_kopecks': shared,
+    'total': {
+      'revenue_kopecks': revenue,
+      'expenses_kopecks': expenses + shared,
+      'profit_kopecks': revenue - expenses - shared,
+    },
+    'filtered': storeId != null,
+    'origin': 'test',
+  };
+}
+
+Map<String, Object?> storeJson(String id, String range) => {
+  'as_of': '2026-12-14',
+  'store': id == s1Id ? _s1 : _s2,
+  'range': range,
+  'period': '2026',
+  'label': '2026 год',
+  'from': '2026-01-01',
+  'to': '2026-12-14',
+  'partial': true,
+  'revenue_kopecks': 600000000,
+  'expenses_kopecks': 450000000,
+  'profit_kopecks': 150000000,
+  // закрытый магазин на конец периода без сотрудников: выручки на сотрудника нет
+  'employees': id == s1Id ? 6 : 0,
+  'categories': [
+    {
+      'category': 'Закупка товара',
+      'amount_kopecks': 300000000,
+      'share_bps': 6667,
+    },
+    {'category': 'Аренда', 'amount_kopecks': 150000000, 'share_bps': 3333},
+  ],
+  'compare': {
+    'revenue_per_m2_kopecks': 6000000,
+    'avg_revenue_per_m2_kopecks': 5000000,
+    'revenue_per_employee_kopecks': id == s1Id ? 100000000 : 0,
+    'avg_revenue_per_employee_kopecks': 90000000,
+    'stores_in_average': 2,
+    'has_revenue_per_employee': id == s1Id,
+  },
+  'origin': 'test',
+};
+
+Map<String, Object?> _emp(
+  String id,
+  String name,
+  String position,
+  String dept,
+  String deptName,
+  int payroll, {
+  String? fired,
+}) => {
+  'id': id,
+  'name': name,
+  'position': position,
+  'department_id': dept,
+  'department_name': deptName,
+  'hired_on': '2025-01-01',
+  'fired_on': fired,
+  'payroll_kopecks': payroll,
+  'origin': 'invented',
+};
+
+Map<String, Object?> employeesJson({
+  String query = '',
+  String? department,
+  String sort = 'name',
+}) {
+  final all = [
+    _emp('e1', 'Березин Алексей Андреевич', 'директор', deptO, 'Офис', 9000000),
+    _emp(
+      'e2',
+      'Волков Борис Борисович',
+      'заведующий',
+      deptS1,
+      'Магазин S1',
+      7000000,
+    ),
+    _emp(
+      'e3',
+      'Громов Виктор Владимирович',
+      'продавец-кассир',
+      deptS1,
+      'Магазин S1',
+      4000000,
+    ),
+    _emp(
+      'e4',
+      'Дроздов Глеб Георгиевич',
+      'продавец-кассир',
+      deptS1,
+      'Магазин S1',
+      0,
+      fired: '2026-12-05',
+    ),
+  ];
+  var list = all.where((e) {
+    final hay = '${e['name']} ${e['position']}'.toLowerCase();
+    return (query.isEmpty || hay.contains(query.toLowerCase())) &&
+        (department == null || e['department_id'] == department);
+  }).toList();
+  if (sort == 'payroll') {
+    list.sort(
+      (a, b) => (b['payroll_kopecks']! as int).compareTo(
+        a['payroll_kopecks']! as int,
+      ),
+    );
+  }
+  final groups = <Map<String, Object?>>[];
+  for (final d in [(deptS1, 'Магазин S1'), (deptO, 'Офис')]) {
+    final members = list.where((e) => e['department_id'] == d.$1).toList();
+    if (members.isEmpty) continue;
+    groups.add({
+      'department_id': d.$1,
+      'name': d.$2,
+      'kind': 'store',
+      'count': members.length,
+      'payroll_kopecks': members.fold<int>(
+        0,
+        (s, e) => s + (e['payroll_kopecks']! as int),
+      ),
+    });
+  }
+  list = list.toList();
+  return {
+    'as_of': '2026-12-14',
+    'has_split': true,
+    'period': '2026-12',
+    'label': 'Декабрь 2026',
+    'sort': sort,
+    'payroll_kopecks': list.fold<int>(
+      0,
+      (s, e) => s + (e['payroll_kopecks']! as int),
+    ),
+    'departments': groups,
+    'employees': list,
+    'origin': 'test',
+  };
+}
+
+/// Подставной сервер «Магазинов»: ответы собраны так же, как у сервера; фильтр магазина читается из [scope], как это делает слой запросов.
+class StoresFixture {
+  StoresFixture({bool hasSplit = true, StoreScope? scope})
+    : scope = scope ?? StoreScope() {
+    when(() => api.dimensions()).thenAnswer((_) async {
+      dimensionsCalls++;
+      return Dimensions.fromJson(dimensionsJson(hasSplit: hasSplit));
+    });
+    when(() => api.overview(any(), storeId: any(named: 'storeId')))
+        .thenAnswer((call) async {
+          final range = call.positionalArguments.single as String;
+          final storeId = call.namedArguments[#storeId] as String?;
+          overviews.add((range, storeId));
+          return StoresOverview.fromJson(overviewJson(range, storeId: storeId));
+        });
+    when(() => api.store(any(), any())).thenAnswer((call) async {
+      final id = call.positionalArguments[0] as String;
+      final range = call.positionalArguments[1] as String;
+      cards.add((id, range));
+      return StoreCard.fromJson(storeJson(id, range));
+    });
+    when(
+      () => api.employees(
+        query: any(named: 'query'),
+        departmentId: any(named: 'departmentId'),
+        sort: any(named: 'sort'),
+      ),
+    ).thenAnswer((call) async {
+      final q = call.namedArguments[#query] as String;
+      final d = call.namedArguments[#departmentId] as String?;
+      final s = call.namedArguments[#sort] as String;
+      employeeCalls.add((q, d, s));
+      return EmployeesReport.fromJson(
+        employeesJson(query: q, department: d, sort: s),
+      );
+    });
+  }
+
+  final StoreScope scope;
+  final StoresApi api = _StoresApi();
+  int dimensionsCalls = 0;
+  final overviews = <(String, String?)>[];
+  final cards = <(String, String)>[];
+  final employeeCalls = <(String, String?, String)>[];
+}

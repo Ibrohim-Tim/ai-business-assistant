@@ -4,7 +4,16 @@ import 'package:app/app/app.dart';
 import 'package:app/app/money_loader.dart';
 import 'package:app/app/pull_to_refresh.dart';
 import 'package:app/app/router.dart'
-    show moneyPath, forecastDetailPath, moneyFlowPath;
+    show
+        moneyPath,
+        forecastDetailPath,
+        moneyFlowPath,
+        taxPath,
+        taxUsnPath,
+        taxCalendarPath,
+        storesPath,
+        storePath,
+        employeesPath;
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/network/api_error.dart';
@@ -34,6 +43,13 @@ import '../support/overview_fixture.dart';
 import '../support/debts_fixture.dart';
 import '../support/roboto.dart';
 import '../support/money_fixture.dart';
+import '../support/stores_fixture.dart';
+import '../support/tax_fixture.dart';
+
+import 'package:app/features/stores/data/stores_api.dart';
+
+import 'package:app/features/tax/data/tax_api.dart';
+
 import '../support/settings_fixture.dart';
 import '../support/theme_audit.dart';
 import '../support/wcag.dart';
@@ -73,6 +89,8 @@ Future<void> _shell(
   SettingsFixture? settingsApi,
   DebtsFixture? debts,
   MoneyApi? money,
+  TaxApi? tax,
+  StoresApi? stores,
   bool stale = false,
   String? tab,
 }) async {
@@ -89,6 +107,8 @@ Future<void> _shell(
     settingsFixture: settingsApi,
     debts: debts,
     money: money,
+    tax: tax,
+    stores: stores,
     clock: stale ? clockDaysAfterFixtureData(10) : null,
   );
   if (tab != null) await openTab(tester, tab);
@@ -353,6 +373,28 @@ final List<Scenario> scenarios = [
   ])
     Scenario(title, (t, b) async {
       await _shell(t, b, tab: 'Ещё', money: MoneyFixture().api);
+      GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
+      await t.pumpAndSettle();
+      expect(find.text(title), findsWidgets);
+    }),
+  for (final (title, path) in [
+    ('Налоги', taxPath),
+    ('Расчёт УСН', taxUsnPath),
+    ('Налоговый календарь', taxCalendarPath),
+  ])
+    Scenario(title, (t, b) async {
+      await _shell(t, b, tab: 'Ещё', tax: TaxFixture().api);
+      GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
+      await t.pumpAndSettle();
+      expect(find.text(title), findsWidgets);
+    }),
+  for (final (title, path) in [
+    ('Магазины', storesPath),
+    ('Магазин №1 (ул. Тестовая)', '$storePath?id=$s1Id'),
+    ('Сотрудники', employeesPath),
+  ])
+    Scenario(title, (t, b) async {
+      await _shell(t, b, tab: 'Ещё', stores: StoresFixture().api);
       GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
       await t.pumpAndSettle();
       expect(find.text(title), findsWidgets);

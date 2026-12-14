@@ -1,0 +1,255 @@
+import '../../../core/format/calendar_date.dart';
+
+/// Метка происхождения данных: разбивка по магазинам, отделам и сотрудникам тестовая (настоящие суммы клиента поделены правилами,
+/// названия и ФИО выдуманы). Незнакомое значение читается как тестовое: безопаснее показать метку, чем скрыть.
+const String testOrigin = 'test';
+
+class StoreInfo {
+  StoreInfo.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      code = json['code'] as String,
+      name = json['name'] as String,
+      address = json['address'] as String? ?? '',
+      areaM2 = json['area_m2'] as int,
+      openedOn = _date(json['opened_on'])!,
+      closedOn = _date(json['closed_on']),
+      origin = json['origin'] as String? ?? testOrigin;
+
+  final String id;
+  final String code;
+  final String name;
+  final String address;
+  final int areaM2;
+  final CalendarDate openedOn;
+  final CalendarDate? closedOn;
+  final String origin;
+
+  bool get isClosed => closedOn != null;
+}
+
+class DepartmentInfo {
+  DepartmentInfo.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      kind = json['kind'] as String,
+      name = json['name'] as String,
+      storeId = json['store_id'] as String?;
+
+  final String id;
+  final String kind;
+  final String name;
+  final String? storeId;
+}
+
+/// Справочники клиента (`GET /v1/dimensions`): у клиента без разбивки [hasSplit] ложно, списки пусты, блоки «Магазины» и «Сотрудники» не показываются.
+class Dimensions {
+  Dimensions.fromJson(Map<String, dynamic> json)
+    : hasSplit = json['has_split'] as bool? ?? false,
+      stores = _list(json['stores'], StoreInfo.fromJson),
+      departments = _list(json['departments'], DepartmentInfo.fromJson);
+
+  const Dimensions.empty()
+    : hasSplit = false,
+      stores = const [],
+      departments = const [];
+
+  final bool hasSplit;
+  final List<StoreInfo> stores;
+  final List<DepartmentInfo> departments;
+
+  StoreInfo? store(String? id) {
+    for (final s in stores) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+}
+
+class StoreRow {
+  StoreRow.fromJson(Map<String, dynamic> json)
+    : info = StoreInfo.fromJson(json),
+      revenue = json['revenue_kopecks'] as int,
+      expenses = json['expenses_kopecks'] as int,
+      profit = json['profit_kopecks'] as int,
+      employees = json['employees'] as int;
+
+  final StoreInfo info;
+  final int revenue;
+  final int expenses;
+  final int profit;
+  final int employees;
+}
+
+class MonthPart {
+  MonthPart.fromJson(Map<String, dynamic> json)
+    : storeId = json['store_id'] as String,
+      revenue = json['revenue_kopecks'] as int;
+
+  final String storeId;
+  final int revenue;
+}
+
+class StoreMonth {
+  StoreMonth.fromJson(Map<String, dynamic> json)
+    : month = json['month'] as String,
+      parts = _list(json['by_store'], MonthPart.fromJson);
+
+  final String month;
+  final List<MonthPart> parts;
+}
+
+class StoresOverview {
+  StoresOverview.fromJson(Map<String, dynamic> json)
+    : asOf = _date(json['as_of']),
+      hasSplit = json['has_split'] as bool? ?? false,
+      period = json['period'] as String? ?? '',
+      label = json['label'] as String? ?? '',
+      from = _date(json['from']),
+      to = _date(json['to']),
+      partial = json['partial'] as bool? ?? false,
+      stores = _list(json['stores'], StoreRow.fromJson),
+      months = _list(json['months'], StoreMonth.fromJson),
+      shared = json['shared_expenses_kopecks'] as int? ?? 0,
+      totalRevenue =
+          (json['total'] as Map<String, dynamic>?)?['revenue_kopecks']
+              as int? ??
+          0,
+      totalExpenses =
+          (json['total'] as Map<String, dynamic>?)?['expenses_kopecks']
+              as int? ??
+          0,
+      totalProfit =
+          (json['total'] as Map<String, dynamic>?)?['profit_kopecks'] as int? ??
+          0,
+      filtered = json['filtered'] as bool? ?? false,
+      message = json['message'] as String?;
+
+  final CalendarDate? asOf;
+  final bool hasSplit;
+  final String period;
+  final String label;
+  final CalendarDate? from;
+  final CalendarDate? to;
+  final bool partial;
+  final List<StoreRow> stores;
+  final List<StoreMonth> months;
+  final int shared;
+  final int totalRevenue;
+  final int totalExpenses;
+  final int totalProfit;
+  final bool filtered;
+  final String? message;
+}
+
+class StoreCategory {
+  StoreCategory.fromJson(Map<String, dynamic> json)
+    : category = json['category'] as String,
+      amount = json['amount_kopecks'] as int,
+      shareBps = json['share_bps'] as int;
+
+  final String category;
+  final int amount;
+  final int shareBps;
+}
+
+class StoreCard {
+  StoreCard.fromJson(Map<String, dynamic> json)
+    : asOf = _date(json['as_of']),
+      store = json['store'] == null
+          ? null
+          : StoreInfo.fromJson(json['store'] as Map<String, dynamic>),
+      label = json['label'] as String? ?? '',
+      partial = json['partial'] as bool? ?? false,
+      revenue = json['revenue_kopecks'] as int? ?? 0,
+      expenses = json['expenses_kopecks'] as int? ?? 0,
+      profit = json['profit_kopecks'] as int? ?? 0,
+      employees = json['employees'] as int? ?? 0,
+      categories = _list(json['categories'], StoreCategory.fromJson),
+      perM2 = _compare(json, 'revenue_per_m2_kopecks'),
+      avgPerM2 = _compare(json, 'avg_revenue_per_m2_kopecks'),
+      perEmployee = _compare(json, 'revenue_per_employee_kopecks'),
+      avgPerEmployee = _compare(json, 'avg_revenue_per_employee_kopecks'),
+      storesInAverage = _compare(json, 'stores_in_average'),
+      message = json['message'] as String?;
+
+  final CalendarDate? asOf;
+  final StoreInfo? store;
+  final String label;
+  final bool partial;
+  final int revenue;
+  final int expenses;
+  final int profit;
+  final int employees;
+  final List<StoreCategory> categories;
+  final int perM2;
+  final int avgPerM2;
+  final int perEmployee;
+  final int avgPerEmployee;
+  final int storesInAverage;
+  final String? message;
+
+  static int _compare(Map<String, dynamic> json, String key) =>
+      (json['compare'] as Map<String, dynamic>?)?[key] as int? ?? 0;
+}
+
+class EmployeeInfo {
+  EmployeeInfo.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      position = json['position'] as String,
+      departmentId = json['department_id'] as String,
+      departmentName = json['department_name'] as String? ?? '',
+      hiredOn = _date(json['hired_on'])!,
+      firedOn = _date(json['fired_on']),
+      payroll = json['payroll_kopecks'] as int? ?? 0;
+
+  final String id;
+  final String name;
+  final String position;
+  final String departmentId;
+  final String departmentName;
+  final CalendarDate hiredOn;
+  final CalendarDate? firedOn;
+  final int payroll;
+}
+
+class DepartmentGroup {
+  DepartmentGroup.fromJson(Map<String, dynamic> json)
+    : departmentId = json['department_id'] as String,
+      name = json['name'] as String,
+      count = json['count'] as int,
+      payroll = json['payroll_kopecks'] as int;
+
+  final String departmentId;
+  final String name;
+  final int count;
+  final int payroll;
+}
+
+class EmployeesReport {
+  EmployeesReport.fromJson(Map<String, dynamic> json)
+    : asOf = _date(json['as_of']),
+      hasSplit = json['has_split'] as bool? ?? false,
+      label = json['label'] as String? ?? '',
+      payroll = json['payroll_kopecks'] as int? ?? 0,
+      departments = _list(json['departments'], DepartmentGroup.fromJson),
+      employees = _list(json['employees'], EmployeeInfo.fromJson),
+      message = json['message'] as String?;
+
+  final CalendarDate? asOf;
+  final bool hasSplit;
+  final String label;
+  final int payroll;
+  final List<DepartmentGroup> departments;
+  final List<EmployeeInfo> employees;
+  final String? message;
+}
+
+CalendarDate? _date(Object? value) => value == null
+    ? null
+    : CalendarDate.tryParse(value as String) ??
+          (throw const FormatException('Некорректная дата'));
+
+List<T> _list<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
+    (value as List<dynamic>? ?? const [])
+        .map((row) => parse(row as Map<String, dynamic>))
+        .toList();

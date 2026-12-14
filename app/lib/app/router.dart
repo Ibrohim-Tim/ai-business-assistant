@@ -58,6 +58,16 @@ import '../features/settings/ui/settings_screen.dart';
 import '../features/subscription/ui/expired_screen.dart';
 import '../features/overview/bloc/overview_cubit.dart';
 import '../features/overview/data/overview_api.dart';
+import '../core/state/section.dart';
+import '../features/stores/bloc/stores_cubits.dart';
+import '../features/stores/data/store_scope.dart';
+import '../features/stores/data/stores_api.dart';
+import '../features/stores/data/stores_models.dart';
+import '../features/stores/ui/stores_screens.dart';
+import '../features/tax/bloc/tax_cubits.dart';
+import '../features/tax/data/tax_api.dart';
+import '../features/tax/domain/tax_view.dart';
+import '../features/tax/ui/tax_screens.dart';
 import '../features/overview/ui/overview_screen.dart';
 import 'brand_transitions.dart';
 import 'shell.dart';
@@ -75,6 +85,18 @@ const String moneyPath = '/more/money';
 const String forecastDetailPath = '/more/money/forecast';
 const String moneyFlowPath = '/more/money/flow';
 const List<String> moneyPaths = [moneyPath, forecastDetailPath, moneyFlowPath];
+
+/// «Налоги»: оценка УСН, расчёт по шагам и налоговый календарь (корень и два экрана под ним). Только у клиента с налоговым профилем.
+const String taxPath = '/more/tax';
+const String taxUsnPath = '/more/tax/usn';
+const String taxCalendarPath = '/more/tax/calendar';
+const List<String> taxPaths = [taxPath, taxUsnPath, taxCalendarPath];
+
+/// «Магазины», карточка магазина (`?id=`) и «Сотрудники»: тестовая разбивка, только у клиента с такими данными (`has_split` в `/v1/dimensions`).
+const String storesPath = '/more/stores';
+const String storePath = '/more/stores/store';
+const String employeesPath = '/more/stores/employees';
+const List<String> storesPaths = [storesPath, storePath, employeesPath];
 
 /// Смена кода входа из настроек (экран без панели вкладок).
 const String settingsPinPath = '/more/settings/pin';
@@ -207,6 +229,8 @@ bool isDetailPath(String path) =>
     expensesPaths.contains(path) ||
     debtsPaths.contains(path) ||
     moneyPaths.contains(path) ||
+    taxPaths.contains(path) ||
+    storesPaths.contains(path) ||
     controlPaths.contains(path) ||
     chartDetailPaths.contains(path) ||
     homeDetailPaths.contains(path) ||
@@ -452,6 +476,78 @@ GoRoute _moneyRoute(MoneyApi? api) => GoRoute(
   ],
 );
 
+GoRoute _storesRoute(StoresApi? api, StoreScope? scope) => GoRoute(
+  path: 'stores',
+  builder: (_, _) => api == null
+      ? const SizedBox.shrink()
+      : BlocProvider(
+          create: (_) =>
+              StoresOverviewCubit(api, scope ?? StoreScope())..load(),
+          child: const StoresScreen(),
+        ),
+  routes: [
+    GoRoute(
+      path: 'store',
+      builder: (_, state) {
+        final id = state.uri.queryParameters['id'];
+        return api == null || id == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => StoreCardCubit(api, id)..load(),
+                child: const StoreScreen(),
+              );
+      },
+    ),
+    GoRoute(
+      path: 'employees',
+      builder: (_, _) => api == null
+          ? const SizedBox.shrink()
+          : BlocProvider(
+              create: (_) => EmployeesCubit(api)..load(),
+              child: const EmployeesScreen(),
+            ),
+    ),
+  ],
+);
+
+GoRoute _taxRoute(TaxApi? api) => GoRoute(
+  path: 'tax',
+  builder: (_, _) => api == null
+      ? const SizedBox.shrink()
+      : BlocProvider(
+          create: (_) => TaxOverviewCubit(api)..load(),
+          child: const TaxScreen(),
+        ),
+  routes: [
+    GoRoute(
+      path: 'usn',
+      builder: (_, state) {
+        final period = state.uri.queryParameters['period'];
+        return api == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => TaxUsnCubit(
+                  api,
+                  taxPeriodOptions.any((o) => o.$1 == period)
+                      ? period!
+                      : 'year',
+                )..load(),
+                child: const TaxUsnScreen(),
+              );
+      },
+    ),
+    GoRoute(
+      path: 'calendar',
+      builder: (_, _) => api == null
+          ? const SizedBox.shrink()
+          : BlocProvider(
+              create: (_) => TaxCalendarCubit(api)..load(),
+              child: const TaxCalendarScreen(),
+            ),
+    ),
+  ],
+);
+
 /// Дочерние маршруты подробностей: одни и те же пять экранов под `/charts` и под `/home`; у дебиторки ещё список должников корзины.
 List<GoRoute> _detailRoutes(
   ChartsApi chartsApi,
@@ -505,8 +601,21 @@ Widget _withChartCubits(
   ChartsApi chartsApi,
   Widget child, {
   ControlApi? controlApi,
+  StoresApi? storesApi,
+  StoreScope? storeScope,
+  StoreFilterStore? storeFilterStore,
 }) => MultiBlocProvider(
   providers: [
+    // справочники магазинов и общий фильтр магазина: фильтр сам сбрасывается, если магазина у клиента нет
+    if (storesApi != null)
+      BlocProvider(create: (_) => DimensionsCubit(storesApi)..load()),
+    if (storesApi != null)
+      BlocProvider(
+        create: (_) => StoreFilterCubit(
+          storeFilterStore ?? MemoryStoreFilterStore(),
+          storeScope ?? StoreScope(),
+        )..restore(),
+      ),
     // число важных находок «Контроля учёта»: одно на карточку «Обзора» и строку «Ещё»; создаётся, когда его первый раз прочитал экран
     if (controlApi != null)
       BlocProvider(create: (_) => ControlSummaryCubit(api: controlApi)..load()),
@@ -541,7 +650,32 @@ Widget _withChartCubits(
             ..load(),
     ),
   ],
-  child: child,
+  child: storesApi == null
+      ? child
+      : MultiBlocListener(
+          listeners: [
+            // справочники пришли: выбранного магазина нет — фильтр сбрасывается на «все магазины»
+            BlocListener<DimensionsCubit, Section<Dimensions>>(
+              listenWhen: (a, b) => a.data != b.data,
+              listener: (context, state) {
+                final data = state.data;
+                if (data != null) {
+                  context.read<StoreFilterCubit>().reconcile(data);
+                }
+              },
+            ),
+            // сохранённый выбор прочитан позже справочников: проверяется так же
+            BlocListener<StoreFilterCubit, String?>(
+              listener: (context, _) {
+                final data = context.read<DimensionsCubit>().state.data;
+                if (data != null) {
+                  context.read<StoreFilterCubit>().reconcile(data);
+                }
+              },
+            ),
+          ],
+          child: child,
+        ),
 );
 
 /// Название компании для карточки «Обзора»: из профиля вошедшего, иначе `null`.
@@ -562,6 +696,10 @@ GoRouter buildRouter(
   SettingsApi? settingsApi,
   DebtsApi? debtsApi,
   MoneyApi? moneyApi,
+  TaxApi? taxApi,
+  StoresApi? storesApi,
+  StoreScope? storeScope,
+  StoreFilterStore? storeFilterStore,
   Future<String> Function() readLabel = readDeviceLabel,
   IntroGate? introGate,
   SplashGate? splash,
@@ -670,6 +808,9 @@ GoRouter buildRouter(
               showNavBar: !isDetailPath(state.uri.path),
             ),
             controlApi: controlApi,
+            storesApi: storesApi,
+            storeScope: storeScope,
+            storeFilterStore: storeFilterStore,
           ),
         ),
         branches: [
@@ -741,6 +882,8 @@ GoRouter buildRouter(
                 builder: (_, _) => MoreScreen(
                   controlCounter: controlApi != null,
                   showMoney: moneyApi != null,
+                  showTax: taxApi != null,
+                  showStores: storesApi != null,
                 ),
                 routes: [
                   GoRoute(
@@ -755,6 +898,8 @@ GoRouter buildRouter(
                     ],
                   ),
                   _moneyRoute(moneyApi),
+                  _taxRoute(taxApi),
+                  _storesRoute(storesApi, storeScope),
                   GoRoute(
                     path: 'settings',
                     pageBuilder: (_, state) => MaterialPage<void>(

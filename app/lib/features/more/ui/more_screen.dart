@@ -6,7 +6,15 @@ import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/money_loader.dart';
 import '../../../app/router.dart'
-    show controlPath, debtsUri, expensesPath, moneyPath, settingsPath;
+    show
+        controlPath,
+        debtsUri,
+        employeesPath,
+        expensesPath,
+        moneyPath,
+        settingsPath,
+        storesPath,
+        taxPath;
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -16,6 +24,8 @@ import '../../control/bloc/control_cubit.dart';
 import '../../control/ui/control_messages.dart'
     show controlMoreLabel, summaryCardText;
 import '../../expenses/ui/expenses_messages.dart' show expensesMoreLabel;
+import '../../stores/bloc/stores_cubits.dart';
+import '../../stores/data/stores_models.dart';
 import '../../subscription/data/subscription_models.dart';
 import '../../subscription/ui/subscription_messages.dart';
 import '../../subscription/ui/support_contact.dart';
@@ -34,11 +44,19 @@ class MoreScreen extends StatefulWidget {
     super.key,
     this.controlCounter = false,
     this.showMoney = false,
+    this.showTax = true,
+    this.showStores = false,
   });
 
   /// У строки «Контроль учёта» показывать число важных находок (общий `ControlSummaryCubit` оболочки); только когда он есть.
   final bool controlCounter;
   final bool showMoney;
+
+  /// «Налоги» есть, когда экраны подключены; строка видна только клиенту с налоговым профилем (`tax_profile` в `/me`).
+  final bool showTax;
+
+  /// «Магазины» и «Сотрудники»: строки видны, когда экраны подключены и у клиента есть тестовая разбивка (`has_split` в справочниках).
+  final bool showStores;
 
   @override
   State<MoreScreen> createState() => _MoreScreenState();
@@ -102,6 +120,54 @@ class _MoreScreenState extends State<MoreScreen> {
                 ),
               ),
             ],
+            if (widget.showStores)
+              BlocBuilder<DimensionsCubit, Section<Dimensions>>(
+                builder: (context, dims) => dims.data?.hasSplit ?? false
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: cardGap),
+                        child: Container(
+                          decoration: cardDecoration(context),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            children: [
+                              _ActionRow(
+                                key: const Key('open-stores'),
+                                icon: Icons.storefront_outlined,
+                                label: 'Магазины',
+                                onTap: () => context.push(storesPath),
+                              ),
+                              _ActionRow(
+                                key: const Key('open-employees'),
+                                icon: Icons.groups_outlined,
+                                label: 'Сотрудники',
+                                onTap: () => context.push(employeesPath),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            BlocBuilder<AuthCubit, AuthState>(
+              builder: (context, state) =>
+                  widget.showTax &&
+                      state is AuthAuthenticated &&
+                      state.profile.hasTaxProfile
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: cardGap),
+                      child: Container(
+                        decoration: cardDecoration(context),
+                        clipBehavior: Clip.antiAlias,
+                        child: _ActionRow(
+                          key: const Key('open-tax'),
+                          icon: Icons.receipt_long_outlined,
+                          label: 'Налоги',
+                          onTap: () => context.push(taxPath),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             const SizedBox(height: cardGap),
             Container(
               decoration: cardDecoration(context),

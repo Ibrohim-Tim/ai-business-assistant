@@ -13,6 +13,8 @@ import '../support/chat_fixture.dart';
 import '../support/control_fixture.dart';
 import '../support/debts_fixture.dart';
 import '../support/money_fixture.dart';
+import '../support/stores_fixture.dart';
+import '../support/tax_fixture.dart';
 import '../support/expenses_fixture.dart';
 import '../support/roboto.dart';
 import 'shell_test.dart' show pumpShell;
@@ -105,6 +107,10 @@ final List<(String, Future<void> Function(WidgetTester))> screens = [
     (t) => go(t, debtCardUri('/more/debts', 'customers', 'Покупатель 001')),
   ),
   for (final p in moneyPaths) (p, (t) => go(t, p)),
+  for (final p in taxPaths) (p, (t) => go(t, p)),
+  ('Магазины', (t) => go(t, storesPath)),
+  ('Магазин', (t) => go(t, '$storePath?id=$s1Id')),
+  ('Сотрудники', (t) => go(t, employeesPath)),
   ('Расходы', (t) => go(t, expensesPath)),
   (
     'Расходы: статья',
@@ -130,6 +136,8 @@ void main() {
       control: ControlFixture(),
       debts: DebtsFixture(),
       money: MoneyFixture().api,
+      tax: TaxFixture().api,
+      stores: StoresFixture().api,
       settings: SettingsCubit(
         MemorySettingsStore(),
         AppSettings(hideAmounts: hide),
@@ -151,6 +159,10 @@ void main() {
         'Долги',
         'Долги: карточка',
         ...moneyPaths,
+        ...taxPaths,
+        'Магазины',
+        'Магазин',
+        'Сотрудники',
         'Обзор',
         'Графики',
         'Сроки',
