@@ -177,7 +177,7 @@ class _AssistantAppState extends State<AssistantApp>
     _reminderSync = ReminderSync(
       auth: widget.auth,
       settings: _settings,
-      deadlines: widget.deadlines,
+      messages: widget.messages,
       scheduler: widget.reminders,
       clock: widget.clock,
     )..start();

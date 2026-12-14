@@ -34,6 +34,7 @@ import '../support/expenses_fixture.dart';
 import '../support/deadlines_fixture.dart';
 import '../support/overview_fixture.dart';
 import '../support/debts_fixture.dart';
+import '../support/reminder_messages_fixture.dart';
 import '../support/roboto.dart';
 import '../support/settings_fixture.dart';
 import '../support/pin_ui.dart';
@@ -102,7 +103,7 @@ Future<Harness> pumpShell(
       debts: debts?.api,
       money: money,
       tax: tax,
-      messages: messages,
+      messages: messages ?? ReminderMessagesFixture(d).api,
       stores: stores,
       storeScope: storeScope,
       storeFilter: storeFilter,

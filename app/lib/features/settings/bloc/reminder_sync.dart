@@ -6,7 +6,8 @@ import '../../../core/storage/settings_store.dart';
 import '../../../core/time/app_clock.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
-import '../../deadlines/data/deadlines_api.dart';
+import '../../deadlines/data/deadlines_models.dart' show DeadlineItem;
+import '../../messages/data/messages_api.dart';
 import '../domain/reminder_plan.dart';
 import 'settings_cubit.dart';
 
@@ -18,14 +19,16 @@ class ReminderSync {
   ReminderSync({
     required this._auth,
     required this._settings,
-    required this._deadlines,
+    required this._messages,
     required this.scheduler,
     required this._clock,
   });
 
   final AuthCubit _auth;
   final SettingsCubit _settings;
-  final DeadlinesApi _deadlines;
+
+  /// Сообщения реестра с датой (экран `deadlines`): напоминания ставятся из них, а не из отдельного списка. `null`: сборка без реестра.
+  final MessagesApi? _messages;
   final AppClock _clock;
   final ReminderScheduler scheduler;
 
@@ -96,10 +99,22 @@ class ReminderSync {
       return;
     }
     if (_auth.state is! AuthAuthenticated) return;
+    final messages = _messages;
+    if (messages == null) return;
     try {
-      final report = await _deadlines.deadlines();
+      final due = await messages.screen('deadlines', all: true);
       final plan = planReminders(
-        items: report.items,
+        items: [
+          for (final m in due.items)
+            if (m.dueDate != null && m.title != null)
+              DeadlineItem(
+                title: m.title!,
+                dueDate: m.dueDate!,
+                amountKopecks: m.amountKopecks,
+                daysUntilDue: null,
+                isNearest: false,
+              ),
+        ],
         daysBefore: choice.days,
         now: _clock.now(),
         hideAmounts: _settings.state.hideAmounts,

@@ -4,7 +4,10 @@ import 'package:app/core/network/api_error.dart';
 import 'package:app/core/notifications/reminder_scheduler.dart';
 import 'package:app/core/storage/settings_store.dart';
 import 'package:app/features/auth/bloc/auth_cubit.dart';
+import 'package:app/core/format/calendar_date.dart';
 import 'package:app/features/auth/bloc/auth_state.dart';
+import 'package:app/features/control/data/control_models.dart' show Importance;
+import 'package:app/features/messages/data/messages_models.dart';
 import 'package:app/features/settings/bloc/reminder_sync.dart';
 import 'package:app/features/settings/bloc/settings_cubit.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +17,7 @@ import '../../../support/auth_fixture.dart';
 import '../../../support/clock_fixture.dart';
 import '../../../support/deadlines_fixture.dart';
 import '../../../support/memory_reminder_scheduler.dart';
+import '../../../support/reminder_messages_fixture.dart';
 
 // Согласие расписания напоминаний с входом, настройками и данными. Система подменена, время по часам фикстуры.
 
@@ -22,6 +26,7 @@ void main() {
 
   late AuthFixture f;
   late DeadlinesFixture d;
+  late ReminderMessagesFixture rm;
   late MemoryReminderScheduler os;
   late SettingsCubit settings;
   late AuthCubit auth;
@@ -35,6 +40,7 @@ void main() {
     f = AuthFixture(faceId: false);
     f.now = testNow;
     d = DeadlinesFixture();
+    rm = ReminderMessagesFixture(d);
     os = MemoryReminderScheduler();
     settings = SettingsCubit(
       MemorySettingsStore(),
@@ -48,7 +54,7 @@ void main() {
     sync = ReminderSync(
       auth: auth,
       settings: settings,
-      deadlines: d.api,
+      messages: rm.api,
       scheduler: os,
       clock: testClock,
     );
@@ -67,6 +73,78 @@ void main() {
       expect(os.schedules, 1);
       expect(os.scheduled, hasLength(2));
       expect(os.scheduled.first.title, 'Платежи контрагентам');
+    },
+  );
+
+  test('сроки приходят сообщениями экрана «deadlines», все сразу', () async {
+    await setUpSync();
+    sync.start();
+    await settle();
+    expect(rm.screens, [('deadlines', true)]);
+  });
+
+  test(
+    'сообщение без даты или без названия напоминанием не становится',
+    () async {
+      await setUpSync();
+      when(
+        () => rm.api.screen(
+          any(),
+          period: any(named: 'period'),
+          all: any(named: 'all'),
+        ),
+      ).thenAnswer(
+        (_) async => ScreenMessages(
+          items: [
+            ScreenMessage(
+              id: 'deadline.due',
+              key: 'k1',
+              importance: Importance.info,
+              text: 'без даты',
+              title: 'Без даты',
+            ),
+            ScreenMessage(
+              id: 'deadline.due',
+              key: 'k2',
+              importance: Importance.info,
+              text: 'без названия',
+              dueDate: CalendarDate(2026, 12, 20),
+            ),
+            ScreenMessage(
+              id: 'deadline.due',
+              key: 'k3',
+              importance: Importance.attention,
+              text: 'Налог: срок 20 декабря',
+              title: 'Налог',
+              dueDate: CalendarDate(2026, 12, 20),
+              amountKopecks: 5000,
+            ),
+          ],
+          more: 0,
+        ),
+      );
+      sync.start();
+      await settle();
+      expect(os.scheduled, hasLength(1));
+      expect(os.scheduled.single.title, 'Налог');
+      expect(os.scheduled.single.body, contains('20'));
+    },
+  );
+
+  test(
+    'без реестра (сборка без MessagesApi) расписание не меняется и не падает',
+    () async {
+      await setUpSync();
+      final bare = ReminderSync(
+        auth: auth,
+        settings: settings,
+        messages: null,
+        scheduler: os,
+        clock: testClock,
+      );
+      addTearDown(bare.dispose);
+      await bare.sync();
+      expect(os.schedules, 0);
     },
   );
 

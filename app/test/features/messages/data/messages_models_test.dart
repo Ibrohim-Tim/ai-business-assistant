@@ -1,3 +1,4 @@
+import 'package:app/core/format/calendar_date.dart';
 import 'package:app/features/control/data/control_models.dart' show Importance;
 import 'package:app/features/messages/data/messages_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,4 +47,43 @@ void main() {
     expect(empty.items, isEmpty);
     expect(ScreenMessages.fromJson(<String, dynamic>{}).items, isEmpty);
   });
+
+  test(
+    'сообщение-срок: название и день читаются, у обычных сообщений их нет',
+    () {
+      final r = ScreenMessages.fromJson({
+        'items': [
+          {
+            'id': 'deadline.due',
+            'key': 'deadline.due|Налог|2026-10-28',
+            'importance': 'attention',
+            'text': 'Налог: срок 28 октября, 75 000 ₽',
+            'amount_kopecks': 7500000,
+            'title': 'Налог',
+            'due_date': '2026-10-28',
+          },
+          {
+            'id': 'tax.advances',
+            'key': 'tax.advances||year',
+            'importance': 'info',
+            'text': 'Текст.',
+          },
+          {
+            'id': 'deadline.due',
+            'key': 'k',
+            'importance': 'info',
+            'text': 'Срок с повреждённой датой.',
+            'title': 'Срок',
+            'due_date': '2026-13-45',
+          },
+        ],
+      });
+      expect(r.items[0].title, 'Налог');
+      expect(r.items[0].dueDate, CalendarDate(2026, 10, 28));
+      expect(r.items[1].title, isNull);
+      expect(r.items[1].dueDate, isNull);
+      // повреждённая дата не становится датой и не роняет разбор остальных сообщений
+      expect(r.items[2].dueDate, isNull);
+    },
+  );
 }
