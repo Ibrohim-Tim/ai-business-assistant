@@ -1,10 +1,17 @@
-import 'brand/brand_motion.dart' show cascadeNavRise;
+import 'brand/brand_motion.dart'
+    show
+        cascadeNavRise,
+        reduceMotionPageFade,
+        tabBarCurve,
+        tabBarHideDuration,
+        tabBarShowDuration;
 import 'brand/hero_stage.dart' show CascadeItem;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'capped_scale.dart';
+import 'money_loader.dart' show moneyLoaderAnimationsEnabled;
 import 'theme.dart';
 
 /// Предел масштаба подписи вкладки: подпись под значком в панели высотой 64 не растёт дальше 1,3 (как у системной панели
@@ -97,24 +104,134 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NavBarScope(
     visible: showNavBar,
-    child: Scaffold(
+    child: ShellFrame(
+      visible: showNavBar,
       body: navigationShell,
-      bottomNavigationBar: showNavBar
-          ? CascadeItem(
-              index: 4,
-              rise: cascadeNavRise,
-              child: AppNavBar(
-                destinations: destinations,
-                currentIndex: navigationShell.currentIndex,
-                onSelect: (index) => navigationShell.goBranch(
-                  index,
-                  initialLocation: index == navigationShell.currentIndex,
-                ),
-              ),
-            )
-          : null,
+      bar: CascadeItem(
+        index: 4,
+        rise: cascadeNavRise,
+        child: AppNavBar(
+          destinations: destinations,
+          currentIndex: navigationShell.currentIndex,
+          onSelect: (index) => navigationShell.goBranch(
+            index,
+            initialLocation: index == navigationShell.currentIndex,
+          ),
+        ),
+      ),
     ),
   );
+}
+
+/// Каркас оболочки: [body] и панель вкладок [bar], которая уходит и возвращается плавно в такт переходу экрана.
+///
+/// Раскладка меняется сразу, как и раньше (при [visible] false панель не занимает места, окно прокрутки не растёт на её высоту
+/// посреди перехода), а плавность даёт рисование: уходящая панель дорисовывается поверх нижнего края [body], возвращающаяся
+/// проступает на своём месте. Панель сдвигается вниз на свою высоту и гаснет за [tabBarHideDuration] (уход) и [tabBarShowDuration]
+/// (возврат), кривая [tabBarCurve]. «Уменьшить движение»: только затухание за [reduceMotionPageFade]; флаг анимаций тестов
+/// выключен: мгновенно. Пока уходящая панель дорисовывается, она не принимает нажатий.
+class ShellFrame extends StatefulWidget {
+  const ShellFrame({
+    super.key,
+    required this.visible,
+    required this.body,
+    required this.bar,
+  });
+
+  final bool visible;
+  final Widget body;
+  final Widget bar;
+
+  @override
+  State<ShellFrame> createState() => _ShellFrameState();
+}
+
+class _ShellFrameState extends State<ShellFrame>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: widget.visible ? 1 : 0,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // уходящая панель снимается с экрана, когда движение закончилось: раскладка сама за анимацией не следит
+    // (animateTo всегда идёт «вперёд», поэтому по статусу уход не узнать: смотрим на значение)
+    _controller.addStatusListener((_) {
+      if (!_controller.isAnimating && _controller.value == 0 && mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(ShellFrame old) {
+    super.didUpdateWidget(old);
+    if (old.visible == widget.visible) return;
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final wanted = widget.visible ? tabBarShowDuration : tabBarHideDuration;
+    final duration = !moneyLoaderAnimationsEnabled
+        ? Duration.zero
+        : reduce
+        ? reduceMotionPageFade
+        : wanted;
+    final target = widget.visible ? 1.0 : 0.0;
+    if (duration == Duration.zero) {
+      _controller.value = target;
+    } else {
+      _controller.animateTo(target, duration: duration, curve: tabBarCurve);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _moving(Widget child) {
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) => Opacity(
+        opacity: _controller.value.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(
+            0,
+            reduce ? 0 : (1 - _controller.value) * navBarHeight,
+          ),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fading = !widget.visible && _controller.value > 0;
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.body,
+          // уходящая панель: ключ `nav-bar-leaving`, чтобы тест отличал её от панели на месте
+          if (fading)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                key: const Key('nav-bar-leaving'),
+                child: _moving(widget.bar),
+              ),
+            ),
+        ],
+      ),
+      bottomNavigationBar: widget.visible ? _moving(widget.bar) : null,
+    );
+  }
 }
 
 /// Показана ли панель вкладок. Экран под подробностями («Обзор») читает это, чтобы его окно прокрутки не росло на высоту панели,

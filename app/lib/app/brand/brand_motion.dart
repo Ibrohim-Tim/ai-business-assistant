@@ -296,6 +296,11 @@ const Duration detailPopDuration = Duration(milliseconds: 400);
 const Duration tabSwitchFade = Duration(milliseconds: 200);
 const Curve tabSwitchCurve = Curves.easeInOut;
 
+/// Панель вкладок при открытии и закрытии внутреннего экрана: уходит вниз с затуханием вместе со сдвигом экрана и так же возвращается.
+const Duration tabBarHideDuration = detailPushDuration;
+const Duration tabBarShowDuration = detailPopDuration;
+const Curve tabBarCurve = Curves.easeInOutCubic;
+
 /// Появление содержимого вместо скелетона (и скелетона вместо ошибки и наоборот): перекрёстное затухание, высота меняется плавно за то же время.
 const Duration contentFade = Duration(milliseconds: 220);
 const Curve contentFadeCurve = Curves.easeOut;
