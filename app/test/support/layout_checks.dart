@@ -17,6 +17,10 @@ bool _isHeroKey(Key? key) =>
 /// [skipLimits] — тексты, у которых само приложение или Material ставит `maxLines`/многоточие (подсказка поля ввода): для
 /// них ограничения не проверяются (их отсутствие обрезки проверяют отдельно по `didExceedMaxLines`), но по горизонтали они
 /// всё равно должны лежать внутри экрана.
+bool _isBarTitleKey(Key? key) =>
+    key == const Key('detail-bar-title') ||
+    key == const Key('tab-title-bar-text');
+
 void expectNothingClipped(
   WidgetTester tester,
   double width, {
@@ -30,6 +34,15 @@ void expectNothingClipped(
       // Название клиента и сфера на «Ещё»: не больше двух строк с многоточием (так задумано), полный текст остаётся в
       // дереве семантики; проверяется ровно этот предел, а не отсутствие предела.
       expect(text.maxLines, 2, reason: 'maxLines у «$shortWhat»');
+      expect(
+        text.overflow,
+        TextOverflow.ellipsis,
+        reason: 'overflow у «$shortWhat»',
+      );
+    } else if (_isBarTitleKey(text.key)) {
+      // Название на закреплённой панели («назад» и вкладки): одна строка с многоточием, оно стоит по центру экрана и не должно
+      // вытеснять кнопку; полный текст остаётся в большом заголовке под панелью.
+      expect(text.maxLines, 1, reason: 'maxLines у «$shortWhat»');
       expect(
         text.overflow,
         TextOverflow.ellipsis,

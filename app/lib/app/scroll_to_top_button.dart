@@ -5,8 +5,8 @@ import 'theme.dart';
 /// Кнопка «вверх» появляется, когда список прокручен больше чем на столько высот окна списка (около двух экранов).
 const double scrollToTopAfterScreens = 2;
 
-/// Видимый кружок 20 pt (вдвое меньше первого макета) и область нажатия 44 pt.
-const double scrollToTopCircle = 20;
+/// Видимый кружок 28 pt и область нажатия 44 pt (20 pt владельцу показались мелкими).
+const double scrollToTopCircle = 28;
 const double scrollToTopHitSize = 44;
 
 /// Сколько вверх прокручивается по нажатию.
@@ -63,26 +63,31 @@ class ScrollToTopButton extends StatelessWidget {
                 label: 'Наверх',
                 excludeSemantics: true,
                 onTap: visible ? () => _toTop(context) : null,
-                child: InkResponse(
-                  key: const Key('scroll-to-top'),
-                  onTap: () => _toTop(context),
-                  radius: scrollToTopHitSize / 2,
-                  child: SizedBox(
-                    width: scrollToTopHitSize,
-                    height: scrollToTopHitSize,
-                    child: Center(
-                      child: Container(
-                        width: scrollToTopCircle,
-                        height: scrollToTopCircle,
-                        decoration: BoxDecoration(
-                          color: p.card,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: p.cardBorder),
-                        ),
-                        child: Icon(
-                          Icons.arrow_upward_rounded,
-                          size: 14,
-                          color: p.text,
+                // свой прозрачный Material: волна нажатия рисуется на самой кнопке, над списком, а не на экране позади него
+                child: Material(
+                  key: const Key('scroll-to-top-material'),
+                  type: MaterialType.transparency,
+                  child: InkResponse(
+                    key: const Key('scroll-to-top'),
+                    onTap: () => _toTop(context),
+                    radius: scrollToTopHitSize / 2,
+                    child: SizedBox(
+                      width: scrollToTopHitSize,
+                      height: scrollToTopHitSize,
+                      child: Center(
+                        child: Container(
+                          width: scrollToTopCircle,
+                          height: scrollToTopCircle,
+                          decoration: BoxDecoration(
+                            color: p.card,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: p.cardBorder),
+                          ),
+                          child: Icon(
+                            Icons.arrow_upward_rounded,
+                            size: 16,
+                            color: p.text,
+                          ),
                         ),
                       ),
                     ),

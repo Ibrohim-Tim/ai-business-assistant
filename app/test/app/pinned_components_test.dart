@@ -115,6 +115,45 @@ void main() {
       });
     }
 
+    for (final (back, title) in [
+      ('Ещё', 'Налоги'),
+      ('Расходы', 'Требует проверки'),
+      ('Налоговый календарь и сроки', 'Расчёт'),
+      (
+        'Налоговый календарь и сроки',
+        'Очень длинное название экрана, которое не помещается в панель',
+      ),
+      ('Ещё', 'Очень длинное название экрана, которое не помещается в панель'),
+    ]) {
+      testWidgets(
+        'заголовок по центру экрана: кнопка «$back», заголовок «$title»',
+        (t) async {
+          final s = await pump(
+            t,
+            page: Page(backLabel: back, title: title),
+          );
+          s.controller.jumpTo(300);
+          await t.pumpAndSettle();
+          final bar = t.getRect(find.byKey(const Key('detail-top-bar')));
+          final text = find.byKey(const Key('detail-bar-title'));
+          final box = t.getRect(text);
+          final backBox = t.getRect(find.byKey(const Key('detail-back')));
+          expect(
+            box.center.dx,
+            closeTo(bar.center.dx, 1.0),
+            reason: 'центр заголовка совпадает с центром экрана',
+          );
+          expect(
+            box.left,
+            greaterThanOrEqualTo(backBox.right - 0.5),
+            reason: 'заголовок не заезжает на кнопку',
+          );
+          expect(box.right, lessThanOrEqualTo(bar.right + 0.5));
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets(
       'маленький заголовок появляется после ухода большого и пропадает наверху',
       (t) async {
@@ -289,7 +328,7 @@ void main() {
       expect(s.controller.offset, 0);
     });
 
-    testWidgets('круг 20, область нажатия 44, справа и снизу от края списка', (
+    testWidgets('круг 28, область нажатия 44, справа и снизу от края списка', (
       t,
     ) async {
       final s = await pump(t);
@@ -308,12 +347,47 @@ void main() {
               (w.decoration! as BoxDecoration).shape == BoxShape.circle,
         ),
       );
-      expect(scrollToTopCircle, 20);
-      expect(t.getSize(circle), const Size(20, 20));
+      expect(scrollToTopCircle, 28);
+      expect(t.getSize(circle), const Size(28, 28));
       final box = t.getRect(find.byKey(const Key('scroll-to-top')));
       expect(box.bottom, closeTo(screen.height - 12, 0.5));
       expect(box.right, closeTo(screen.width - (screenPadding - 8), 0.5));
     });
+
+    testWidgets(
+      'значок 16, волна нажатия рисуется в слое самой кнопки, над списком',
+      (t) async {
+        final s = await pump(t);
+        s.controller.jumpTo(3000);
+        await t.pumpAndSettle();
+        final icon = t.widget<Icon>(
+          find.descendant(
+            of: find.byKey(const Key('scroll-to-top')),
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(icon.size, 16);
+        // ближайший Material (слой, на котором рисуется волна) принадлежит самой кнопке: размером с её область нажатия, а не с экран позади
+        final inkLayer = Material.of(
+          t.element(find.byKey(const Key('scroll-to-top'))),
+        );
+        expect((inkLayer as RenderBox).size, const Size(44, 44));
+        expect(
+          find.descendant(
+            of: find.byType(ScrollToTopButton),
+            matching: find.byKey(const Key('scroll-to-top-material')),
+          ),
+          findsOneWidget,
+        );
+        // слой кнопки лежит над списком: нажатие по его центру доходит до кнопки, а не до строки под ней
+        final gesture = await t.startGesture(
+          t.getCenter(find.byKey(const Key('scroll-to-top'))),
+        );
+        await t.pump(const Duration(milliseconds: 100));
+        await gesture.up();
+        await t.pumpAndSettle();
+      },
+    );
 
     testWidgets('безопасная область: кнопка выше нижней вставки', (t) async {
       t.view.padding = const FakeViewPadding(bottom: 34);
