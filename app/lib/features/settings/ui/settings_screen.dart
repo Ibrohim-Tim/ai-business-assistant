@@ -8,6 +8,7 @@ import '../../../app/capped_scale.dart';
 import '../../../app/detail_top_bar.dart';
 import '../../../app/theme.dart';
 import '../../../core/storage/settings_store.dart';
+import '../../charts/ui/chart_details.dart' show DetailBack;
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';
@@ -67,11 +68,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  /// Откуда открыты настройки, если не из «Ещё» (например, с экрана «Долги»): точка входа кладёт свою кнопку в `extra`.
+  DetailBack? _backHint(BuildContext context) {
+    try {
+      final extra = GoRouterState.of(context).extra;
+      return extra is DetailBack ? extra : null;
+    } on GoError {
+      return null;
+    }
+  }
+
   void _back() {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/more');
+      context.go(_backHint(context)?.fallbackPath ?? '/more');
     }
   }
 
@@ -92,11 +103,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           cubit: _consent,
           child: Scaffold(
             body: SafeArea(
+              bottom: false,
               child: Column(
                 children: [
                   DetailTopBar(
-                    backLabel: settingsBackLabel,
-                    backSemanticLabel: settingsBackSemantics,
+                    backLabel: _backHint(context)?.label ?? settingsBackLabel,
+                    backSemanticLabel:
+                        _backHint(context)?.semanticLabel ??
+                        settingsBackSemantics,
                     onBack: _back,
                     title: settingsTitle,
                     controller: _scroll,
@@ -107,11 +121,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       controller: _scroll,
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(
+                      padding: EdgeInsets.fromLTRB(
                         screenPadding,
                         4,
                         screenPadding,
-                        24,
+                        24 + MediaQuery.paddingOf(context).bottom,
                       ),
                       children: [
                         CappedScale(

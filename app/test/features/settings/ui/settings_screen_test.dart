@@ -100,6 +100,45 @@ void main() {
     );
   });
 
+  group('низ экрана', () {
+    testWidgets(
+      'список идёт до нижнего края, последняя строка прокручивается выше индикатора «домой»',
+      (t) async {
+        const inset = FakeViewPadding(top: 47, bottom: 34);
+        // вставки задаёт `pumpShell` до первого кадра
+        final cubit = SettingsCubit(MemorySettingsStore());
+        addTearDown(cubit.close);
+        await pumpShell(t, settings: cubit, insets: inset);
+        await openTab(t, 'Ещё');
+        await t.scrollUntilVisible(
+          find.byKey(const Key('open-settings')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.ensureVisible(find.byKey(const Key('open-settings')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('open-settings')));
+        await t.pumpAndSettle();
+
+        final list = find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        );
+        final position = t.state<ScrollableState>(list.first).position;
+        expect(t.getRect(find.byType(ListView).first).bottom, 874);
+        for (var i = 0; i < 12; i++) {
+          position.jumpTo(position.maxScrollExtent);
+          await t.pump();
+        }
+        // в конце списка последний построенный текст лежит не ниже индикатора «домой»
+        final lastText = find
+            .descendant(of: find.byType(ListView), matching: find.byType(Text))
+            .last;
+        expect(t.getRect(lastText).bottom, lessThanOrEqualTo(874 - 34 + 0.5));
+      },
+    );
+  });
+
   group('содержимое', () {
     testWidgets(
       'разделы «Внешний вид», «Безопасность» и «Аккаунт», только работающие строки',

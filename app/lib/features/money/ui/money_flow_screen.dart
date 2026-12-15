@@ -17,7 +17,8 @@ import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
 import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';
-import 'money_screen.dart' show MoneyEmpty, moneyBackToMoney, moneyRow;
+import 'money_screen.dart'
+    show MoneyEmpty, moneyBackToFlow, moneyBackToMoney, moneyRow;
 
 /// «Движение денег»: как менялись деньги на счетах за период (остаток на начало, поступления, платежи, остаток на конец) и почему
 /// прибыль не равна изменению остатка.
@@ -172,7 +173,8 @@ class _FlowBody extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: () => context.push(expensesPath),
+              onPressed: () =>
+                  context.push(expensesPath, extra: moneyBackToFlow),
               child: const ButtonLabel('Расходы'),
             ),
             const SizedBox(height: 8),
@@ -181,7 +183,8 @@ class _FlowBody extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              onPressed: () => context.push(controlPath),
+              onPressed: () =>
+                  context.push(controlPath, extra: moneyBackToFlow),
               child: const ButtonLabel('Контроль учёта'),
             ),
           ],
@@ -224,6 +227,12 @@ class _Waterfall extends StatelessWidget {
   }
 }
 
+/// Ширина полосы водопада: доля общей шкалы от ширины дорожки; нуль и «нет данных» без полосы, любое другое значение не уже 4 pt.
+double waterfallBarWidth(double track, double fraction, int? value) {
+  if (value == null || value == 0) return 0;
+  return math.min(track, math.max(4, track * fraction));
+}
+
 class _WaterfallRow extends StatelessWidget {
   const _WaterfallRow({
     required this.label,
@@ -253,18 +262,29 @@ class _WaterfallRow extends StatelessWidget {
         children: [
           DetailValueRow(label: label, value: text),
           const SizedBox(height: 4),
+          // дорожка на всю ширину (общая шкала у четырёх полос), полоса заливается поверх неё; ненулевое значение не уже 4 pt,
+          // иначе малое значение рядом с большим выглядело бы чёрточкой
           ExcludeSemantics(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LayoutBuilder(
-                builder: (context, c) => Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    height: 8,
-                    width: math.max(2, c.maxWidth * fraction),
-                    decoration: BoxDecoration(
-                      color: color,
-                      border: Border.all(color: context.chartColors.outline),
+            child: Container(
+              key: const Key('waterfall-track'),
+              height: 10,
+              decoration: BoxDecoration(
+                color: context.palette.note,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: context.palette.cardBorder),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LayoutBuilder(
+                  builder: (context, c) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      key: const Key('waterfall-bar'),
+                      width: waterfallBarWidth(c.maxWidth, fraction, value),
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                   ),
                 ),

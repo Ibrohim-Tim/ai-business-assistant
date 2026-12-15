@@ -6,6 +6,8 @@ import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
 import 'package:app/features/money/data/money_models.dart';
 import 'package:app/features/money/domain/money_view.dart';
 import 'package:app/features/money/ui/forecast_chart.dart';
+import 'package:app/features/money/ui/money_flow_screen.dart'
+    show waterfallBarWidth;
 import 'package:app/features/money/ui/money_screen.dart'
     show MoneyNumbers, moneyHowText;
 import 'package:app/app/theme.dart';
@@ -768,6 +770,53 @@ void main() {
   });
 
   group('«Движение денег»', () {
+    test('ширина полосы водопада: ненулевое значение не уже 4 pt, нуль и «нет данных» без полосы', () {
+      expect(waterfallBarWidth(300, 0.5, 1), 150);
+      expect(waterfallBarWidth(300, 1, 1), 300);
+      expect(waterfallBarWidth(300, 0.001, 1), 4);
+      expect(waterfallBarWidth(300, 0.0, 5), 4);
+      expect(waterfallBarWidth(300, 0.0, 0), 0);
+      expect(waterfallBarWidth(300, 0.0, null), 0);
+      expect(waterfallBarWidth(3, 0.5, 1), 3, reason: 'не шире дорожки');
+    });
+
+    testWidgets(
+      'у каждой из четырёх полос своя дорожка на всю ширину, шкала общая',
+      (t) async {
+        await openMoney(t);
+        await tapVisible(t, find.byKey(const Key('money-open-flow')));
+        final tracks = find.byKey(const Key('waterfall-track'));
+        final bars = find.byKey(const Key('waterfall-bar'));
+        expect(tracks, findsNWidgets(4));
+        expect(bars, findsNWidgets(4));
+        final trackWidth = t.getSize(tracks.first).width;
+        for (var i = 0; i < 4; i++) {
+          expect(t.getSize(tracks.at(i)).width, trackWidth);
+          expect(t.getSize(tracks.at(i)).height, greaterThanOrEqualTo(8));
+        }
+        // 150, 50, 20 и 180 тысяч на общей шкале 180: доли от внутренней ширины дорожки (без рамки в 1 pt)
+        // дорожка светлая, с тонким контуром, цвета из токенов темы (не белая на белом)
+        final palette = t.element(tracks.first).palette;
+        for (var i = 0; i < 4; i++) {
+          final d =
+              t.widget<Container>(tracks.at(i)).decoration! as BoxDecoration;
+          expect(d.color, palette.note, reason: 'заливка дорожки $i');
+          expect(d.border, isNotNull, reason: 'контур дорожки $i');
+          expect((d.border! as Border).top.color, palette.cardBorder);
+        }
+        final inner = trackWidth - 2;
+        final want = [150 / 180, 50 / 180, 20 / 180, 1.0];
+        for (var i = 0; i < 4; i++) {
+          expect(
+            t.getSize(bars.at(i)).width,
+            closeTo(inner * want[i], 0.6),
+            reason: 'полоса $i',
+          );
+          expect(t.getSize(bars.at(i)).width, greaterThanOrEqualTo(4));
+        }
+      },
+    );
+
     testWidgets(
       'водопад, пояснение «почему прибыль не равна остатку», периоды',
       (t) async {

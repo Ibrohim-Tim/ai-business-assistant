@@ -94,6 +94,18 @@ class DetailBack {
         );
 }
 
+/// Кнопка «назад» с учётом того, откуда экран открыт: точка входа, которая ведёт на экран из другого места (например, «Контроль учёта»
+/// с «Обзора» или «Расходы» из «Движения денег»), кладёт свою [DetailBack] в `extra` перехода; без неё берётся [fallback] экрана.
+DetailBack detailBackFor(BuildContext context, DetailBack fallback) {
+  try {
+    final extra = GoRouterState.of(context).extra;
+    return extra is DetailBack ? extra : fallback;
+  } on GoError {
+    // каркас без роутера (виджет-тест компонента): подсказки нет, берётся кнопка экрана
+    return fallback;
+  }
+}
+
 /// Назад из подробностей: на экран, откуда они открыты. Если под экраном нет другой страницы (переход по ссылке), переход на
 /// [fallback] (по умолчанию «Обзор» или вкладка «Графики» по происхождению).
 void closeChartDetail(BuildContext context, {String? fallback}) {
@@ -150,10 +162,15 @@ class _ChartDetailPageState extends State<ChartDetailPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final target =
-        widget.back ?? DetailBack.origin(DetailOriginScope.of(context));
+    final target = detailBackFor(
+      context,
+      widget.back ?? DetailBack.origin(DetailOriginScope.of(context)),
+    );
     return Scaffold(
+      // низ не обрезается безопасной областью: список идёт до нижнего края экрана, а внизу отступ на индикатор «домой» (см. паддинг
+      // списка), поэтому последний элемент прокручивается выше индикатора и нигде не режется границей
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             DetailTopBar(
@@ -172,11 +189,11 @@ class _ChartDetailPageState extends State<ChartDetailPage> {
                     child: ListView(
                       controller: _controller,
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(
+                      padding: EdgeInsets.fromLTRB(
                         screenPadding,
                         4,
                         screenPadding,
-                        24,
+                        24 + MediaQuery.paddingOf(context).bottom,
                       ),
                       children: [
                         CappedScale(

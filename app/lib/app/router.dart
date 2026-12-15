@@ -841,7 +841,11 @@ GoRouter buildRouter(
                         ? null
                         : Builder(
                             builder: (context) => ControlSummaryCard(
-                              onOpen: () => context.go(controlPath),
+                              // push, а не go: экран открывается поверх «Обзора» (ветка «Ещё» не трогается), «назад» возвращает на «Обзор»
+                              onOpen: () => context.push(
+                                controlPath,
+                                extra: DetailBack.origin(DetailOrigin.overview),
+                              ),
                             ),
                           ),
                   ),

@@ -21,6 +21,11 @@ const moneyBackToMoney = DetailBack(
   semanticLabel: 'Назад к деньгам на счёте',
   fallbackPath: moneyPath,
 );
+const moneyBackToFlow = DetailBack(
+  label: 'Движение денег',
+  semanticLabel: 'Назад к движению денег',
+  fallbackPath: moneyFlowPath,
+);
 const _moreBack = DetailBack(
   label: 'Ещё',
   semanticLabel: 'Назад к разделу «Ещё»',

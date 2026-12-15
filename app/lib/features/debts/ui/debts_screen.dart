@@ -445,6 +445,13 @@ class _AgingCard extends StatelessWidget {
 
 String counterpartiesCount(int n) => 'счетов: $n';
 
+/// «Назад» из «Настроек», открытых с экрана «Долги»: к «Долгам».
+const DetailBack _backToDebts = DetailBack(
+  label: 'Долги',
+  semanticLabel: 'Назад к долгам',
+  fallbackPath: '/more/debts',
+);
+
 class _AssumedNote extends StatelessWidget {
   const _AssumedNote({required this.termDays});
 
@@ -459,11 +466,11 @@ class _AssumedNote extends StatelessWidget {
       button: true,
       label: label,
       excludeSemantics: true,
-      onTap: () => context.push(settingsPath),
+      onTap: () => context.push(settingsPath, extra: _backToDebts),
       child: InkWell(
         key: const Key('debts-assumed'),
         borderRadius: BorderRadius.circular(cardRadius),
-        onTap: () => context.push(settingsPath),
+        onTap: () => context.push(settingsPath, extra: _backToDebts),
         child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(minHeight: 48),
