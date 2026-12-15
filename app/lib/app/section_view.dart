@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/state/section.dart';
+import 'brand/brand_motion.dart';
+import 'brand_transitions.dart' show motionDuration;
 import 'ui/detail_page.dart' show DetailCard;
 import 'section_problem.dart';
 import 'skeleton_layouts.dart';
@@ -28,6 +30,47 @@ class SectionView<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final duration = motionDuration(context, contentFade);
+    // Смена фазы (загрузка, сбой, данные, пусто) идёт перекрёстным затуханием; высота меняется плавно за то же время, поэтому
+    // содержимое под телом экрана не прыгает. Обновление данных внутри одной фазы ничего не анимирует: ключ фазы тот же.
+    final switcher = AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: contentFadeCurve,
+      switchOutCurve: contentFadeCurve,
+      layoutBuilder: _topLayout,
+      child: KeyedSubtree(
+        key: ValueKey<_Phase>(_phaseOf(section)),
+        child: _body(),
+      ),
+    );
+    // без движения размер меняется сразу: `AnimatedSize` с нулевой длительностью перекладывает себя прямо в раскладке
+    if (duration == Duration.zero) return switcher;
+    return AnimatedSize(
+      duration: duration,
+      curve: contentFadeCurve,
+      alignment: Alignment.topCenter,
+      // только высота: ширина содержимого между фазами не должна менять размер по горизонтали
+      child: SizedBox(width: double.infinity, child: switcher),
+    );
+  }
+
+  /// Прежний ребёнок лежит поверх сверху вниз по ширине и не задаёт высоту: размер определяет новый, а `AnimatedSize` ведёт к нему плавно.
+  static Widget _topLayout(Widget? current, List<Widget> previous) => Stack(
+    alignment: Alignment.topCenter,
+    children: [
+      for (final p in previous) Positioned(top: 0, left: 0, right: 0, child: p),
+      ?current,
+    ],
+  );
+
+  static _Phase _phaseOf(Section section) {
+    if (section.data != null) return _Phase.data;
+    if (section.failure != null) return _Phase.failure;
+    if (section.loading) return _Phase.loading;
+    return _Phase.none;
+  }
+
+  Widget _body() {
     final data = section.data;
     if (data != null) {
       return Column(
@@ -60,3 +103,5 @@ class SectionView<T> extends StatelessWidget {
     return const SizedBox.shrink();
   }
 }
+
+enum _Phase { data, failure, loading, none }

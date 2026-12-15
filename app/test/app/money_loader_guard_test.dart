@@ -248,6 +248,8 @@ void main() {
           f.path.endsWith('hero_refresh_test.dart') ||
           f.path.endsWith('support/intro_harness.dart') ||
           f.path.endsWith('brand_transitions_test.dart') ||
+          f.path.endsWith('transitions_test.dart') ||
+          f.path.endsWith('transitions_app_test.dart') ||
           f.path.endsWith('support/welcome_harness.dart') ||
           f.path.endsWith('money_loader_guard_test.dart') ||
           f.path.endsWith('loader_preview_guard_test.dart')) {
@@ -264,6 +266,8 @@ void main() {
       'skeleton_test.dart',
       'brand/drifting_icons_test.dart',
       'brand_transitions_test.dart',
+      'transitions_test.dart',
+      'transitions_app_test.dart',
     ]) {
       final own = File('test/app/$name').readAsStringSync();
       expect(

@@ -802,7 +802,7 @@ GoRouter buildRouter(
       // «Сроков» живут ровно столько, сколько их ветка; Cubit графиков стоят над оболочкой (см. [_withChartCubits]). При
       // блокировке или выходе роутер уводит из оболочки, все Cubit закрываются и данные пропадают, после разблокировки
       // загружаются заново. Ветка строится при первом открытии вкладки: «Сроки» грузятся, когда их впервые открыли.
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
         // Единая точка входа в приложение после входа и после заставки: кросс-фейд без сдвига. После активации поверх оболочки
         // лежит приветствие с именем (`WelcomeHost`): оболочка строится под ним, «Обзор» грузит данные, пока оно идёт. Приветствие
         // (полное после активации, короткое после разблокировки) показывается один раз: Cubit отдаёт его одним вызовом и сам решает, когда оно есть.
@@ -824,6 +824,9 @@ GoRouter buildRouter(
             storeFilterStore: storeFilterStore,
           ),
         ),
+        // Смена вкладки: новая проступает над прежней (`TabCrossFade`), ветки живут как в IndexedStack.
+        navigatorContainerBuilder: (context, shell, children) =>
+            TabCrossFade(currentIndex: shell.currentIndex, children: children),
         branches: [
           StatefulShellBranch(
             routes: [

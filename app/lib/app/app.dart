@@ -38,6 +38,7 @@ import 'cover_log.dart';
 import 'masked_text.dart' show AmountMaskScope;
 import 'privacy_cover_channel.dart';
 import 'router.dart';
+import 'brand_transitions.dart' show appPageTransitionsTheme;
 import 'theme.dart';
 
 /// Корень приложения: маршруты по состоянию сессии и повторная блокировка при возврате из фона.
@@ -339,8 +340,16 @@ class _AssistantAppState extends State<AssistantApp>
         child: BlocBuilder<SettingsCubit, AppSettings>(
           builder: (context, settings) => MaterialApp.router(
             title: appName,
-            theme: buildAppTheme(),
-            darkTheme: buildAppTheme(Brightness.dark),
+            theme: buildAppTheme().copyWith(
+              pageTransitionsTheme: appPageTransitionsTheme(
+                reduceMotion: false,
+              ),
+            ),
+            darkTheme: buildAppTheme(Brightness.dark).copyWith(
+              pageTransitionsTheme: appPageTransitionsTheme(
+                reduceMotion: false,
+              ),
+            ),
             // Тему выбирает настройка «Тема»; по умолчанию «как в системе».
             themeMode: settings.theme.mode,
             builder: (context, child) {
@@ -363,7 +372,17 @@ class _AssistantAppState extends State<AssistantApp>
                       gate: _introGate,
                       sceneActive: defaultSceneActive,
                       splash: _splash,
-                      child: child ?? const SizedBox.shrink(),
+                      // «Уменьшить движение»: страницы открываются кросс-фейдом без сдвига (тема страниц читается навигатором ниже)
+                      child: media.disableAnimations
+                          ? Theme(
+                              data: Theme.of(context).copyWith(
+                                pageTransitionsTheme: appPageTransitionsTheme(
+                                  reduceMotion: true,
+                                ),
+                              ),
+                              child: child ?? const SizedBox.shrink(),
+                            )
+                          : child ?? const SizedBox.shrink(),
                     ),
                   ),
                 ),

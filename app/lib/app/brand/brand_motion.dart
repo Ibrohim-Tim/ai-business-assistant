@@ -1,4 +1,4 @@
-import 'package:flutter/animation.dart' show Cubic, Curve;
+import 'package:flutter/animation.dart' show Cubic, Curve, Curves;
 
 // Движение фона из знаков (`DriftingIconsBackground`): всё, что подкручивают глазами на телефоне, лежит здесь, одной строкой на
 // значение. Остальное (поперечное и продольное положение знаков, наборы размеров и поворотов) — в `drifting_icons_layout.dart`.
@@ -279,3 +279,26 @@ const Duration heroValueSwap = Duration(milliseconds: 300);
 /// Сколько кадров должно пройти после смены экрана или возврата, прежде чем Flutter подтвердит нативной крышке, что кадр показан
 /// (`confirmCoverScreenShown`): в первом роутер ведёт на нужный экран, второй — запас на то, что кадр дошёл до экрана.
 const int coverConfirmFrames = 2;
+
+// ======================================================================================================================
+// Этап Б2: переходы между экранами и появление содержимого. Общие для всех экранов; «Уменьшить движение» и флаг анимаций тестов
+// обнуляют их через `motionDuration` (`brand_transitions.dart`), у открытия внутреннего экрана вместо сдвига кросс-фейд
+// [reduceMotionPageFade].
+// ======================================================================================================================
+
+/// Открытие внутреннего экрана: сдвиг справа налево в стиле iOS, нижняя страница уходит влево с параллаксом, свайп «назад» от левого края.
+const Duration detailPushDuration = Duration(milliseconds: 450);
+
+/// Закрытие внутреннего экрана («назад» или свайп).
+const Duration detailPopDuration = Duration(milliseconds: 400);
+
+/// Смена вкладки нижней панели: новая вкладка проступает над прежней.
+const Duration tabSwitchFade = Duration(milliseconds: 200);
+const Curve tabSwitchCurve = Curves.easeInOut;
+
+/// Появление содержимого вместо скелетона (и скелетона вместо ошибки и наоборот): перекрёстное затухание, высота меняется плавно за то же время.
+const Duration contentFade = Duration(milliseconds: 220);
+const Curve contentFadeCurve = Curves.easeOut;
+
+/// «Уменьшить движение»: открытие и закрытие внутреннего экрана простым кросс-фейдом без сдвига и без жеста.
+const Duration reduceMotionPageFade = Duration(milliseconds: 150);

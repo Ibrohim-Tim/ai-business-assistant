@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'brand/brand_motion.dart';
 import 'money_loader.dart' show moneyLoaderAnimationsEnabled;
 
 // Переходы между заставкой, входом и «Обзором»: кросс-фейд без сдвига. Длительности в одном месте. При «Уменьшить движение»
@@ -122,4 +124,153 @@ class _HeldFadeState extends State<HeldFade>
             child: widget.child,
           ),
   );
+}
+
+// ---- Этап Б2: переходы внутренних экранов и вкладок
+
+/// Открытие внутреннего экрана: обычный сдвиг iOS с параллаксом и свайпом «назад» (его рисует `CupertinoPageTransitionsBuilder`),
+/// длительности из `brand_motion.dart`. Одно место на все страницы роутера: темa подставляет его для каждой платформы.
+class SlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const SlidePageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => detailPushDuration;
+
+  @override
+  Duration get reverseTransitionDuration => detailPopDuration;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => const CupertinoPageTransitionsBuilder().buildTransitions<T>(
+    route,
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
+}
+
+/// «Уменьшить движение»: вместо сдвига простое проявление на [reduceMotionPageFade], без жеста (`popGestureEnabled` у такого
+/// перехода нет, возврат кнопкой «назад»).
+class FadePageTransitionsBuilder extends PageTransitionsBuilder {
+  const FadePageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => reduceMotionPageFade;
+
+  @override
+  Duration get reverseTransitionDuration => reduceMotionPageFade;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(opacity: animation, child: child);
+}
+
+/// Переходы страниц для каждой платформы одним значением: сдвиг iOS или, при «Уменьшить движение», кросс-фейд.
+PageTransitionsTheme appPageTransitionsTheme({required bool reduceMotion}) {
+  final PageTransitionsBuilder builder = reduceMotion
+      ? const FadePageTransitionsBuilder()
+      : const SlidePageTransitionsBuilder();
+  return PageTransitionsTheme(
+    builders: {for (final p in TargetPlatform.values) p: builder},
+  );
+}
+
+/// Контейнер веток нижней панели: все ветки живут, как в `IndexedStack` (видна одна, скрытые не рисуются и не тикают), но при смене
+/// вкладки новая проступает над прежней за [tabSwitchFade]. Прежняя остаётся непрозрачной под ней, поэтому провала яркости в
+/// середине нет; нажатия получает только новая. Без движения (флаг тестов, «Уменьшить движение») смена мгновенная.
+class TabCrossFade extends StatefulWidget {
+  const TabCrossFade({
+    super.key,
+    required this.currentIndex,
+    required this.children,
+  });
+
+  final int currentIndex;
+  final List<Widget> children;
+
+  @override
+  State<TabCrossFade> createState() => _TabCrossFadeState();
+}
+
+class _TabCrossFadeState extends State<TabCrossFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1,
+  );
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _controller,
+    curve: tabSwitchCurve,
+  );
+  int? _previous;
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(TabCrossFade old) {
+    super.didUpdateWidget(old);
+    if (old.currentIndex == widget.currentIndex) return;
+    final duration = motionDuration(context, tabSwitchFade);
+    if (duration == Duration.zero) {
+      _previous = null;
+      _controller.value = 1;
+      return;
+    }
+    _previous = old.currentIndex;
+    _controller.duration = duration;
+    _controller.forward(from: 0).whenComplete(() {
+      if (mounted) setState(() => _previous = null);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.currentIndex;
+    // новая вкладка рисуется последней: она проступает над прежней
+    final order = [
+      for (var i = 0; i < widget.children.length; i++)
+        if (i != current) i,
+      current,
+    ];
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final i in order)
+          KeyedSubtree(
+            key: ValueKey<int>(i),
+            child: Offstage(
+              offstage: i != current && i != _previous,
+              child: TickerMode(
+                enabled: i == current || i == _previous,
+                child: IgnorePointer(
+                  ignoring: i != current,
+                  child: FadeTransition(
+                    opacity: i == current && _previous != null
+                        ? _curved
+                        : const AlwaysStoppedAnimation<double>(1),
+                    child: widget.children[i],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
