@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_error.dart';
 import '../../../core/state/section.dart';
+import '../../../core/state/section_cubit.dart';
 import '../data/control_api.dart';
 import '../data/control_models.dart';
 
@@ -93,30 +94,15 @@ class ControlListCubit extends Cubit<ControlListState> {
 }
 
 /// Одна находка целиком (график, факты, вопрос) и смена её статуса («Отметить проверенным», «Скрыть»).
-class FindingCubit extends Cubit<Section<ControlFinding>> {
-  FindingCubit({required this._api, required this.key})
-    : super(const Section.loading());
+class FindingCubit extends SectionCubit<ControlFinding> {
+  FindingCubit({required this._api, required this.key});
 
   final ControlApi _api;
   final String key;
   bool _saving = false;
 
-  Future<void> load() => _fetch();
-
-  Future<void> refresh() => _fetch();
-
-  Future<void> _fetch() async {
-    if (isClosed) return;
-    _emit(state.started());
-    try {
-      final f = await _api.finding(key);
-      _emit(state.loaded(f));
-    } on ApiAccessClosed {
-      _emit(state.stopped());
-    } on Object catch (e) {
-      _emit(state.failed(classifyFailure(e, hasQuota: false)));
-    }
-  }
+  @override
+  Future<ControlFinding> fetch() => _api.finding(key);
 
   /// Ставит статус. Пока запрос идёт, второй не уходит. После успеха находка читается заново.
   Future<StatusResult> setStatus(FindingStatus status) async {
@@ -131,69 +117,28 @@ class FindingCubit extends Cubit<Section<ControlFinding>> {
     } finally {
       _saving = false;
     }
-    await _fetch();
+    await load();
     return StatusResult.saved;
-  }
-
-  void _emit(Section<ControlFinding> next) {
-    if (isClosed || next == state) return;
-    emit(next);
   }
 }
 
 /// «Качество данных».
-class QualityCubit extends Cubit<Section<ControlQuality>> {
-  QualityCubit({required this._api}) : super(const Section.loading());
+class QualityCubit extends SectionCubit<ControlQuality> {
+  QualityCubit({required this._api});
 
   final ControlApi _api;
 
-  Future<void> load() => _fetch();
-
-  Future<void> refresh() => _fetch();
-
-  Future<void> _fetch() async {
-    if (isClosed) return;
-    _emit(state.started());
-    try {
-      _emit(state.loaded(await _api.quality()));
-    } on ApiAccessClosed {
-      _emit(state.stopped());
-    } on Object catch (e) {
-      _emit(state.failed(classifyFailure(e, hasQuota: false)));
-    }
-  }
-
-  void _emit(Section<ControlQuality> next) {
-    if (isClosed || next == state) return;
-    emit(next);
-  }
+  @override
+  Future<ControlQuality> fetch() => _api.quality();
 }
 
 /// Число открытых важных находок для карточки на «Обзоре». Грузится отдельно от секций «Обзора» (приветствие их ждёт, этот запрос нет);
 /// сбой карточку просто убирает, ошибки на «Обзоре» она не рисует.
-class ControlSummaryCubit extends Cubit<Section<int>> {
-  ControlSummaryCubit({required this._api}) : super(const Section.loading());
+class ControlSummaryCubit extends SectionCubit<int> {
+  ControlSummaryCubit({required this._api});
 
   final ControlApi _api;
 
-  Future<void> load() => _fetch();
-
-  Future<void> refresh() => _fetch();
-
-  Future<void> _fetch() async {
-    if (isClosed) return;
-    _emit(state.started());
-    try {
-      _emit(state.loaded(await _api.importantCount()));
-    } on ApiAccessClosed {
-      _emit(state.stopped());
-    } on Object catch (e) {
-      _emit(state.failed(classifyFailure(e, hasQuota: false)));
-    }
-  }
-
-  void _emit(Section<int> next) {
-    if (isClosed || next == state) return;
-    emit(next);
-  }
+  @override
+  Future<int> fetch() => _api.importantCount();
 }

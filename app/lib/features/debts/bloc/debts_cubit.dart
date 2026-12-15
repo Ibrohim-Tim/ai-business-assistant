@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_error.dart';
 import '../../../core/state/section.dart';
+import '../../../core/state/section_cubit.dart';
 import '../data/debts_api.dart';
 import '../data/debts_models.dart';
 
@@ -135,30 +136,16 @@ class DebtsCubit extends Cubit<DebtsState> {
 enum TermResult { saved, failed, closed }
 
 /// Карточка контрагента и срок оплаты для него.
-class DebtCardCubit extends Cubit<Section<DebtCard>> {
-  DebtCardCubit({required this._api, required this.side, required this.name})
-    : super(const Section.loading());
+class DebtCardCubit extends SectionCubit<DebtCard> {
+  DebtCardCubit({required this._api, required this.side, required this.name});
 
   final DebtsApi _api;
   final DebtSide side;
   final String name;
   bool _saving = false;
 
-  Future<void> load() => _fetch();
-
-  Future<void> refresh() => _fetch();
-
-  Future<void> _fetch() async {
-    if (isClosed) return;
-    _emit(state.started());
-    try {
-      _emit(state.loaded(await _api.card(side, name)));
-    } on ApiAccessClosed {
-      _emit(state.stopped());
-    } on Object catch (e) {
-      _emit(state.failed(classifyFailure(e, hasQuota: false)));
-    }
-  }
+  @override
+  Future<DebtCard> fetch() => _api.card(side, name);
 
   /// Срок оплаты для контрагента (дней) или `null` — вернуть общий срок клиента.
   Future<TermResult> setTerm(int? days) async {
@@ -168,7 +155,7 @@ class DebtCardCubit extends Cubit<Section<DebtCard>> {
       final card = days == null
           ? await _api.clearTerm(side, name)
           : await _api.setTerm(side, name, days);
-      _emit(state.loaded(card));
+      put(state.loaded(card));
       return TermResult.saved;
     } on ApiAccessClosed {
       return TermResult.closed;
@@ -177,10 +164,5 @@ class DebtCardCubit extends Cubit<Section<DebtCard>> {
     } finally {
       _saving = false;
     }
-  }
-
-  void _emit(Section<DebtCard> next) {
-    if (isClosed || next == state) return;
-    emit(next);
   }
 }
