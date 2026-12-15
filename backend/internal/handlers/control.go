@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -55,11 +54,9 @@ type statusRequest struct {
 
 // Status — POST /v1/control/status, тело {"key","status"}: checked, hidden или open. Строгий разбор; чужой и неизвестный ключ 404.
 func (h *ControlHandler) Status(c *gin.Context) {
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxControlBody))
-	dec.DisallowUnknownFields()
 	serve(c, "control_status", func(ctx context.Context, id uuid.UUID) (map[string]string, error) {
 		var req statusRequest
-		if err := dec.Decode(&req); err != nil || dec.More() || req.Key == "" || len(req.Key) > 160 {
+		if err := strictBody(c, maxControlBody, &req); err != nil || req.Key == "" || len(req.Key) > 160 {
 			return nil, badRequest("invalid_request")
 		}
 		switch err := h.Decisions.SetFindingStatus(ctx, id, req.Key, req.Status); {

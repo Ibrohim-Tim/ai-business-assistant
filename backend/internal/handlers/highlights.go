@@ -50,7 +50,7 @@ type WithdrawalsLine struct {
 // Highlights — GET /v1/assistant/highlights. Модель не вызывается: плитки строит код по тем же отчётам, что daily-insight. Клиент
 // только из токена (serve); ответ не кэшируется (no-store), данные читаются из БД при каждом запросе.
 func (h *AssistantHandler) Highlights(c *gin.Context) {
-	storeOne, storeMany := c.Query("store_id"), c.Query("store_ids")
+	storeOne, storeMany := storeParams(c)
 	serve(c, "highlights", func(ctx context.Context, clientID uuid.UUID) (HighlightsResponse, error) {
 		if h.HighlightSource == nil {
 			return HighlightsResponse{}, errors.New("highlights: источник плиток не задан")

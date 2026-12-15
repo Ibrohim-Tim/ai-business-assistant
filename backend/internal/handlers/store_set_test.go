@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
@@ -123,5 +126,27 @@ func TestScopeStoreSets(t *testing.T) {
 	// у клиента магазинов нет: любой магазин чужой
 	if _, err := scopeStore(base, fakeStores{}, uuid.New(), "", idA); err == nil {
 		t.Error("магазин при пустом списке принят")
+	}
+}
+
+// storeParams читает оба параметра магазина из запроса: прежний store_id и набор store_ids (общий для шести маршрутов).
+func TestStoreParams(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	read := func(query string) (string, string) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/?"+query, nil)
+		return storeParams(c)
+	}
+	if one, many := read(""); one != "" || many != "" {
+		t.Fatalf("без параметров: %q, %q", one, many)
+	}
+	if one, many := read("store_id=a"); one != "a" || many != "" {
+		t.Fatalf("store_id: %q, %q", one, many)
+	}
+	if one, many := read("store_ids=a,b"); one != "" || many != "a,b" {
+		t.Fatalf("store_ids: %q, %q", one, many)
+	}
+	if one, many := read("store_id=a&store_ids=b"); one != "a" || many != "b" {
+		t.Fatalf("оба: %q, %q", one, many)
 	}
 }

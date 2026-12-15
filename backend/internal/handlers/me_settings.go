@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -45,10 +46,16 @@ type settingsPatch struct {
 	Customers *int `json:"payment_term_customers_days"`
 }
 
+// strictBody разбирает тело строго: один объект, только известные поля, не больше limit байт, после объекта ничего (даже лишней
+// закрывающей скобки: её `dec.More()` не замечает, поэтому конец проверяется чтением следующего токена). Любая неисправность это
+// 400 invalid_request без подробностей. Общий для всех маршрутов с телом.
 func strictBody(c *gin.Context, limit int64, dst any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil || dec.More() {
+	if err := dec.Decode(dst); err != nil {
+		return badRequest("invalid_request")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return badRequest("invalid_request")
 	}
 	return nil

@@ -32,7 +32,8 @@ type ChartsHandler struct {
 // собирается через serve: клиент только из токена, Cache-Control: no-store, сбой БД — 500 без подробностей. Подписка
 // проверяется до обработчика (группа /v1/charts за RequireSubscription).
 func (h *ChartsHandler) Series(c *gin.Context) {
-	metric, period, storeOne, storeMany := c.Query("metric"), c.Query("period"), c.Query("store_id"), c.Query("store_ids")
+	metric, period := c.Query("metric"), c.Query("period")
+	storeOne, storeMany := storeParams(c)
 	monthsRaw, topRaw, bucket := c.Query("months"), c.Query("top"), c.Query("bucket")
 
 	// Параметры разбираются внутри compute, уже после проверки клиента из токена (как тело запроса у /ask).

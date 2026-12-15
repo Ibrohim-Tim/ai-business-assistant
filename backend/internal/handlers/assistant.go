@@ -2,9 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -145,13 +142,8 @@ func badRequest(code string) error { return &requestError{status: http.StatusBad
 // больше maxAskBody. Любая неисправность — invalid_request, без подробностей.
 func decodeAskRequest(c *gin.Context) (askRequest, error) {
 	var req askRequest
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxAskBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return askRequest{}, badRequest("invalid_request")
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // после объекта ничего нет
-		return askRequest{}, badRequest("invalid_request")
+	if err := strictBody(c, maxAskBody, &req); err != nil {
+		return askRequest{}, err
 	}
 	return req, nil
 }

@@ -2,11 +2,8 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -104,13 +101,8 @@ type ChatChip struct {
 // decodeChatRequest строго разбирает тело: один объект, только известные поля, не больше maxChatBody.
 func decodeChatRequest(c *gin.Context) (chatRequest, error) {
 	var req chatRequest
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxChatBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return chatRequest{}, badRequest("invalid_request")
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return chatRequest{}, badRequest("invalid_request")
+	if err := strictBody(c, maxChatBody, &req); err != nil {
+		return chatRequest{}, err
 	}
 	return req, nil
 }

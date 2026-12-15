@@ -29,7 +29,8 @@ type MessagesReply struct {
 
 // Get — GET /v1/messages?screen=tax|tax_usn|expenses|control|money|overview|deadlines[&period=…][&year=…][&range=…][&store_id=…][&all=1].
 func (h *MessagesHandler) Get(c *gin.Context) {
-	screen, period, year, rng, storeOne, storeMany, all := c.Query("screen"), c.Query("period"), c.Query("year"), c.Query("range"), c.Query("store_id"), c.Query("store_ids"), c.Query("all")
+	screen, period, year, rng, all := c.Query("screen"), c.Query("period"), c.Query("year"), c.Query("range"), c.Query("all")
+	storeOne, storeMany := storeParams(c)
 	serve(c, "messages", func(ctx context.Context, id uuid.UUID) (MessagesReply, error) {
 		if !messages.ValidScreen(screen) {
 			return MessagesReply{}, badRequest("invalid_screen")
