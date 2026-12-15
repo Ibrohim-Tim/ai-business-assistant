@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../app/ui/chart_motion.dart' show leftToRightReveal;
 import 'chart_colors.dart';
 import 'chart_layout.dart';
 
@@ -60,8 +61,12 @@ class LineChartPainter extends CustomPainter {
     this.zeroBased = false,
     this.selectedIndex,
     this.hideAmounts = false,
+    this.progress = 1,
     Color? color,
   }) : color = color ?? palette.line;
+
+  /// Ход появления от 0 до 1: линия, точки и подписи значений выводятся слева направо; оси и подписи месяцев стоят на месте.
+  final double progress;
 
   /// «Скрывать суммы»: подписи денежных значений (деления оси, значения концов линии) не рисуются; подписи месяцев остаются.
   final bool hideAmounts;
@@ -157,6 +162,8 @@ class LineChartPainter extends CustomPainter {
       );
     }
 
+    canvas.save();
+    canvas.clipRect(leftToRightReveal(plot, progress, size));
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -232,6 +239,8 @@ class LineChartPainter extends CustomPainter {
       }
     }
 
+    canvas.restore();
+
     for (final i in visibleLabelIndices(
       count: labels.length,
       width: plot.width,
@@ -256,6 +265,7 @@ class LineChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LineChartPainter old) =>
+      old.progress != progress ||
       old.hideAmounts != hideAmounts ||
       old.values != values ||
       old.labels != labels ||
@@ -268,6 +278,25 @@ class LineChartPainter extends CustomPainter {
       old.color != color ||
       old.palette != palette ||
       old.labelStyle != labelStyle;
+}
+
+/// Столбец на ходе появления [progress]: растёт от нулевой линии (у положительного значения это низ, у отрицательного верх).
+Rect grownBar(Rect full, int value, double progress) {
+  if (progress >= 1) return full;
+  final p = progress.clamp(0.0, 1.0);
+  return value >= 0
+      ? Rect.fromLTRB(
+          full.left,
+          full.bottom - full.height * p,
+          full.right,
+          full.bottom,
+        )
+      : Rect.fromLTRB(
+          full.left,
+          full.top,
+          full.right,
+          full.top + full.height * p,
+        );
 }
 
 /// Группа столбцов: подпись, значения по рядам, признак неполного периода и неизвестной суммы.
@@ -302,7 +331,11 @@ class BarChartPainter extends CustomPainter {
     this.showAxis = true,
     this.selectedIndex,
     this.hideAmounts = false,
+    this.progress = 1,
   });
+
+  /// Ход появления от 0 до 1: столбцы растут от нулевой линии, значки «?» над группами появляются в конце.
+  final double progress;
 
   /// «Скрывать суммы»: деления оси и значения над столбцами не рисуются.
   final bool hideAmounts;
@@ -399,8 +432,9 @@ class BarChartPainter extends CustomPainter {
     for (var g = 0; g < groups.length; g++) {
       final group = groups[g];
       for (var s = 0; s < group.values.length; s++) {
-        final rect = geometry.bars[g][s];
-        if (rect == null) continue;
+        final full = geometry.bars[g][s];
+        if (full == null) continue;
+        final rect = grownBar(full, group.values[s]!, progress);
         final color = colors[s % colors.length];
         final rrect = RRect.fromRectAndCorners(
           rect,
@@ -432,7 +466,7 @@ class BarChartPainter extends CustomPainter {
           );
         }
       }
-      if (group.unknownAbove) {
+      if (group.unknownAbove && progress >= 1) {
         final top = geometry.bars[g]
             .whereType<Rect>()
             .map((r) => r.top)
@@ -490,6 +524,7 @@ class BarChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(BarChartPainter old) =>
+      old.progress != progress ||
       old.hideAmounts != hideAmounts ||
       old.groups != groups ||
       old.colors != colors ||

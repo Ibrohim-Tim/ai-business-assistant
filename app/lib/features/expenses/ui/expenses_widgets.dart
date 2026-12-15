@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart' hide Text;
 
 import 'package:go_router/go_router.dart';
 
 import '../../../app/router.dart' show chartsExpensesPath, homeExpensesPath;
+import '../../../app/brand/brand_motion.dart';
+import '../../../app/brand_transitions.dart' show motionDuration;
 import '../../../app/theme.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../../app/ui/detail_page.dart' show DetailBack, moreBack;
@@ -20,13 +23,19 @@ Color categoryColor(BuildContext context, int rank) {
 
 /// Кольцо долей: сегменты по `share_bps` в порядке строк, цвета по рангу, «Остальное» цветом [ChartPalette.otherCategory]. Рисунок для
 /// чтения с экрана не нужен: смысл несут список под ним и подпись `speech_text`.
-class ExpensesDonut extends StatelessWidget {
+///
+/// Движение (этап Б3): при первом показе круг рисуется по дуге от нуля за [chartAppearDuration]; при смене долей («Месяц / Год /
+/// Всё») сегменты за [chartMorphDuration] перетекают из показанных значений в новые (если смена застала движение на середине,
+/// начало берётся из того, что нарисовано сейчас); сумма в центре меняется перекрёстным затуханием, когда меняется [centerKey].
+/// Без движения (флаг тестов, «Уменьшить движение») круг сразу в конечном виде.
+class ExpensesDonut extends StatefulWidget {
   const ExpensesDonut({
     super.key,
     required this.categories,
     required this.other,
     required this.size,
     required this.center,
+    this.centerKey,
   });
 
   final List<ExpenseCategoryRow> categories;
@@ -34,16 +43,108 @@ class ExpensesDonut extends StatelessWidget {
   final double size;
   final Widget center;
 
+  /// Что считается тем же центром: пока ключ тот же, центр обновляется на месте, при другом ключе прежний растворяется.
+  final Object? centerKey;
+
+  @override
+  State<ExpensesDonut> createState() => _ExpensesDonutState();
+}
+
+class _ExpensesDonutState extends State<ExpensesDonut>
+    with TickerProviderStateMixin {
+  late final AnimationController _appear = AnimationController(vsync: this);
+  late final AnimationController _morph = AnimationController(vsync: this);
+  late final CurvedAnimation _appearCurved = CurvedAnimation(
+    parent: _appear,
+    curve: chartAppearCurve,
+  );
+  late final CurvedAnimation _morphCurved = CurvedAnimation(
+    parent: _morph,
+    curve: chartMorphCurve,
+  );
+
+  List<double> _from = const [];
+  List<double> _to = const [];
+  List<Color> _fromColors = const [];
+  List<Color> _toColors = const [];
+  bool _started = false;
+
+  List<int> _shares() => [
+    for (final c in widget.categories) c.shareBps,
+    if (widget.other != null) widget.other!.shareBps,
+  ];
+
+  List<Color> _colors(BuildContext context) => [
+    for (final c in widget.categories) categoryColor(context, c.colorRank),
+    if (widget.other != null) context.chartColors.otherCategory,
+  ];
+
+  @override
+  void dispose() {
+    _appearCurved.dispose();
+    _morphCurved.dispose();
+    _appear.dispose();
+    _morph.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final colors = _colors(context);
+    if (!_started) {
+      _started = true;
+      _to = donutFractions(_shares());
+      _from = _to;
+      _toColors = colors;
+      _fromColors = colors;
+      final duration = motionDuration(context, chartAppearDuration);
+      if (duration == Duration.zero) {
+        _appear.value = 1;
+      } else {
+        _appear.duration = duration;
+        _appear.forward(from: 0);
+      }
+      _morph.value = 1;
+    } else {
+      // смена темы меняет только цвета: без перетекания
+      _toColors = colors;
+      if (!_morph.isAnimating) _fromColors = colors;
+    }
+  }
+
+  @override
+  void didUpdateWidget(ExpensesDonut old) {
+    super.didUpdateWidget(old);
+    final next = donutFractions(_shares());
+    final colors = _colors(context);
+    if (listEquals(next, _to) && listEquals(colors, _toColors)) return;
+    // начало перетекания: то, что нарисовано сейчас
+    _from = _shownFractions();
+    _fromColors = _shownColors();
+    _to = next;
+    _toColors = colors;
+    final duration = motionDuration(context, chartMorphDuration);
+    if (duration == Duration.zero) {
+      _morph.value = 1;
+      _from = _to;
+      _fromColors = _toColors;
+      return;
+    }
+    _morph.duration = duration;
+    _morph.forward(from: 0);
+  }
+
+  List<double> _shownFractions() =>
+      lerpFractions(_from, _to, _morphCurved.value);
+
+  List<Color> _shownColors() =>
+      lerpColors(_fromColors, _toColors, _morphCurved.value);
+
   @override
   Widget build(BuildContext context) {
-    final colors = <Color>[
-      for (final c in categories) categoryColor(context, c.colorRank),
-      if (other != null) context.chartColors.otherCategory,
-    ];
-    final shares = <int>[
-      for (final c in categories) c.shareBps,
-      if (other != null) other!.shareBps,
-    ];
+    final size = widget.size;
+    final duration = motionDuration(context, chartMorphDuration);
     return SizedBox(
       width: size,
       height: size,
@@ -51,39 +152,88 @@ class ExpensesDonut extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           ExcludeSemantics(
-            child: CustomPaint(
-              size: Size.square(size),
-              painter: DonutPainter(
-                shares: shares,
-                colors: colors,
-                track: context.chartColors.grid,
-                gap: context.chartColors.segmentGap,
-                background: context.palette.card,
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_appearCurved, _morphCurved]),
+              builder: (context, _) => CustomPaint(
+                size: Size.square(size),
+                painter: DonutPainter(
+                  fractions: _shownFractions(),
+                  colors: _shownColors(),
+                  progress: _appearCurved.value,
+                  track: context.chartColors.grid,
+                  gap: context.chartColors.segmentGap,
+                  background: context.palette.card,
+                ),
               ),
             ),
           ),
-          Padding(padding: EdgeInsets.all(size * 0.2), child: center),
+          Padding(
+            padding: EdgeInsets.all(size * 0.2),
+            child: AnimatedSwitcher(
+              duration: duration,
+              child: KeyedSubtree(
+                key: ValueKey<Object?>(widget.centerKey),
+                child: widget.center,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
+/// Доли сегментов как части целого (сумма 1): отрицательные считаются нулями; пустой ряд и нулевая сумма дают пустой список (рисуется
+/// только дорожка).
+List<double> donutFractions(List<int> shares) {
+  final total = shares.fold<int>(0, (a, b) => a + math.max(b, 0));
+  if (total <= 0) return const [];
+  return [for (final s in shares) math.max(s, 0) / total];
+}
+
+/// Промежуточные доли между [a] и [b] на ходе [t]: нехватающие сегменты короткого ряда считаются нулями, поэтому лишний сегмент
+/// вырастает из нуля, а исчезающий сжимается в ноль. Пустой ряд (нет данных) растёт из пустого кольца.
+List<double> lerpFractions(List<double> a, List<double> b, double t) {
+  if (t >= 1) return b;
+  if (t <= 0) return a;
+  final n = math.max(a.length, b.length);
+  return [
+    for (var i = 0; i < n; i++)
+      (i < a.length ? a[i] : 0.0) +
+          ((i < b.length ? b[i] : 0.0) - (i < a.length ? a[i] : 0.0)) * t,
+  ];
+}
+
+/// Цвета сегментов на ходе [t]: у недостающего сегмента берётся цвет второго ряда, чтобы вырастающий сегмент был своего цвета с первого кадра.
+List<Color> lerpColors(List<Color> a, List<Color> b, double t) {
+  if (t >= 1) return b;
+  if (t <= 0) return a;
+  final n = math.max(a.length, b.length);
+  return [
+    for (var i = 0; i < n; i++)
+      Color.lerp(i < a.length ? a[i] : b[i], i < b.length ? b[i] : a[i], t)!,
+  ];
+}
+
 /// Рисует кольцо: сегмент на долю, между сегментами зазор цветом карточки. Доли не меньше нуля; пустое кольцо рисует только дорожку.
+/// [progress] от 0 до 1 открывает кольцо по дуге от начала (сверху по часовой стрелке): при 0 видна одна дорожка.
 class DonutPainter extends CustomPainter {
   DonutPainter({
-    required this.shares,
+    required this.fractions,
     required this.colors,
     required this.track,
     required this.gap,
     required this.background,
+    this.progress = 1,
   });
 
-  final List<int> shares;
+  /// Доли сегментов, сумма 1 (`donutFractions`); пустой список — одна дорожка.
+  final List<double> fractions;
   final List<Color> colors;
   final Color track;
   final double gap;
   final Color background;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -99,45 +249,54 @@ class DonutPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..color = track;
     canvas.drawArc(rect, 0, 2 * math.pi, false, base);
-    final total = shares.fold<int>(0, (a, b) => a + math.max(b, 0));
-    if (total <= 0) return;
+    if (fractions.isEmpty) return;
+    final reveal = 2 * math.pi * progress.clamp(0.0, 1.0);
     var start = -math.pi / 2;
-    for (var i = 0; i < shares.length; i++) {
-      final share = math.max(shares[i], 0);
-      if (share == 0) continue;
-      final sweep = 2 * math.pi * share / total;
+    var drawn = 0.0;
+    for (var i = 0; i < fractions.length; i++) {
+      final f = fractions[i];
+      if (f <= 0) continue;
+      final full = 2 * math.pi * f;
+      final sweep = math.min(full, reveal - drawn);
+      if (sweep <= 0) break;
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..color = colors[i];
       canvas.drawArc(rect, start, sweep, false, paint);
-      start += sweep;
+      start += full;
+      drawn += full;
     }
-    if (gap > 0 && shares.where((s) => s > 0).length > 1) {
+    if (gap > 0 && fractions.where((f) => f > 0).length > 1) {
       var edge = -math.pi / 2;
+      var offset = 0.0;
       final cut = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke + 2
         ..color = background;
-      for (final s in shares) {
-        final share = math.max(s, 0);
-        if (share == 0) continue;
-        canvas.drawArc(
-          rect,
-          edge - gap / size.width,
-          gap * 2 / size.width,
-          false,
-          cut,
-        );
-        edge += 2 * math.pi * share / total;
+      for (final f in fractions) {
+        if (f <= 0) continue;
+        // зазор стоит на начале сегмента и виден, только когда дуга до него уже открыта
+        if (offset <= reveal) {
+          canvas.drawArc(
+            rect,
+            edge - gap / size.width,
+            gap * 2 / size.width,
+            false,
+            cut,
+          );
+        }
+        edge += 2 * math.pi * f;
+        offset += 2 * math.pi * f;
       }
     }
   }
 
   @override
   bool shouldRepaint(DonutPainter old) =>
-      old.shares != shares ||
-      old.colors != colors ||
+      old.progress != progress ||
+      !listEquals(old.fractions, fractions) ||
+      !listEquals(old.colors, colors) ||
       old.track != track ||
       old.gap != gap ||
       old.background != background;

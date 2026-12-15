@@ -250,6 +250,7 @@ void main() {
           f.path.endsWith('brand_transitions_test.dart') ||
           f.path.endsWith('transitions_test.dart') ||
           f.path.endsWith('transitions_app_test.dart') ||
+          f.path.endsWith('chart_motion_test.dart') ||
           f.path.endsWith('support/welcome_harness.dart') ||
           f.path.endsWith('money_loader_guard_test.dart') ||
           f.path.endsWith('loader_preview_guard_test.dart')) {
@@ -268,6 +269,7 @@ void main() {
       'brand_transitions_test.dart',
       'transitions_test.dart',
       'transitions_app_test.dart',
+      'chart_motion_test.dart',
     ]) {
       final own = File('test/app/$name').readAsStringSync();
       expect(

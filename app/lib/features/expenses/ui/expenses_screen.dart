@@ -113,6 +113,7 @@ class _OverviewBody extends StatelessWidget {
                         categories: data.categories,
                         other: data.other,
                         size: size,
+                        centerKey: total,
                         center: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../../../app/masked_text.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/ui/chart_motion.dart';
 import 'chart_colors.dart';
 import 'chart_layout.dart';
 import 'chart_painters.dart';
@@ -148,19 +149,23 @@ class LineChartView extends StatelessWidget {
               child: SizedBox(
                 width: size.width,
                 height: size.height,
-                child: CustomPaint(
-                  painter: LineChartPainter(
-                    values: values,
-                    labels: labels,
-                    partialLast: partialLast,
-                    textScaler: scaler,
-                    labelStyle: style,
-                    palette: context.chartColors,
-                    showEndValues: showEndValues,
-                    hideAmounts: AmountMaskScope.of(context),
-                    showAxis: showAxis,
-                    zeroBased: zeroBased,
-                    selectedIndex: selectedIndex,
+                child: ChartMotion(
+                  dataKey: Object.hashAll([...values, ...labels]),
+                  builder: (context, progress) => CustomPaint(
+                    painter: LineChartPainter(
+                      values: values,
+                      labels: labels,
+                      partialLast: partialLast,
+                      textScaler: scaler,
+                      labelStyle: style,
+                      palette: context.chartColors,
+                      showEndValues: showEndValues,
+                      hideAmounts: AmountMaskScope.of(context),
+                      showAxis: showAxis,
+                      zeroBased: zeroBased,
+                      selectedIndex: selectedIndex,
+                      progress: progress,
+                    ),
                   ),
                 ),
               ),
@@ -229,17 +234,23 @@ class BarChartView extends StatelessWidget {
               child: SizedBox(
                 width: size.width,
                 height: size.height,
-                child: CustomPaint(
-                  painter: BarChartPainter(
-                    groups: groups,
-                    colors: colors,
-                    textScaler: scaler,
-                    labelStyle: style,
-                    palette: context.chartColors,
-                    showValues: showValues,
-                    hideAmounts: AmountMaskScope.of(context),
-                    showAxis: showAxis,
-                    selectedIndex: selectedIndex,
+                child: ChartMotion(
+                  dataKey: Object.hashAll([
+                    for (final g in groups) ...[g.label, ...g.values],
+                  ]),
+                  builder: (context, progress) => CustomPaint(
+                    painter: BarChartPainter(
+                      groups: groups,
+                      colors: colors,
+                      textScaler: scaler,
+                      labelStyle: style,
+                      palette: context.chartColors,
+                      showValues: showValues,
+                      hideAmounts: AmountMaskScope.of(context),
+                      showAxis: showAxis,
+                      selectedIndex: selectedIndex,
+                      progress: progress,
+                    ),
                   ),
                 ),
               ),

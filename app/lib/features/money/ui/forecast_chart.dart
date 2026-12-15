@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../../app/masked_text.dart';
 import '../../../app/theme.dart';
+import '../../../app/ui/chart_motion.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/compact_money.dart';
 import '../../charts/ui/chart_colors.dart';
@@ -581,22 +582,31 @@ class _ForecastChartState extends State<ForecastChart> {
                   key: const Key('money-forecast-range'),
                   width: size.width,
                   height: size.height,
-                  child: CustomPaint(
-                    painter: _Painter(
-                      plan: plan,
-                      selected: _day,
-                      style: style,
-                      scaler: scaler,
-                      colors: _Colors(
-                        axis: c.axisText,
-                        strong: Theme.of(context).colorScheme.onSurface,
-                        muted: p.textSecondary,
-                        high: c.scenarioHigh,
-                        mid: c.scenarioMid,
-                        low: c.scenarioLow,
-                        danger: p.error,
-                        history: c.axisText.withValues(alpha: 0.85),
-                        card: c.marker,
+                  child: ChartMotion(
+                    dataKey: Object.hashAll([
+                      widget.report.horizon,
+                      ...model.mid,
+                      ...model.high,
+                      ...model.low,
+                    ]),
+                    builder: (context, progress) => CustomPaint(
+                      painter: _Painter(
+                        plan: plan,
+                        selected: _day,
+                        style: style,
+                        scaler: scaler,
+                        progress: progress,
+                        colors: _Colors(
+                          axis: c.axisText,
+                          strong: Theme.of(context).colorScheme.onSurface,
+                          muted: p.textSecondary,
+                          high: c.scenarioHigh,
+                          mid: c.scenarioMid,
+                          low: c.scenarioLow,
+                          danger: p.error,
+                          history: c.axisText.withValues(alpha: 0.85),
+                          card: c.marker,
+                        ),
                       ),
                     ),
                   ),
@@ -855,7 +865,11 @@ class _Painter extends CustomPainter {
     required this.style,
     required this.scaler,
     required this.colors,
+    this.progress = 1,
   });
+
+  /// Ход появления от 0 до 1: рисунок выводится слева направо.
+  final double progress;
 
   final ForecastChartPlan plan;
   final int? selected;
@@ -867,6 +881,8 @@ class _Painter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final m = plan.model;
     final plot = plan.plot;
+    canvas.save();
+    canvas.clipRect(leftToRightReveal(plot, progress, size));
     // красная зона ниже нуля; без нуля в видимом диапазоне её нет
     if (m.zeroVisible) {
       final zy = plan.y(0);
@@ -1029,9 +1045,13 @@ class _Painter extends CustomPainter {
         );
       }
     }
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(_Painter old) =>
-      old.plan != plan || old.selected != selected || old.colors != colors;
+      old.progress != progress ||
+      old.plan != plan ||
+      old.selected != selected ||
+      old.colors != colors;
 }

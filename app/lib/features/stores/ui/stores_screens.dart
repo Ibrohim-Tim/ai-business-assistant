@@ -6,6 +6,7 @@ import '../../../app/masked_text.dart';
 import '../../../app/router.dart' show morePath, storePath, storesPath;
 import '../../../app/stale_data_notice.dart';
 import '../../../app/theme.dart';
+import '../../../app/ui/chart_motion.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../../app/ui/detail_page.dart'
@@ -234,14 +235,23 @@ class StoreRevenueBars extends StatelessWidget {
       child: SizedBox(
         height: 170,
         width: double.infinity,
-        child: CustomPaint(
-          painter: _BarsPainter(
-            months: months,
-            order: order,
-            colors: palette.categories,
-            axis: palette.axisText,
-            gap: palette.segmentGap,
-            cardColor: palette.marker,
+        child: ChartMotion(
+          dataKey: Object.hashAll([
+            for (final m in months) ...[
+              m.month,
+              for (final part in m.parts) ...[part.storeId, part.revenue],
+            ],
+          ]),
+          builder: (context, progress) => CustomPaint(
+            painter: _BarsPainter(
+              months: months,
+              order: order,
+              colors: palette.categories,
+              axis: palette.axisText,
+              gap: palette.segmentGap,
+              cardColor: palette.marker,
+              progress: progress,
+            ),
           ),
         ),
       ),
@@ -270,7 +280,11 @@ class _BarsPainter extends CustomPainter {
     required this.axis,
     required this.gap,
     required this.cardColor,
+    this.progress = 1,
   });
+
+  /// Ход появления от 0 до 1: столбцы растут от нижней линии.
+  final double progress;
 
   final List<StoreMonth> months;
   final List<String> order;
@@ -299,7 +313,7 @@ class _BarsPainter extends CustomPainter {
       final parts = orderedParts(months[i].parts, order);
       for (final p in parts) {
         if (p.revenue <= 0) continue;
-        final h = plotH * p.revenue / maxTotal;
+        final h = plotH * p.revenue / maxTotal * progress;
         final color =
             colors[(order.indexOf(p.storeId).clamp(0, 1 << 20)) %
                 colors.length];
@@ -335,6 +349,7 @@ class _BarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BarsPainter old) =>
+      old.progress != progress ||
       old.months != months ||
       old.order != order ||
       old.colors != colors ||
