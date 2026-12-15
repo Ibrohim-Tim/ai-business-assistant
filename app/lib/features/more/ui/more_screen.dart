@@ -16,6 +16,7 @@ import '../../../app/router.dart'
         settingsPath,
         storesPath,
         taxPath;
+import '../../../app/tab_title_bar.dart';
 import '../../../app/theme.dart';
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -65,6 +66,13 @@ class MoreScreen extends StatefulWidget {
 
 class _MoreScreenState extends State<MoreScreen> {
   bool _loggingOut = false;
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// Диалог подтверждения уже открыт или открывается: второй тап по «Выйти» второй диалог не открывает.
   bool _confirming = false;
@@ -87,158 +95,164 @@ class _MoreScreenState extends State<MoreScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            screenPadding,
-            20,
-            screenPadding,
-            24,
-          ),
-          children: [
-            CappedScale(
-              child: Semantics(
-                container: true,
-                header: true,
-                child: Text(moreTitle, style: theme.textTheme.headlineLarge),
-              ),
+        child: TabTitleOverlay(
+          title: moreTitle,
+          controller: _scroll,
+          child: ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(
+              screenPadding,
+              20,
+              screenPadding,
+              24,
             ),
-            const SizedBox(height: cardGap),
-            BlocBuilder<AuthCubit, AuthState>(
-              builder: (context, state) => _OrganizationCard(
-                profile: state is AuthAuthenticated ? state.profile : null,
-              ),
-            ),
-            if (widget.showMoney) ...[
-              const SizedBox(height: cardGap),
-              Container(
-                decoration: cardDecoration(context),
-                clipBehavior: Clip.antiAlias,
-                child: _ActionRow(
-                  key: const Key('open-money'),
-                  icon: Icons.account_balance_outlined,
-                  label: moneyTitle,
-                  onTap: () => context.push(moneyPath),
+            children: [
+              CappedScale(
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(moreTitle, style: theme.textTheme.headlineLarge),
                 ),
               ),
-            ],
-            if (widget.showStores)
-              BlocBuilder<DimensionsCubit, Section<Dimensions>>(
-                builder: (context, dims) => dims.data?.hasSplit ?? false
+              const SizedBox(height: cardGap),
+              BlocBuilder<AuthCubit, AuthState>(
+                builder: (context, state) => _OrganizationCard(
+                  profile: state is AuthAuthenticated ? state.profile : null,
+                ),
+              ),
+              if (widget.showMoney) ...[
+                const SizedBox(height: cardGap),
+                Container(
+                  decoration: cardDecoration(context),
+                  clipBehavior: Clip.antiAlias,
+                  child: _ActionRow(
+                    key: const Key('open-money'),
+                    icon: Icons.account_balance_outlined,
+                    label: moneyTitle,
+                    onTap: () => context.push(moneyPath),
+                  ),
+                ),
+              ],
+              if (widget.showStores)
+                BlocBuilder<DimensionsCubit, Section<Dimensions>>(
+                  builder: (context, dims) => dims.data?.hasSplit ?? false
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: cardGap),
+                          child: Container(
+                            decoration: cardDecoration(context),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              children: [
+                                _ActionRow(
+                                  key: const Key('open-stores'),
+                                  icon: Icons.storefront_outlined,
+                                  label: 'Магазины',
+                                  onTap: () => context.push(storesPath),
+                                ),
+                                _ActionRow(
+                                  key: const Key('open-employees'),
+                                  icon: Icons.groups_outlined,
+                                  label: 'Сотрудники',
+                                  onTap: () => context.push(employeesPath),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              BlocBuilder<AuthCubit, AuthState>(
+                builder: (context, state) =>
+                    widget.showTax &&
+                        state is AuthAuthenticated &&
+                        state.profile.hasTaxProfile
                     ? Padding(
                         padding: const EdgeInsets.only(top: cardGap),
                         child: Container(
                           decoration: cardDecoration(context),
                           clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              _ActionRow(
-                                key: const Key('open-stores'),
-                                icon: Icons.storefront_outlined,
-                                label: 'Магазины',
-                                onTap: () => context.push(storesPath),
-                              ),
-                              _ActionRow(
-                                key: const Key('open-employees'),
-                                icon: Icons.groups_outlined,
-                                label: 'Сотрудники',
-                                onTap: () => context.push(employeesPath),
-                              ),
-                            ],
+                          child: _ActionRow(
+                            key: const Key('open-tax'),
+                            icon: Icons.receipt_long_outlined,
+                            label: 'Налоги',
+                            onTap: () => context.push(taxPath),
                           ),
                         ),
                       )
                     : const SizedBox.shrink(),
               ),
-            BlocBuilder<AuthCubit, AuthState>(
-              builder: (context, state) =>
-                  widget.showTax &&
-                      state is AuthAuthenticated &&
-                      state.profile.hasTaxProfile
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: cardGap),
-                      child: Container(
-                        decoration: cardDecoration(context),
-                        clipBehavior: Clip.antiAlias,
-                        child: _ActionRow(
-                          key: const Key('open-tax'),
-                          icon: Icons.receipt_long_outlined,
-                          label: 'Налоги',
-                          onTap: () => context.push(taxPath),
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: _ActionRow(
+                  key: const Key('open-debts'),
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: debtsMoreLabel,
+                  onTap: () =>
+                      context.push(debtsUri('/more/debts', 'customers')),
+                ),
+              ),
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: _ActionRow(
+                  key: const Key('open-expenses'),
+                  icon: Icons.pie_chart_outline_rounded,
+                  label: expensesMoreLabel,
+                  onTap: () => context.push(expensesPath),
+                ),
+              ),
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: widget.controlCounter
+                    ? BlocBuilder<ControlSummaryCubit, Section<int>>(
+                        builder: (context, state) => _ActionRow(
+                          key: const Key('open-control'),
+                          icon: Icons.fact_check_outlined,
+                          label: controlMoreLabel,
+                          badge: (state.data ?? 0) > 0 ? '${state.data}' : null,
+                          badgeSpeech: (state.data ?? 0) > 0
+                              ? summaryCardText(state.data!)
+                              : null,
+                          onTap: () => context.push(controlPath),
                         ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-            const SizedBox(height: cardGap),
-            Container(
-              decoration: cardDecoration(context),
-              clipBehavior: Clip.antiAlias,
-              child: _ActionRow(
-                key: const Key('open-debts'),
-                icon: Icons.account_balance_wallet_outlined,
-                label: debtsMoreLabel,
-                onTap: () => context.push(debtsUri('/more/debts', 'customers')),
-              ),
-            ),
-            const SizedBox(height: cardGap),
-            Container(
-              decoration: cardDecoration(context),
-              clipBehavior: Clip.antiAlias,
-              child: _ActionRow(
-                key: const Key('open-expenses'),
-                icon: Icons.pie_chart_outline_rounded,
-                label: expensesMoreLabel,
-                onTap: () => context.push(expensesPath),
-              ),
-            ),
-            const SizedBox(height: cardGap),
-            Container(
-              decoration: cardDecoration(context),
-              clipBehavior: Clip.antiAlias,
-              child: widget.controlCounter
-                  ? BlocBuilder<ControlSummaryCubit, Section<int>>(
-                      builder: (context, state) => _ActionRow(
+                      )
+                    : _ActionRow(
                         key: const Key('open-control'),
                         icon: Icons.fact_check_outlined,
                         label: controlMoreLabel,
-                        badge: (state.data ?? 0) > 0 ? '${state.data}' : null,
-                        badgeSpeech: (state.data ?? 0) > 0
-                            ? summaryCardText(state.data!)
-                            : null,
                         onTap: () => context.push(controlPath),
                       ),
-                    )
-                  : _ActionRow(
-                      key: const Key('open-control'),
-                      icon: Icons.fact_check_outlined,
-                      label: controlMoreLabel,
-                      onTap: () => context.push(controlPath),
-                    ),
-            ),
-            const SizedBox(height: cardGap),
-            Container(
-              decoration: cardDecoration(context),
-              clipBehavior: Clip.antiAlias,
-              child: _ActionRow(
-                key: const Key('open-settings'),
-                icon: Icons.settings_outlined,
-                label: settingsLabel,
-                onTap: () => context.push(settingsPath),
               ),
-            ),
-            const SizedBox(height: cardGap),
-            Container(
-              decoration: cardDecoration(context),
-              clipBehavior: Clip.antiAlias,
-              child: _ActionRow(
-                key: const Key('logout'),
-                icon: Icons.logout_rounded,
-                label: logoutLabel,
-                busy: _loggingOut,
-                onTap: _loggingOut ? null : _logout,
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: _ActionRow(
+                  key: const Key('open-settings'),
+                  icon: Icons.settings_outlined,
+                  label: settingsLabel,
+                  onTap: () => context.push(settingsPath),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: cardGap),
+              Container(
+                decoration: cardDecoration(context),
+                clipBehavior: Clip.antiAlias,
+                child: _ActionRow(
+                  key: const Key('logout'),
+                  icon: Icons.logout_rounded,
+                  label: logoutLabel,
+                  busy: _loggingOut,
+                  onTap: _loggingOut ? null : _logout,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -8,6 +8,7 @@ import '../../../app/skeleton_layouts.dart';
 import '../../../app/pull_to_refresh.dart';
 import '../../../app/section_problem.dart';
 import '../../../app/stale_data_notice.dart';
+import '../../../app/tab_title_bar.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
@@ -20,29 +21,47 @@ import 'deadlines_messages.dart';
 /// Экран «Сроки»: сроки отчётности и налогов по хронологии, ближайший выделен. Загрузка, пусто и ошибка с «Повторить» —
 /// состояния одной секции; последний удачный ответ остаётся на экране, если обновление не удалось. Если дата данных старше
 /// [staleDataAfterDays] суток по Москве, над списком плашка «Данные могли устареть» ([StaleDataNotice]).
-class DeadlinesScreen extends StatelessWidget {
+class DeadlinesScreen extends StatefulWidget {
   const DeadlinesScreen({super.key});
+
+  @override
+  State<DeadlinesScreen> createState() => _DeadlinesScreenState();
+}
+
+class _DeadlinesScreenState extends State<DeadlinesScreen> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: PullToRefresh(
-          onRefresh: () => context.read<DeadlinesCubit>().refresh(),
-          child: BlocBuilder<DeadlinesCubit, DeadlinesState>(
-            builder: (context, state) => ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                screenPadding,
-                20,
-                screenPadding,
-                24,
+        child: TabTitleOverlay(
+          title: deadlinesTitle,
+          controller: _scroll,
+          child: PullToRefresh(
+            onRefresh: () => context.read<DeadlinesCubit>().refresh(),
+            child: BlocBuilder<DeadlinesCubit, DeadlinesState>(
+              builder: (context, state) => ListView(
+                controller: _scroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(
+                  screenPadding,
+                  20,
+                  screenPadding,
+                  24,
+                ),
+                children: [
+                  const _Header(),
+                  const SizedBox(height: cardGap),
+                  ..._body(context, state),
+                ],
               ),
-              children: [
-                const _Header(),
-                const SizedBox(height: cardGap),
-                ..._body(context, state),
-              ],
             ),
           ),
         ),

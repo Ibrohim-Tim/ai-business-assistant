@@ -10,6 +10,7 @@ import '../../../app/capped_scale.dart';
 import '../../../app/pull_to_refresh.dart';
 import '../../../app/skeleton_layouts.dart';
 import '../../../app/shell.dart' show NavBarScope, navBarHeight;
+import '../../../app/tab_title_bar.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../bloc/chart_cubit.dart';
@@ -41,11 +42,18 @@ class ChartsScreen extends StatefulWidget {
 class _ChartsScreenState extends State<ChartsScreen> {
   /// Период берётся из Cubit остатка: экран, открытый заново, показывает тот период, за который уже загружены данные.
   late int _months;
+  final ScrollController _scroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _months = context.read<ChartCubit<BalanceChart>>().months;
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   /// Смена магазина общего фильтра: заново только ряды, которые от него зависят.
@@ -73,80 +81,85 @@ class _ChartsScreenState extends State<ChartsScreen> {
   Widget build(BuildContext context) {
     final body = Scaffold(
       body: SafeArea(
-        child: PullToRefresh(
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            // Пока поверх вкладки подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
-            // длину прокрутки прежней, и «назад» возвращает список на то же место (как на «Обзоре»).
-            padding: EdgeInsets.fromLTRB(
-              screenPadding,
-              20,
-              screenPadding,
-              24 + (NavBarScope.visibleOf(context) ? 0 : navBarHeight),
-            ),
-            children: [
-              const _Header(),
-              // общий фильтр магазина: доходы, расходы, прибыль и расходы по статьям делятся по магазину, остальное по всей компании
-              if (StoreFilterBar.available(context))
-                const StoreScopeBlock(
-                  note: 'доходы, расходы, прибыль и статьи расходов по нему, остальное по всей компании.',
+        child: TabTitleOverlay(
+          title: chartsTitle,
+          controller: _scroll,
+          child: PullToRefresh(
+            onRefresh: _refresh,
+            child: ListView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              // Пока поверх вкладки подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
+              // длину прокрутки прежней, и «назад» возвращает список на то же место (как на «Обзоре»).
+              padding: EdgeInsets.fromLTRB(
+                screenPadding,
+                20,
+                screenPadding,
+                24 + (NavBarScope.visibleOf(context) ? 0 : navBarHeight),
+              ),
+              children: [
+                const _Header(),
+                // общий фильтр магазина: доходы, расходы, прибыль и расходы по статьям делятся по магазину, остальное по всей компании
+                if (StoreFilterBar.available(context))
+                  const StoreScopeBlock(
+                    note: 'доходы, расходы, прибыль и статьи расходов по нему, остальное по всей компании.',
+                  ),
+                const SizedBox(height: cardGap),
+                PeriodChips(selected: _months, onSelected: _selectMonths),
+                const SizedBox(height: cardGap),
+                ChartSectionCard<BalanceChart>(
+                  key: const Key('chart-balance'),
+                  title: balanceCardTitle,
+                  companyOnly: true,
+                  builder: _balance,
+                  onOpen: () => context.go(chartsBalancePath),
+                  openKey: const Key('detail-open-balance'),
                 ),
-              const SizedBox(height: cardGap),
-              PeriodChips(selected: _months, onSelected: _selectMonths),
-              const SizedBox(height: cardGap),
-              ChartSectionCard<BalanceChart>(
-                key: const Key('chart-balance'),
-                title: balanceCardTitle,
-                companyOnly: true,
-                builder: _balance,
-                onOpen: () => context.go(chartsBalancePath),
-                openKey: const Key('detail-open-balance'),
-              ),
-              const SizedBox(height: cardGap),
-              const ChartSectionCard<CashflowChart>(
-                key: Key('chart-income-expenses'),
-                title: incomeExpensesCardTitle,
-                builder: _incomeExpenses,
-                skeleton: ChartCardSkeleton(areaHeight: 200, rows: 3),
-              ),
-              const SizedBox(height: cardGap),
-              ChartSectionCard<CashflowChart>(
-                key: const Key('chart-profit'),
-                title: profitCardTitle,
-                builder: _profit,
-                onOpen: () => context.go(chartsProfitPath),
-                openKey: const Key('detail-open-profit'),
-              ),
-              const SizedBox(height: cardGap),
-              ChartSectionCard<ExpensesChart>(
-                key: const Key('chart-expenses'),
-                title: expensesCardTitle,
-                builder: _expenses,
-                skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 7),
-                onOpen: () => context.go(chartsExpensesPath),
-                openKey: const Key('detail-open-expenses'),
-              ),
-              const SizedBox(height: cardGap),
-              ChartSectionCard<AgingChart>(
-                key: const Key('chart-receivables'),
-                title: receivablesCardTitle,
-                companyOnly: true,
-                builder: _aging,
-                skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 6),
-                onOpen: () => context.go(chartsReceivablesPath),
-                openKey: const Key('detail-open-receivables'),
-              ),
-              const SizedBox(height: cardGap),
-              ChartSectionCard<PaymentsChart>(
-                key: const Key('chart-payments'),
-                title: paymentsCardTitle,
-                companyOnly: true,
-                builder: _payments,
-                onOpen: () => context.go(chartsPaymentsPath),
-                openKey: const Key('detail-open-payments'),
-              ),
-            ],
+                const SizedBox(height: cardGap),
+                const ChartSectionCard<CashflowChart>(
+                  key: Key('chart-income-expenses'),
+                  title: incomeExpensesCardTitle,
+                  builder: _incomeExpenses,
+                  skeleton: ChartCardSkeleton(areaHeight: 200, rows: 3),
+                ),
+                const SizedBox(height: cardGap),
+                ChartSectionCard<CashflowChart>(
+                  key: const Key('chart-profit'),
+                  title: profitCardTitle,
+                  builder: _profit,
+                  onOpen: () => context.go(chartsProfitPath),
+                  openKey: const Key('detail-open-profit'),
+                ),
+                const SizedBox(height: cardGap),
+                ChartSectionCard<ExpensesChart>(
+                  key: const Key('chart-expenses'),
+                  title: expensesCardTitle,
+                  builder: _expenses,
+                  skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 7),
+                  onOpen: () => context.go(chartsExpensesPath),
+                  openKey: const Key('detail-open-expenses'),
+                ),
+                const SizedBox(height: cardGap),
+                ChartSectionCard<AgingChart>(
+                  key: const Key('chart-receivables'),
+                  title: receivablesCardTitle,
+                  companyOnly: true,
+                  builder: _aging,
+                  skeleton: const ChartCardSkeleton(areaHeight: 0, rows: 6),
+                  onOpen: () => context.go(chartsReceivablesPath),
+                  openKey: const Key('detail-open-receivables'),
+                ),
+                const SizedBox(height: cardGap),
+                ChartSectionCard<PaymentsChart>(
+                  key: const Key('chart-payments'),
+                  title: paymentsCardTitle,
+                  companyOnly: true,
+                  builder: _payments,
+                  onOpen: () => context.go(chartsPaymentsPath),
+                  openKey: const Key('detail-open-payments'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

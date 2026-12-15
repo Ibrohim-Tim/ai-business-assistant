@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/skeleton_layouts.dart';
+import '../../../app/tab_title_bar.dart';
 import '../../../app/pull_to_refresh.dart';
 import '../../../app/brand/hero_stage.dart';
 import '../../../app/router.dart'
@@ -42,7 +43,7 @@ import 'overview_messages.dart';
 ///
 /// Cubit создаёт маршрут `/home` и закрывает вместе с ним, поэтому при блокировке данные уничтожаются, а после
 /// разблокировки загружаются заново. Имя клиента, сфера и «Выйти» на вкладке «Ещё».
-class OverviewScreen extends StatelessWidget {
+class OverviewScreen extends StatefulWidget {
   const OverviewScreen({
     super.key,
     this.companyName,
@@ -60,19 +61,37 @@ class OverviewScreen extends StatelessWidget {
   final HeroStage? stage;
 
   @override
+  State<OverviewScreen> createState() => _OverviewScreenState();
+}
+
+class _OverviewScreenState extends State<OverviewScreen> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: _OnStoreChange(
-          child: PullToRefresh(
-            onRefresh: () => context.read<OverviewCubit>().refresh(),
-            child: BlocBuilder<OverviewCubit, OverviewState>(
-              builder: (context, state) => _Body(
-                state: state,
-                header: const _Header(),
-                companyName: companyName,
-                stage: stage,
-                controlCard: controlCard,
+        child: TabTitleOverlay(
+          title: overviewTitle,
+          controller: _scroll,
+          child: _OnStoreChange(
+            child: PullToRefresh(
+              onRefresh: () => context.read<OverviewCubit>().refresh(),
+              child: BlocBuilder<OverviewCubit, OverviewState>(
+                builder: (context, state) => _Body(
+                  state: state,
+                  header: const _Header(),
+                  companyName: widget.companyName,
+                  stage: widget.stage,
+                  controlCard: widget.controlCard,
+                  controller: _scroll,
+                ),
               ),
             ),
           ),
@@ -129,8 +148,11 @@ class _Body extends StatelessWidget {
     required this.header,
     required this.companyName,
     required this.stage,
+    required this.controller,
     this.controlCard,
   });
+
+  final ScrollController controller;
 
   final Widget? controlCard;
 
@@ -157,6 +179,7 @@ class _Body extends StatelessWidget {
 
     final slotShift = controlCard == null ? 0 : 1;
     return ListView(
+      controller: controller,
       physics: const AlwaysScrollableScrollPhysics(),
       // Пока поверх «Обзора» подробности (панель вкладок скрыта), окно списка выше на высоту панели: тот же запас снизу держит
       // длину прокрутки прежней, и «назад» возвращает список на то же место.

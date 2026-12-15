@@ -7,6 +7,7 @@ import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/stale_data_notice.dart' show StaleDataBanner;
+import '../../../app/tab_title_bar.dart';
 import '../../../app/theme.dart';
 import '../bloc/chat_cubit.dart';
 import '../bloc/chat_state.dart';
@@ -161,14 +162,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           child: Column(
             children: [
               Expanded(
-                child: BlocBuilder<ChatCubit, ChatState>(
-                  buildWhen: (a, b) =>
-                      a.messages != b.messages || a.sending != b.sending,
-                  builder: (context, state) => _Feed(
-                    state: state,
-                    controller: _scroll,
-                    onChip: _cubit.sendChip,
-                    onRetry: _cubit.retry,
+                child: TabTitleOverlay(
+                  title: chatTitle,
+                  controller: _scroll,
+                  child: BlocBuilder<ChatCubit, ChatState>(
+                    buildWhen: (a, b) =>
+                        a.messages != b.messages || a.sending != b.sending,
+                    builder: (context, state) => _Feed(
+                      state: state,
+                      controller: _scroll,
+                      onChip: _cubit.sendChip,
+                      onRetry: _cubit.retry,
+                    ),
                   ),
                 ),
               ),
