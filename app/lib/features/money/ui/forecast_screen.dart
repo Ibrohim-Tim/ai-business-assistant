@@ -7,7 +7,7 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';
@@ -20,6 +20,7 @@ import 'money_screen.dart'
         moneyBackToMoney,
         moneyHowText,
         moneyRow;
+import '../../../app/section_view.dart';
 
 /// «Расчёт прогноза»: выбранный сценарий по шагам, откуда берётся разброс между сценариями, все события, что учтено и что нет.
 class ForecastScreen extends StatefulWidget {
@@ -42,8 +43,8 @@ class _ForecastScreenState extends State<ForecastScreen> {
             back: moneyBackToMoney,
             onRefresh: c.load,
             children: [
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null
                     ? MoneyEmpty(data.message)

@@ -17,6 +17,7 @@ import '../../stores/ui/store_filter.dart' show StoreFilterBar;
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
+import '../../../app/section_view.dart';
 
 /// Экран «Расходы»: переключатель Месяц / Год / Всё, кольцо долей с суммой и сравнением, плашка «без категории» и список статей.
 /// Числа, доли и фразы приходят готовыми с сервера. Открывается из «Ещё».
@@ -45,8 +46,8 @@ class ExpensesScreen extends StatelessWidget {
             onSelect: cubit.selectRange,
           ),
           const SizedBox(height: cardGap),
-          sectionBody<ExpensesOverview>(
-            state.section,
+          SectionView<ExpensesOverview>(
+            section: state.section,
             onRetry: cubit.load,
             builder: (data) =>
                 _OverviewBody(data: data, range: state.range, base: base),

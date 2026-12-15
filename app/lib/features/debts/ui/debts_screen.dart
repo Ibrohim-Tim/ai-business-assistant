@@ -15,13 +15,13 @@ import '../../../core/storage/settings_store.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
 import '../../settings/bloc/settings_cubit.dart';
 import '../bloc/debts_cubit.dart';
 import '../data/debts_api.dart';
 import '../data/debts_models.dart';
 import 'debts_messages.dart';
 import 'debts_sheets.dart';
+import '../../../app/section_view.dart';
 
 /// Кнопка «назад» экрана «Долги» по корню: из «Ещё», из «Графиков» или из «Обзора».
 DetailBack debtsRootBack(String root) {
@@ -106,8 +106,8 @@ class DebtsScreen extends StatelessWidget {
                   cubit.setQuery(state.query.copyWith(side: side)),
             ),
             const SizedBox(height: cardGap),
-            sectionBody<DebtsOverview>(
-              state.section,
+            SectionView<DebtsOverview>(
+              section: state.section,
               onRetry: cubit.load,
               builder: (data) => _Body(root: root, data: data, state: state),
             ),

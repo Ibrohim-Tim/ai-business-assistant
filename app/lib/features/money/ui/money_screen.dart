@@ -10,11 +10,12 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';
 import 'forecast_chart.dart';
+import '../../../app/section_view.dart';
 
 const moneyBackToMoney = DetailBack(
   label: moneyTitle,
@@ -67,8 +68,8 @@ class MoneyScreen extends StatelessWidget {
                 keyOf: (value) => 'money-horizon-$value',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null
                     ? MoneyEmpty(data.message)

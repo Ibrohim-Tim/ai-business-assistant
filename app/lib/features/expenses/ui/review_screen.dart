@@ -15,6 +15,7 @@ import '../bloc/review_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
+import '../../../app/section_view.dart';
 
 /// Подпись платежей без поставщика (та же, что у сервера): запоминать для них нечего.
 const String noSupplierLabel = 'Без поставщика';
@@ -69,8 +70,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
         back: expensesChildBack(expensesBaseOf(context, isRoot: false)),
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<ExpenseReview>(
-            state,
+          SectionView<ExpenseReview>(
+            section: state,
             onRetry: cubit.load,
             builder: (data) => _Body(
               data: data,

@@ -9,12 +9,9 @@ import 'package:go_router/go_router.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/router.dart'
     show chartsExpensesPath, homeExpensesPath, morePath;
-import '../../../app/section_problem.dart';
-import '../../../app/skeleton_layouts.dart';
 import '../../../app/theme.dart';
-import '../../../core/state/section.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart' show DetailBack, DetailCard;
+import '../../charts/ui/chart_details.dart' show DetailBack;
 import '../data/expenses_models.dart';
 
 /// Цвет статьи по рангу (ранг приходит с сервера: самая крупная статья 0). Дальше шести цветов палитры круг не нужен: сервер сворачивает
@@ -27,44 +24,6 @@ Color categoryColor(BuildContext context, int rank) {
 /// Крупный шрифт: сумма и подпись не помещаются рядом, раскладка меняется на вертикальную.
 bool isLargeText(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(16) / 16 >= 1.6;
-
-/// Тело экрана по секции: данные, данные с ошибкой обновления, ошибка, загрузка. Ничего не рисует, если секция остановлена (доступ закрыт).
-Widget sectionBody<T>(
-  Section<T> section, {
-  required VoidCallback onRetry,
-  required Widget Function(T data) builder,
-}) {
-  final data = section.data;
-  if (data != null) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        builder(data),
-        if (section.failure != null)
-          SectionProblem(
-            failure: section.failure!,
-            stale: true,
-            onRetry: onRetry,
-          ),
-      ],
-    );
-  }
-  if (section.failure != null) {
-    return DetailCard(
-      children: [
-        SectionProblem(
-          failure: section.failure!,
-          stale: false,
-          onRetry: onRetry,
-        ),
-      ],
-    );
-  }
-  if (section.loading) {
-    return const DetailCard(children: [DetailSkeleton()]);
-  }
-  return const SizedBox.shrink();
-}
 
 /// Переключатель из нескольких вариантов (диапазон, разбивка): ячейки не ниже 48 pt, выбранная названа для чтения с экрана.
 class OptionSwitch<T> extends StatelessWidget {

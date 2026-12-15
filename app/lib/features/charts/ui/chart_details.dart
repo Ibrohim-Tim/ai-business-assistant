@@ -18,7 +18,7 @@ import '../../../app/router.dart'
         chartsReceivablesPath,
         homePathRoot,
         homeReceivablesPath;
-import '../../../app/section_problem.dart';
+import '../../../app/section_view.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/compact_money.dart';
@@ -465,39 +465,12 @@ class DetailData<C extends ChartCubit<T>, T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocBuilder<C, Section<T>>(
-    builder: (context, state) {
-      final onRetry = context.read<C>().load;
-      final data = state.data;
-      if (data != null) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            builder(context, data),
-            if (state.failure != null)
-              SectionProblem(
-                failure: state.failure!,
-                stale: true,
-                onRetry: onRetry,
-              ),
-          ],
-        );
-      }
-      if (state.failure != null) {
-        return DetailCard(
-          children: [
-            SectionProblem(
-              failure: state.failure!,
-              stale: false,
-              onRetry: onRetry,
-            ),
-          ],
-        );
-      }
-      if (state.loading) {
-        return DetailCard(children: [skeleton]);
-      }
-      return const SizedBox.shrink();
-    },
+    builder: (context, state) => SectionView<T>(
+      section: state,
+      onRetry: context.read<C>().load,
+      skeleton: skeleton,
+      builder: (data) => builder(context, data),
+    ),
   );
 }
 

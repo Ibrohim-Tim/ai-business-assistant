@@ -14,6 +14,7 @@ import '../bloc/category_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
+import '../../../app/section_view.dart';
 
 /// Экран статьи: сумма за период и изменение, столбцы по 12 месяцам с выделением выбранных, переключатель «По поставщикам / По платежам»
 /// и список с псевдонимами. Примечание про кассовый метод приходит с сервера.
@@ -34,8 +35,8 @@ class CategoryScreen extends StatelessWidget {
         back: expensesChildBack(expensesBaseOf(context, isRoot: false)),
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<ExpenseCategoryDetail>(
-            state.section,
+          SectionView<ExpenseCategoryDetail>(
+            section: state.section,
             onRetry: cubit.load,
             builder: (data) => _Body(data: data, by: state.by),
           ),

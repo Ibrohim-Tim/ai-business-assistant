@@ -8,11 +8,11 @@ import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../../core/state/section.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';
 import 'finding_screen.dart' show controlBack;
+import '../../../app/section_view.dart';
 
 /// «Качество данных»: когда обновлено, источник, период, полосы покрытия (число и доля, подпись обязательна), проверки (только те, что
 /// передал загрузчик) и «Вручную проверено N из M».
@@ -28,8 +28,8 @@ class QualityScreen extends StatelessWidget {
         back: controlBack,
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<ControlQuality>(
-            state,
+          SectionView<ControlQuality>(
+            section: state,
             onRetry: cubit.load,
             builder: (q) => _Body(q: q),
           ),

@@ -13,12 +13,13 @@ import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';
 import 'money_screen.dart'
     show MoneyEmpty, moneyBackToFlow, moneyBackToMoney, moneyRow;
+import '../../../app/section_view.dart';
 
 /// «Движение денег»: как менялись деньги на счетах за период (остаток на начало, поступления, платежи, остаток на конец) и почему
 /// прибыль не равна изменению остатка.
@@ -49,8 +50,8 @@ class MoneyFlowScreen extends StatelessWidget {
                 keyOf: (key) => 'money-flow-$key',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.message != null || data.asOf == null
                     ? MoneyEmpty(data.message)

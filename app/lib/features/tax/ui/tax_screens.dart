@@ -10,7 +10,7 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;
@@ -20,6 +20,7 @@ import '../../messages/ui/screen_messages.dart';
 import '../bloc/tax_cubits.dart';
 import '../data/tax_models.dart';
 import '../domain/tax_view.dart';
+import '../../../app/section_view.dart';
 
 const _moreBack = DetailBack(
   label: 'Ещё',
@@ -49,8 +50,8 @@ class TaxScreen extends StatelessWidget {
             back: _moreBack,
             onRefresh: c.load,
             children: [
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null
                     ? MoneyEmpty(data.message)
@@ -193,8 +194,8 @@ class TaxUsnScreen extends StatelessWidget {
                 keyOf: (key) => 'tax-usn-$key',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null
                     ? MoneyEmpty(data.message)

@@ -11,12 +11,12 @@ import '../../../app/capped_scale.dart';
 import '../../../app/router.dart' show controlFindingUri, controlQualityPath;
 import '../../../app/theme.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart'
-    show expensesRootBack, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show expensesRootBack;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';
 import 'control_widgets.dart';
+import '../../../app/section_view.dart';
 
 /// «Контроль учёта»: счётчики «Важно · Внимание · К сведению», находки по важности, скрытые и проверенные, «Качество данных». Находки
 /// считает сервер по таблицам клиента; ничего из них не советует, только факты и вопрос бухгалтеру.
@@ -34,8 +34,8 @@ class ControlScreen extends StatelessWidget {
         back: expensesRootBack('/more/control'),
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<ControlList>(
-            state.section,
+          SectionView<ControlList>(
+            section: state.section,
             onRetry: cubit.load,
             builder: (data) =>
                 _Body(data: data, showResolved: state.showResolved),

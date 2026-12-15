@@ -12,11 +12,11 @@ import '../../../app/theme.dart';
 import '../../../core/state/section.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';
 import 'control_widgets.dart';
+import '../../../app/section_view.dart';
 
 const DetailBack controlBack = DetailBack(
   label: controlBackLabel,
@@ -63,8 +63,8 @@ class _FindingScreenState extends State<FindingScreen> {
         back: controlBack,
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<ControlFinding>(
-            state,
+          SectionView<ControlFinding>(
+            section: state,
             onRetry: cubit.load,
             builder: (f) => _Body(finding: f, saving: _saving, onSet: _set),
           ),

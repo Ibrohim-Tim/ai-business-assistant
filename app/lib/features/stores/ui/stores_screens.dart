@@ -10,13 +10,14 @@ import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show MoneyEmpty;
 import '../bloc/stores_cubits.dart';
 import '../data/stores_models.dart';
 import 'store_filter.dart';
+import '../../../app/section_view.dart';
 
 const _moreBack = DetailBack(
   label: 'Ещё',
@@ -71,8 +72,8 @@ class StoresScreen extends StatelessWidget {
                       keyOf: (key) => 'stores-range-$key',
                     ),
                     const SizedBox(height: cardGap),
-                    sectionBody(
-                      state.section,
+                    SectionView(
+                      section: state.section,
                       onRetry: c.load,
                       builder: (data) => data.asOf == null || !data.hasSplit
                           ? MoneyEmpty(data.message)
@@ -381,8 +382,8 @@ class StoreScreen extends StatelessWidget {
                 keyOf: (key) => 'store-range-$key',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null || data.store == null
                     ? MoneyEmpty(data.message)
@@ -553,8 +554,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                 keyOf: (key) => 'employees-sort-$key',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null || !data.hasSplit
                     ? MoneyEmpty(data.message)

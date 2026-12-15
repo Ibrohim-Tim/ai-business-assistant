@@ -14,7 +14,7 @@ import '../../../core/storage/settings_store.dart';
 import '../../../core/time/app_clock.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;
@@ -29,6 +29,7 @@ import '../bloc/tax_cubits.dart';
 import '../data/tax_models.dart';
 import '../domain/tax_view.dart' show taxCalendarFilters;
 import '../domain/calendar_view.dart';
+import '../../../app/section_view.dart';
 
 const _taxBack = DetailBack(
   label: 'Налоги',
@@ -89,8 +90,8 @@ class TaxCalendarScreen extends StatelessWidget {
                 keyOf: (key) => 'tax-calendar-$key',
               ),
               const SizedBox(height: cardGap),
-              sectionBody(
-                state.section,
+              SectionView(
+                section: state.section,
                 onRetry: c.load,
                 builder: (data) => data.asOf == null
                     ? MoneyEmpty(data.message)

@@ -9,11 +9,11 @@ import '../../../core/state/section.dart';
 import '../../charts/ui/chart_colors.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
 import '../bloc/debts_cubit.dart';
 import '../data/debts_models.dart';
 import 'debts_messages.dart';
 import 'debts_sheets.dart';
+import '../../../app/section_view.dart';
 
 /// Карточка контрагента: сумма, просрочка, срок оплаты (общий или свой), динамика по месяцам, документы от старых к новым.
 class DebtCardScreen extends StatelessWidget {
@@ -35,8 +35,8 @@ class DebtCardScreen extends StatelessWidget {
         ),
         onRefresh: cubit.refresh,
         children: [
-          sectionBody<DebtCard>(
-            section,
+          SectionView<DebtCard>(
+            section: section,
             onRetry: cubit.load,
             builder: (card) => _Content(card: card),
           ),
