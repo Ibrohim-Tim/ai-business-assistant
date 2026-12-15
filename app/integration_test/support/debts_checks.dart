@@ -114,7 +114,11 @@ class DebtsReader {
 
   void expectRoute(String route) {
     final context = tester.element(find.byType(Scaffold).first);
-    expect(GoRouter.of(context).state.uri, Uri.parse(route));
+    final want = Uri.parse(route);
+    final got = GoRouter.of(context).state.uri;
+    // «назад» из экрана, открытого переходом go (а не push), возвращает на корень вкладки, но go_router оставляет в адресе запрос ушедшего
+    // экрана («/home?side=suppliers»): на экране это «Обзор». Для адреса без запроса сверяется путь.
+    expect(want.hasQuery ? got : got.replace(query: ''), want);
   }
 
   Future<void> back({String? route}) async {

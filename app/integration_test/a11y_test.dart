@@ -260,7 +260,8 @@ void main() {
             final section = debts.key(key);
             await debts.show(section);
             expect(
-              section.hitTestable(at: Alignment.topCenter),
+              // чуть ниже верхней кромки: ровно на кромке скруглённой карточки нажатие достаётся списку под ней (проверено на DecoratedBox)
+              section.hitTestable(at: const Alignment(0, -0.9)),
               findsOneWidget,
             );
             expect(
