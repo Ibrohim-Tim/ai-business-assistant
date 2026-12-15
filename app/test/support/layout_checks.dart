@@ -19,6 +19,7 @@ bool _isHeroKey(Key? key) =>
 /// всё равно должны лежать внутри экрана.
 bool _isBarTitleKey(Key? key) =>
     key == const Key('detail-bar-title') ||
+    key == const Key('detail-back-label') ||
     key == const Key('tab-title-bar-text');
 
 void expectNothingClipped(
@@ -40,7 +41,7 @@ void expectNothingClipped(
         reason: 'overflow у «$shortWhat»',
       );
     } else if (_isBarTitleKey(text.key)) {
-      // Название на закреплённой панели («назад» и вкладки): одна строка с многоточием, оно стоит по центру экрана и не должно
+      // Название и подпись «назад» на закреплённой панели («назад» и вкладки): одна строка с многоточием, оно стоит по центру экрана и не должно
       // вытеснять кнопку; полный текст остаётся в большом заголовке под панелью.
       expect(text.maxLines, 1, reason: 'maxLines у «$shortWhat»');
       expect(

@@ -15,6 +15,29 @@ const double detailTitleAppearsAt = 40;
 /// Доля ширины панели, которую может занять кнопка «назад» (и её невидимая копия справа): заголовок получает остальное.
 const double detailBarSideShare = 0.4;
 
+/// Подпись кнопки «назад» стоит в одну строку и не шире этой доли ширины панели; длиннее она не помещается, и кнопка называется
+/// «Назад», как в iOS. Полное название экрана остаётся в подписи для чтения с экрана.
+const double detailBackLabelShare = 0.25;
+
+/// Подпись кнопки, когда название предыдущего экрана не влезает в [detailBackLabelShare].
+const String detailBackShortLabel = 'Назад';
+
+/// Один размер шрифта у подписи кнопки «назад» и у заголовка панели (по заголовку); различаются начертанием и цветом.
+TextStyle detailBarTextStyle(
+  BuildContext context, {
+  required FontWeight weight,
+}) => Theme.of(context).textTheme.titleSmall!.copyWith(fontWeight: weight);
+
+/// Подпись, которую покажет кнопка «назад» на панели шириной [barWidth]: полная в одну строку, если она не шире
+/// [detailBackLabelShare] ширины, иначе «Назад». Чистая функция от измеренной ширины, чтобы её проверяли без экрана.
+String detailBackLabelFor(
+  String label, {
+  required double labelWidth,
+  required double barWidth,
+}) => labelWidth <= barWidth * detailBackLabelShare
+    ? label
+    : detailBackShortLabel;
+
 /// Закреплённая верхняя панель внутренних экранов (одна на все экраны с «назад»): слева «‹ название предыдущего экрана», по центру
 /// маленький заголовок (появляется, когда большой заголовок в начале списка ушёл при прокрутке), фон панели цвета экрана, снизу
 /// тонкая линия, пока список прокручен. Панель стоит над списком, а не внутри него: при прокрутке она не уходит. Нажатие и подпись
@@ -63,18 +86,22 @@ class DetailTopBar extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final side = box.maxWidth * detailBarSideShare;
-              final labelWidth = _backLabelWidths(context, backLabel);
-              // подпись переносится по словам внутри своей доли; если самое длинное слово в неё не влезает (крупный шрифт на узком экране),
-              // слово рвалось бы посреди: тогда кнопка берёт сколько нужно, зеркала справа нет и заголовок занимает остаток
-              final symmetric = labelWidth.longestWord <= side;
+              final shown = detailBackLabelFor(
+                backLabel,
+                labelWidth: _textWidth(context, backLabel, FontWeight.w600),
+                barWidth: box.maxWidth,
+              );
+              // кнопка не шире своей доли, справа стоит пустое место такой же ширины: заголовок симметричен и стоит по центру ЭКРАНА
+              final buttonWidth = math.min(
+                _backButtonWidth(context, shown),
+                side,
+              );
               return Row(
                 children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: symmetric ? side : box.maxWidth,
-                    ),
+                  SizedBox(
+                    width: buttonWidth,
                     child: _BackButton(
-                      label: backLabel,
+                      label: shown,
                       semanticLabel: backSemanticLabel,
                       onTap: onBack,
                       buttonKey: backKey,
@@ -97,11 +124,12 @@ class DetailTopBar extends StatelessWidget {
                                     key: const Key('detail-bar-title'),
                                     textAlign: TextAlign.center,
                                     maxLines: 1,
+                                    softWrap: false,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                    style: detailBarTextStyle(
+                                      context,
+                                      weight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -109,9 +137,7 @@ class DetailTopBar extends StatelessWidget {
                           )
                         : const SizedBox.shrink(),
                   ),
-                  // пустое место ширины кнопки: заголовок остаётся по центру экрана при любой подписи
-                  if (symmetric)
-                    SizedBox(width: math.min(labelWidth.whole, side)),
+                  SizedBox(width: buttonWidth),
                 ],
               );
             },
@@ -165,10 +191,14 @@ class _BackButton extends StatelessWidget {
                 child: CappedScale(
                   child: Text(
                     label,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: context.palette.accent,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    key: const Key('detail-back-label'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: detailBarTextStyle(
+                      context,
+                      weight: FontWeight.w600,
+                    ).copyWith(color: context.palette.accent),
                   ),
                 ),
               ),
@@ -181,34 +211,26 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-/// Ширина кнопки «назад» по подписи: целиком в одну строку ([whole]: значок, подпись, отступ, не меньше 48) и по самому длинному
-/// слову ([longestWord], с тем же значком и отступом). Меряется отдельно, с тем же шрифтом и пределом масштаба, что у самой кнопки,
-/// чтобы подпись не дублировалась виджетом.
-({double whole, double longestWord}) _backLabelWidths(
-  BuildContext context,
-  String label,
-) {
-  final style = Theme.of(context).textTheme.titleMedium
-      ?.copyWith(fontWeight: FontWeight.w600);
-  final scaler = MediaQuery.textScalerOf(context)
-      .clamp(maxScaleFactor: headingMaxTextScale);
-  double measure(String text) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: scaler,
-      maxLines: 1,
-    )..layout();
-    final width = painter.width + 28 + 8;
-    painter.dispose();
-    return width < 48 ? 48 : width;
-  }
+/// Ширина [text] в одну строку тем же шрифтом и с тем же пределом масштаба, что у подписи кнопки: меряется отдельно, чтобы подпись
+/// не дублировалась виджетом.
+double _textWidth(BuildContext context, String text, FontWeight weight) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: detailBarTextStyle(context, weight: weight),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: headingMaxTextScale),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
 
-  var longest = 48.0;
-  for (final word in label.split(' ')) {
-    if (word.isEmpty) continue;
-    final w = measure(word);
-    if (w > longest) longest = w;
-  }
-  return (whole: measure(label), longestWord: longest);
+/// Ширина кнопки «назад» с подписью [label]: значок, подпись в одну строку, отступ; не меньше 48.
+double _backButtonWidth(BuildContext context, String label) {
+  final width = _textWidth(context, label, FontWeight.w600) + 28 + 8;
+  return width < 48 ? 48 : width;
 }

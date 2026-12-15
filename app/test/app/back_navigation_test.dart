@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:app/app/detail_top_bar.dart' show detailBackShortLabel;
 import 'package:app/app/router.dart';
 import 'package:app/app/shell.dart';
 import 'package:app/features/charts/data/charts_models.dart'
@@ -267,9 +268,10 @@ void main() {
           e.paths[i],
           reason: 'после шага ${e.steps[i]}',
         );
+        // длинное название не влезает в четверть ширины панели, тогда кнопка называется «Назад» (правило проверяет detail_top_bar_test)
         expect(
           backLabel(t),
-          e.labels[i],
+          anyOf(e.labels[i], detailBackShortLabel),
           reason: 'подпись «назад» на ${e.paths[i]}',
         );
         expect(

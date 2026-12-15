@@ -59,7 +59,12 @@ void main() {
           expect(find.byKey(const Key('nav-Ещё')), findsNothing);
           expect(find.byKey(const Key('expenses-total')), findsOneWidget);
           // кнопка «назад» названа по месту, откуда пришли
-          expect(find.text('Расходы по статьям'), findsWidgets);
+          // название «Расходы по статьям» длиннее четверти панели, поэтому видимая подпись «Назад», а место названо для чтения с экрана
+          expect(find.text('Назад'), findsWidgets);
+          expect(
+            tester.getSemantics(find.byKey(const Key('detail-back'))).label,
+            'Назад к расходам по статьям',
+          );
           expect(find.text('Ещё'), findsNothing);
         },
       );
