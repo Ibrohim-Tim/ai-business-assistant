@@ -10,13 +10,14 @@ import '../../../app/router.dart' show expenseCategoryUri, expenseReviewUri;
 import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
+import '../../../app/ui/detail_page.dart' show ChartDetailPage, DetailCard;
 import '../bloc/expenses_cubit.dart';
 import '../../stores/bloc/stores_cubits.dart';
 import '../../stores/ui/store_filter.dart' show StoreFilterBar;
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
+import '../../../app/ui/option_switch.dart';
 import '../../../app/section_view.dart';
 
 /// Экран «Расходы»: переключатель Месяц / Год / Всё, кольцо долей с суммой и сравнением, плашка «без категории» и список статей.

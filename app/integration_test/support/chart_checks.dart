@@ -11,7 +11,7 @@ import 'package:app/core/state/section.dart';
 import 'package:app/features/charts/bloc/chart_cubit.dart';
 import 'package:app/features/charts/data/charts_models.dart';
 import 'package:app/features/charts/ui/chart_colors.dart';
-import 'package:app/features/charts/ui/chart_details.dart' show ChartDetailPage;
+import 'package:app/app/ui/detail_page.dart' show ChartDetailPage;
 import 'package:app/features/charts/ui/chart_layout.dart'
     show barChartLayout, lineChartLayout;
 import 'package:app/features/charts/ui/chart_painters.dart' show BarGroup;

@@ -8,12 +8,13 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
+import '../../../app/ui/detail_page.dart' show ChartDetailPage, DetailCard;
 import '../../charts/ui/charts_messages.dart' show monthYearText;
 import '../bloc/category_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';
 import 'expenses_widgets.dart';
+import '../../../app/ui/option_switch.dart';
 import '../../../app/section_view.dart';
 
 /// Экран статьи: сумма за период и изменение, столбцы по 12 месяцам с выделением выбранных, переключатель «По поставщикам / По платежам»

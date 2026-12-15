@@ -10,8 +10,8 @@ import 'package:go_router/go_router.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/router.dart' show controlFindingUri, controlQualityPath;
 import '../../../app/theme.dart';
-import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show expensesRootBack;
+import '../../../app/ui/detail_page.dart'
+    show ChartDetailPage, DetailCard, moreBack;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';
@@ -31,7 +31,7 @@ class ControlScreen extends StatelessWidget {
         longList: true,
         title: controlTitle,
         subtitle: state.section.data?.asOf == null ? null : null,
-        back: expensesRootBack('/more/control'),
+        back: moreBack,
         onRefresh: cubit.refresh,
         children: [
           SectionView<ControlList>(

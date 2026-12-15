@@ -12,9 +12,9 @@ import '../../../core/format/plural.dart';
 import '../../../core/notifications/reminder_scheduler.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../core/time/app_clock.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
+import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;

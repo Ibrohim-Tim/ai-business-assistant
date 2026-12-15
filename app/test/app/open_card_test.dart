@@ -1,7 +1,7 @@
 import 'package:app/app/open_card.dart';
 import 'package:app/app/router.dart' show DetailOrigin;
 import 'package:app/app/theme.dart';
-import 'package:app/features/charts/ui/chart_details.dart';
+import 'package:app/app/ui/detail_page.dart';
 import 'package:app/features/overview/data/overview_models.dart';
 import 'package:app/features/overview/ui/balance_view.dart';
 import 'package:app/features/overview/ui/insight_view.dart';

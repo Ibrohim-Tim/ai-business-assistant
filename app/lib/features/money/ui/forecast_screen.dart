@@ -5,9 +5,9 @@ import '../../../app/masked_text.dart';
 import '../../../app/stale_data_notice.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
+import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../bloc/money_cubit.dart';
 import '../data/money_models.dart';
 import '../domain/money_view.dart';

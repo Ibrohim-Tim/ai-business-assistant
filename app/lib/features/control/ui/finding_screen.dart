@@ -10,7 +10,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/router.dart' show controlPath;
 import '../../../app/theme.dart';
 import '../../../core/state/section.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';

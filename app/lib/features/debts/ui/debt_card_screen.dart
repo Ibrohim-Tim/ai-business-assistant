@@ -7,7 +7,7 @@ import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../../core/state/section.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard;
 import '../bloc/debts_cubit.dart';
 import '../data/debts_models.dart';

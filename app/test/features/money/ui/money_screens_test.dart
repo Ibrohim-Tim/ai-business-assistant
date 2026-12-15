@@ -2,7 +2,7 @@ import 'package:app/app/router.dart';
 import 'package:app/core/format/amount_mask.dart';
 import 'package:app/core/storage/settings_store.dart';
 import 'package:app/core/time/app_clock.dart';
-import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
+import 'package:app/app/ui/detail_page.dart' show DetailValueRow;
 import 'package:app/features/money/data/money_models.dart';
 import 'package:app/features/money/domain/money_view.dart';
 import 'package:app/features/money/ui/forecast_chart.dart';

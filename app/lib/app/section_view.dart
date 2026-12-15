@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/state/section.dart';
-import '../features/charts/ui/chart_details.dart' show DetailCard;
+import 'ui/detail_page.dart' show DetailCard;
 import 'section_problem.dart';
 import 'skeleton_layouts.dart';
 

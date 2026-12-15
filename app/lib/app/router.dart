@@ -22,6 +22,7 @@ import '../features/chat/bloc/chat_cubit.dart';
 import '../features/chat/data/chat_api.dart';
 import '../features/chat/ui/chat_screen.dart';
 import '../features/charts/ui/chart_details.dart';
+import 'ui/detail_page.dart';
 import '../features/charts/ui/charts_screen.dart';
 import '../features/control/bloc/control_cubit.dart';
 import '../features/control/data/control_api.dart';

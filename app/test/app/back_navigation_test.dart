@@ -328,7 +328,8 @@ void main() {
     // (или в `tabTargets`) и обновите число здесь
     const known = <String, int>{
       'lib/app/router.dart': 1,
-      'lib/features/charts/ui/chart_details.dart': 2,
+      'lib/app/ui/detail_page.dart': 1,
+      'lib/features/charts/ui/chart_details.dart': 1,
       'lib/features/charts/ui/charts_screen.dart': 5,
       'lib/features/control/ui/control_screen.dart': 2,
       'lib/features/debts/ui/debts_screen.dart': 3,

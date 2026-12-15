@@ -5,7 +5,7 @@ import '../../../app/masked_text.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/money.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../expenses/ui/expenses_widgets.dart' show isLargeText;
+import '../../../app/ui/option_switch.dart' show isLargeText;
 import '../data/control_models.dart';
 import 'control_messages.dart';
 

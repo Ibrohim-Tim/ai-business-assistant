@@ -1,7 +1,7 @@
 import 'package:app/app/shell.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/core/format/money.dart';
-import 'package:app/features/charts/ui/chart_details.dart';
+import 'package:app/app/ui/detail_page.dart';
 import 'package:app/features/charts/ui/chart_widgets.dart';
 import 'package:app/features/charts/ui/charts_messages.dart'
     show chartSelectHint, chartsAsOfText;

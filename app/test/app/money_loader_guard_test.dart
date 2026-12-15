@@ -139,7 +139,7 @@ void main() {
       'lib/features/overview/ui/overview_screen.dart',
       'lib/features/deadlines/ui/deadlines_screen.dart',
       'lib/features/charts/ui/charts_screen.dart',
-      'lib/features/charts/ui/chart_details.dart',
+      'lib/app/ui/detail_page.dart',
     ]) {
       expect(_code(read(path)), contains('PullToRefresh('), reason: path);
     }

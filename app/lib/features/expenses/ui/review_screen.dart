@@ -10,7 +10,7 @@ import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../../core/format/plural.dart';
 import '../../../core/state/section.dart';
-import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
+import '../../../app/ui/detail_page.dart' show ChartDetailPage, DetailCard;
 import '../bloc/review_cubit.dart';
 import '../data/expenses_models.dart';
 import 'expenses_messages.dart';

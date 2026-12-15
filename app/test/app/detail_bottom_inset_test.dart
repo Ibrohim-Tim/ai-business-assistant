@@ -1,5 +1,5 @@
 import 'package:app/app/theme.dart';
-import 'package:app/features/charts/ui/chart_details.dart';
+import 'package:app/app/ui/detail_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

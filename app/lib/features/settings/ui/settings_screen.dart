@@ -8,7 +8,7 @@ import '../../../app/capped_scale.dart';
 import '../../../app/detail_top_bar.dart';
 import '../../../app/theme.dart';
 import '../../../core/storage/settings_store.dart';
-import '../../charts/ui/chart_details.dart' show DetailBack;
+import '../../../app/ui/detail_page.dart' show DetailBack;
 import '../../auth/bloc/auth_cubit.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../subscription/ui/support_contact.dart';

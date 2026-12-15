@@ -1,4 +1,4 @@
-import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
+import 'package:app/app/ui/detail_page.dart' show DetailValueRow;
 import 'package:app/features/settings/ui/settings_messages.dart'
     show remindersTitle;
 import 'package:app/features/tax/data/tax_models.dart';

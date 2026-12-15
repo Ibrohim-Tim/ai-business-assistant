@@ -7,7 +7,7 @@ import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../../core/state/section.dart';
-import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
+import '../../../app/ui/detail_page.dart' show ChartDetailPage, DetailCard;
 import '../bloc/control_cubit.dart';
 import '../data/control_models.dart';
 import 'control_messages.dart';

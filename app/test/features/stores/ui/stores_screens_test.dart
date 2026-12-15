@@ -1,4 +1,4 @@
-import 'package:app/features/charts/ui/chart_details.dart' show DetailValueRow;
+import 'package:app/app/ui/detail_page.dart' show DetailValueRow;
 import 'package:app/app/router.dart' show storePath;
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/data/stores_models.dart' show MonthPart;

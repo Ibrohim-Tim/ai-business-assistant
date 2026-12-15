@@ -8,9 +8,9 @@ import '../../../app/stale_data_notice.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
-import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch;
+import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show MoneyEmpty;

@@ -13,7 +13,7 @@ import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../charts/ui/chart_colors.dart';
-import '../../charts/ui/chart_details.dart'
+import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard;
 import '../../settings/bloc/settings_cubit.dart';
 import '../bloc/debts_cubit.dart';
