@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../../core/format/calendar_date.dart';
-import '../../../core/network/api_error.dart';
+import '../../../core/network/json_read.dart';
 
 /// Важность находки; незнакомое значение читается как «К сведению» (список правил на сервере растёт без смены контракта).
 enum Importance {
@@ -33,33 +33,18 @@ enum FindingStatus {
   };
 }
 
-Map<String, dynamic> _map(Object? v) {
-  if (v is Map<String, dynamic>) return v;
-  throw const ApiBadResponse();
-}
+// Помощники разбора: строгие из core/network/json_read.dart; дата мягкая (плохая или отсутствующая — `null`).
+Map<String, dynamic> _map(Object? v) => asMap(v);
 
-List<Map<String, dynamic>> _list(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! List) throw const ApiBadResponse();
-  return [for (final e in v) _map(e)];
-}
+List<Map<String, dynamic>> _list(Map<String, dynamic> json, String key) =>
+    mapList(json, key);
 
-String _text(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is String) return v;
-  throw const ApiBadResponse();
-}
+String _text(Map<String, dynamic> json, String key) => readString(json, key);
 
-int _int(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is int) return v;
-  throw const ApiBadResponse();
-}
+int _int(Map<String, dynamic> json, String key) => readInt(json, key);
 
-CalendarDate? _date(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  return v is String ? CalendarDate.tryParse(v) : null;
-}
+CalendarDate? _date(Map<String, dynamic> json, String key) =>
+    softDate(json, key);
 
 /// Строка «подпись: значение» находки.
 class ControlFact extends Equatable {

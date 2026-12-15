@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../core/format/calendar_date.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/network/json_read.dart';
 
 /// Диапазон экрана «Расходы»: месяц, год или всё время.
 enum ExpensesRange {
@@ -29,46 +30,24 @@ enum ExpensesBreakdown {
 // Разбор тела ответа: нет обязательного ключа или тип не тот — ApiBadResponse (ошибка секции). Числа, доли и тексты считает сервер,
 // приложение их не пересчитывает.
 
-Map<String, dynamic> _map(Object? v) {
-  if (v is Map<String, dynamic>) return v;
-  throw const ApiBadResponse();
-}
+Map<String, dynamic> _map(Object? v) => asMap(v);
 
-List<Map<String, dynamic>> _list(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! List) throw const ApiBadResponse();
-  return [for (final e in v) _map(e)];
-}
+List<Map<String, dynamic>> _list(Map<String, dynamic> json, String key) =>
+    mapList(json, key);
 
-String _text(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is String) return v;
-  throw const ApiBadResponse();
-}
+String _text(Map<String, dynamic> json, String key) => readString(json, key);
 
-int _int(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is int) return v;
-  throw const ApiBadResponse();
-}
+int _int(Map<String, dynamic> json, String key) => readInt(json, key);
 
-int? _intOrNull(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v == null) return null;
-  if (v is int) return v;
-  throw const ApiBadResponse();
-}
+/// Отсутствующий ключ читается как `null` (в отличие от charts).
+int? _intOrNull(Map<String, dynamic> json, String key) =>
+    readIntOrNull(json, key);
 
-bool _bool(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is bool) return v;
-  throw const ApiBadResponse();
-}
+bool _bool(Map<String, dynamic> json, String key) => readBool(json, key);
 
-CalendarDate? _date(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  return v is String ? CalendarDate.tryParse(v) : null;
-}
+/// Мягкая дата: плохая или отсутствующая — `null`.
+CalendarDate? _date(Map<String, dynamic> json, String key) =>
+    softDate(json, key);
 
 /// Направление изменения статьи к прошлому периоду; незнакомое значение читается как «нет сравнения».
 enum ChangeDirection {

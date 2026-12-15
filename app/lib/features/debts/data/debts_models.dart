@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../core/format/calendar_date.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/network/json_read.dart';
 
 /// Сторона долгов: «Мне должны» (покупатели) и «Я должен» (поставщики).
 enum DebtSide {
@@ -68,34 +69,17 @@ TermSource _source(Object? v) => switch (v) {
 
 Never _bad() => throw const ApiBadResponse();
 
-int _int(Map<String, dynamic> m, String key) {
-  final v = m[key];
-  if (v is int) return v;
-  _bad();
-}
+int _int(Map<String, dynamic> m, String key) => readInt(m, key);
 
-int? _intOrNull(Map<String, dynamic> m, String key) {
-  final v = m[key];
-  if (v == null) return null;
-  if (v is int) return v;
-  _bad();
-}
+int? _intOrNull(Map<String, dynamic> m, String key) => readIntOrNull(m, key);
 
-String _string(Map<String, dynamic> m, String key) {
-  final v = m[key];
-  if (v is String) return v;
-  _bad();
-}
+String _string(Map<String, dynamic> m, String key) => readString(m, key);
 
-Map<String, dynamic> _map(Object? v) => v is Map<String, dynamic> ? v : _bad();
+Map<String, dynamic> _map(Object? v) => asMap(v);
 
-List<Object?> _list(Object? v) => v is List ? v : _bad();
+List<Object?> _list(Object? v) => asList(v);
 
-CalendarDate? _dateOrNull(Object? v) {
-  if (v == null) return null;
-  if (v is! String) _bad();
-  return CalendarDate.tryParse(v) ?? _bad();
-}
+CalendarDate? _dateOrNull(Object? v) => dateOrNullOf(v);
 
 class DebtBucket extends Equatable {
   const DebtBucket({

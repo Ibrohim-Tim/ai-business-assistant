@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../core/format/calendar_date.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/network/json_read.dart';
 
 // Ответы `GET /v1/charts/series` (бэкенд `reports/charts.go`). Разбор строгий, как у остальных отчётов: любое расхождение с
 // контрактом (нет ключа, не тот тип, не та метрика, битая дата, пустые тексты) — [ApiBadResponse], а не догадки. Деньги целыми
@@ -673,47 +674,29 @@ void _metric(Map<String, dynamic> json, String expected) {
   if (json['metric'] != expected) throw const ApiBadResponse();
 }
 
-int _int(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! int) throw const ApiBadResponse();
-  return v;
-}
+// Помощники разбора: общие строгие из core/network/json_read.dart; ключ с `null` обязателен (отсутствие ключа — повреждённый ответ).
+int _int(Map<String, dynamic> json, String key) => readInt(json, key);
 
 /// Ключ обязателен: его отсутствие — нарушение контракта; `null` — «неизвестно».
-int? _intOrNull(Map<String, dynamic> json, String key) {
-  if (!json.containsKey(key)) throw const ApiBadResponse();
-  final v = json[key];
-  if (v == null) return null;
-  if (v is! int) throw const ApiBadResponse();
-  return v;
-}
+int? _intOrNull(Map<String, dynamic> json, String key) =>
+    readIntOrNull(json, key, keyRequired: true);
 
-bool _bool(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! bool) throw const ApiBadResponse();
-  return v;
-}
+bool _bool(Map<String, dynamic> json, String key) => readBool(json, key);
 
 /// Непустая строка без крайних пробелов в счёт (текст показывается как пришёл).
-String _text(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! String || v.trim().isEmpty) throw const ApiBadResponse();
-  return v;
-}
+String _text(Map<String, dynamic> json, String key) => readText(json, key);
 
-CalendarDate _date(Map<String, dynamic> json, String key) {
-  final v = json[key];
-  if (v is! String) throw const ApiBadResponse();
-  final d = CalendarDate.tryParse(v);
-  if (d == null) throw const ApiBadResponse();
-  return d;
-}
+CalendarDate _date(Map<String, dynamic> json, String key) =>
+    readDate(json, key);
 
-CalendarDate? _dateOrNull(Map<String, dynamic> json, String key) {
-  if (!json.containsKey(key)) throw const ApiBadResponse();
-  if (json[key] == null) return null;
-  return _date(json, key);
-}
+CalendarDate? _dateOrNull(Map<String, dynamic> json, String key) =>
+    readDateOrNull(json, key, keyRequired: true);
+
+List<T> _list<T>(
+  Map<String, dynamic> json,
+  String key,
+  T Function(Map<String, dynamic>) parse,
+) => readList(json, key, parse);
 
 /// Ключ месяца «ГГГГ-ММ».
 String _monthKey(Map<String, dynamic> json) {
@@ -735,19 +718,4 @@ ChartPeriod? _periodOrNull(Map<String, dynamic> json) {
     to: _date(raw, 'to'),
     partial: _bool(raw, 'partial'),
   );
-}
-
-List<T> _list<T>(
-  Map<String, dynamic> json,
-  String key,
-  T Function(Map<String, dynamic>) parse,
-) {
-  final raw = json[key];
-  if (raw is! List) throw const ApiBadResponse();
-  final out = <T>[];
-  for (final item in raw) {
-    if (item is! Map<String, dynamic>) throw const ApiBadResponse();
-    out.add(parse(item));
-  }
-  return List.unmodifiable(out);
 }

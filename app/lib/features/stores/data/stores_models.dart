@@ -1,4 +1,5 @@
 import '../../../core/format/calendar_date.dart';
+import '../../../core/network/json_read.dart';
 
 /// Метка происхождения данных: разбивка по магазинам, отделам и сотрудникам тестовая (настоящие суммы клиента поделены правилами,
 /// названия и ФИО выдуманы). Незнакомое значение читается как тестовое: безопаснее показать метку, чем скрыть.
@@ -247,12 +248,8 @@ class EmployeesReport {
   final String? message;
 }
 
-CalendarDate? _date(Object? value) => value == null
-    ? null
-    : CalendarDate.tryParse(value as String) ??
-          (throw const FormatException('Некорректная дата'));
+/// Разбор «по приведению»: плохое значение даёт ошибку приведения или FormatException (cubit читает их как «ответ повреждён»).
+CalendarDate? _date(Object? value) => castDate(value);
 
 List<T> _list<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
-    (value as List<dynamic>? ?? const [])
-        .map((row) => parse(row as Map<String, dynamic>))
-        .toList();
+    castList(value, parse);
