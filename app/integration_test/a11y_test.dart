@@ -348,7 +348,8 @@ void main() {
             ('sort-name', 'По имени'),
             ('filter-overdue', 'Просроченные'),
             ('hide-small', sheetHideSmall),
-            ('hide-advances', sheetHideAdvances),
+            // переключателя авансов нет: у демо-клиента авансов поставщикам нет, а без них экран его не показывает
+            // (`debts_screen_test.dart`: «переключатель авансов только у стороны «Я должен»»)
           ]) {
             await debts.show(debts.key(id));
             expect(debts.key(id).hitTestable(), findsOneWidget);

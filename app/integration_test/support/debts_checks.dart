@@ -45,6 +45,10 @@ void expectDebtsFrameNotClipped(WidgetTester tester, double width) {
   expectNothingClipped(tester, width);
 }
 
+/// Адрес для сравнения с ожидаемым [want]: у ожидаемого без запроса берётся только путь (`Uri(path:)` не оставляет пустого «?»).
+Uri routeComparable(Uri got, Uri want) =>
+    want.hasQuery ? got : Uri(path: got.path);
+
 class DebtsReader {
   DebtsReader(this.e) : tester = e.tester;
 
@@ -118,7 +122,7 @@ class DebtsReader {
     final got = GoRouter.of(context).state.uri;
     // «назад» из экрана, открытого переходом go (а не push), возвращает на корень вкладки, но go_router оставляет в адресе запрос ушедшего
     // экрана («/home?side=suppliers»): на экране это «Обзор». Для адреса без запроса сверяется путь.
-    expect(want.hasQuery ? got : got.replace(query: ''), want);
+    expect(routeComparable(got, want), want);
   }
 
   Future<void> back({String? route}) async {

@@ -1419,7 +1419,8 @@ void main() {
           await debtShot('supplier_rows', label);
           await debts.tap(debts.key('debts-filters'));
           await debtShot('filters', label);
-          expect(debts.key('hide-advances'), findsOneWidget);
+          // у демо-клиента авансов поставщикам нет, без них переключатель не показывается
+          expect(debts.key('hide-advances'), findsNothing);
           await debts.show(debts.key('debts-filters-done'));
           await debtShot('filters_bottom', label);
           await debts.tap(debts.key('debts-filters-done'));
