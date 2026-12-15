@@ -323,6 +323,9 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn('sum(i["amount"] for i in charts["expenses"]["items"]) == charts["expenses"]["total"]', text)
         self.assertIn('sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]', text)
         self.assertIn('sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]', text)
+        # у «Кто должен» корзины возраста счетов, у списков должников корзины просрочки: сравниваются итоги, а не одноимённые корзины
+        self.assertIn('sum(d["total"] for d in charts["receivables"]["debtors"].values()) == charts["receivables"]["total"]', text)
+        self.assertNotIn('charts["receivables"]["debtors"][b["key"]]', text)
         flow = self.flow_text()
         for key in ("charts['expenses']", "charts['payments']"):
             self.assertIn(key, flow)

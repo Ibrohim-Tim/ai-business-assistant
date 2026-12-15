@@ -521,14 +521,18 @@ try:
     }
     assert sum(i["amount"] for i in charts["expenses"]["items"]) == charts["expenses"]["total"]
     assert sum(b["amount"] for b in charts["receivables"]["buckets"]) == charts["receivables"]["total"]
-    for b in charts["receivables"]["buckets"]:
-        d = charts["receivables"]["debtors"][b["key"]]
-        assert d["total"] == b["amount"] and d["debts"] == b["count"]
+    # корзины карточки «Кто должен» (возраст счетов) и списки должников (просрочка) делятся по-разному: между ними сходится только итог
+    assert sum(d["total"] for d in charts["receivables"]["debtors"].values()) == charts["receivables"]["total"]
+    for d in charts["receivables"]["debtors"].values():
         assert sum(i["amount"] for i in d["items"]) + d["more"] == d["total"]
     assert sum(w["amount"] for w in charts["payments"]["weeks"]) == charts["payments"]["total"]
     json.dump({"insight": insight, "balance": balance, "me": me, "deadlines": deadlines, "charts": charts, "debts": cref["debts"]}, open(sys.argv[5], "w", encoding="utf-8"), ensure_ascii=False)
-except Exception:
+except Exception as e:
     print("    в ответах API нет ожидаемых полей (status, others, notes, balance_kopecks, name, subscription active с датой, deadlines.items, пять графиков с текстами)")
+    # где именно: вид ошибки, ключ (у KeyError) и строка этого скрипта; значений из ответов здесь нет
+    import traceback
+    line = traceback.extract_tb(e.__traceback__)[-1].lineno
+    print("    причина: %s%s, строка %d проверки" % (type(e).__name__, " " + repr(e.args[0]) if isinstance(e, KeyError) else "", line))
     sys.exit(1)
 PY
   chmod 600 "$1"
