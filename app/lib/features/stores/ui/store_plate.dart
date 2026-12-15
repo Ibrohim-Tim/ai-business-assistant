@@ -60,10 +60,6 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
   late final AnimationController _progress = AnimationController.unbounded(
     vsync: this,
   );
-  late final AnimationController _rim = AnimationController(
-    vsync: this,
-    value: 0,
-  );
   bool _open = false;
   late Set<String> _draft = {...widget.applied};
   int _generation = 0;
@@ -71,7 +67,6 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
   @override
   void dispose() {
     _progress.dispose();
-    _rim.dispose();
     super.dispose();
   }
 
@@ -122,29 +117,7 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
             tolerance: const Tolerance(distance: 0.002, velocity: 0.02),
           ),
         )
-        .then((_) {
-          _settled(target, gen);
-          if (!mounted || gen != _generation || closing) return;
-          // конец движения открытия: кромка гаснет
-          _rim.animateTo(
-            0,
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOut,
-          );
-        });
-    if (closing) {
-      // закрытие: кромка вспыхивает коротко и гаснет
-      _rim.animateTo(1, duration: const Duration(milliseconds: 80)).then((_) {
-        if (!mounted || gen != _generation) return;
-        _rim.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      });
-    } else {
-      _rim.animateTo(1, duration: const Duration(milliseconds: 120));
-    }
+        .then((_) => _settled(target, gen));
   }
 
   /// Движение дошло до цели: значение приводится к цели точно (пружина останавливается в пределах допуска), строки закрытой плашки
@@ -176,7 +149,9 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
         return CustomPaint(
           key: const Key('store-plate'),
           painter: StorePlateBackgroundPainter(),
-          foregroundPainter: StorePlateRimPainter(_rim),
+          foregroundPainter: StorePlateRimPainter(
+            StorePlateRim(_progress, reduceMotion: _reduceMotion),
+          ),
           child: _Reveal(
             closedHeight: storePlateHeight,
             progress: p,
@@ -423,6 +398,25 @@ class StorePlateBackgroundPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(StorePlateBackgroundPainter old) => false;
+}
+
+/// Яркость кромки по ходу пружины [progress] (0 — закрыта, 1 — открыта): растёт вместе с движением, максимум в середине хода, на
+/// концах (в покое) нуль. Только функция значения анимации, нажатие и время на неё не влияют; отскок за 0…1 даёт нуль.
+double rimIntensityAt(double progress) =>
+    progress <= 0 || progress >= 1 ? 0 : math.sin(math.pi * progress);
+
+/// Яркость кромки как анимация, производная от хода пружины: и при открытии, и при закрытии. При «Уменьшить движение» кромки нет.
+class StorePlateRim extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  StorePlateRim(this.parent, {required this.reduceMotion});
+
+  @override
+  final Animation<double> parent;
+
+  final bool reduceMotion;
+
+  @override
+  double get value => reduceMotion ? 0 : rimIntensityAt(parent.value);
 }
 
 /// Оранжевая кромка по краю плашки на время движения: яркость задаёт [intensity] (0…1; тесты читают её с рисовальщика).

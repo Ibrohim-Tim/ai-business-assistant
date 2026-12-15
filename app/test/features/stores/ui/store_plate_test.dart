@@ -435,7 +435,7 @@ void main() {
 
   group('пружина и кромка', () {
     testWidgets(
-      'открытие: высота растёт, на пути выходит за конечную (отскок) и оседает; кромка горит и гаснет',
+      'открытие: высота растёт, на пути выходит за конечную (отскок) и оседает; кромка идёт за пружиной',
       (t) async {
         await open(t);
         final closed = plateHeight(t);
@@ -457,26 +457,33 @@ void main() {
           reason: 'пружина с затуханием 0,7 даёт отскок',
         );
         expect(maxHeight, lessThan(open_ * 1.1));
-        expect(maxRim, 1, reason: 'на время движения горит полная кромка');
+        expect(
+          maxRim,
+          greaterThan(0.95),
+          reason: 'около середины хода кромка почти полная',
+        );
         expect(rim(t), 0, reason: 'после остановки кромка погасла');
       },
     );
 
     testWidgets(
-      'закрытие слабее открытия: отскок ниже и короткая вспышка кромки',
+      'закрытие слабее открытия: отскок ниже, кромка идёт за пружиной, а не вспыхивает при нажатии',
       (t) async {
         await open(t);
         await openPlate(t);
         final open_ = plateHeight(t);
         await t.tap(find.byKey(const Key('store-filter')));
+        expect(
+          rim(t),
+          0,
+          reason: 'сразу после нажатия часы не двигались: кромки ещё нет',
+        );
         var minHeight = 1e9;
         var maxRim = 0.0;
-        var sawRimAfterStart = false;
         for (var i = 0; i < 150; i++) {
           await t.pump(const Duration(milliseconds: 16));
           minHeight = minHeight > plateHeight(t) ? plateHeight(t) : minHeight;
           maxRim = maxRim < rim(t) ? rim(t) : maxRim;
-          if (i > 3 && rim(t) > 0) sawRimAfterStart = true;
         }
         await t.pumpAndSettle();
         expect(plateHeight(t), storePlateHeight);
@@ -490,15 +497,58 @@ void main() {
           lessThan((open_ - storePlateHeight) * 0.03),
           reason: 'отскок закрытия слабее: затухание 0,85',
         );
-        expect(maxRim, 1);
-        expect(
-          sawRimAfterStart,
-          isTrue,
-          reason: 'вспышка гаснет плавно, а не мгновенно',
-        );
+        expect(maxRim, greaterThan(0.95));
         expect(rim(t), 0);
       },
     );
+
+    for (final closing in [false, true]) {
+      testWidgets(
+        '${closing ? 'закрытие' : 'открытие'}: яркость кромки в каждом кадре равна функции хода пружины (поддельные часы)',
+        (t) async {
+          await open(t);
+          // высота открытой плашки: открыть и закрыть без участия проверяемого движения
+          await openPlate(t);
+          final span = plateHeight(t) - storePlateHeight;
+          expect(span, greaterThan(150));
+          if (!closing) {
+            await t.tap(find.byKey(const Key('store-filter')));
+            await t.pumpAndSettle();
+          }
+          await t.tap(find.byKey(const Key('store-filter')));
+          // t = 0: часы не двигались, нажатие ничего не зажгло
+          expect(rim(t), 0);
+          await t.pump(Duration.zero);
+          expect(rim(t), 0, reason: 'без хода часов яркость не меняется');
+          final samples = <double>[];
+          for (var i = 0; i < 90; i++) {
+            await t.pump(const Duration(milliseconds: 16));
+            final progress = (plateHeight(t) - storePlateHeight) / span;
+            expect(
+              rim(t),
+              closeTo(rimIntensityAt(progress), 0.02),
+              reason: 'кадр $i: ход ${progress.toStringAsFixed(3)}',
+            );
+            samples.add(rim(t));
+          }
+          expect(samples.reduce((a, b) => a > b ? a : b), greaterThan(0.95));
+          expect(
+            samples.last,
+            lessThan(0.05),
+            reason: 'пружина успокоилась: кромка погасла',
+          );
+        },
+      );
+    }
+
+    test('яркость кромки: нуль на концах и в отскоке, максимум в середине', () {
+      expect(rimIntensityAt(0), 0);
+      expect(rimIntensityAt(1), closeTo(0, 1e-9));
+      expect(rimIntensityAt(0.5), closeTo(1, 1e-9));
+      expect(rimIntensityAt(-0.03), 0);
+      expect(rimIntensityAt(1.05), closeTo(0, 1e-9));
+      expect(rimIntensityAt(0.25), closeTo(rimIntensityAt(0.75), 1e-9));
+    });
 
     testWidgets('затухание закрытия выше, чем открытия', (t) async {
       expect(storePlateCloseDamping, greaterThan(0.7));
