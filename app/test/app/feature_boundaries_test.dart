@@ -58,7 +58,6 @@ const _allowedCrossFeature = <String>{
   'settings -> subscription/ui/support_contact.dart',
   'stores -> charts/ui/chart_colors.dart',
   'stores -> money/bloc/money_cubit.dart',
-  'stores -> money/domain/money_view.dart',
   'stores -> money/ui/money_screen.dart',
   'subscription -> auth/bloc/auth_cubit.dart',
   'subscription -> auth/bloc/auth_state.dart',

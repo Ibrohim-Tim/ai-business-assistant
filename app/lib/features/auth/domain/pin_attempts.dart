@@ -1,22 +1,14 @@
 import 'pin_rules.dart';
+import '../../../core/format/plural.dart';
 
 // Подсказка о попытках после неверного кода (8К): сколько ввода осталось до паузы и до сброса входа. Склонение по-русски в одной
 // функции: 1 попытка, 2–4 попытки, 5–20 попыток, 21 попытка, 22 попытки, 25 попыток, 111 попыток.
 
-String _plural(int n, String one, String few, String many) {
-  final mod100 = n.abs() % 100;
-  final mod10 = n.abs() % 10;
-  if (mod100 >= 11 && mod100 <= 14) return many;
-  if (mod10 == 1) return one;
-  if (mod10 >= 2 && mod10 <= 4) return few;
-  return many;
-}
-
 /// «попытка», «попытки», «попыток» для числа [n].
-String pinAttemptsWord(int n) => _plural(n, 'попытка', 'попытки', 'попыток');
+String pinAttemptsWord(int n) => pluralRu(n, 'попытка', 'попытки', 'попыток');
 
 /// «секунду», «секунды», «секунд» для числа [n] («Подождите 21 секунду»).
-String pinSecondsWord(int n) => _plural(n, 'секунду', 'секунды', 'секунд');
+String pinSecondsWord(int n) => pluralRu(n, 'секунду', 'секунды', 'секунд');
 
 /// Подпись, пока ввод закрыт паузой: «Подождите N с».
 String pinPauseWaitText(int seconds) => 'Подождите $seconds с';

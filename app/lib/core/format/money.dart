@@ -24,6 +24,15 @@ String formatKopecks(int kopecks) {
   return out.toString();
 }
 
+/// Целые рубли без копеек: «1 381 581 ₽», минус 11 265 ₽ с настоящим минусом. Копейки в прогнозе были бы ложной точностью. Половина
+/// округляется от нуля.
+String formatWholeRubles(int kopecks) {
+  final rubles = (kopecks.abs() + 50) ~/ 100;
+  return formatKopecks(
+    kopecks < 0 && rubles != 0 ? -rubles * 100 : rubles * 100,
+  );
+}
+
 /// Неотрицательное число с разрядами по три знака, разделёнными неразрывным пробелом.
 String _group(int value) {
   final digits = value.toString();

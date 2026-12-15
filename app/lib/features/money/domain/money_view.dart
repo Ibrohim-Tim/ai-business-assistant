@@ -7,19 +7,16 @@ import '../../../core/format/compact_money.dart';
 import '../../../core/format/money.dart';
 import '../data/money_models.dart';
 
+export '../../../core/format/money.dart' show formatWholeRubles;
+export '../../../core/time/data_staleness.dart' show daysBetween;
+import '../../../core/format/plural.dart';
+import '../../../core/time/data_staleness.dart' show daysBetween;
+
 const String _nbsp = '\u{A0}';
 const String _minus = '\u{2212}';
 
 /// Название экрана, пункта в «Ещё» и ссылок на него.
 const String moneyTitle = 'Деньги на счёте';
-
-/// Целые рубли без копеек: «1 381 581 ₽», минус 11 265 ₽ с настоящим минусом. Копейки в прогнозе были бы ложной точностью. Половина округляется от нуля.
-String formatWholeRubles(int kopecks) {
-  final rubles = (kopecks.abs() + 50) ~/ 100;
-  return formatKopecks(
-    kopecks < 0 && rubles != 0 ? -rubles * 100 : rubles * 100,
-  );
-}
 
 /// Сокращённая сумма: «2,41 млн ₽» (от миллиона), «380 тыс. ₽» (от 10 000 ₽), иначе целые рубли. Единица у каждой суммы своя
 /// и всегда с рублём, поэтому «Скрывать суммы» заменяет её целиком.
@@ -39,30 +36,11 @@ String formatCompactRange(int low, int high) => low == high
     ? formatCompactRubles(low)
     : 'От ${formatCompactRubles(low)} до ${formatCompactRubles(high)}';
 
-const List<String> _monthsShort = [
-  'янв',
-  'фев',
-  'мар',
-  'апр',
-  'мая',
-  'июн',
-  'июл',
-  'авг',
-  'сен',
-  'окт',
-  'ноя',
-  'дек',
-];
-
 /// «29 окт» для оси и коротких строк.
 String formatShortDate(CalendarDate d) =>
-    '${d.day}$_nbsp${_monthsShort[d.month - 1]}';
+    '${d.day}$_nbsp${monthShortGenitive(d.month)}';
 
 DateTime _utc(CalendarDate d) => DateTime.utc(d.year, d.month, d.day);
-
-/// Сколько дней от [from] до [to] (отрицательно, если [to] раньше).
-int daysBetween(CalendarDate from, CalendarDate to) =>
-    _utc(to).difference(_utc(from)).inDays;
 
 /// Дата через [days] дней после [from].
 CalendarDate addDays(CalendarDate from, int days) {
@@ -100,19 +78,8 @@ String eventKindNote(ForecastEvent e) => switch (e.kind) {
   _ => e.estimated ? 'Срок оплаты принят по умолчанию' : 'Известный платёж',
 };
 
-/// «17 дней» с правильным склонением.
-String runwayDaysText(int days) {
-  final mod100 = days % 100;
-  final mod10 = days % 10;
-  final word = mod100 >= 11 && mod100 <= 14
-      ? 'дней'
-      : mod10 == 1
-      ? 'день'
-      : mod10 >= 2 && mod10 <= 4
-      ? 'дня'
-      : 'дней';
-  return '$days\u{A0}$word';
-}
+String runwayDaysText(int days) =>
+    '$days\u{A0}${pluralRu(days, 'день', 'дня', 'дней')}';
 
 /// Слова горизонта в подзаголовке и на кнопках: «месяц», «2 месяца», «3 месяца» (внутри и в запросах остаются 30, 60 и 90).
 String horizonWord(int horizon) => switch (horizon) {
@@ -125,27 +92,12 @@ String horizonWord(int horizon) => switch (horizon) {
 String horizonButton(int horizon) =>
     horizon == 30 ? 'Месяц' : horizonWord(horizon);
 
-const List<String> _monthsGenitive = [
-  'января',
-  'февраля',
-  'марта',
-  'апреля',
-  'мая',
-  'июня',
-  'июля',
-  'августа',
-  'сентября',
-  'октября',
-  'ноября',
-  'декабря',
-];
-
 /// Подзаголовок экрана: «История с ноября и прогноз на месяц вперёд». Месяц начала берётся из первой точки нарисованной истории.
 String moneySubtitle({required int horizon, CalendarDate? historyStart}) {
   final tail = 'прогноз на ${horizonWord(horizon)} вперёд';
   return historyStart == null
       ? 'Прогноз на ${horizonWord(horizon)} вперёд'
-      : 'История с ${_monthsGenitive[historyStart.month - 1]} и $tail';
+      : 'История с ${monthGenitive(historyStart.month)} и $tail';
 }
 
 /// Сколько дней истории рисуется слева от «сегодня»: последняя половина горизонта (14, 30 и 45 дней).

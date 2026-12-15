@@ -45,6 +45,9 @@ class CalendarDate extends Equatable {
     return month == 2 && leap ? 29 : days[month - 1];
   }
 
+  /// Число для сравнения дат: больше у более поздней (`ГГГГММДД`).
+  int get sortKey => year * 10000 + month * 100 + day;
+
   @override
   List<Object?> get props => [year, month, day];
 
@@ -67,6 +70,45 @@ const List<String> _monthsGenitive = [
   'октября',
   'ноября',
   'декабря',
+];
+
+/// Название месяца (1–12) в родительном падеже: «сентября» («с сентября», «29 сентября»).
+String monthGenitive(int month) => _monthsGenitive[month - 1];
+
+/// Краткий месяц (1–12) для даты с числом: «янв», «фев», «мар», «апр», «мая»: май кратко пишется «мая», как в «28 мая».
+String monthShortGenitive(int month) => _monthsShortGenitive[month - 1];
+
+/// Краткий месяц (1–12) в именительном падеже для подписи с годом: «янв 2026», «май 2026».
+String monthShortNominative(int month) => _monthsShortNominative[month - 1];
+
+const List<String> _monthsShortGenitive = [
+  'янв',
+  'фев',
+  'мар',
+  'апр',
+  'мая',
+  'июн',
+  'июл',
+  'авг',
+  'сен',
+  'окт',
+  'ноя',
+  'дек',
+];
+
+const List<String> _monthsShortNominative = [
+  'янв',
+  'фев',
+  'мар',
+  'апр',
+  'май',
+  'июн',
+  'июл',
+  'авг',
+  'сен',
+  'окт',
+  'ноя',
+  'дек',
 ];
 
 /// «29 сентября 2026»: неразрывные пробелы между частями, чтобы дата не рвалась по строкам.

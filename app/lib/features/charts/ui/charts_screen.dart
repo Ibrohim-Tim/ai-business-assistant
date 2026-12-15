@@ -189,11 +189,10 @@ CalendarDate? _latestAsOf(BuildContext context) {
     context.watch<ChartCubit<AgingChart>>().state.data?.asOf,
     context.watch<ChartCubit<PaymentsChart>>().state.data?.asOf,
   ];
-  int order(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
   CalendarDate? best;
   for (final d in all) {
     if (d == null) continue;
-    if (best == null || order(d) > order(best)) best = d;
+    if (best == null || d.sortKey > best.sortKey) best = d;
   }
   return best;
 }

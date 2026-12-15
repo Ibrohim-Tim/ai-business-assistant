@@ -1,5 +1,6 @@
 import '../../../core/format/calendar_date.dart';
 import '../data/control_models.dart';
+import '../../../core/format/plural.dart';
 
 // Тексты экранов «Контроль учёта». Заголовки, числа и вопросы находок приходят с сервера готовыми.
 
@@ -48,14 +49,5 @@ String dataPeriod(CalendarDate? from, CalendarDate? to) {
   return '${formatLongDate(from)} — ${formatLongDate(to)}';
 }
 
-String summaryCardText(int important) {
-  final mod100 = important % 100;
-  final word = mod100 >= 11 && mod100 <= 14
-      ? 'важных замечаний'
-      : switch (important % 10) {
-          1 => 'важное замечание',
-          2 || 3 || 4 => 'важных замечания',
-          _ => 'важных замечаний',
-        };
-  return '$important $word к учёту';
-}
+String summaryCardText(int important) =>
+    '$important ${pluralRu(important, 'важное замечание', 'важных замечания', 'важных замечаний')} к учёту';

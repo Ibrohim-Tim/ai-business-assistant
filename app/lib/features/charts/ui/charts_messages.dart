@@ -2,6 +2,7 @@ import '../../../core/format/calendar_date.dart';
 import '../../../app/money_loader.dart' show moneyLoaderLabel;
 import '../../../core/format/money.dart';
 import '../../debts/ui/debts_messages.dart' show bucketLabel;
+import '../../../core/format/plural.dart';
 
 // Тексты раздела «Графики». Слова макета (`docs/design/screens/1_grafiki_glavnaya.png`, `5_platezhi.png`) не меняются;
 // строки под графиками (`summary_text`) и озвучка (`speech_text`) приходят с сервера и здесь не пишутся. Каждая фраза,
@@ -121,15 +122,8 @@ const String debtorsCountLabel = 'Должников';
 const String debtsCountLabel = 'Долгов';
 const String debtorDueNotSet = 'Срок оплаты не указан';
 
-String _ruCount(int n, String one, String few, String many) {
-  final lastTwo = n % 100, last = n % 10;
-  final word = (last == 1 && lastTwo != 11)
-      ? one
-      : (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14))
-      ? few
-      : many;
-  return '$n\u00A0$word';
-}
+String _ruCount(int n, String one, String few, String many) =>
+    '$n\u00A0${pluralRu(n, one, few, many)}';
 
 /// «просрочено 18 дней»: число дней просрочки с правильной формой («1 день», «2 дня», «5 дней», «21 день»).
 String debtorDaysText(int days) => _ruCount(days, 'день', 'дня', 'дней');

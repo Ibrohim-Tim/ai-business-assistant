@@ -1,6 +1,7 @@
 import '../../../app/brand.dart' show appName;
 import '../../../core/storage/settings_store.dart';
 import '../../auth/domain/auto_lock.dart';
+import '../../../core/format/plural.dart';
 
 // Тексты раздела «Безопасность» (и соседних разделов по мере появления).
 
@@ -109,18 +110,6 @@ String listSortLabel(ListSortChoice v) => switch (v) {
   ListSortChoice.name => 'По имени',
 };
 
-/// «1 день», «2 дня», «5 дней», «21 день».
-String termDaysLabel(int n) {
-  final mod100 = n.abs() % 100;
-  final mod10 = n.abs() % 10;
-  final word = (mod100 >= 11 && mod100 <= 14)
-      ? 'дней'
-      : mod10 == 1
-      ? 'день'
-      : (mod10 >= 2 && mod10 <= 4)
-      ? 'дня'
-      : 'дней';
-  return '$n $word';
-}
+String termDaysLabel(int n) => '$n ${pluralRu(n, 'день', 'дня', 'дней')}';
 
 const List<int> termChoices = [0, 7, 14, 30, 45, 60, 90, 120];

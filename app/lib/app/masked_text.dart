@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' as m show Text;
 import 'package:flutter/widgets.dart';
 
 import '../core/format/amount_mask.dart';
+import '../core/format/money.dart' show formatWholeRubles;
 
 /// Включено ли «Скрывать суммы»: один раз над всем приложением (`MaterialApp.builder`), читается при показе. Пока значение не
 /// менялось, зависимые виджеты не пересобираются; при смене пересобираются все, кто его читал.
@@ -28,6 +29,9 @@ extension AmountMaskContext on BuildContext {
   /// Текст для показа: при включённом «Скрывать суммы» все суммы в нём заменены на «•••».
   String masked(String text) =>
       AmountMaskScope.of(this) ? maskAmounts(text) : text;
+
+  /// Целые рубли без копеек для показа: «1 381 581 ₽» или «•••» при «Скрывать суммы».
+  String maskedRubles(int kopecks) => masked(formatWholeRubles(kopecks));
 }
 
 /// Тот же `Text`, но суммы в тексте и в подписи для диктора скрываются, когда включено «Скрывать суммы». Все экраны с деньгами берут

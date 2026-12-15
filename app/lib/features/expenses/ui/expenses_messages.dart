@@ -1,5 +1,6 @@
 import '../../../core/format/money.dart';
 import '../data/expenses_models.dart';
+import '../../../core/format/plural.dart';
 
 // Тексты экранов «Расходы». Числа, доли и фразы сравнения приходят готовыми с сервера; здесь только подписи и склейка.
 
@@ -61,14 +62,4 @@ String changeText(ExpenseCategoryRow row) => switch (row.direction) {
 String paymentLine(PaymentRow p) => '${p.counterparty} · ${p.docKind}';
 
 String reviewCountText(int count, int totalKopecks) =>
-    '$count ${_plural(count, 'платёж', 'платежа', 'платежей')} на ${formatKopecks(totalKopecks)}';
-
-String _plural(int n, String one, String few, String many) {
-  final mod100 = n % 100;
-  if (mod100 >= 11 && mod100 <= 14) return many;
-  return switch (n % 10) {
-    1 => one,
-    2 || 3 || 4 => few,
-    _ => many,
-  };
-}
+    '$count ${pluralRu(count, 'платёж', 'платежа', 'платежей')} на ${formatKopecks(totalKopecks)}';

@@ -12,7 +12,6 @@ import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
 import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
-import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;
 import '../../expenses/ui/expenses_messages.dart' show reviewTitle;
 import '../../messages/bloc/messages_cubit.dart';
@@ -32,9 +31,6 @@ const _taxBack = DetailBack(
   semanticLabel: 'Назад к налогам',
   fallbackPath: taxPath,
 );
-
-String _rub(BuildContext context, int kopecks) =>
-    context.masked(formatWholeRubles(kopecks));
 
 /// «Налоги»: ближайший платёж, УСН по периодам нарастающим итогом, оценка за год и список «К проверке у бухгалтера».
 class TaxScreen extends StatelessWidget {
@@ -89,7 +85,7 @@ class _TaxBody extends StatelessWidget {
                 label: context.masked(next.title),
                 value: next.amount == null
                     ? tagLabel(next.tag)
-                    : _rub(context, next.amount!),
+                    : context.maskedRubles(next.amount!),
                 notes: [
                   formatLongDateBreakable(next.dueDate),
                   if (next.amount != null) tagLabel(next.tag),
@@ -123,11 +119,11 @@ class _TaxBody extends StatelessWidget {
                   label: context.masked(q.label),
                   value: q.status == TaxPeriodStatus.future
                       ? '—'
-                      : _rub(context, q.toPay),
+                      : context.maskedRubles(q.toPay),
                   notes: [
                     periodStatusNote(q),
                     if (q.status != TaxPeriodStatus.future && q.increment > 0)
-                      '${q.key == 'year' ? 'Доплата по итогам года' : 'Аванс за период'} (оценка): ${_rub(context, q.increment)}',
+                      '${q.key == 'year' ? 'Доплата по итогам года' : 'Аванс за период'} (оценка): ${context.maskedRubles(q.increment)}',
                     if (q.minApplies) 'Минимальный налог больше расчётного',
                   ],
                   onOpen: q.status == TaxPeriodStatus.future
@@ -143,7 +139,7 @@ class _TaxBody extends StatelessWidget {
           children: [
             DetailValueRow(
               label: 'Налог за год по данным на сегодня',
-              value: _rub(context, data.yearEstimate),
+              value: context.maskedRubles(data.yearEstimate),
               notes: [
                 if (data.yearMinApplies)
                   'Минимальный налог больше расчётного: платится он',
@@ -153,7 +149,7 @@ class _TaxBody extends StatelessWidget {
               DetailValueRow(
                 label:
                     'Доплата к ${formatLongDateBreakable(data.yearDueDate!)}',
-                value: _rub(context, data.yearExtra),
+                value: context.maskedRubles(data.yearExtra),
                 notes: const ['Оценка при условии, что авансы уплачены'],
               ),
             const SizedBox(height: 8),
@@ -237,33 +233,33 @@ class _UsnBody extends StatelessWidget {
             const SizedBox(height: 8),
             DetailValueRow(
               label: '1. Доходы',
-              value: _rub(context, data.income),
+              value: context.maskedRubles(data.income),
             ),
             DetailValueRow(
               label: '2. Расходы по учёту',
-              value: _rub(context, data.expenses),
+              value: context.maskedRubles(data.expenses),
             ),
             DetailValueRow(
               label: '3. Из них принимаются',
-              value: _rub(context, data.accepted),
+              value: context.maskedRubles(data.accepted),
             ),
             DetailValueRow(
               label: '4. База (1 − 3, не меньше нуля)',
-              value: _rub(context, data.base),
+              value: context.maskedRubles(data.base),
             ),
             DetailValueRow(
               label: '5. Налог ${formatRate(data.rateBps)} от базы',
-              value: _rub(context, data.tax),
+              value: context.maskedRubles(data.tax),
             ),
             DetailValueRow(
               label:
                   '6. Минимальный налог ${formatRate(data.minTaxBps)} от доходов',
-              value: _rub(context, data.minTax),
+              value: context.maskedRubles(data.minTax),
             ),
             DetailValueRow(
               key: const Key('tax-usn-topay'),
               label: '7. К уплате за период (большее из 5 и 6)',
-              value: _rub(context, data.toPay),
+              value: context.maskedRubles(data.toPay),
               notes: [
                 if (data.minApplies) 'Минимальный налог больше расчётного',
               ],
@@ -272,7 +268,7 @@ class _UsnBody extends StatelessWidget {
               label: data.period == 'year'
                   ? '8. Доплата по итогам года (оценка)'
                   : '8. Аванс за период (оценка)',
-              value: _rub(context, data.increment),
+              value: context.maskedRubles(data.increment),
               notes: const ['Разница с налогом прошлого периода'],
             ),
             const SizedBox(height: 8),
@@ -287,7 +283,7 @@ class _UsnBody extends StatelessWidget {
             for (final l in data.included)
               DetailValueRow(
                 label: context.masked(l.category),
-                value: _rub(context, l.amount),
+                value: context.maskedRubles(l.amount),
               ),
           ],
         ),
@@ -299,7 +295,7 @@ class _UsnBody extends StatelessWidget {
             for (final l in data.excluded)
               DetailValueRow(
                 label: context.masked(l.category),
-                value: _rub(context, l.amount),
+                value: context.maskedRubles(l.amount),
               ),
             // подсказка про «Расходы» только когда такие платежи есть в списке «Не учтено»
             if (data.excluded.any((l) => l.category == reviewTitle)) ...[

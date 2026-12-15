@@ -16,7 +16,6 @@ import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard;
 import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
-import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;
 import '../../settings/bloc/reminder_prefs_cubit.dart';
 import '../../settings/bloc/reminder_sync.dart';
@@ -39,9 +38,6 @@ const _taxBack = DetailBack(
 
 /// Сколько сроков показывает список «Все ближайшие сроки» до строки «Ещё N».
 const int calendarListVisible = 3;
-
-String _rub(BuildContext context, int kopecks) =>
-    context.masked(formatWholeRubles(kopecks));
 
 String _dateKey(CalendarDate d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -559,7 +555,7 @@ class _Tag extends StatelessWidget {
 
 String _amountLine(BuildContext context, TaxCalendarItem item) {
   if (item.amount != null) {
-    final text = _rub(context, item.amount!);
+    final text = context.maskedRubles(item.amount!);
     return item.tag == TaxAmountTag.estimate ? 'около $text' : text;
   }
   return item.isPayment
@@ -820,8 +816,8 @@ class _ListRow extends StatelessWidget {
           );
           final amount = item.amount != null
               ? (item.tag == TaxAmountTag.estimate
-                    ? 'около ${_rub(context, item.amount!)}'
-                    : _rub(context, item.amount!))
+                    ? 'около ${context.maskedRubles(item.amount!)}'
+                    : context.maskedRubles(item.amount!))
               : (item.isPayment ? 'сумма пока неизвестна' : 'без суммы');
           return InkWell(
             key: Key('cal-list-${_dateKey(item.dueDate)}-${item.title}'),

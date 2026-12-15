@@ -1,6 +1,7 @@
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
 import '../data/debts_models.dart';
+import '../../../core/format/plural.dart';
 
 // Тексты экрана «Долги». Суммы и дни приходят с сервера числами, текст собирается здесь; советов нет.
 
@@ -32,32 +33,10 @@ String sideLabel(DebtSide side) => switch (side) {
   DebtSide.suppliers => sideSuppliersLabel,
 };
 
-/// «1 день», «2 дня», «5 дней», «21 день».
-String daysText(int n) {
-  final mod100 = n.abs() % 100;
-  final mod10 = n.abs() % 10;
-  final word = (mod100 >= 11 && mod100 <= 14)
-      ? 'дней'
-      : mod10 == 1
-      ? 'день'
-      : (mod10 >= 2 && mod10 <= 4)
-      ? 'дня'
-      : 'дней';
-  return '$n $word';
-}
+String daysText(int n) => '$n ${pluralRu(n, 'день', 'дня', 'дней')}';
 
-String counterpartiesText(int n) {
-  final mod100 = n % 100;
-  final mod10 = n % 10;
-  final word = (mod100 >= 11 && mod100 <= 14)
-      ? 'контрагентов'
-      : mod10 == 1
-      ? 'контрагент'
-      : (mod10 >= 2 && mod10 <= 4)
-      ? 'контрагента'
-      : 'контрагентов';
-  return '$n $word';
-}
+String counterpartiesText(int n) =>
+    '$n ${pluralRu(n, 'контрагент', 'контрагента', 'контрагентов')}';
 
 String bucketLabel(String key) => switch (key) {
   '0_30' => '0–30 дней',
@@ -133,22 +112,7 @@ String documentSpeech(DebtDocument d) {
   return parts.join(', ');
 }
 
-const List<String> _monthShort = [
-  'янв',
-  'фев',
-  'мар',
-  'апр',
-  'май',
-  'июн',
-  'июл',
-  'авг',
-  'сен',
-  'окт',
-  'ноя',
-  'дек',
-];
-
-String monthShort(CalendarDate d) => _monthShort[d.month - 1];
+String monthShort(CalendarDate d) => monthShortNominative(d.month);
 
 // Лист «Сортировка и фильтры».
 const String sheetSortTitle = 'Сортировка';

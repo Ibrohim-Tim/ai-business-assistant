@@ -72,13 +72,11 @@ CalendarDate? defaultSelectedDate({
 }) {
   CalendarDate? best;
   for (final d in dueDates) {
-    if (_order(d) < _order(today)) continue;
-    if (best == null || _order(d) < _order(best)) best = d;
+    if (d.sortKey < today.sortKey) continue;
+    if (best == null || d.sortKey < best.sortKey) best = d;
   }
   return best;
 }
-
-int _order(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
 
 /// Месяц, который показывается при открытии: месяц выбранной даты, иначе месяц «сегодня»; всегда внутри [months].
 YearMonth initialMonth({
@@ -140,20 +138,5 @@ String reminderChoiceLabel(int days) => days == 0
 
 String _dayMonth(CalendarDate d) => formatDayMonth(d);
 
-const List<String> _monthsShort = [
-  'янв',
-  'фев',
-  'мар',
-  'апр',
-  'мая',
-  'июн',
-  'июл',
-  'авг',
-  'сен',
-  'окт',
-  'ноя',
-  'дек',
-];
-
 /// «28 дек»: день и сокращённый месяц (строка списка сроков).
-String shortDate(CalendarDate d) => '${d.day} ${_monthsShort[d.month - 1]}';
+String shortDate(CalendarDate d) => '${d.day} ${monthShortGenitive(d.month)}';

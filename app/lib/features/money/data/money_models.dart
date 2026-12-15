@@ -140,7 +140,7 @@ class MoneyForecast {
             .map((s) => s.firstNegativeDate)
             .whereType<CalendarDate>()
             .toList()
-          ..sort((a, b) => _dateOrder(a).compareTo(_dateOrder(b)));
+          ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
     return dates.firstOrNull;
   }
 }
@@ -195,8 +195,6 @@ CalendarDate? _date(Object? value) => castDate(value);
 
 List<T> _list<T>(Object? value, T Function(Map<String, dynamic>) parse) =>
     castList(value, parse);
-
-int _dateOrder(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
 
 List<String> _strings(Object? value) =>
     (value as List<dynamic>? ?? const []).cast<String>();

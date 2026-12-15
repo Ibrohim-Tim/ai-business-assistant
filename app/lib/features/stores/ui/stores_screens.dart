@@ -12,7 +12,6 @@ import '../../../app/ui/detail_page.dart'
     show ChartDetailPage, DetailBack, DetailCard, DetailValueRow;
 import '../../../app/ui/option_switch.dart' show OptionSwitch;
 import '../../money/bloc/money_cubit.dart';
-import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show MoneyEmpty;
 import '../bloc/stores_cubits.dart';
 import '../data/stores_models.dart';
@@ -35,9 +34,6 @@ const List<(String, String)> storeRanges = [
   ('year', 'Год'),
   ('all', 'Всё'),
 ];
-
-String _rub(BuildContext context, int kopecks) =>
-    context.masked(formatWholeRubles(kopecks));
 
 String _closedNote(StoreInfo s) =>
     s.isClosed ? 'Закрыт ${formatLongDateBreakable(s.closedOn!)}' : 'Работает';
@@ -135,11 +131,11 @@ class _StoresBody extends StatelessWidget {
                 child: DetailValueRow(
                   key: Key('store-${s.info.code}'),
                   label: context.masked(s.info.name),
-                  value: _rub(context, s.revenue),
+                  value: context.maskedRubles(s.revenue),
                   notes: [
                     '${_closedNote(s.info)}, сотрудников: ${s.employees}',
-                    'Расходы ${_rub(context, s.expenses)}',
-                    'Прибыль ${_rub(context, s.profit)}',
+                    'Расходы ${context.maskedRubles(s.expenses)}',
+                    'Прибыль ${context.maskedRubles(s.profit)}',
                     testLabel,
                   ],
                   onOpen: () => context.push('$storePath?id=${s.info.id}'),
@@ -153,23 +149,23 @@ class _StoresBody extends StatelessWidget {
           children: [
             DetailValueRow(
               label: 'Выручка',
-              value: _rub(context, data.totalRevenue),
+              value: context.maskedRubles(data.totalRevenue),
             ),
             if (!data.filtered)
               DetailValueRow(
                 label: 'Склад и офис',
-                value: _rub(context, data.shared),
+                value: context.maskedRubles(data.shared),
                 notes: const [
                   'Расходы, которые не относятся к одному магазину',
                 ],
               ),
             DetailValueRow(
               label: 'Расходы',
-              value: _rub(context, data.totalExpenses),
+              value: context.maskedRubles(data.totalExpenses),
             ),
             DetailValueRow(
               label: 'Прибыль',
-              value: _rub(context, data.totalProfit),
+              value: context.maskedRubles(data.totalProfit),
             ),
           ],
         ),
@@ -253,21 +249,6 @@ class StoreRevenueBars extends StatelessWidget {
   }
 }
 
-const List<String> _monthsShort = [
-  'янв',
-  'фев',
-  'мар',
-  'апр',
-  'мая',
-  'июн',
-  'июл',
-  'авг',
-  'сен',
-  'окт',
-  'ноя',
-  'дек',
-];
-
 /// Сегменты столбца снизу вверх: в порядке магазинов справочника, чтобы место и цвет магазина не менялись от месяца к месяцу.
 List<MonthPart> orderedParts(List<MonthPart> parts, List<String> order) => [
   ...parts,
@@ -278,7 +259,7 @@ String monthTick(String month) {
   final parts = month.split('-');
   if (parts.length != 2) return month;
   final m = int.tryParse(parts[1]) ?? 1;
-  return '${_monthsShort[(m - 1).clamp(0, 11)]} ${parts[0].substring(2)}';
+  return '${monthShortGenitive(m.clamp(1, 12))} ${parts[0].substring(2)}';
 }
 
 class _BarsPainter extends CustomPainter {
@@ -425,13 +406,16 @@ class _StoreBody extends StatelessWidget {
             const SizedBox(height: 8),
             DetailValueRow(
               label: 'Выручка',
-              value: _rub(context, data.revenue),
+              value: context.maskedRubles(data.revenue),
             ),
             DetailValueRow(
               label: 'Расходы',
-              value: _rub(context, data.expenses),
+              value: context.maskedRubles(data.expenses),
             ),
-            DetailValueRow(label: 'Прибыль', value: _rub(context, data.profit)),
+            DetailValueRow(
+              label: 'Прибыль',
+              value: context.maskedRubles(data.profit),
+            ),
             DetailValueRow(label: 'Сотрудников', value: '${data.employees}'),
           ],
         ),
@@ -444,7 +428,7 @@ class _StoreBody extends StatelessWidget {
             for (final l in data.categories)
               DetailValueRow(
                 label: context.masked(l.category),
-                value: _rub(context, l.amount),
+                value: context.maskedRubles(l.amount),
                 notes: [
                   '${(l.shareBps / 100).toStringAsFixed(1).replaceAll('.', ',')}% расходов магазина',
                 ],
@@ -458,21 +442,21 @@ class _StoreBody extends StatelessWidget {
             DetailValueRow(
               key: const Key('store-per-m2'),
               label: 'Выручка на м²',
-              value: _rub(context, data.perM2),
+              value: context.maskedRubles(data.perM2),
               notes: [
                 if (data.storesInAverage > 0)
-                  'В среднем по магазинам ${_rub(context, data.avgPerM2)}',
+                  'В среднем по магазинам ${context.maskedRubles(data.avgPerM2)}',
               ],
             ),
             DetailValueRow(
               key: const Key('store-per-employee'),
               label: 'Выручка на сотрудника',
               value: data.employees > 0
-                  ? _rub(context, data.perEmployee)
+                  ? context.maskedRubles(data.perEmployee)
                   : 'Нет данных',
               notes: [
                 if (data.employees > 0 && data.avgPerEmployee > 0)
-                  'В среднем по магазинам ${_rub(context, data.avgPerEmployee)}',
+                  'В среднем по магазинам ${context.maskedRubles(data.avgPerEmployee)}',
               ],
             ),
             const SizedBox(height: 4),
@@ -597,7 +581,7 @@ class _EmployeesBody extends StatelessWidget {
             DetailValueRow(
               key: const Key('employees-payroll'),
               label: 'Сотрудников: ${data.employees.length}',
-              value: _rub(context, data.payroll),
+              value: context.maskedRubles(data.payroll),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -630,7 +614,7 @@ class _EmployeesBody extends StatelessWidget {
             children: [
               DetailValueRow(
                 label: 'ФОТ отдела',
-                value: _rub(context, g.payroll),
+                value: context.maskedRubles(g.payroll),
               ),
               for (final e in byDept[g.departmentId] ?? const <EmployeeInfo>[])
                 Padding(
@@ -638,7 +622,7 @@ class _EmployeesBody extends StatelessWidget {
                   child: DetailValueRow(
                     key: Key('employee-${e.id}'),
                     label: context.masked(e.name),
-                    value: _rub(context, e.payroll),
+                    value: context.maskedRubles(e.payroll),
                     notes: [
                       e.position,
                       if (e.firedOn != null)
