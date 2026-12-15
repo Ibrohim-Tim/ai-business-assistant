@@ -478,15 +478,61 @@ func TestOverviewYearComparisonNeedsThePreviousPeriodInData(t *testing.T) {
 	})
 }
 
-// Месяц сравнивается по-прежнему, даже когда прошлый месяц начинается раньше данных.
-func TestOverviewMonthComparisonIsUnchangedByDataStart(t *testing.T) {
+// Месяц сравнивается с прошлым по тому же правилу, что год: прошлый срок целиком в данных (первый снимок остатка не позже его начала).
+func TestOverviewMonthComparisonNeedsThePreviousPeriodInData(t *testing.T) {
+	setup := func(t *testing.T, rng, period string, firstSnapshot time.Time) ExpensesOverview {
+		db := testutil.NewDB(t)
+		c := testutil.CreateClient(t, db, "Месяц", "")
+		snapshot(t, db, c.ID, firstSnapshot, 100)
+		snapshot(t, db, c.ID, date(2026, 9, 15), 100)
+		pay(t, db, c.ID, date(2026, 9, 3), "Аренда", rubK(40_000), "", "m1")
+		pay(t, db, c.ID, date(2026, 8, 3), "Аренда", rubK(30_000), "", "m2")
+		o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), c.ID, rng, period)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	for _, tc := range []struct{ name, period string }{{"неполный месяц", ""}, {"целый месяц", "2026-08"}} {
+		prevStart := date(2026, 8, 1)
+		if tc.period == "2026-08" {
+			prevStart = date(2026, 7, 1)
+		}
+		t.Run(tc.name+": данные с первого дня прошлого месяца, сравнение есть", func(t *testing.T) {
+			o := setup(t, "month", tc.period, prevStart)
+			if o.Comparison == nil || o.Categories[0].ChangeKopecks == nil {
+				t.Errorf("сравнение должно быть: %+v %+v", o.Comparison, o.Categories)
+			}
+		})
+		t.Run(tc.name+": данные со второго дня, сравнения нет", func(t *testing.T) {
+			o := setup(t, "month", tc.period, prevStart.AddDate(0, 0, 1))
+			if o.Comparison != nil || o.Categories[0].Direction != "none" || o.Categories[0].ChangeKopecks != nil {
+				t.Errorf("сравнения быть не должно: %+v %+v", o.Comparison, o.Categories)
+			}
+			if o.PeriodLine == "" || o.TotalKopecks == nil {
+				t.Errorf("строка периода и итог остаются: %q %v", o.PeriodLine, o.TotalKopecks)
+			}
+		})
+	}
+}
+
+// Первый месяц данных: «раньше за такой срок расходов не было» не пишется, потому что сравнения нет.
+func TestOverviewFirstMonthOfDataHasNoNeverBeforePhrase(t *testing.T) {
 	db := testutil.NewDB(t)
-	c := testutil.CreateClient(t, db, "Месяц", "")
-	snapshot(t, db, c.ID, date(2026, 8, 20), 100)
+	c := testutil.CreateClient(t, db, "Первый", "")
+	snapshot(t, db, c.ID, date(2026, 9, 1), 100)
 	snapshot(t, db, c.ID, date(2026, 9, 15), 100)
-	pay(t, db, c.ID, date(2026, 9, 3), "Аренда", rubK(40_000), "", "m1")
+	pay(t, db, c.ID, date(2026, 9, 3), "Аренда", rubK(40_000), "", "f1")
 	o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), c.ID, "month", "")
-	if err != nil || o.Comparison == nil {
-		t.Fatalf("%+v %v", o.Comparison, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Comparison != nil || o.Categories[0].Direction != "none" {
+		t.Fatalf("%+v %+v", o.Comparison, o.Categories)
+	}
+	for _, txt := range []string{o.SummaryText, o.SpeechText} {
+		if strings.Contains(txt, "Раньше за такой срок") || strings.Contains(txt, "расходов не было") {
+			t.Errorf("утверждение о прошлом без данных: %q", txt)
+		}
 	}
 }

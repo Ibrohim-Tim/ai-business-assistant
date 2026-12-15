@@ -280,9 +280,9 @@ func (s *Service) expensesOverview(ctx context.Context, clientID uuid.UUID, rng,
 	if err != nil {
 		return ExpensesOverview{}, err
 	}
-	if rng == RangeYear && prev != nil {
-		// год сравнивается с прошлым годом, только если прошлый срок целиком лежит в данных: иначе «больше» или «раньше не было»
-		// это утверждение о неполных данных (месяц сравнивается по-прежнему)
+	if prev != nil {
+		// месяц и год сравниваются с прошлым сроком, только если он целиком лежит в данных: иначе «больше» или «раньше не было»
+		// это утверждение о неполных данных
 		dataFrom, has, err := s.DataFrom(ctx, clientID)
 		if err != nil {
 			return ExpensesOverview{}, err
