@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,9 +17,9 @@ import (
 
 // ExpensesOverview — GET /v1/reports/expenses/overview?range=month|year|all&period=… (экран «Расходы»).
 func (h *ReportsHandler) ExpensesOverview(c *gin.Context) {
-	rng, period, storeRaw := c.Query("range"), c.Query("period"), c.Query("store_id")
+	rng, period, storeOne, storeMany := c.Query("range"), c.Query("period"), c.Query("store_id"), c.Query("store_ids")
 	serve(c, "expenses_overview", func(ctx context.Context, id uuid.UUID) (reports.ExpensesOverview, error) {
-		ctx, err := h.scopeToStore(ctx, id, storeRaw)
+		ctx, err := h.scopeToStore(ctx, id, storeOne, storeMany)
 		if err != nil {
 			return reports.ExpensesOverview{}, err
 		}
@@ -29,9 +30,9 @@ func (h *ReportsHandler) ExpensesOverview(c *gin.Context) {
 
 // ExpensesCategory — GET /v1/reports/expenses/category?name=…&range=…&period=…&by=suppliers|payments (экран статьи).
 func (h *ReportsHandler) ExpensesCategory(c *gin.Context) {
-	name, rng, period, by, storeRaw := c.Query("name"), c.Query("range"), c.Query("period"), c.Query("by"), c.Query("store_id")
+	name, rng, period, by, storeOne, storeMany := c.Query("name"), c.Query("range"), c.Query("period"), c.Query("by"), c.Query("store_id"), c.Query("store_ids")
 	serve(c, "expenses_category", func(ctx context.Context, id uuid.UUID) (reports.ExpensesCategory, error) {
-		ctx, err := h.scopeToStore(ctx, id, storeRaw)
+		ctx, err := h.scopeToStore(ctx, id, storeOne, storeMany)
 		if err != nil {
 			return reports.ExpensesCategory{}, err
 		}
@@ -40,34 +41,74 @@ func (h *ReportsHandler) ExpensesCategory(c *gin.Context) {
 	})
 }
 
-// StoreChecker проверяет, что магазин принадлежит клиенту.
+// StoreChecker отдаёт магазины клиента: ими проверяется набор из запроса и распознаётся полный набор.
 type StoreChecker interface {
-	StoreExists(ctx context.Context, clientID, storeID uuid.UUID) (bool, error)
+	ClientStoreIDs(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// scopeStore читает необязательный параметр store_id (магазин тестовой разбивки): пусто — все магазины, не uuid — 400 invalid_store,
-// чужой или неизвестный магазин — 404 unknown_store (чужие данные не раскрываются).
-func scopeStore(ctx context.Context, checker StoreChecker, clientID uuid.UUID, raw string) (context.Context, error) {
+// maxStoreSet — сколько магазинов можно назвать в одном запросе (набор длиннее клиенту не нужен).
+const maxStoreSet = 50
+
+// parseStoreSet читает набор магазинов из `store_ids` (идентификаторы через запятую) или одного `store_id` (прежний параметр): оба сразу,
+// пустой элемент, повтор, не канонический uuid и набор длиннее maxStoreSet это 400 invalid_store.
+func parseStoreSet(one, many string) ([]uuid.UUID, error) {
+	if one != "" && many != "" {
+		return nil, badRequest("invalid_store")
+	}
+	raw := many
+	if one != "" {
+		raw = one
+	}
 	if raw == "" {
-		return ctx, nil
+		return nil, nil
 	}
-	storeID, err := uuid.Parse(raw)
-	if err != nil || storeID.String() != raw {
-		return ctx, badRequest("invalid_store")
+	parts := strings.Split(raw, ",")
+	if len(parts) > maxStoreSet {
+		return nil, badRequest("invalid_store")
 	}
-	ok, err := checker.StoreExists(ctx, clientID, storeID)
+	seen := map[uuid.UUID]bool{}
+	out := make([]uuid.UUID, 0, len(parts))
+	for _, p := range parts {
+		id, err := uuid.Parse(p)
+		if err != nil || id.String() != p || seen[id] {
+			return nil, badRequest("invalid_store")
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// scopeStore читает необязательные параметры `store_id` / `store_ids` (магазины тестовой разбивки): пусто — все магазины; не uuid, повтор,
+// оба параметра сразу — 400 invalid_store; чужой или неизвестный магазин — 404 unknown_store (чужие данные не раскрываются). Набор, в который
+// вошли все магазины клиента, это «Все магазины»: контекст не меняется, ответ прежний побайтно.
+func scopeStore(ctx context.Context, checker StoreChecker, clientID uuid.UUID, one, many string) (context.Context, error) {
+	ids, err := parseStoreSet(one, many)
+	if err != nil || len(ids) == 0 {
+		return ctx, err
+	}
+	all, err := checker.ClientStoreIDs(ctx, clientID)
 	if err != nil {
 		return ctx, err
 	}
-	if !ok {
-		return ctx, &requestError{status: http.StatusNotFound, code: "unknown_store"}
+	mine := make(map[uuid.UUID]bool, len(all))
+	for _, id := range all {
+		mine[id] = true
 	}
-	return reports.WithStore(ctx, storeID), nil
+	for _, id := range ids {
+		if !mine[id] {
+			return ctx, &requestError{status: http.StatusNotFound, code: "unknown_store"}
+		}
+	}
+	if len(ids) == len(mine) {
+		return ctx, nil
+	}
+	return reports.WithStores(ctx, ids), nil
 }
 
 // scopeToStore — для отчётов «Расходы».
-func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, raw string) (context.Context, error) {
-	return scopeStore(ctx, h.Service, clientID, raw)
+func (h *ReportsHandler) scopeToStore(ctx context.Context, clientID uuid.UUID, one, many string) (context.Context, error) {
+	return scopeStore(ctx, h.Service, clientID, one, many)
 }
 
 // ExpensesReview — GET /v1/reports/expenses/review?offset=&limit= (платежи без категории).

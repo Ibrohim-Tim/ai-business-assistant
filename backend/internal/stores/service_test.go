@@ -88,6 +88,58 @@ func TestOverviewTotalsEqualTheRealOnes(t *testing.T) {
 	}
 }
 
+// Набор магазинов в «Магазинах»: строки и итог это сумма выбранных, общие расходы не входят, чужого магазина в наборе нет; набор из всех
+// магазинов клиента ничем не отличается от «Все магазины».
+func TestOverviewStoreSet(t *testing.T) {
+	db := testutil.NewDB(t)
+	c, svc, _ := build(t, db, "Набор")
+	ctx := context.Background()
+	all, err := svc.Overview(ctx, c.ID, "all", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Stores) < 3 {
+		t.Fatalf("для набора нужно не меньше трёх магазинов, есть %d", len(all.Stores))
+	}
+	var ids []uuid.UUID
+	for _, s := range all.Stores {
+		ids = append(ids, s.ID)
+	}
+	pair := []uuid.UUID{ids[1], ids[0]}
+	got, err := svc.Overview(ctx, c.ID, "all", "", pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRev := all.Stores[0].RevenueKopecks + all.Stores[1].RevenueKopecks
+	wantExp := all.Stores[0].ExpensesKopecks + all.Stores[1].ExpensesKopecks
+	if !got.Filtered || len(got.Stores) != 2 || got.SharedExpensesKopecks != 0 ||
+		got.Total.RevenueKopecks != wantRev || got.Total.ExpensesKopecks != wantExp {
+		t.Fatalf("набор из двух: %+v, ждали выручку %d и расходы %d", got.Total, wantRev, wantExp)
+	}
+	for _, m := range got.Months {
+		for _, p := range m.ByStore {
+			if p.StoreID != ids[0] && p.StoreID != ids[1] {
+				t.Fatalf("в столбцах магазин вне набора: %s", p.StoreID)
+			}
+		}
+	}
+	// полный набор в любом порядке и с чужим магазином: «все» (чужой отвергается)
+	rev := append([]uuid.UUID(nil), ids...)
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	full, err := svc.Overview(ctx, c.ID, "all", "", rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Filtered || full.SharedExpensesKopecks != all.SharedExpensesKopecks || full.Total != all.Total || len(full.Stores) != len(all.Stores) {
+		t.Errorf("полный набор не равен «Все магазины»: %+v и %+v", full.Total, all.Total)
+	}
+	if _, err := svc.Overview(ctx, c.ID, "all", "", []uuid.UUID{ids[0], uuid.New()}); err != stores.ErrUnknownStore {
+		t.Errorf("чужой магазин в наборе: %v", err)
+	}
+}
+
 func TestOverviewFilterAndClosedStores(t *testing.T) {
 	db := testutil.NewDB(t)
 	c, svc, _ := build(t, db, "Фильтр")
@@ -97,7 +149,7 @@ func TestOverviewFilterAndClosedStores(t *testing.T) {
 		t.Fatalf("магазинов %d", len(all.Stores))
 	}
 	one := all.Stores[len(all.Stores)-1]
-	got, err := svc.Overview(ctx, c.ID, "all", "", &one.ID)
+	got, err := svc.Overview(ctx, c.ID, "all", "", []uuid.UUID{one.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +164,7 @@ func TestOverviewFilterAndClosedStores(t *testing.T) {
 			}
 		}
 	}
-	if _, err := svc.Overview(ctx, c.ID, "all", "", ptr(uuid.New())); err != stores.ErrUnknownStore {
+	if _, err := svc.Overview(ctx, c.ID, "all", "", []uuid.UUID{uuid.New()}); err != stores.ErrUnknownStore {
 		t.Errorf("неизвестный магазин: %v", err)
 	}
 	// закрытый магазин показан со статусом и датой

@@ -29,7 +29,7 @@ type MessagesReply struct {
 
 // Get — GET /v1/messages?screen=tax|tax_usn|expenses|control|money|overview|deadlines[&period=…][&year=…][&range=…][&store_id=…][&all=1].
 func (h *MessagesHandler) Get(c *gin.Context) {
-	screen, period, year, rng, storeRaw, all := c.Query("screen"), c.Query("period"), c.Query("year"), c.Query("range"), c.Query("store_id"), c.Query("all")
+	screen, period, year, rng, storeOne, storeMany, all := c.Query("screen"), c.Query("period"), c.Query("year"), c.Query("range"), c.Query("store_id"), c.Query("store_ids"), c.Query("all")
 	serve(c, "messages", func(ctx context.Context, id uuid.UUID) (MessagesReply, error) {
 		if !messages.ValidScreen(screen) {
 			return MessagesReply{}, badRequest("invalid_screen")
@@ -57,7 +57,7 @@ func (h *MessagesHandler) Get(c *gin.Context) {
 			}
 			f.TaxPeriod, f.TaxQuestions = periodOrYear(period), qs
 		case messages.ScreenExpenses:
-			ctx, err := scopeStore(ctx, h.StoreChecker, id, storeRaw)
+			ctx, err := scopeStore(ctx, h.StoreChecker, id, storeOne, storeMany)
 			if err != nil {
 				return MessagesReply{}, err
 			}

@@ -27,6 +27,19 @@ func seedStore(t *testing.T, db *gorm.DB, clientID uuid.UUID) {
 	}
 }
 
+// seedExtraStore — ещё один магазин клиента: набор из одного магазина при двух магазинах не полный и фильтрует (набор из всех магазинов
+// клиента то же, что «Все магазины»).
+func seedExtraStore(t *testing.T, db *gorm.DB, clientID uuid.UUID, code string) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	st := models.Store{BaseModel: models.BaseModel{ID: id}, ClientID: clientID, Code: code, Name: "Магазин " + code, Address: "ул. Тестовая, 2", AreaM2: 80,
+		OpenedOn: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), Origin: models.OriginInvented}
+	if err := db.Create(&st).Error; err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // У клиента без разбивки (демо): списки пустые, карточка магазина и фильтр «Расходов» дают 404 unknown_store; плохие параметры — 400; чужой магазин не виден.
 func TestStoresContract(t *testing.T) {
 	db := testutil.NewDB(t)
@@ -72,6 +85,7 @@ func TestExpensesStoreFilterOverHTTP(t *testing.T) {
 	client, token := seedDemo(t, db)
 	r := subRouter(db, newClock(noon).now, nil)
 	seedStore(t, db, client.ID)
+	seedExtraStore(t, db, client.ID, "S2")
 	var exp models.Expense
 	if err := db.Where("client_id = ?", client.ID).Order("date DESC, id").First(&exp).Error; err != nil {
 		t.Fatal(err)
@@ -155,6 +169,7 @@ func TestStoreIDOnChartsAndHighlights(t *testing.T) {
 	if err := db.Create(&own).Error; err != nil {
 		t.Fatal(err)
 	}
+	seedExtraStore(t, db, client.ID, "S8")
 	w := call(t, r, http.MethodGet, "/v1/assistant/highlights?store_id="+own.ID.String(), "", token)
 	var hl struct {
 		Tiles []struct {
@@ -178,5 +193,76 @@ func TestStoreIDOnChartsAndHighlights(t *testing.T) {
 	w = call(t, r, http.MethodGet, "/v1/assistant/highlights", "", token)
 	if w.Code != 200 || strings.Contains(w.Body.String(), `"scope":"store"`) || !strings.Contains(w.Body.String(), `"scope":"company"`) {
 		t.Errorf("плитки без магазина: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// store_ids по HTTP: набор из всех магазинов клиента это «Все магазины» (ответ побайтно прежний), набор из одного магазина равен прежнему
+// store_id, повтор, пустой элемент и оба параметра сразу 400, чужой магазин 404.
+func TestStoreIDsOverHTTP(t *testing.T) {
+	db := testutil.NewDB(t)
+	client, token := seedDemo(t, db)
+	r := subRouter(db, newClock(noon).now, nil)
+	seedStore(t, db, client.ID)
+	second := seedExtraStore(t, db, client.ID, "S2").String()
+	var exp models.Expense
+	if err := db.Where("client_id = ?", client.ID).Order("date DESC, id").First(&exp).Error; err != nil {
+		t.Fatal(err)
+	}
+	alloc := models.ExpenseAllocation{ClientID: client.ID, ExpenseID: exp.ID, StoreID: ptrUUID(uuid.MustParse(testStoreID)), DepartmentID: uuid.New(), AmountKopecks: 1, Origin: models.OriginAllocated}
+	if err := db.Create(&alloc).Error; err != nil {
+		t.Fatal(err)
+	}
+	endpoints := []string{
+		"/v1/reports/expenses/overview?range=all",
+		"/v1/charts/series?metric=cashflow&months=6",
+		"/v1/charts/series?metric=expenses_by_category",
+		"/v1/assistant/highlights",
+		"/v1/stores/overview?range=all",
+	}
+	body := func(path string) string {
+		t.Helper()
+		w := call(t, r, http.MethodGet, path, "", token)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	sep := func(path string) string {
+		if strings.Contains(path, "?") {
+			return "&"
+		}
+		return "?"
+	}
+	for _, path := range endpoints {
+		all := body(path)
+		if got := body(path + sep(path) + "store_ids=" + testStoreID + "," + second); got != all && !strings.HasPrefix(path, "/v1/stores/overview") {
+			t.Errorf("%s: полный набор не равен «Все магазины»", path)
+		}
+		if got := body(path + sep(path) + "store_ids=" + second + "," + testStoreID); got != all && !strings.HasPrefix(path, "/v1/stores/overview") {
+			t.Errorf("%s: полный набор в другом порядке не равен «Все магазины»", path)
+		}
+		one := body(path + sep(path) + "store_ids=" + testStoreID)
+		legacy := body(path + sep(path) + "store_id=" + testStoreID)
+		if one != legacy {
+			t.Errorf("%s: store_ids из одного магазина не равен store_id", path)
+		}
+		if one == all && !strings.HasPrefix(path, "/v1/charts/series?metric=expenses_by_category") {
+			t.Errorf("%s: набор из одного магазина не сузил ответ", path)
+		}
+		for name, q := range map[string]string{
+			"повтор":        "store_ids=" + testStoreID + "," + testStoreID,
+			"пустой":        "store_ids=" + testStoreID + ",",
+			"оба":           "store_ids=" + testStoreID + "&store_id=" + second,
+			"не uuid":       "store_ids=" + testStoreID + ",abc",
+			"заглавные":     "store_ids=" + strings.ToUpper(testStoreID),
+			"слишком много": "store_ids=" + strings.Repeat(uuid.New().String()+",", 50) + uuid.New().String(),
+		} {
+			if w := call(t, r, http.MethodGet, path+sep(path)+q, "", token); w.Code != 400 {
+				t.Errorf("%s, %s: %d", path, name, w.Code)
+			}
+		}
+		if w := call(t, r, http.MethodGet, path+sep(path)+"store_ids="+testStoreID+","+uuid.New().String(), "", token); w.Code != 404 {
+			t.Errorf("%s: чужой магазин в наборе %d", path, w.Code)
+		}
 	}
 }

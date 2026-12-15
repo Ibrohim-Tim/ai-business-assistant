@@ -52,11 +52,11 @@ func (h StoresHandler) Dimensions(c *gin.Context) {
 	})
 }
 
-// Overview — GET /v1/stores/overview?range=month|year|all&period=&store_id=.
+// Overview — GET /v1/stores/overview?range=month|year|all&period=&store_ids=a,b (или прежний store_id=a).
 func (h StoresHandler) Overview(c *gin.Context) {
-	rng, period, storeRaw := c.Query("range"), c.Query("period"), c.Query("store_id")
+	rng, period, storeOne, storeMany := c.Query("range"), c.Query("period"), c.Query("store_id"), c.Query("store_ids")
 	serve(c, "stores_overview", func(ctx context.Context, id uuid.UUID) (stores.OverviewReport, error) {
-		only, err := optionalUUID(storeRaw, "invalid_store")
+		only, err := parseStoreSet(storeOne, storeMany)
 		if err != nil {
 			return stores.OverviewReport{}, err
 		}

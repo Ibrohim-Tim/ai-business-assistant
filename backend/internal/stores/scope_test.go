@@ -329,3 +329,156 @@ func tileOf(h insights.Highlights, id insights.TileID) *insights.Tile {
 	}
 	return nil
 }
+
+// Набор магазинов: для каждого непустого набора значение отчёта равно сумме значений его магазинов (доли выбранных), проверка идёт по всем
+// непустым наборам, по доходам, расходам, прибыли, рядам графиков и окну поступлений.
+func TestStoreSetEqualsTheSumOfItsStores(t *testing.T) {
+	db := testutil.NewDB(t)
+	c, ids := scopeClient(t, db, "Наборы магазинов", true)
+	if len(ids) < 3 {
+		t.Fatalf("для проверки наборов нужно не меньше трёх магазинов, есть %d", len(ids))
+	}
+	rs := &reports.Service{DB: db}
+	ctx := context.Background()
+	type vals struct{ income, expense, window, cashIncome, cashExpense int64 }
+	one := map[uuid.UUID]vals{}
+	get := func(sc context.Context) vals {
+		var v vals
+		p, err := rs.Profit(sc, c.ID, "2025-05")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.income, v.expense = *p.IncomeKopecks, *p.ExpenseKopecks
+		w, err := rs.IncomeWindow(sc, c.ID, 31)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.window = w.IncomeKopecks
+		ch, err := rs.ChartCashflowSeries(sc, c.ID, "2025-12", 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pt := range ch.Points {
+			if pt.IncomeKopecks != nil {
+				v.cashIncome += *pt.IncomeKopecks
+			}
+			if pt.ExpenseKopecks != nil {
+				v.cashExpense += *pt.ExpenseKopecks
+			}
+		}
+		return v
+	}
+	for _, id := range ids {
+		one[id] = get(reports.WithStore(ctx, id))
+	}
+	checked := 0
+	for mask := 1; mask < 1<<len(ids); mask++ {
+		var set []uuid.UUID
+		var want vals
+		for i, id := range ids {
+			if mask&(1<<i) != 0 {
+				set = append(set, id)
+				w := one[id]
+				want.income += w.income
+				want.expense += w.expense
+				want.window += w.window
+				want.cashIncome += w.cashIncome
+				want.cashExpense += w.cashExpense
+			}
+		}
+		if got := get(reports.WithStores(ctx, set)); got != want {
+			t.Errorf("набор %v: %+v, сумма магазинов %+v", set, got, want)
+		}
+		checked++
+	}
+	if checked != 1<<len(ids)-1 || one[ids[0]].income == 0 {
+		t.Errorf("проверено наборов %d, доход первого магазина %d", checked, one[ids[0]].income)
+	}
+	// порядок и повторы в наборе значения не меняют; пустой набор это все магазины
+	a := get(reports.WithStores(ctx, []uuid.UUID{ids[0], ids[1]}))
+	b := get(reports.WithStores(ctx, []uuid.UUID{ids[1], ids[0]}))
+	if a != b {
+		t.Errorf("порядок набора меняет значение: %+v и %+v", a, b)
+	}
+	if empty, none := get(reports.WithStores(ctx, nil)), get(ctx); empty != none {
+		t.Errorf("пустой набор не равен «Все магазины»: %+v и %+v", empty, none)
+	}
+	// SQL набора: в запрос попадают только свои идентификаторы
+	if !reports.HasStore(reports.WithStores(ctx, ids[:2])) || reports.HasStore(reports.WithStores(ctx, nil)) || reports.HasStore(reports.WithoutStore(reports.WithStores(ctx, ids[:2]))) {
+		t.Error("HasStore: набор есть, пустого набора и снятого набора нет")
+	}
+}
+
+// «Расходы» (обзор, статья по платежам, отчёт по категориям) читают платежи через общий подзапрос: у набора магазинов итог равен сумме
+// итогов его магазинов, и это не итог одного из них.
+func TestExpenseReportsOfAStoreSetAddUp(t *testing.T) {
+	db := testutil.NewDB(t)
+	c, ids := scopeClient(t, db, "Расходы набора магазинов", true)
+	if len(ids) < 3 {
+		t.Fatalf("нужно не меньше трёх магазинов, есть %d", len(ids))
+	}
+	rs := &reports.Service{DB: db}
+	ctx := context.Background()
+	type sums struct{ overview, report, category int64 }
+	one := map[uuid.UUID]sums{}
+	get := func(sc context.Context) sums {
+		var v sums
+		o, err := rs.ExpensesOverview(sc, c.ID, reports.RangeYear, "2025")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.TotalKopecks != nil {
+			v.overview = *o.TotalKopecks
+		}
+		r, err := rs.Expenses(sc, c.ID, "2025-05")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.TotalKopecks != nil {
+			v.report = *r.TotalKopecks
+		}
+		if len(o.Categories) == 0 {
+			return v
+		}
+		cat, err := rs.ExpensesCategory(sc, c.ID, o.Categories[0].Name, reports.RangeYear, "2025", "payments")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.category = cat.TotalKopecks
+		return v
+	}
+	for _, id := range ids {
+		one[id] = get(reports.WithStore(ctx, id))
+	}
+	if one[ids[0]].overview == 0 || one[ids[0]].report == 0 {
+		t.Fatalf("у первого магазина нет расходов: %+v", one[ids[0]])
+	}
+	checked := 0
+	for mask := 3; mask < 1<<len(ids); mask++ {
+		var set []uuid.UUID
+		var want sums
+		for i, id := range ids {
+			if mask&(1<<i) != 0 {
+				set = append(set, id)
+				want.overview += one[id].overview
+				want.report += one[id].report
+			}
+		}
+		if len(set) < 2 {
+			continue
+		}
+		got := get(reports.WithStores(ctx, set))
+		if got.overview != want.overview || got.report != want.report {
+			t.Errorf("набор %v: обзор %d и отчёт %d, сумма магазинов %d и %d", set, got.overview, got.report, want.overview, want.report)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Error("ни одного набора из двух и больше магазинов не проверено")
+	}
+	// статья по платежам: набор из двух магазинов даёт не итог первого магазина, если у второго по этой статье тоже есть платежи
+	a := get(reports.WithStores(ctx, ids[:2]))
+	if a.category < one[ids[0]].category || a.category < one[ids[1]].category {
+		t.Errorf("статья по платежам набора %d меньше статьи магазина (%d, %d)", a.category, one[ids[0]].category, one[ids[1]].category)
+	}
+}

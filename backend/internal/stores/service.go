@@ -195,7 +195,8 @@ type moneyRow struct {
 }
 
 // Overview — список магазинов с выручкой, расходами и прибылью за период, выручка по месяцам по магазинам.
-func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period string, only *uuid.UUID) (OverviewReport, error) {
+// only — набор магазинов (пусто: все); набор, в который вошли все магазины клиента, то же, что «Все магазины».
+func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period string, only []uuid.UUID) (OverviewReport, error) {
 	out := OverviewReport{Stores: []StoreRow{}, Months: []StoreMonth{}, Origin: originTest}
 	stores, err := s.loadStores(ctx, clientID)
 	if err != nil {
@@ -209,13 +210,20 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		out.Message = "Разбивки по магазинам нет"
 		return out, nil
 	}
-	if only != nil {
-		found := false
+	pick := map[uuid.UUID]bool{}
+	if len(only) > 0 {
+		mine := map[uuid.UUID]bool{}
 		for _, st := range stores {
-			found = found || st.ID == *only
+			mine[st.ID] = true
 		}
-		if !found {
-			return out, ErrUnknownStore
+		for _, id := range only {
+			if !mine[id] {
+				return out, ErrUnknownStore
+			}
+			pick[id] = true
+		}
+		if len(pick) == len(mine) {
+			pick = map[uuid.UUID]bool{}
 		}
 	}
 	out.HasSplit = true
@@ -225,7 +233,7 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	}
 	out.AsOf, out.Range, out.Period, out.Label = datePtrOf(w.AsOf), rng, w.Key, w.Label
 	out.From, out.To, out.Partial = datePtrOf(w.From), datePtrOf(w.To), w.Partial
-	out.Filtered = only != nil
+	out.Filtered = len(pick) > 0
 
 	var rev, exp []moneyRow
 	if err := s.DB.WithContext(ctx).Raw(`SELECT a.store_id AS store_id, CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) AS amount FROM income_allocations a
@@ -252,7 +260,7 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		return out, err
 	}
 	for _, st := range stores {
-		if only != nil && st.ID != *only {
+		if len(pick) > 0 && !pick[st.ID] {
 			continue
 		}
 		// магазин без выручки и расходов в окне (ещё не открыт или уже закрыт до окна) в списке периода не показывается
@@ -264,7 +272,7 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		out.Total.RevenueKopecks += row.RevenueKopecks
 		out.Total.ExpensesKopecks += row.ExpensesKopecks
 	}
-	if only == nil {
+	if len(pick) == 0 {
 		out.Total.ExpensesKopecks += out.SharedExpensesKopecks
 	} else {
 		out.SharedExpensesKopecks = 0
@@ -287,7 +295,7 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	}
 	index := map[string]int{}
 	for _, m := range mrows {
-		if only != nil && m.StoreID != *only {
+		if len(pick) > 0 && !pick[m.StoreID] {
 			continue
 		}
 		i, ok := index[m.Month]

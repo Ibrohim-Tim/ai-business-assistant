@@ -32,7 +32,7 @@ type ChartsHandler struct {
 // собирается через serve: клиент только из токена, Cache-Control: no-store, сбой БД — 500 без подробностей. Подписка
 // проверяется до обработчика (группа /v1/charts за RequireSubscription).
 func (h *ChartsHandler) Series(c *gin.Context) {
-	metric, period, storeRaw := c.Query("metric"), c.Query("period"), c.Query("store_id")
+	metric, period, storeOne, storeMany := c.Query("metric"), c.Query("period"), c.Query("store_id"), c.Query("store_ids")
 	monthsRaw, topRaw, bucket := c.Query("months"), c.Query("top"), c.Query("bucket")
 
 	// Параметры разбираются внутри compute, уже после проверки клиента из токена (как тело запроса у /ask).
@@ -68,7 +68,7 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 			if err != nil {
 				return reports.CashflowChart{}, err
 			}
-			if ctx, err = scopeStore(ctx, h.Service, id, storeRaw); err != nil {
+			if ctx, err = scopeStore(ctx, h.Service, id, storeOne, storeMany); err != nil {
 				return reports.CashflowChart{}, err
 			}
 			out, err := h.Service.ChartCashflowSeries(ctx, id, period, months)
@@ -80,7 +80,7 @@ func (h *ChartsHandler) Series(c *gin.Context) {
 			if err != nil {
 				return reports.ExpensesChart{}, err
 			}
-			if ctx, err = scopeStore(ctx, h.Service, id, storeRaw); err != nil {
+			if ctx, err = scopeStore(ctx, h.Service, id, storeOne, storeMany); err != nil {
 				return reports.ExpensesChart{}, err
 			}
 			out, err := h.Service.ChartExpensesByCategorySeries(ctx, id, period, top)
