@@ -48,7 +48,7 @@ void main() {
     expect(find.byKey(const Key('message-tax.0||year')), findsOneWidget);
     expect(find.byKey(const Key('message-tax.2||year')), findsOneWidget);
     expect(find.byKey(const Key('message-tax.3||year')), findsNothing);
-    expect(find.text('Ещё 2'), findsOneWidget);
+    expect(find.text('Ещё 2 сообщения'), findsOneWidget);
     expect(f.messageCalls.last, ('tax', null, false));
     await t.tap(find.byKey(const Key('messages-more')));
     await t.pumpAndSettle();

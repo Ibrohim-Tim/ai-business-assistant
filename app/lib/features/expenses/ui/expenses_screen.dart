@@ -55,7 +55,7 @@ class ExpensesScreen extends StatelessWidget {
       ),
     );
     if (storeFilter) {
-      screen = BlocListener<StoreFilterCubit, String?>(
+      screen = BlocListener<StoreFilterCubit, Set<String>>(
         listener: (_, _) => cubit.refresh(),
         child: screen,
       );

@@ -28,6 +28,7 @@ class ControlScreen extends StatelessWidget {
     final cubit = context.read<ControlListCubit>();
     return BlocBuilder<ControlListCubit, ControlListState>(
       builder: (context, state) => ChartDetailPage(
+        longList: true,
         title: controlTitle,
         subtitle: state.section.data?.asOf == null ? null : null,
         back: expensesRootBack('/more/control'),

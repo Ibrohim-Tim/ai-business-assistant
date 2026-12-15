@@ -9,6 +9,8 @@ import '../../auth/bloc/auth_state.dart';
 import '../../deadlines/data/deadlines_models.dart' show DeadlineItem;
 import '../../messages/data/messages_api.dart';
 import '../domain/reminder_plan.dart';
+import '../data/reminder_prefs.dart';
+import 'reminder_prefs_cubit.dart';
 import 'settings_cubit.dart';
 
 /// Держит локальные напоминания о сроках в согласии с настройками и данными. Пересчитывает расписание (снимает свои и ставит
@@ -20,6 +22,7 @@ class ReminderSync {
     required this._auth,
     required this._settings,
     required this._messages,
+    this.prefs,
     required this.scheduler,
     required this._clock,
   });
@@ -32,8 +35,12 @@ class ReminderSync {
   final AppClock _clock;
   final ReminderScheduler scheduler;
 
+  /// Личные настройки сроков (экран «Налоговый календарь»): их смена пересчитывает расписание; `null` — личных настроек нет.
+  final ReminderPrefsCubit? prefs;
+
   StreamSubscription<AuthState>? _authSub;
   StreamSubscription<AppSettings>? _settingsSub;
+  StreamSubscription<Map<String, PersonalReminder>>? _prefsSub;
   ReminderChoice _lastChoice = ReminderChoice.off;
   bool _lastHide = false;
   bool _running = false;
@@ -48,12 +55,14 @@ class ReminderSync {
     _lastHide = _settings.state.hideAmounts;
     _authSub = _auth.stream.listen(_onAuth);
     _settingsSub = _settings.stream.listen(_onSettings);
+    _prefsSub = prefs?.stream.listen((_) => unawaited(sync()));
     if (_auth.state is AuthAuthenticated) unawaited(sync());
   }
 
   Future<void> dispose() async {
     await _authSub?.cancel();
     await _settingsSub?.cancel();
+    await _prefsSub?.cancel();
   }
 
   void _onAuth(AuthState state) {
@@ -94,7 +103,9 @@ class ReminderSync {
 
   Future<void> _syncOnce() async {
     final choice = _settings.state.reminders;
-    if (!choice.enabled) {
+    final personal = prefs?.state ?? const <String, PersonalReminder>{};
+    // выключен общий выбор и нет ни одного личного «включено»: запрашивать нечего, свои напоминания снимаются
+    if (!choice.enabled && !personal.values.any((p) => p.on)) {
       await _safe(scheduler.cancelAll);
       return;
     }
@@ -103,23 +114,32 @@ class ReminderSync {
     if (messages == null) return;
     try {
       final due = await messages.screen('deadlines', all: true);
+      final items = [
+        for (final m in due.items)
+          if (m.dueDate != null && m.title != null)
+            DeadlineItem(
+              title: m.title!,
+              dueDate: m.dueDate!,
+              amountKopecks: m.amountKopecks,
+              daysUntilDue: null,
+              isNearest: false,
+            ),
+      ];
       final plan = planReminders(
-        items: [
-          for (final m in due.items)
-            if (m.dueDate != null && m.title != null)
-              DeadlineItem(
-                title: m.title!,
-                dueDate: m.dueDate!,
-                amountKopecks: m.amountKopecks,
-                daysUntilDue: null,
-                isNearest: false,
-              ),
-        ],
+        items: items,
         daysBefore: choice.days,
         now: _clock.now(),
         hideAmounts: _settings.state.hideAmounts,
+        personal: personal,
       );
       await scheduler.schedule(plan);
+      // личные настройки сроков, которых больше нет в данных, удаляются (дату срока поменяли или срок прошёл); пустой ответ данных
+      // не трогает: «сроков нет» бывает и при временно отсутствующей дате данных
+      if (items.isNotEmpty) {
+        await prefs?.prune({
+          for (final i in items) deadlineKey(i.title, i.dueDate),
+        });
+      }
     } on ApiAccessClosed {
       // сессия или подписка закрыты: экран уже уходит, прежние напоминания остаются до конца сессии
     } on Object {

@@ -17,7 +17,7 @@ class ChartsApi {
 
   final ApiClient _client;
 
-  /// Выбранный магазин общего фильтра: к «Доходам и расходам», «Прибыли» и расходам по статьям добавляется `store_id`; баланс, долги
+  /// Выбранный магазин общего фильтра: к «Доходам и расходам», «Прибыли» и расходам по статьям добавляется `store_ids`; баланс, долги
   /// и платежи не делятся по магазинам, и параметра у них нет.
   final StoreScope? storeScope;
 
@@ -36,7 +36,7 @@ class ChartsApi {
           query: {
             'metric': 'cashflow',
             'months': '$months',
-            'store_id': ?storeScope?.id,
+            'store_ids': ?storeScope?.query,
           },
         ),
       );
@@ -44,7 +44,10 @@ class ChartsApi {
   Future<ExpensesChart> expensesByCategory() async => ExpensesChart.fromJson(
     await _client.getJson(
       chartsSeriesPath,
-      query: {'metric': 'expenses_by_category', 'store_id': ?storeScope?.id},
+      query: {
+        'metric': 'expenses_by_category',
+        'store_ids': ?storeScope?.query,
+      },
     ),
   );
 
@@ -55,7 +58,7 @@ class ChartsApi {
       query: {
         'metric': 'expenses_by_category',
         'period': 'last_month',
-        'store_id': ?storeScope?.id,
+        'store_ids': ?storeScope?.query,
       },
     ),
   );

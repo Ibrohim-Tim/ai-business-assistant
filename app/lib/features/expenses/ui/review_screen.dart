@@ -4,9 +4,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
+import '../../../app/more_row.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
+import '../../../core/format/plural.dart';
 import '../../../core/state/section.dart';
 import '../../charts/ui/chart_details.dart' show ChartDetailPage, DetailCard;
 import '../bloc/review_cubit.dart';
@@ -62,6 +64,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final cubit = context.read<ReviewCubit>();
     return BlocBuilder<ReviewCubit, Section<ExpenseReview>>(
       builder: (context, state) => ChartDetailPage(
+        longList: true,
         title: reviewTitle,
         back: expensesChildBack(expensesBaseOf(context, isRoot: false)),
         onRefresh: cubit.refresh,
@@ -128,17 +131,12 @@ class _Body extends StatelessWidget {
               ),
           ],
         ),
-        if (data.items.length < data.totalCount) ...[
-          const SizedBox(height: cardGap),
-          OutlinedButton(
+        if (data.items.length < data.totalCount)
+          MoreRow(
             key: const Key('review-more'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-            onPressed: context.read<ReviewCubit>().loadMore,
-            child: const Text(loadMoreAction),
+            text: morePayments(data.totalCount - data.items.length),
+            onTap: context.read<ReviewCubit>().loadMore,
           ),
-        ],
       ],
     );
   }

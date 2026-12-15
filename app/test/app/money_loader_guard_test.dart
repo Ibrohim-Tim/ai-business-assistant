@@ -99,8 +99,8 @@ void main() {
       'lib/features/subscription/ui/expired_screen.dart',
       // строка «Выйти» на «Ещё»: пока выход идёт, вместо стрелки индикатор в кнопке
       'lib/features/more/ui/more_screen.dart',
-      // кнопка «Ещё N контрагентов» «Долгов»: пока грузится следующая страница, индикатор в кнопке
-      'lib/features/debts/ui/debts_screen.dart',
+      // строка «Ещё N …» (общая для «Долгов», «Требует проверки» и календаря): пока грузится следующая порция, индикатор в строке
+      'lib/app/more_row.dart',
     };
     for (final f in _dart('lib')) {
       if (loaderAllowed.contains(f.path)) continue;
@@ -119,12 +119,12 @@ void main() {
           'MoneyLoader.inButton(color: BrandColors.onYellow)',
       'lib/features/subscription/ui/expired_screen.dart': 'MoneyLoader.slot()',
       'lib/features/more/ui/more_screen.dart': 'MoneyLoader.inButton()',
+      'lib/app/more_row.dart': 'MoneyLoader.inButton()',
       'lib/features/overview/ui/overview_screen.dart': 'InsightCardSkeleton(',
       'lib/features/deadlines/ui/deadlines_screen.dart':
           'DeadlineCardSkeleton(',
       'lib/features/charts/ui/chart_cards.dart': 'ChartCardSkeleton(',
       'lib/features/charts/ui/chart_details.dart': 'DetailSkeleton(',
-      'lib/features/debts/ui/debts_screen.dart': 'MoneyLoader.inButton()',
       'lib/features/charts/ui/charts_screen.dart': 'ChartCardSkeleton(',
     };
     expected.forEach((path, needle) {

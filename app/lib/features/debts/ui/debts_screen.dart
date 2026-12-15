@@ -6,8 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/capped_scale.dart';
 import '../../../app/masked_text.dart';
-import '../../../app/money_loader.dart';
 import '../../../app/router.dart' show debtCardUri, settingsPath;
+import '../../../app/more_row.dart';
 import '../../../app/theme.dart';
 import '../../../core/format/calendar_date.dart';
 import '../../../core/format/money.dart';
@@ -95,6 +95,7 @@ class DebtsScreen extends StatelessWidget {
       },
       child: BlocBuilder<DebtsCubit, DebtsState>(
         builder: (context, state) => ChartDetailPage(
+          longList: true,
           title: debtsTitle,
           back: debtsRootBack(root),
           onRefresh: cubit.refresh,
@@ -276,10 +277,12 @@ class _Body extends StatelessWidget {
             const SizedBox(height: 8),
           ],
         if (data.moreCount > 0)
-          _MoreButton(
-            count: data.moreCount,
+          MoreRow(
+            key: const Key('debts-more'),
+            text: moreText(data.moreCount),
             loading: state.loadingMore,
             failed: state.moreFailed,
+            failedLabel: debtsMoreRetry,
             onTap: cubit.showMore,
           ),
       ],
@@ -714,55 +717,6 @@ class _DebtRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MoreButton extends StatelessWidget {
-  const _MoreButton({
-    required this.count,
-    required this.loading,
-    required this.failed,
-    required this.onTap,
-  });
-
-  final int count;
-  final bool loading;
-  final bool failed;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final p = context.palette;
-    final label = failed ? debtsMoreRetry : moreText(count);
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: loading ? null : onTap,
-      child: InkWell(
-        key: const Key('debts-more'),
-        borderRadius: BorderRadius.circular(cardRadius),
-        onTap: loading ? null : onTap,
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 52),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.all(12),
-          decoration: cardDecoration(context),
-          child: loading
-              ? MoneyLoader.inButton()
-              : Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: p.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
         ),
       ),
     );

@@ -28,6 +28,7 @@ class CategoryScreen extends StatelessWidget {
     final cubit = context.read<CategoryCubit>();
     return BlocBuilder<CategoryCubit, CategoryState>(
       builder: (context, state) => ChartDetailPage(
+        longList: true,
         title: displayName,
         subtitle: state.section.data?.periodLabel,
         back: expensesChildBack(expensesBaseOf(context, isRoot: false)),

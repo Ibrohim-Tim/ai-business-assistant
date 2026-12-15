@@ -4,6 +4,7 @@ import '../../../core/format/money.dart';
 import '../../../core/time/app_clock.dart' show moscowOffset;
 import '../../../core/notifications/reminder_scheduler.dart';
 import '../../deadlines/data/deadlines_models.dart';
+import '../data/reminder_prefs.dart';
 
 /// Не больше стольких напоминаний сразу: iOS хранит не более 64 запланированных, остальное — запас.
 const int maxReminders = 60;
@@ -22,34 +23,39 @@ String reminderBody(DeadlineItem item, {required bool hideAmounts}) {
   return '$date: ${formatKopecks(amount)}';
 }
 
-/// Расписание напоминаний по срокам: за [daysBefore] дней до срока в 10:00 по Москве. Срок, чьё время показа уже прошло ([now], момент
-/// в UTC), пропускается. Не больше [maxReminders] ближайших. Один срок (дата и название) даёт одно напоминание. Идентификатор
-/// стабилен: пересчёт не плодит дубли. При [hideAmounts] сумм в тексте нет вообще.
+/// Расписание напоминаний по срокам: за [daysBefore] дней до срока в 10:00 по Москве (общий выбор «Настроек»; 0 — общий выбор выключен).
+/// Личная настройка срока из [personal] (ключ — `deadlineKey`) главнее общего: «включено» с числом дней (0 — в день срока) ставит
+/// напоминание и при выключенном общем выборе, «выключено» снимает его при включённом. Срок, чьё время показа уже прошло ([now], момент
+/// в UTC), пропускается. Не больше [maxReminders] ближайших. Один срок (день и название) даёт одно напоминание. Идентификатор стабилен:
+/// пересчёт не плодит дубли. При [hideAmounts] сумм в тексте нет вообще.
 List<PlannedReminder> planReminders({
   required List<DeadlineItem> items,
   required int daysBefore,
   required DateTime now,
   required bool hideAmounts,
+  Map<String, PersonalReminder> personal = const {},
 }) {
-  if (daysBefore <= 0) return const [];
   final nowMs = now.toUtc().millisecondsSinceEpoch;
   final seen = <String>{};
   final planned = <PlannedReminder>[];
   for (final item in items) {
-    final key =
-        '${item.dueDate.year}-${item.dueDate.month}-${item.dueDate.day}|${item.title}';
+    final key = deadlineKey(item.title, item.dueDate);
     if (!seen.add(key)) continue;
+    final mine = personal[key];
+    final days = mine == null ? daysBefore : (mine.on ? mine.days : -1);
+    // общий выбор «выключен» (0) относится только к срокам без личной настройки; у личной «в день срока» дней 0
+    if (days < 0 || (mine == null && days == 0)) continue;
     final fire = DateTime.utc(
       item.dueDate.year,
       item.dueDate.month,
-      item.dueDate.day - daysBefore,
+      item.dueDate.day - days,
       reminderMoscowHour - moscowOffset.inHours,
     ).millisecondsSinceEpoch;
     if (fire <= nowMs) continue;
     final body = reminderBody(item, hideAmounts: hideAmounts);
     planned.add(
       PlannedReminder(
-        id: 'niysa.reminder.${_stable('$key|$daysBefore')}',
+        id: 'niysa.reminder.${_stable('$key|$days')}',
         fireAtUtcMs: fire,
         title: reminderTitle(item.title),
         // при скрытых суммах текст уже без них; лишняя страховка на случай суммы в названии срока

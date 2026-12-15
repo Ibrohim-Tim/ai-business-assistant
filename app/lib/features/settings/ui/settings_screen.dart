@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_version.dart';
 import '../../../app/button_label.dart';
 import '../../../app/capped_scale.dart';
+import '../../../app/detail_top_bar.dart';
 import '../../../app/theme.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../auth/bloc/auth_cubit.dart';
@@ -50,6 +51,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _query = TextEditingController();
+  final ScrollController _scroll = ScrollController();
   late final SecurityCubit _security = SecurityCubit(context.read<AuthCubit>())
     ..load();
   late final ConsentCubit? _consent = widget.api == null
@@ -58,6 +60,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _query.dispose();
     _security.close();
     _consent?.close();
@@ -89,53 +92,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
           cubit: _consent,
           child: Scaffold(
             body: SafeArea(
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(
-                  screenPadding,
-                  8,
-                  screenPadding,
-                  24,
-                ),
+              child: Column(
                 children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: _BackButton(onTap: _back),
+                  DetailTopBar(
+                    backLabel: settingsBackLabel,
+                    backSemanticLabel: settingsBackSemantics,
+                    onBack: _back,
+                    title: settingsTitle,
+                    controller: _scroll,
+                    backKey: const Key('settings-back'),
                   ),
-                  const SizedBox(height: 4),
-                  CappedScale(
-                    child: Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        settingsTitle,
-                        key: const Key('settings-title'),
-                        style: theme.textTheme.headlineLarge,
+                  Expanded(
+                    child: ListView(
+                      controller: _scroll,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(
+                        screenPadding,
+                        4,
+                        screenPadding,
+                        24,
                       ),
+                      children: [
+                        CappedScale(
+                          child: Semantics(
+                            container: true,
+                            header: true,
+                            child: Text(
+                              settingsTitle,
+                              key: const Key('settings-title'),
+                              style: theme.textTheme.headlineLarge,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: cardGap),
+                        _SearchField(
+                          controller: _query,
+                          onChanged: (_) => setState(() {}),
+                          onClear: () => setState(_query.clear),
+                        ),
+                        const SizedBox(height: cardGap),
+                        if (found.isEmpty)
+                          const _NothingFound()
+                        else
+                          for (final section in sections) ...[
+                            _SectionLabel(section),
+                            const SizedBox(height: 6),
+                            _SectionCard(
+                              rows: [
+                                for (final e in found)
+                                  if (e.section == section) _rowFor(context, e),
+                              ],
+                            ),
+                            const SizedBox(height: cardGap),
+                          ],
+                      ],
                     ),
                   ),
-                  const SizedBox(height: cardGap),
-                  _SearchField(
-                    controller: _query,
-                    onChanged: (_) => setState(() {}),
-                    onClear: () => setState(_query.clear),
-                  ),
-                  const SizedBox(height: cardGap),
-                  if (found.isEmpty)
-                    const _NothingFound()
-                  else
-                    for (final section in sections) ...[
-                      _SectionLabel(section),
-                      const SizedBox(height: 6),
-                      _SectionCard(
-                        rows: [
-                          for (final e in found)
-                            if (e.section == section) _rowFor(context, e),
-                        ],
-                      ),
-                      const SizedBox(height: cardGap),
-                    ],
                 ],
               ),
             ),
@@ -485,52 +498,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => _AboutSheet(contact: contact),
-    );
-  }
-}
-
-/// Кнопка «‹ Ещё»: область нажатия не меньше 48 в обе стороны.
-class _BackButton extends StatelessWidget {
-  const _BackButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      button: true,
-      label: settingsBackSemantics,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: InkWell(
-        key: const Key('settings-back'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chevron_left_rounded,
-                size: 28,
-                color: context.palette.accent,
-              ),
-              CappedScale(
-                child: Text(
-                  settingsBackLabel,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: context.palette.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

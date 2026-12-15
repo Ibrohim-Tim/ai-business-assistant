@@ -7,6 +7,8 @@ class _StoresApi extends Mock implements StoresApi {}
 
 const s1Id = '11111111-1111-4111-8111-111111111111';
 const s2Id = '22222222-2222-4222-8222-222222222222';
+const s3Id = '33333333-3333-4333-8333-333333333333';
+const s4Id = '44444444-4444-4444-8444-444444444444';
 const deptS1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const deptO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
 
@@ -37,9 +39,24 @@ final _s2 = _store(
   closed: '2026-05-31',
 );
 
-Map<String, Object?> dimensionsJson({bool hasSplit = true}) => {
+final _s3 = _store(s3Id, 'S3', 'Магазин №3 (пр. Образцовый)', 120);
+final _s4 = _store(
+  s4Id,
+  'S4',
+  'Магазин №4 (пер. Условный)',
+  90,
+  closed: '2025-12-31',
+);
+
+/// Справочники клиента; [storeCount] (1–4) задаёт число магазинов: первый работает, второй и четвёртый закрыты.
+Map<String, Object?> dimensionsJson({
+  bool hasSplit = true,
+  int storeCount = 2,
+}) => {
   'has_split': hasSplit,
-  'stores': hasSplit ? [_s1, _s2] : <Object?>[],
+  'stores': hasSplit
+      ? [_s1, _s2, _s3, _s4].take(storeCount).toList()
+      : <Object?>[],
   'departments': hasSplit
       ? [
           {
@@ -76,11 +93,15 @@ Map<String, Object?> _row(
   'employees': employees,
 };
 
-Map<String, Object?> overviewJson(String range, {String? storeId}) {
+Map<String, Object?> overviewJson(
+  String range, {
+  Set<String> storeIds = const {},
+}) {
+  final filtered = storeIds.isNotEmpty;
   final rows = [
     _row(_s1, 600000000, 450000000, 6),
     _row(_s2, 400000000, 380000000, 0),
-  ].where((r) => storeId == null || r['id'] == storeId).toList();
+  ].where((r) => !filtered || storeIds.contains(r['id'])).toList();
   final revenue = rows.fold<int>(
     0,
     (s, r) => s + (r['revenue_kopecks']! as int),
@@ -89,7 +110,7 @@ Map<String, Object?> overviewJson(String range, {String? storeId}) {
     0,
     (s, r) => s + (r['expenses_kopecks']! as int),
   );
-  final shared = storeId == null ? 90000000 : 0;
+  final shared = !filtered ? 90000000 : 0;
   return {
     'as_of': '2026-12-14',
     'has_split': true,
@@ -108,15 +129,19 @@ Map<String, Object?> overviewJson(String range, {String? storeId}) {
       {
         'month': '2026-01',
         'by_store': [
-          {'store_id': s1Id, 'revenue_kopecks': 40000000},
-          if (storeId == null) {'store_id': s2Id, 'revenue_kopecks': 30000000},
+          if (!filtered || storeIds.contains(s1Id))
+            {'store_id': s1Id, 'revenue_kopecks': 40000000},
+          if (!filtered || storeIds.contains(s2Id))
+            {'store_id': s2Id, 'revenue_kopecks': 30000000},
         ],
       },
       {
         'month': '2026-02',
         'by_store': [
-          {'store_id': s1Id, 'revenue_kopecks': 55000000},
-          if (storeId == null) {'store_id': s2Id, 'revenue_kopecks': 20000000},
+          if (!filtered || storeIds.contains(s1Id))
+            {'store_id': s1Id, 'revenue_kopecks': 55000000},
+          if (!filtered || storeIds.contains(s2Id))
+            {'store_id': s2Id, 'revenue_kopecks': 20000000},
         ],
       },
     ],
@@ -126,7 +151,7 @@ Map<String, Object?> overviewJson(String range, {String? storeId}) {
       'expenses_kopecks': expenses + shared,
       'profit_kopecks': revenue - expenses - shared,
     },
-    'filtered': storeId != null,
+    'filtered': filtered,
     'origin': 'test',
   };
 }
@@ -263,18 +288,22 @@ Map<String, Object?> employeesJson({
 
 /// Подставной сервер «Магазинов»: ответы собраны так же, как у сервера; фильтр магазина читается из [scope], как это делает слой запросов.
 class StoresFixture {
-  StoresFixture({bool hasSplit = true, StoreScope? scope})
+  StoresFixture({bool hasSplit = true, int storeCount = 2, StoreScope? scope})
     : scope = scope ?? StoreScope() {
     when(() => api.dimensions()).thenAnswer((_) async {
       dimensionsCalls++;
-      return Dimensions.fromJson(dimensionsJson(hasSplit: hasSplit));
+      return Dimensions.fromJson(
+        dimensionsJson(hasSplit: hasSplit, storeCount: storeCount),
+      );
     });
-    when(() => api.overview(any(), storeId: any(named: 'storeId')))
+    when(() => api.overview(any(), storeIds: any(named: 'storeIds')))
         .thenAnswer((call) async {
           final range = call.positionalArguments.single as String;
-          final storeId = call.namedArguments[#storeId] as String?;
-          overviews.add((range, storeId));
-          return StoresOverview.fromJson(overviewJson(range, storeId: storeId));
+          final storeIds = call.namedArguments[#storeIds] as String?;
+          overviews.add((range, storeIds));
+          return StoresOverview.fromJson(
+            overviewJson(range, storeIds: parseStoreIds(storeIds)),
+          );
         });
     when(() => api.store(any(), any())).thenAnswer((call) async {
       final id = call.positionalArguments[0] as String;

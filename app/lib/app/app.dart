@@ -24,6 +24,8 @@ import '../features/money/data/money_api.dart';
 import '../features/stores/data/store_scope.dart';
 import '../features/stores/data/stores_api.dart';
 import '../features/messages/data/messages_api.dart';
+import '../features/settings/bloc/reminder_prefs_cubit.dart';
+import '../features/settings/data/reminder_prefs.dart';
 import '../features/tax/data/tax_api.dart';
 import '../features/settings/bloc/reminder_sync.dart';
 import '../features/settings/bloc/settings_cubit.dart';
@@ -55,6 +57,7 @@ class AssistantApp extends StatefulWidget {
     this.money,
     this.tax,
     this.messages,
+    this.reminderPrefs,
     this.stores,
     this.storeScope,
     this.storeFilter,
@@ -96,6 +99,9 @@ class AssistantApp extends StatefulWidget {
   /// Запросы «Налогов»; без них экраны пусты (тесты других экранов).
   final TaxApi? tax;
   final MessagesApi? messages;
+
+  /// Личные настройки напоминаний о сроках; без них (тесты) живут в памяти до закрытия приложения.
+  final ReminderPrefsCubit? reminderPrefs;
 
   /// Запросы «Магазинов», общий выбор магазина для слоя запросов и его хранилище на устройстве; без них блока нет (тесты других экранов).
   final StoresApi? stores;
@@ -160,6 +166,8 @@ class _AssistantAppState extends State<AssistantApp>
   late final SettingsCubit _settings =
       widget.settings ?? SettingsCubit(MemorySettingsStore());
 
+  late final ReminderPrefsCubit _prefs =
+      widget.reminderPrefs ?? ReminderPrefsCubit(MemoryReminderPrefsStore());
   late final ReminderSync _reminderSync;
   late final StreamSubscription<AuthState> _states;
   late AuthState _authState;
@@ -174,10 +182,12 @@ class _AssistantAppState extends State<AssistantApp>
     WidgetsBinding.instance.addObserver(this);
     _authState = widget.auth.state;
     _states = widget.auth.stream.listen(_onAuthState);
+    unawaited(_prefs.load());
     _reminderSync = ReminderSync(
       auth: widget.auth,
       settings: _settings,
       messages: widget.messages,
+      prefs: _prefs,
       scheduler: widget.reminders,
       clock: widget.clock,
     )..start();
@@ -196,6 +206,7 @@ class _AssistantAppState extends State<AssistantApp>
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     if (widget.settings == null) unawaited(_settings.close());
+    if (widget.reminderPrefs == null) unawaited(_prefs.close());
     super.dispose();
   }
 
@@ -322,6 +333,7 @@ class _AssistantAppState extends State<AssistantApp>
         providers: [
           BlocProvider<AuthCubit>.value(value: widget.auth),
           BlocProvider<SettingsCubit>.value(value: _settings),
+          BlocProvider<ReminderPrefsCubit>.value(value: _prefs),
           RepositoryProvider<ReminderSync>.value(value: _reminderSync),
         ],
         child: BlocBuilder<SettingsCubit, AppSettings>(

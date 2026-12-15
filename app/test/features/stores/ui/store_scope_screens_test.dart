@@ -9,6 +9,7 @@ import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/charts_fixture.dart';
 import '../../../support/overview_fixture.dart';
 import '../../../support/roboto.dart';
+import '../../../support/store_plate_driver.dart';
 import '../../../support/stores_fixture.dart';
 
 Future<void> tapKey(WidgetTester t, String key) async {
@@ -23,11 +24,9 @@ void scrollToTop(WidgetTester t) {
   t.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
 }
 
-Future<void> pickStore(WidgetTester t, String code) async {
-  await tapKey(t, 'store-filter');
-  await t.tap(find.byKey(Key('store-option-$code')));
-  await t.pumpAndSettle();
-}
+/// Выбор одного магазина ([id]) или «всех» (`null`) через плашку.
+Future<void> pickStore(WidgetTester t, String? id) =>
+    chooseStores(t, ids: id == null ? {s1Id, s2Id} : {id}, all: [s1Id, s2Id]);
 
 void main() {
   setUpAll(loadRoboto);
@@ -47,8 +46,8 @@ void main() {
       expect(find.byKey(const Key('store-filter')), findsOneWidget);
       expect(find.byKey(const Key('store-scope-note')), findsNothing);
       expect(overview.highlightsCalls, 1);
-      await pickStore(t, 'S1');
-      expect(scope.id, s1Id);
+      await pickStore(t, s1Id);
+      expect(scope.ids, {s1Id});
       expect(
         find.text(
           'Выбран «Магазин №1 (ул. Тестовая)»: плитки поступлений, прибыли и расходов по нему, остальное по всей компании.',
@@ -58,8 +57,8 @@ void main() {
       // плитки запрошены заново с выбранным магазином (слой запросов читает его из общего объекта)
       // (счётчик фикстуры считает вызовы с прошлой проверки)
       expect(overview.highlightsCalls, 1);
-      await pickStore(t, 'all');
-      expect(scope.id, isNull);
+      await pickStore(t, null);
+      expect(scope.ids, isEmpty);
       expect(find.byKey(const Key('store-scope-note')), findsNothing);
       expect(overview.highlightsCalls, 1);
     });
@@ -114,7 +113,7 @@ void main() {
       verify(() => charts.api.cashflow(months: any(named: 'months'))).called(1);
       // дальше считаются только запросы после выбора магазина
       clearInteractions(charts.api);
-      await pickStore(t, 'S1');
+      await pickStore(t, s1Id);
       expect(
         find.text(
           'Выбран «Магазин №1 (ул. Тестовая)»: доходы, расходы, прибыль и статьи расходов по нему, остальное по всей компании.',
@@ -152,7 +151,7 @@ void main() {
       scrollToTop(t);
       await t.pumpAndSettle();
       clearInteractions(charts.api);
-      await pickStore(t, 'all');
+      await pickStore(t, null);
       verify(() => charts.api.cashflow(months: any(named: 'months'))).called(1);
       // остаток, долги и платежи от магазина не зависят и заново не грузятся
       verifyNever(() => charts.api.balance(months: any(named: 'months')));

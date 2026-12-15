@@ -46,41 +46,43 @@ class StoresScreen extends StatelessWidget {
   const StoresScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => BlocListener<StoreFilterCubit, String?>(
-    listener: (context, _) => context.read<StoresOverviewCubit>().load(),
-    child:
-        BlocBuilder<
-          StoresOverviewCubit,
-          MoneySelection<String, StoresOverview>
-        >(
-          builder: (context, state) {
-            final c = context.read<StoresOverviewCubit>();
-            return ChartDetailPage(
-              title: 'Магазины',
-              back: _moreBack,
-              onRefresh: c.load,
-              children: [
-                const StoreFilterBar(),
-                OptionSwitch<String>(
-                  options: storeRanges,
-                  selected: state.key,
-                  onSelect: c.select,
-                  label: 'Период магазинов',
-                  keyOf: (key) => 'stores-range-$key',
-                ),
-                const SizedBox(height: cardGap),
-                sectionBody(
-                  state.section,
-                  onRetry: c.load,
-                  builder: (data) => data.asOf == null || !data.hasSplit
-                      ? MoneyEmpty(data.message)
-                      : _StoresBody(data: data),
-                ),
-              ],
-            );
-          },
-        ),
-  );
+  Widget build(BuildContext context) =>
+      BlocListener<StoreFilterCubit, Set<String>>(
+        listener: (context, _) => context.read<StoresOverviewCubit>().load(),
+        child:
+            BlocBuilder<
+              StoresOverviewCubit,
+              MoneySelection<String, StoresOverview>
+            >(
+              builder: (context, state) {
+                final c = context.read<StoresOverviewCubit>();
+                return ChartDetailPage(
+                  longList: true,
+                  title: 'Магазины',
+                  back: _moreBack,
+                  onRefresh: c.load,
+                  children: [
+                    const StoreFilterBar(),
+                    OptionSwitch<String>(
+                      options: storeRanges,
+                      selected: state.key,
+                      onSelect: c.select,
+                      label: 'Период магазинов',
+                      keyOf: (key) => 'stores-range-$key',
+                    ),
+                    const SizedBox(height: cardGap),
+                    sectionBody(
+                      state.section,
+                      onRetry: c.load,
+                      builder: (data) => data.asOf == null || !data.hasSplit
+                          ? MoneyEmpty(data.message)
+                          : _StoresBody(data: data),
+                    ),
+                  ],
+                );
+              },
+            ),
+      );
 }
 
 class _StoresBody extends StatelessWidget {
@@ -512,6 +514,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           final muted = Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: context.palette.textSecondary);
           return ChartDetailPage(
+            longList: true,
             title: 'Сотрудники',
             back: _moreBack,
             onRefresh: c.load,

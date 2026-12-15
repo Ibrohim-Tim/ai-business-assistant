@@ -13,12 +13,12 @@ import '../../../support/stores_fixture.dart';
 class _RecordingStore extends MemoryStoreFilterStore {
   _RecordingStore();
 
-  final writes = <String?>[];
+  final writes = <Set<String>>[];
 
   @override
-  Future<void> write(String? id) async {
-    writes.add(id);
-    await super.write(id);
+  Future<void> write(Set<String> ids) async {
+    writes.add({...ids});
+    await super.write(ids);
   }
 }
 
@@ -38,39 +38,66 @@ void main() {
   tearDown(() => cubit.close());
 
   test('выбор пишется в слой запросов, в состояние и на устройство', () async {
-    await cubit.select(s1Id);
-    expect(cubit.state, s1Id);
-    expect(scope.id, s1Id);
-    expect(store.writes, [s1Id]);
-    await cubit.select(null);
-    expect(cubit.state, isNull);
-    expect(scope.id, isNull);
-    expect(store.writes, [s1Id, null]);
+    await cubit.select({s1Id});
+    expect(cubit.state, {s1Id});
+    expect(scope.ids, {s1Id});
+    expect(scope.query, s1Id);
+    expect(store.writes, [
+      {s1Id},
+    ]);
+    await cubit.select({});
+    expect(cubit.state, isEmpty);
+    expect(scope.ids, isEmpty);
+    expect(scope.query, isNull);
+    expect(store.writes, [
+      {s1Id},
+      <String>{},
+    ]);
   });
 
-  test('тот же выбор повторно ничего не пишет', () async {
-    await cubit.select(s1Id);
-    await cubit.select(s1Id);
-    await cubit.select(null);
-    await cubit.select(null);
-    expect(store.writes, [s1Id, null]);
+  test(
+    'несколько магазинов: запрос несёт их по возрастанию через запятую',
+    () async {
+      await cubit.select({s2Id, s1Id});
+      expect(cubit.state, {s1Id, s2Id});
+      expect(scope.query, '$s1Id,$s2Id');
+    },
+  );
+
+  test('тот же выбор повторно ничего не пишет, порядок не важен', () async {
+    await cubit.select({s1Id, s2Id});
+    await cubit.select({s2Id, s1Id});
+    await cubit.select({s1Id});
+    await cubit.select({s1Id});
+    await cubit.select({});
+    await cubit.select({});
+    expect(store.writes, hasLength(3));
+  });
+
+  test('набор в состоянии не меняется снаружи', () async {
+    final mine = {s1Id};
+    await cubit.select(mine);
+    mine.add(s2Id);
+    expect(cubit.state, {s1Id});
+    expect(scope.ids, {s1Id});
   });
 
   test(
     'запуск читает сохранённый выбор и сообщает его слою запросов',
     () async {
-      store.value = s2Id;
+      store.value = {s2Id};
       await cubit.restore();
-      expect(cubit.state, s2Id);
-      expect(scope.id, s2Id);
+      expect(cubit.state, {s2Id});
+      expect(scope.ids, {s2Id});
       expect(store.writes, isEmpty);
     },
   );
 
   test('сохранённого выбора нет: все магазины', () async {
     await cubit.restore();
-    expect(cubit.state, isNull);
-    expect(scope.id, isNull);
+    expect(cubit.state, isEmpty);
+    expect(scope.ids, isEmpty);
+    expect(scope.query, isNull);
   });
 
   group('«Сотрудники»: запросы', () {
@@ -130,32 +157,72 @@ void main() {
     );
   });
 
+  group('«Магазины»: выбор уходит в запрос', () {
+    test(
+      'без выбора параметра нет, с набором — по возрастанию через запятую',
+      () async {
+        final api = _MockStoresApi();
+        when(() => api.overview(any(), storeIds: any(named: 'storeIds')))
+            .thenAnswer(
+              (_) async => StoresOverview.fromJson(overviewJson('year')),
+            );
+        final c = StoresOverviewCubit(api, scope);
+        addTearDown(c.close);
+        await c.load();
+        verify(() => api.overview('year', storeIds: null)).called(1);
+        await cubit.select({s2Id, s1Id});
+        await c.load();
+        verify(() => api.overview('year', storeIds: '$s1Id,$s2Id')).called(1);
+        await cubit.select({});
+        await c.load();
+        verify(() => api.overview('year', storeIds: null)).called(1);
+      },
+    );
+  });
+
   group('сверка со справочниками', () {
     final dims = Dimensions.fromJson(dimensionsJson());
     final none = Dimensions.fromJson(dimensionsJson(hasSplit: false));
 
     test('магазин есть у клиента: выбор остаётся', () async {
-      await cubit.select(s1Id);
+      await cubit.select({s1Id});
       await cubit.reconcile(dims);
-      expect(cubit.state, s1Id);
-      expect(scope.id, s1Id);
+      expect(cubit.state, {s1Id});
+      expect(scope.ids, {s1Id});
     });
 
     test(
       'магазина у клиента нет: сброс на «все магазины» и на устройстве тоже',
       () async {
-        await cubit.select('99999999-9999-4999-8999-999999999999');
+        await cubit.select({'99999999-9999-4999-8999-999999999999'});
         await cubit.reconcile(dims);
-        expect(cubit.state, isNull);
-        expect(scope.id, isNull);
-        expect(store.value, isNull);
+        expect(cubit.state, isEmpty);
+        expect(scope.ids, isEmpty);
+        expect(store.value, isEmpty);
+      },
+    );
+
+    test('часть выбранных магазинов чужая: остаются только свои', () async {
+      await cubit.select({s1Id, '99999999-9999-4999-8999-999999999999'});
+      await cubit.reconcile(dims);
+      expect(cubit.state, {s1Id});
+      expect(store.value, {s1Id});
+    });
+
+    test(
+      'выбраны все магазины клиента: это «все магазины», набор пустой',
+      () async {
+        await cubit.select({s1Id, s2Id});
+        await cubit.reconcile(dims);
+        expect(cubit.state, isEmpty);
+        expect(scope.query, isNull);
       },
     );
 
     test('у клиента нет разбивки: любой выбор сбрасывается', () async {
-      await cubit.select(s1Id);
+      await cubit.select({s1Id});
       await cubit.reconcile(none);
-      expect(cubit.state, isNull);
+      expect(cubit.state, isEmpty);
     });
 
     test('выбора нет: сверка ничего не пишет', () async {

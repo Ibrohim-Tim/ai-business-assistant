@@ -149,7 +149,30 @@ void main() {
     );
   });
 
-  test('плитки: store_id только при выбранном магазине', () async {
+  test(
+    'плитки: несколько магазинов уходят одним параметром по возрастанию',
+    () async {
+      final scope = StoreScope()
+        ..ids = {
+          '33333333-3333-4333-8333-333333333333',
+          '11111111-1111-4111-8111-111111111111',
+        };
+      final s = Setup(
+        (r) => json(200, {'as_of': null, 'tiles': <Object?>[]}),
+        scope: scope,
+      );
+      await s.api.highlights();
+      expect(s.requests.last.url.queryParameters, {
+        'store_ids': '11111111-1111-4111-8111-111111111111,33333333-3333-4333-8333-333333333333',
+      });
+      expect(
+        s.requests.last.url.queryParameters.containsKey('store_id'),
+        isFalse,
+      );
+    },
+  );
+
+  test('плитки: store_ids только при выбранном магазине', () async {
     final scope = StoreScope();
     final s = Setup(
       (r) => json(200, {'as_of': null, 'tiles': <Object?>[]}),
@@ -157,11 +180,11 @@ void main() {
     );
     await s.api.highlights();
     expect(
-      s.requests.last.url.queryParameters.containsKey('store_id'),
+      s.requests.last.url.queryParameters.containsKey('store_ids'),
       isFalse,
     );
-    scope.id = '22222222-2222-4222-8222-222222222222';
+    scope.ids = {'22222222-2222-4222-8222-222222222222'};
     await s.api.highlights();
-    expect(s.requests.last.url.queryParameters, {'store_id': scope.id});
+    expect(s.requests.last.url.queryParameters, {'store_ids': scope.query});
   });
 }

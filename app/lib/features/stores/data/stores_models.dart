@@ -56,6 +56,9 @@ class Dimensions {
   final List<StoreInfo> stores;
   final List<DepartmentInfo> departments;
 
+  /// Выбирать есть из чего: две и больше магазинов. С одним магазином плашка выбора не нужна.
+  bool get hasChoice => hasSplit && stores.length > 1;
+
   StoreInfo? store(String? id) {
     for (final s in stores) {
       if (s.id == id) return s;

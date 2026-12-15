@@ -37,6 +37,11 @@ Set<int> allowedSurfaces(AppPalette p, ChartPalette c) => {
     p.calmBackground,
     p.calmBorder,
     p.warnBackground,
+    // точки вида суммы в календаре и тёмная заливка выбранной даты: цвета текста палитры в роли заливки
+    p.text,
+    p.textSecondary,
+    p.calmText,
+    p.warnText,
     c.line,
     c.income,
     c.expense,
@@ -67,6 +72,8 @@ Set<int> allowedForeground(AppPalette p) => {
     p.calmText,
     p.warnText,
     p.noteText,
+    // число выбранной даты в календаре: цвет экрана на тёмной заливке
+    p.background,
   ])
     x.toARGB32(),
 };
@@ -88,10 +95,16 @@ class TextSample {
 /// Лежит ли [element] внутри карточки компании наверху «Обзора»: она всегда фирменная (градиент входа, белый текст, мятный и
 /// коралловый для изменений, янтарная и коралловая полоски) и от темы не зависит, поэтому цвета из палитры темы к ней не
 /// применяются; её пары текст/фон держит `hero_card_contrast_test`, а здесь текст на градиенте проверяется по самому светлому месту.
-bool inHeroCard(Element element) {
+bool inHeroCard(Element element) => _insideKey(element, 'hero-card');
+
+/// Лежит ли [element] внутри плашки выбора магазинов: она тоже фирменная (градиент, свечения, белый текст, мятная «Готово»), от темы не
+/// зависит; её пары текст/фон держит `store_plate_contrast_test` (по самому светлому месту градиента и свечениям), а здесь она пропускается.
+bool inStorePlate(Element element) => _insideKey(element, 'store-plate');
+
+bool _insideKey(Element element, String key) {
   var found = false;
   element.visitAncestorElements((a) {
-    if (a.widget.key == const Key('hero-card')) {
+    if (a.widget.key == Key(key)) {
       found = true;
       return false;
     }
@@ -141,6 +154,7 @@ Color backgroundBehind(Element element, Color fallback) {
 List<TextSample> textSamples(WidgetTester tester, Color fallbackBackground) {
   final out = <TextSample>[];
   for (final e in find.byType(RichText).evaluate()) {
+    if (inStorePlate(e)) continue;
     final rich = e.widget as RichText;
     final root = rich.text;
     void visit(InlineSpan span, TextStyle? inherited) {
@@ -190,7 +204,7 @@ Set<int> paintedSurfaces(WidgetTester tester) {
           )
           .evaluate()) {
     final w = e.widget;
-    if (inHeroCard(e)) continue;
+    if (inHeroCard(e) || inStorePlate(e)) continue;
     if (w is DecoratedBox) {
       final d = w.decoration;
       if (d is BoxDecoration) {
@@ -210,7 +224,7 @@ Set<int> paintedSurfaces(WidgetTester tester) {
 Set<int> paintedForeground(WidgetTester tester) {
   final colors = <int>{};
   for (final e in find.byType(RichText).evaluate()) {
-    if (inHeroCard(e)) continue;
+    if (inHeroCard(e) || inStorePlate(e)) continue;
     void visit(InlineSpan span, TextStyle? inherited) {
       final style = span.style == null
           ? inherited

@@ -69,6 +69,7 @@ import '../features/messages/data/messages_api.dart';
 import '../features/tax/bloc/tax_cubits.dart';
 import '../features/tax/data/tax_api.dart';
 import '../features/tax/domain/tax_view.dart';
+import '../features/tax/ui/tax_calendar_screen.dart';
 import '../features/tax/ui/tax_screens.dart';
 import '../features/overview/ui/overview_screen.dart';
 import 'brand_transitions.dart';
@@ -673,7 +674,7 @@ Widget _withChartCubits(
               },
             ),
             // сохранённый выбор прочитан позже справочников: проверяется так же
-            BlocListener<StoreFilterCubit, String?>(
+            BlocListener<StoreFilterCubit, Set<String>>(
               listener: (context, _) {
                 final data = context.read<DimensionsCubit>().state.data;
                 if (data != null) {

@@ -12,6 +12,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/expenses_fixture.dart';
 import '../../../support/roboto.dart';
+import '../../../support/store_plate_driver.dart';
 import '../../../support/stores_fixture.dart';
 
 const nb = '\u{A0}';
@@ -146,44 +147,37 @@ void main() {
     ) async {
       final store = MemoryStoreFilterStore();
       final f = await open(t, store: store);
-      await tapVisible(t, find.byKey(const Key('store-filter')));
-      expect(find.text('Все магазины'), findsWidgets);
-      expect(
-        find.textContaining('Фильтр действует на «Расходы» и «Магазины»'),
-        findsOneWidget,
-      );
-      // у закрытого магазина в листе стоит дата закрытия
+      await openPlate(t);
+      // у закрытого магазина в строке стоит дата закрытия, у работающего «работает»
       expect(
         find.descendant(
-          of: find.byKey(const Key('store-option-S2')),
+          of: find.byKey(Key('store-row-$s2Id')),
           matching: find.textContaining('закрыт '),
         ),
         findsOneWidget,
       );
-      // оба магазина в листе помечены «тест»
-      for (final code in ['S1', 'S2']) {
-        expect(
-          find.descendant(
-            of: find.byKey(Key('store-option-$code')),
-            matching: find.byKey(const Key('test-badge')),
-          ),
-          findsOneWidget,
-        );
-      }
-      await t.tap(find.byKey(const Key('store-option-S1')));
-      await t.pumpAndSettle();
-      expect(f.scope.id, s1Id);
-      expect(store.value, s1Id);
+      expect(
+        find.descendant(
+          of: find.byKey(Key('store-row-$s1Id')),
+          matching: find.text('работает'),
+        ),
+        findsOneWidget,
+      );
+      await tapRow(t, s2Id);
+      await tapDone(t);
+      expect(f.scope.ids, {s1Id});
+      expect(store.value, {s1Id});
       expect(f.overviews.last, ('year', s1Id));
       expect(find.byKey(const Key('store-S2')), findsNothing);
       expect(find.text('Итог по магазину'), findsOneWidget);
       expect(find.text('Склад и офис'), findsNothing);
       // «Все магазины» возвращает общий список
-      await tapVisible(t, find.byKey(const Key('store-filter')));
-      await t.tap(find.byKey(const Key('store-option-all')));
-      await t.pumpAndSettle();
-      expect(f.scope.id, isNull);
-      expect(store.value, isNull);
+      await openPlate(t);
+      await tapRow(t, 'all');
+      await tapRow(t, 'all');
+      await tapDone(t);
+      expect(f.scope.ids, isEmpty);
+      expect(store.value, isEmpty);
       expect(find.byKey(const Key('store-S2')), findsOneWidget);
     });
 
@@ -199,8 +193,8 @@ void main() {
     });
 
     testWidgets('сохранённый магазин восстанавливается при запуске', (t) async {
-      final f = await open(t, store: MemoryStoreFilterStore(s1Id));
-      expect(f.scope.id, s1Id);
+      final f = await open(t, store: MemoryStoreFilterStore({s1Id}));
+      expect(f.scope.ids, {s1Id});
       expect(f.overviews.last, ('year', s1Id));
       expect(find.byKey(const Key('store-S2')), findsNothing);
     });
@@ -208,12 +202,12 @@ void main() {
     testWidgets('сохранённого магазина у клиента нет: фильтр сбрасывается', (
       t,
     ) async {
-      final store = MemoryStoreFilterStore(
+      final store = MemoryStoreFilterStore({
         '99999999-9999-4999-8999-999999999999',
-      );
+      });
       final f = await open(t, store: store);
-      expect(f.scope.id, isNull);
-      expect(store.value, isNull);
+      expect(f.scope.ids, isEmpty);
+      expect(store.value, isEmpty);
     });
   });
 
@@ -288,9 +282,7 @@ void main() {
       expect(find.byKey(const Key('store-filter')), findsOneWidget);
       verify(() => ef.api.overview(any(), period: any(named: 'period')))
           .called(1);
-      await tapVisible(t, find.byKey(const Key('store-filter')));
-      await t.tap(find.byKey(const Key('store-option-S2')));
-      await t.pumpAndSettle();
+      await chooseStores(t, ids: {s2Id}, all: [s1Id, s2Id]);
       verify(() => ef.api.overview(any(), period: any(named: 'period')))
           .called(1);
       expect(find.text('Магазин №2 (ул. Выдуманная)'), findsOneWidget);

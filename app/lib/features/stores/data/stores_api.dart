@@ -14,11 +14,11 @@ class StoresApi {
   Future<Dimensions> dimensions() async =>
       Dimensions.fromJson(await _client.getJson(dimensionsApiPath));
 
-  Future<StoresOverview> overview(String range, {String? storeId}) async =>
+  Future<StoresOverview> overview(String range, {String? storeIds}) async =>
       StoresOverview.fromJson(
         await _client.getJson(
           storesOverviewApiPath,
-          query: {'range': range, 'store_id': ?storeId},
+          query: {'range': range, 'store_ids': ?storeIds},
         ),
       );
 

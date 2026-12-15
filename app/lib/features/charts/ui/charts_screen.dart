@@ -152,7 +152,7 @@ class _ChartsScreenState extends State<ChartsScreen> {
       ),
     );
     if (!StoreFilterBar.available(context)) return body;
-    return BlocListener<StoreFilterCubit, String?>(
+    return BlocListener<StoreFilterCubit, Set<String>>(
       listener: (context, _) => _reloadForStore(),
       child: body,
     );

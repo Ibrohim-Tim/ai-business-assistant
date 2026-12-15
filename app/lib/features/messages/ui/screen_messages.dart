@@ -2,12 +2,17 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/masked_text.dart';
+import '../../../app/more_row.dart';
+import '../../../core/format/plural.dart';
 import '../../../app/theme.dart';
 import '../../control/ui/control_widgets.dart' show ImportanceTag;
 import '../../control/ui/control_messages.dart' show importanceLabel;
 import '../../money/bloc/money_cubit.dart' show MoneySelection;
 import '../bloc/messages_cubit.dart';
 import '../data/messages_models.dart';
+
+/// Сколько сообщений экран показывает до «Ещё N» (то же число, что `DefaultLimit` реестра на сервере).
+const int messagesVisibleLimit = 3;
 
 /// Сообщения экрана одним видом на все экраны (по макету «Контроля учёта»): плашка с меткой важности и готовым текстом, не больше
 /// трёх, остальное по «Ещё N». Пустой результат и сбой рисуют пустое место: ни заглушки, ни «всё хорошо».
@@ -46,24 +51,21 @@ class ScreenMessagesCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 for (final m in data.items) _MessagePlate(message: m),
+                // «Ещё N» раскрывает все сообщения, после раскрытия «Свернуть» возвращает первые три
                 if (data.more > 0)
-                  InkWell(
+                  MoreRow(
                     key: const Key('messages-more'),
+                    text: moreMessages(data.more),
                     onTap: () => context.read<MessagesCubit>().showAll(),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Ещё ${data.more}',
-                          mask: false,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ),
+                  )
+                else if (state.key.all &&
+                    data.items.length > messagesVisibleLimit)
+                  MoreRow(
+                    key: const Key('messages-collapse'),
+                    text: '',
+                    expanded: true,
+                    onTap: () {},
+                    onCollapse: () => context.read<MessagesCubit>().collapse(),
                   ),
               ],
             ),

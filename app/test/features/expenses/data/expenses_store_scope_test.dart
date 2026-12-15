@@ -47,15 +47,41 @@ void main() {
         range: ExpensesRange.month,
         by: ExpensesBreakdown.suppliers,
       );
-      expect(urls.map((u) => u.queryParameters.containsKey('store_id')), [
+      expect(urls.map((u) => u.queryParameters.containsKey('store_ids')), [
         false,
         false,
       ]);
     }
   });
 
+  test(
+    'несколько магазинов уходят и в обзор, и в статью одним параметром',
+    () async {
+      final scope = StoreScope()
+        ..ids = {
+          '22222222-2222-4222-8222-222222222222',
+          '11111111-1111-4111-8111-111111111111',
+        };
+      final api = build(scope);
+      await api.overview(ExpensesRange.year, period: '2026');
+      await api.category(
+        'Аренда',
+        range: ExpensesRange.year,
+        period: '2026',
+        by: ExpensesBreakdown.payments,
+      );
+      for (final u in urls) {
+        expect(
+          u.queryParameters['store_ids'],
+          '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222',
+        );
+        expect(u.queryParameters.containsKey('store_id'), isFalse);
+      }
+    },
+  );
+
   test('с выбранным магазином он уходит и в обзор, и в статью', () async {
-    final scope = StoreScope()..id = '11111111-1111-4111-8111-111111111111';
+    final scope = StoreScope()..ids = {'11111111-1111-4111-8111-111111111111'};
     final api = build(scope);
     await api.overview(ExpensesRange.year, period: '2026');
     await api.category(
@@ -66,13 +92,13 @@ void main() {
     );
     for (final u in urls) {
       expect(
-        u.queryParameters['store_id'],
+        u.queryParameters['store_ids'],
         '11111111-1111-4111-8111-111111111111',
       );
     }
     // выбор сменили: следующий запрос несёт новый магазин, сброс убирает параметр
-    scope.id = null;
+    scope.ids = {};
     await api.overview(ExpensesRange.year);
-    expect(urls.last.queryParameters.containsKey('store_id'), isFalse);
+    expect(urls.last.queryParameters.containsKey('store_ids'), isFalse);
   });
 }

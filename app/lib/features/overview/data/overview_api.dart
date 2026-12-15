@@ -14,7 +14,7 @@ class OverviewApi {
 
   final ApiClient _client;
 
-  /// Выбранный магазин общего фильтра: плитки поступлений, прибыли и расходов считаются по нему (`store_id`), остальные по компании.
+  /// Выбранный магазин общего фильтра: плитки поступлений, прибыли и расходов считаются по нему (`store_ids`), остальные по компании.
   final StoreScope? storeScope;
 
   Future<InsightCard> dailyInsight() async =>
@@ -25,6 +25,9 @@ class OverviewApi {
 
   /// Плитки карточки наверху «Обзора» (`GET /v1/assistant/highlights`, модели нет, квоты нет).
   Future<Highlights> highlights() async => Highlights.fromJson(
-    await _client.getJson(highlightsPath, query: {'store_id': ?storeScope?.id}),
+    await _client.getJson(
+      highlightsPath,
+      query: {'store_ids': ?storeScope?.query},
+    ),
   );
 }

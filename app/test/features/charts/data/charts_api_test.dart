@@ -93,9 +93,36 @@ void main() {
   });
 
   test(
+    'несколько магазинов: один параметр store_ids у делимых рядов',
+    () async {
+      final scope = StoreScope()
+        ..ids = {
+          '22222222-2222-4222-8222-222222222222',
+          '11111111-1111-4111-8111-111111111111',
+        };
+      final r = Rig(scope: scope);
+      await r.api.cashflow(months: 6);
+      await r.api.balance(months: 6);
+      expect(
+        r.requests[0].url.queryParameters['store_ids'],
+        '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222',
+      );
+      expect(
+        r.requests[0].url.queryParameters.containsKey('store_id'),
+        isFalse,
+      );
+      expect(
+        r.requests[1].url.queryParameters.containsKey('store_ids'),
+        isFalse,
+      );
+    },
+  );
+
+  test(
     'магазин из общего фильтра добавляется только к рядам, которые делятся',
     () async {
-      final scope = StoreScope()..id = '11111111-1111-4111-8111-111111111111';
+      final scope = StoreScope()
+        ..ids = {'11111111-1111-4111-8111-111111111111'};
       final r = Rig(scope: scope);
       await r.api.cashflow(months: 6);
       await r.api.expensesByCategory();
@@ -103,14 +130,14 @@ void main() {
       await r.api.balance(months: 6);
       await r.api.receivablesAging();
       await r.api.payments30d();
-      String? store(int i) => r.requests[i].url.queryParameters['store_id'];
-      expect([store(0), store(1), store(2)], everyElement(scope.id));
+      String? store(int i) => r.requests[i].url.queryParameters['store_ids'];
+      expect([store(0), store(1), store(2)], everyElement(scope.query));
       expect([store(3), store(4), store(5)], everyElement(isNull));
       // сняли выбор: параметра нет у всех
-      scope.id = null;
+      scope.ids = {};
       await r.api.cashflow(months: 6);
       expect(
-        r.requests.last.url.queryParameters.containsKey('store_id'),
+        r.requests.last.url.queryParameters.containsKey('store_ids'),
         isFalse,
       );
     },

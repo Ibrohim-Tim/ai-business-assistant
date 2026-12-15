@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/api_error.dart';
@@ -35,39 +36,43 @@ class DimensionsCubit extends Cubit<Section<Dimensions>> {
   }
 }
 
-/// Общий фильтр магазина: `null` — все магазины. Выбор помнится на устройстве и передаётся слою запросов через [StoreScope].
-class StoreFilterCubit extends Cubit<String?> {
-  StoreFilterCubit(this._store, this._scope) : super(null);
+/// Общий фильтр магазинов: пустой набор — все магазины. Выбор помнится на устройстве и передаётся слою запросов через [StoreScope].
+class StoreFilterCubit extends Cubit<Set<String>> {
+  StoreFilterCubit(this._store, this._scope) : super(const {});
 
   final StoreFilterStore _store;
   final StoreScope _scope;
 
   Future<void> restore() async {
     final saved = await _store.read();
-    if (isClosed || saved == null) return;
-    _scope.id = saved;
+    if (isClosed || saved.isEmpty) return;
+    _scope.ids = saved;
     emit(saved);
   }
 
-  Future<void> select(String? id) async {
-    if (id == state) return;
-    _scope.id = id;
-    emit(id);
-    await _store.write(id);
+  /// Применяет выбор; пустой набор — «все магазины». Тот же набор ничего не меняет и не пишет.
+  Future<void> select(Set<String> ids) async {
+    final next = {...ids};
+    if (setEquals(next, state)) return;
+    _scope.ids = next;
+    emit(next);
+    await _store.write(next);
   }
 
-  /// Выбранного магазина у клиента нет (другой клиент, перезагрузка данных): фильтр сбрасывается на «все магазины».
+  /// Выбранных магазинов у клиента нет (другой клиент, перезагрузка данных): из выбора уходят чужие, остаток сохраняется; не осталось
+  /// ничего или выбраны все магазины клиента — «все магазины».
   Future<void> reconcile(Dimensions dims) async {
-    final id = state;
-    if (id == null) return;
-    if (dims.store(id) == null) await select(null);
+    if (state.isEmpty) return;
+    final known = {for (final s in dims.stores) s.id};
+    final kept = state.where(known.contains).toSet();
+    await select(kept.length == known.length ? const {} : kept);
   }
 }
 
 /// Экран «Магазины»: ключ — диапазон (`month`, `year`, `all`); магазин фильтра читается в момент запроса.
 class StoresOverviewCubit extends MoneyCubit<String, StoresOverview> {
   StoresOverviewCubit(StoresApi api, StoreScope scope)
-    : super('year', (range) => api.overview(range, storeId: scope.id));
+    : super('year', (range) => api.overview(range, storeIds: scope.query));
 }
 
 /// Карточка магазина: ключ — диапазон.

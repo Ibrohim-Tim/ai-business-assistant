@@ -6,6 +6,8 @@ import '../../../app/masked_text.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/button_label.dart';
+import '../../../app/detail_top_bar.dart';
+import '../../../app/scroll_to_top_button.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/skeleton_layouts.dart';
 import '../../../app/pull_to_refresh.dart';
@@ -107,9 +109,10 @@ void closeChartDetail(BuildContext context, {String? fallback}) {
   }
 }
 
-/// Каркас детали: кнопка «назад», заголовок, подзаголовок, содержимое; тянуть вниз — обновить [onRefresh]. Панели вкладок
-/// на детали нет (её прячет оболочка).
-class ChartDetailPage extends StatelessWidget {
+/// Каркас детали: закреплённая панель с «назад» (`DetailTopBar`, слева «‹ предыдущий экран», по центру маленький заголовок после
+/// прокрутки), под ней большой заголовок, подзаголовок и содержимое в списке; тянуть вниз — обновить [onRefresh]. Панели вкладок на детали
+/// нет (её прячет оболочка). [longList] добавляет кнопку «вверх» (`ScrollToTopButton`) для длинных списков.
+class ChartDetailPage extends StatefulWidget {
   const ChartDetailPage({
     super.key,
     required this.title,
@@ -117,6 +120,7 @@ class ChartDetailPage extends StatelessWidget {
     required this.onRefresh,
     this.subtitle,
     this.back,
+    this.longList = false,
   });
 
   final String title;
@@ -127,104 +131,89 @@ class ChartDetailPage extends StatelessWidget {
   final List<Widget> children;
   final Future<void> Function() onRefresh;
 
+  /// Длинный список: рисуется кнопка «вверх».
+  final bool longList;
+
+  @override
+  State<ChartDetailPage> createState() => _ChartDetailPageState();
+}
+
+class _ChartDetailPageState extends State<ChartDetailPage> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final target =
+        widget.back ?? DetailBack.origin(DetailOriginScope.of(context));
     return Scaffold(
       body: SafeArea(
-        child: PullToRefresh(
-          onRefresh: onRefresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              screenPadding,
-              8,
-              screenPadding,
-              24,
+        child: Column(
+          children: [
+            DetailTopBar(
+              backLabel: target.label,
+              backSemanticLabel: target.semanticLabel,
+              onBack: () =>
+                  closeChartDetail(context, fallback: target.fallbackPath),
+              title: widget.title,
+              controller: _controller,
             ),
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _BackButton(back: back),
-              ),
-              const SizedBox(height: 4),
-              CappedScale(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        title,
-                        key: const Key('detail-title'),
-                        style: theme.textTheme.headlineLarge,
+            Expanded(
+              child: Stack(
+                children: [
+                  PullToRefresh(
+                    onRefresh: widget.onRefresh,
+                    child: ListView(
+                      controller: _controller,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(
+                        screenPadding,
+                        4,
+                        screenPadding,
+                        24,
                       ),
+                      children: [
+                        CappedScale(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                container: true,
+                                header: true,
+                                child: Text(
+                                  widget.title,
+                                  key: const Key('detail-title'),
+                                  style: theme.textTheme.headlineLarge,
+                                ),
+                              ),
+                              if (widget.subtitle != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  widget.subtitle!,
+                                  key: const Key('detail-subtitle'),
+                                  style: theme.subtitle,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: cardGap),
+                        ...widget.children,
+                      ],
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle!,
-                        key: const Key('detail-subtitle'),
-                        style: theme.subtitle,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: cardGap),
-              ...children,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// «‹ Графики» или «‹ Обзор» (по тому, откуда открыты подробности): область нажатия не меньше 48 в обе стороны, для чтения с
-/// экрана — «Назад к графикам» или «Назад к обзору».
-class _BackButton extends StatelessWidget {
-  const _BackButton({this.back});
-
-  final DetailBack? back;
-
-  @override
-  Widget build(BuildContext context) {
-    final target = back ?? DetailBack.origin(DetailOriginScope.of(context));
-    void close() => closeChartDetail(context, fallback: target.fallbackPath);
-    return Semantics(
-      container: true,
-      button: true,
-      label: context.masked(target.semanticLabel),
-      excludeSemantics: true,
-      onTap: close,
-      child: InkWell(
-        key: const Key('detail-back'),
-        onTap: close,
-        borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chevron_left_rounded,
-                size: 28,
-                color: context.palette.accent,
-              ),
-              CappedScale(
-                child: Text(
-                  target.label,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: context.palette.accent,
-                    fontWeight: FontWeight.w600,
                   ),
-                ),
+                  if (widget.longList)
+                    ScrollToTopButton(controller: _controller),
+                ],
               ),
-              const SizedBox(width: 8),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

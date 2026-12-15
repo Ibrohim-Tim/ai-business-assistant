@@ -363,41 +363,122 @@ void main() {
       return f;
     }
 
-    testWidgets('строки с метками суммы и отчёт без суммы', (t) async {
+    testWidgets(
+      'сетка декабря, выбран ближайший срок, карточка с суммой и тегом',
+      (t) async {
+        await openCalendar(t);
+        expect(find.text('Налоговый календарь'), findsWidgets);
+        expect(find.byKey(const Key('cal-month-title')), findsOneWidget);
+        expect(
+          t.widget<Text>(find.byKey(const Key('cal-month-title'))).data,
+          'Декабрь 2026',
+        );
+        // ближайший срок от 14 декабря: 25 декабря, отчёт без суммы
+        expect(
+          t.widget<Text>(find.byKey(const Key('cal-selected-title'))).data,
+          '25$nb'
+          'декабря, пятница',
+        );
+        expect(
+          find.byKey(
+            const Key(
+              'cal-card-2026-12-25-Уведомление об исчисленных налогах и взносах',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('cal-tag-unknown')), findsWidgets);
+        expect(find.byKey(const Key('cal-day-2026-12-25')), findsOneWidget);
+        expect(
+          find.byKey(const Key('cal-dot-2026-12-25-unknown')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('cal-dot-2026-12-28-known')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('cal-dot-2026-12-26-known')), findsNothing);
+      },
+    );
+
+    testWidgets('выбор даты показывает сумму и тег её срока', (t) async {
       await openCalendar(t);
-      expect(find.text('Налоговый календарь'), findsWidgets);
-      final known = row(t, 'Единый налоговый платёж');
-      expect(known.value, '42${nb}091$nb₽');
-      expect(known.notes, contains('сумма известна'));
-      final estimate = row(t, 'Налог по УСН за год и декларация');
-      expect(estimate.value, '15${nb}000$nb₽');
-      expect(estimate.notes, contains('оценка'));
-      final unknown = row(t, 'Аванс по УСН');
-      expect(unknown.value, 'сумма неизвестна');
-      final report = row(t, 'Уведомление об исчисленных налогах и взносах');
-      expect(report.notes, contains('Отчёт или уведомление'));
-      expect(report.value, 'без суммы');
-      expect(find.textContaining('через 11 дн.'), findsOneWidget);
+      await tapVisible(t, find.byKey(const Key('cal-day-2026-12-28')));
+      expect(
+        t.widget<Text>(find.byKey(const Key('cal-selected-title'))).data,
+        '28$nb'
+        'декабря, понедельник',
+      );
+      expect(
+        t.widget<Text>(find.byKey(const Key('cal-card-amount'))).data,
+        '42${nb}091$nb₽',
+      );
+      expect(find.byKey(const Key('cal-tag-known')), findsWidgets);
+      await tapVisible(t, find.byKey(const Key('cal-day-2026-12-10')));
+      expect(find.byKey(const Key('cal-no-deadlines')), findsOneWidget);
+      expect(find.text('В этот день сроков нет.'), findsOneWidget);
     });
 
-    testWidgets('фильтр «Платежи» и «Отчёты» запрашивает сервер', (t) async {
-      final f = await openCalendar(t);
-      await tapVisible(t, find.byKey(const Key('option-tax-calendar-reports')));
-      expect(f.filters, ['all', 'reports']);
+    testWidgets('стрелки месяцев: назад на один, вперёд до последнего срока', (
+      t,
+    ) async {
+      await openCalendar(t);
+      String title() =>
+          t.widget<Text>(find.byKey(const Key('cal-month-title'))).data!;
+      Future<void> tapArrow(String k) async {
+        await tapVisible(t, find.byKey(Key(k)));
+      }
+
+      await tapArrow('cal-prev');
+      expect(title(), 'Ноябрь 2026');
+      await tapArrow('cal-prev');
       expect(
-        find.text('Уведомление об исчисленных налогах и взносах'),
-        findsOneWidget,
+        title(),
+        'Ноябрь 2026',
+        reason: 'дальше одного месяца назад нельзя',
       );
-      expect(find.text('Аванс по УСН'), findsNothing);
-      await tapVisible(
-        t,
-        find.byKey(const Key('option-tax-calendar-payments')),
-      );
-      expect(find.text('Аванс по УСН'), findsOneWidget);
+      for (final m in [
+        'Декабрь 2026',
+        'Январь 2027',
+        'Февраль 2027',
+        'Март 2027',
+        'Апрель 2027',
+      ]) {
+        await tapArrow('cal-next');
+        expect(title(), m);
+      }
+      await tapArrow('cal-next');
+      expect(title(), 'Апрель 2027', reason: 'последний месяц со сроком');
+    });
+
+    testWidgets('легенда одной строкой и список ближайших сроков', (t) async {
+      await openCalendar(t);
+      final legend = find.byKey(const Key('cal-legend'));
+      for (final w in [
+        'сумма известна',
+        'оценка',
+        'без суммы',
+        'напоминание',
+      ]) {
+        expect(
+          find.descendant(of: legend, matching: find.text(w)),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Все ближайшие сроки'), findsOneWidget);
+      // в списке три срока и «Ещё 1 срок»
+      expect(find.byKey(const Key('cal-more')), findsOneWidget);
+      expect(find.text('Ещё 1 срок'), findsOneWidget);
       expect(
-        find.text('Уведомление об исчисленных налогах и взносах'),
+        find.byKey(const Key('cal-list-2027-04-28-Аванс по УСН')),
         findsNothing,
       );
+      await tapVisible(t, find.byKey(const Key('cal-more')));
+      expect(
+        find.byKey(const Key('cal-list-2027-04-28-Аванс по УСН')),
+        findsOneWidget,
+      );
+      expect(find.text('Свернуть'), findsOneWidget);
     });
 
     testWidgets(

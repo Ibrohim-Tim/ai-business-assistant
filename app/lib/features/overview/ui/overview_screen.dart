@@ -91,7 +91,7 @@ class _OnStoreChange extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!StoreFilterBar.available(context)) return child;
-    return BlocListener<StoreFilterCubit, String?>(
+    return BlocListener<StoreFilterCubit, Set<String>>(
       listener: (context, _) =>
           context.read<OverviewCubit>().refreshHighlights(),
       child: child,

@@ -19,6 +19,9 @@ class MessagesCubit extends MoneyCubit<MessagesKey, ScreenMessages> {
   Future<void> selectPeriod(String period) =>
       select((period: period, all: false));
 
+  /// «Свернуть»: снова первые три.
+  Future<void> collapse() => select((period: state.key.period, all: false));
+
   /// «Ещё N»: все сообщения экрана.
   Future<void> showAll() => select((period: state.key.period, all: true));
 }

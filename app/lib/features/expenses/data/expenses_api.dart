@@ -17,7 +17,7 @@ class ExpensesApi {
 
   final ApiClient _client;
 
-  /// Выбранный магазин общего фильтра: у «Расходов» добавляется `store_id`; пусто или без фильтра запрос прежний.
+  /// Выбранный магазин общего фильтра: у «Расходов» добавляется `store_ids`; пусто или без фильтра запрос прежний.
   final StoreScope? storeScope;
 
   Future<ExpensesOverview> overview(
@@ -29,7 +29,7 @@ class ExpensesApi {
       query: {
         'range': range.key,
         'period': ?period,
-        'store_id': ?storeScope?.id,
+        'store_ids': ?storeScope?.query,
       },
     ),
   );
@@ -47,7 +47,7 @@ class ExpensesApi {
         'range': range.key,
         'period': ?period,
         'by': by.key,
-        'store_id': ?storeScope?.id,
+        'store_ids': ?storeScope?.query,
       },
     ),
   );

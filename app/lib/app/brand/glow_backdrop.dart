@@ -60,8 +60,13 @@ double glowFadeRadius(GlowSpec spec, Rect rect) =>
 
 /// Рисует свечения в прямоугольнике [rect] (обрезка по [rect] на вызывающем): те же доли для экрана 390 × 844 и карточки 276 × 156.
 /// Радиальный градиент от цвета к прозрачному на [glowFadeStop] радиуса, без размытия-фильтра (он тяжёлый).
-void paintGlows(Canvas canvas, Rect rect, {double gain = 1}) {
-  for (final spec in glowComposition) {
+void paintGlows(
+  Canvas canvas,
+  Rect rect, {
+  double gain = 1,
+  List<GlowSpec> specs = glowComposition,
+}) {
+  for (final spec in specs) {
     final alpha = glowAlphaOf(spec, gain);
     if (alpha <= 0) continue;
     final (center, radius) = glowGeometry(spec, rect);

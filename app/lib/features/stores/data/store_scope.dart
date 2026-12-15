@@ -1,41 +1,57 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Выбранный магазин, который читает слой запросов («Расходы» добавляют `store_id`). Один объект на приложение: пишет его только
-/// `StoreFilterCubit`, читает `ExpensesApi`. Пусто — все магазины.
+/// Выбранные магазины, которые читает слой запросов (`store_ids`). Один объект на приложение: пишет его только `StoreFilterCubit`, читают
+/// `ExpensesApi`, `ChartsApi`, `OverviewApi` и `StoresOverviewCubit`. Пусто — все магазины.
 class StoreScope {
-  String? id;
+  Set<String> ids = const {};
+
+  /// Значение `store_ids`: идентификаторы по возрастанию через запятую; `null`, когда выбраны все магазины (запрос прежний, без параметра).
+  String? get query => storeIdsQuery(ids);
 }
 
-/// Где выбор магазина помнится на устройстве (`shared_preferences`, ключ `settings_store_filter_v1`). Нечитаемое значение даёт «все магазины»;
-/// сбой записи значение не откатывает: выбор действует до закрытия приложения.
+String? storeIdsQuery(Set<String> ids) =>
+    ids.isEmpty ? null : (ids.toList()..sort()).join(',');
+
+/// Где выбор магазинов помнится на устройстве (`shared_preferences`, ключ `settings_store_filter_v1`: идентификаторы через запятую; значение
+/// прежней версии с одним идентификатором читается как набор из одного). Нечитаемое значение даёт «все магазины»; сбой записи значение
+/// не откатывает: выбор действует до закрытия приложения.
 abstract class StoreFilterStore {
-  Future<String?> read();
-  Future<void> write(String? id);
+  Future<Set<String>> read();
+  Future<void> write(Set<String> ids);
 }
 
 const String storeFilterKey = 'settings_store_filter_v1';
 
+Set<String> parseStoreIds(String? raw) {
+  if (raw == null) return const {};
+  final ids = {
+    for (final part in raw.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  };
+  return ids;
+}
+
 class SharedPrefsStoreFilterStore implements StoreFilterStore {
   @override
-  Future<String?> read() async {
+  Future<Set<String>> read() async {
     try {
-      final value = (await SharedPreferences.getInstance()).getString(
-        storeFilterKey,
+      return parseStoreIds(
+        (await SharedPreferences.getInstance()).getString(storeFilterKey),
       );
-      return value == null || value.isEmpty ? null : value;
     } on Object {
-      return null;
+      return const {};
     }
   }
 
   @override
-  Future<void> write(String? id) async {
+  Future<void> write(Set<String> ids) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (id == null) {
+      final value = storeIdsQuery(ids);
+      if (value == null) {
         await prefs.remove(storeFilterKey);
       } else {
-        await prefs.setString(storeFilterKey, id);
+        await prefs.setString(storeFilterKey, value);
       }
     } on Object {
       // выбор действует до закрытия приложения
@@ -44,13 +60,14 @@ class SharedPrefsStoreFilterStore implements StoreFilterStore {
 }
 
 class MemoryStoreFilterStore implements StoreFilterStore {
-  MemoryStoreFilterStore([this.value]);
+  MemoryStoreFilterStore([Set<String> initial = const {}])
+    : value = {...initial};
 
-  String? value;
-
-  @override
-  Future<String?> read() async => value;
+  Set<String> value;
 
   @override
-  Future<void> write(String? id) async => value = id;
+  Future<Set<String>> read() async => {...value};
+
+  @override
+  Future<void> write(Set<String> ids) async => value = {...ids};
 }
