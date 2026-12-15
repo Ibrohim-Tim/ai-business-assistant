@@ -50,7 +50,6 @@ func (b *builder) days(n int) string           { return b.reg(format.Days(n)) }
 func (b *builder) date(t time.Time) string     { return b.reg(format.LongDate(t)) }
 func (b *builder) dayMonth(t time.Time) string { return b.reg(format.DayMonth(t)) }
 func (b *builder) pct(bps int) string          { return b.reg(format.Percent(bps)) }
-func (b *builder) owers(n int) string          { return b.reg(format.Owers(n)) }
 func (b *builder) num(n int) string            { return b.reg(strconv.Itoa(n)) }
 
 // srub — сумма со знаком: «+12 000 ₽», «минус 3 400 ₽»; нуль — «без изменений» (числа нет).

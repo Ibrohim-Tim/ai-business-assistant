@@ -6,10 +6,6 @@ import '../../../core/format/plural.dart';
 
 const String expensesTitle = 'Расходы';
 const String expensesMoreLabel = 'Расходы';
-const String expensesBackLabel = 'Расходы';
-const String expensesBackSemantics = 'Назад к расходам';
-const String moreBackLabel = 'Ещё';
-const String moreBackSemantics = 'Назад к разделу «Ещё»';
 const String rangeGroupLabel = 'Период расходов';
 const String noSpendingText = 'Расходов за период нет.';
 const String noDataText =
@@ -25,7 +21,6 @@ const String assignSheetTitle = 'Выберите статью';
 const String rememberLabel = 'Запомнить для этого поставщика';
 const String assignFailedText = 'Не удалось сохранить. Повторите.';
 const String noCategoriesText = 'У вас пока нет статей для выбора.';
-const String loadMoreAction = 'Показать ещё';
 const String uncategorizedName = 'Без категории';
 const String suppliersEmpty = 'Платежей за период нет.';
 const String truncatedNote = 'Показаны последние платежи.';
@@ -41,8 +36,6 @@ String uncategorizedSpeech(int shareBps) =>
 /// Название статьи для показа: «Требует проверки» это платежи без категории.
 String categoryDisplayName(ExpenseCategoryRow row) =>
     row.needsReview ? uncategorizedName : row.name;
-
-String backSemanticsFor(String label) => 'Назад: $label';
 
 /// Подпись изменения статьи к прошлому периоду словами (не только цветом и стрелкой).
 String changeText(ExpenseCategoryRow row) => switch (row.direction) {

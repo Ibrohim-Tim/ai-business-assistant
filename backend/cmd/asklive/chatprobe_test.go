@@ -342,7 +342,6 @@ type fakeChat struct {
 	calls       []fakeCall
 	rejectLogHd bool
 	secretKey   string
-	secretDir   string
 	// rejectFlashQuestion — вопрос, на который flash отвечает 400 с ключом и каталогом в тексте ошибки
 	rejectFlashQuestion string
 }

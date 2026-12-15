@@ -2,7 +2,6 @@ import '../../../core/format/calendar_date.dart';
 import '../../../app/money_loader.dart' show moneyLoaderLabel;
 import '../../../core/format/money.dart';
 import '../../debts/ui/debts_messages.dart' show bucketLabel;
-import '../../../core/format/plural.dart';
 
 // Тексты раздела «Графики». Слова макета (`docs/design/screens/1_grafiki_glavnaya.png`, `5_platezhi.png`) не меняются;
 // строки под графиками (`summary_text`) и озвучка (`speech_text`) приходят с сервера и здесь не пишутся. Каждая фраза,
@@ -116,53 +115,6 @@ const String openListHint = 'Открыть список';
 
 /// Кнопка «назад» со списка должников: на «Кто должен» (видимая подпись — название экрана, для чтения с экрана — с глаголом).
 const String backToReceivablesLabel = 'Назад к «Кто должен»';
-
-const String debtorsListTitle = 'Должники';
-const String debtorsCountLabel = 'Должников';
-const String debtsCountLabel = 'Долгов';
-const String debtorDueNotSet = 'Срок оплаты не указан';
-
-String _ruCount(int n, String one, String few, String many) =>
-    '$n\u00A0${pluralRu(n, one, few, many)}';
-
-/// «просрочено 18 дней»: число дней просрочки с правильной формой («1 день», «2 дня», «5 дней», «21 день»).
-String debtorDaysText(int days) => _ruCount(days, 'день', 'дня', 'дней');
-
-/// «4 должника»: число должников с формой слова.
-String debtorsCountText(int n) =>
-    _ruCount(n, 'должник', 'должника', 'должников');
-
-/// Строка «Ещё 4 должника на сумму 120 000 ₽» после первых двадцати.
-String debtorsMoreText(int count, int amountKopecks) =>
-    'Ещё ${debtorsCountText(count)} на сумму ${formatKopecks(amountKopecks)}';
-
-/// Дата срока для строки должника: «6 октября 2026». Неразрывный пробел только внутри «6 октября», перед годом обычный: на
-/// крупном шрифте строка переносится перед годом, а не рвёт дату посреди слова (та же мысль, что у `LongDateBreakable` сервера).
-String debtorDate(CalendarDate date) => formatLongDateBreakable(date);
-
-/// Строка срока должника: «Срок: 6 октября 2026»; у корзины без срока — «Срок оплаты не указан».
-String debtorDueText(CalendarDate? due) =>
-    due == null ? debtorDueNotSet : 'Срок: ${debtorDate(due)}';
-
-/// Строка просрочки; пусто, если долг не просрочен или просрочку посчитать нельзя.
-String? debtorOverdueText(int? days) =>
-    days == null || days <= 0 ? null : 'Просрочено: ${debtorDaysText(days)}';
-
-/// Одна фраза для чтения вслух на строку должника. Имя полное, даже когда на экране оно обрезано многоточием.
-String debtorSpeechText(
-  String name,
-  int amountKopecks,
-  CalendarDate? due,
-  int? days,
-) {
-  final parts = [
-    name,
-    formatKopecks(amountKopecks),
-    if (due == null) 'срок оплаты не указан' else 'срок ${debtorDate(due)}',
-    if (days != null && days > 0) 'просрочено ${debtorDaysText(days)}',
-  ];
-  return parts.join(', ');
-}
 
 const String balanceChartTitle = 'Остаток на конец месяца';
 

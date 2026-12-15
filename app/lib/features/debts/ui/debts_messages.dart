@@ -18,7 +18,6 @@ const String debtsSearchLabel = 'Поиск контрагента';
 const String debtsSearchClear = 'Очистить поиск';
 const String debtsFiltersButton = 'Сортировка и фильтры';
 const String debtsAgingTitle = 'Возраст счетов';
-const String debtsListTitle = 'Контрагенты';
 const String debtsMoreRetry = 'Не удалось загрузить. Повторить';
 const String debtsAssumedChange = 'Изменить';
 const String debtsBackMore = 'Ещё';

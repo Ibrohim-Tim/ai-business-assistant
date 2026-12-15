@@ -2,7 +2,6 @@ import 'package:app/app/masked_text.dart';
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/plural.dart';
 import 'package:app/features/auth/domain/pin_attempts.dart';
-import 'package:app/features/charts/ui/charts_messages.dart';
 import 'package:app/features/control/ui/control_messages.dart';
 import 'package:app/features/deadlines/ui/deadlines_messages.dart';
 import 'package:app/features/debts/ui/debts_messages.dart';
@@ -42,7 +41,6 @@ void main() {
       expect(daysText(n), '$n $w', reason: 'daysText $n');
       expect(runwayDaysText(n), '$n\u{A0}$w', reason: 'runwayDaysText $n');
       expect(daysUntilText(n), 'через $n $w', reason: 'daysUntilText $n');
-      expect(debtorDaysText(n), '$n $w', reason: 'debtorDaysText $n');
     });
   });
 

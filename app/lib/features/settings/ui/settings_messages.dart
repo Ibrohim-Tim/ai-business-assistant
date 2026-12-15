@@ -5,10 +5,8 @@ import '../../../core/format/plural.dart';
 
 // Тексты раздела «Безопасность» (и соседних разделов по мере появления).
 
-const String changePinTitle = 'Код доступа';
 const String changePinValue = 'Сменить';
 
-const String faceIdTitle = 'Face ID';
 const String faceIdUnavailableNote =
     'Face ID не настроен на этом телефоне. Включите его в настройках iPhone.';
 const String faceIdNotConfirmedText =
