@@ -82,6 +82,7 @@ Future<Opened> open(
   bool hide = false,
   ReminderPermission permission = ReminderPermission.granted,
   void Function(TaxFixture)? arrange,
+  Size size = const Size(402, 874),
 }) async {
   final fixture = TaxFixture();
   arrange?.call(fixture);
@@ -99,6 +100,7 @@ Future<Opened> open(
     settings: settings,
     reminders: os,
     clock: decemberClock,
+    size: size,
   );
   await openTab(t, 'Ещё');
   await tapVisible(t, find.byKey(const Key('open-tax')));
@@ -121,6 +123,29 @@ Future<void> select(WidgetTester t, String date) =>
 
 void main() {
   setUpAll(loadRoboto);
+
+  group('меню напоминания срока', () {
+    testWidgets(
+      'на низком окне 360 pt не переполняется и прокручивается до последнего варианта',
+      (t) async {
+        await open(t, size: const Size(402, 360));
+        await select(t, '2026-12-28');
+        await tapVisible(t, find.byKey(const Key('cal-reminder-when')).first);
+        // ignore: avoid_print
+        print(
+          'VIEW ${t.view.physicalSize} sheet ${t.getSize(find.byKey(const Key('cal-choice-0')))} ${t.getRect(find.byKey(const Key('cal-choice-0')))}',
+        );
+        expect(t.takeException(), isNull, reason: 'переполнения нет');
+        final last = find.byKey(const Key('cal-choice-0'));
+        await t.ensureVisible(last);
+        await t.pumpAndSettle();
+        await t.tap(last);
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('cal-choice-0')), findsNothing);
+        expect(t.takeException(), isNull);
+      },
+    );
+  });
 
   group('фильтр «Все / Платежи / Отчёты»', () {
     testWidgets('запрашивает сервер, сетка и карточки следуют ответу', (

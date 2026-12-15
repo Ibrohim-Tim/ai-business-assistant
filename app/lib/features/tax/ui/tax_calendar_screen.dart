@@ -773,8 +773,9 @@ class _ReminderSheet extends StatelessWidget {
           trailing: selected ? const Icon(Icons.check) : null,
           onTap: () => Navigator.of(context).pop(value),
         );
+    // на низком окне (альбомная ориентация, 360 pt) пять строк не помещаются в лист: список прокручивается
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
