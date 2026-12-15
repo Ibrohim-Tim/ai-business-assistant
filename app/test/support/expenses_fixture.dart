@@ -49,6 +49,7 @@ Map<String, Object?> overviewJson({
     'partial': true,
   },
   'period_label': 'Сентябрь 2026',
+  'period_line': 'С 1 по 15 сентября 2026',
   'total_kopecks': 90000000,
   'comparison': comparison,
   'categories': [

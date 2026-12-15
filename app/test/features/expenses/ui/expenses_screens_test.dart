@@ -34,6 +34,7 @@ Future<void> openExpenses(
 
 Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.ensureVisible(find.byKey(Key(key)));
+  await tester.pump(); // прокрутка применяется со следующим кадром
   await tester.tap(find.byKey(Key(key)));
   await tester.pumpAndSettle();
 }
@@ -159,6 +160,67 @@ void main() {
       await tapKey(tester, 'option-month');
       verify(() => f.api.overview(ExpensesRange.month, period: null))
           .called(1); // первая загрузка уже учтена выше, это вторая
+    });
+
+    testWidgets(
+      'строка периода есть во всех трёх режимах; сравнение только если сервер его дал',
+      (tester) async {
+        final f = ExpensesFixture();
+        await openExpenses(tester, f);
+        String period() =>
+            tester.widget<Text>(find.byKey(const Key('expenses-period'))).data!;
+        expect(period(), 'С 1 по 15 сентября 2026');
+        expect(find.byKey(const Key('expenses-phrase')), findsOneWidget);
+
+        Map<String, Object?> variant(
+          String line, {
+          Object? comparison = comparisonJson,
+        }) => overviewJson(comparison: comparison)..['period_line'] = line;
+        f.overviewReturns(
+          ExpensesOverview.fromJson(
+            variant('С 1 января по 15 сентября 2026', comparison: null),
+          ),
+        );
+        await tapKey(tester, 'option-year');
+        expect(period(), 'С 1 января по 15 сентября 2026');
+        expect(
+          find.byKey(const Key('expenses-phrase')),
+          findsNothing,
+          reason: 'прошлого периода в данных нет: сравнения нет',
+        );
+
+        f.overviewReturns(
+          ExpensesOverview.fromJson(
+            variant('Данные с 5 марта 2025', comparison: null),
+          ),
+        );
+        await tapKey(tester, 'option-all');
+        expect(period(), 'Данные с 5 марта 2025');
+        expect(find.byKey(const Key('expenses-phrase')), findsNothing);
+        expect(find.byKey(const Key('expenses-total')), findsOneWidget);
+
+        f.overviewReturns(
+          ExpensesOverview.fromJson(variant('С 1 января по 15 сентября 2026')),
+        );
+        await tapKey(tester, 'option-year');
+        expect(
+          find.byKey(const Key('expenses-phrase')),
+          findsOneWidget,
+          reason: 'сравнение вернулось, когда сервер его дал',
+        );
+      },
+    );
+
+    testWidgets('нет строки периода в ответе: ничего не рисуется', (
+      tester,
+    ) async {
+      final f = ExpensesFixture();
+      f.overviewReturns(
+        ExpensesOverview.fromJson(overviewJson()..remove('period_line')),
+      );
+      await openExpenses(tester, f);
+      expect(find.byKey(const Key('expenses-period')), findsNothing);
+      expect(find.byKey(const Key('expenses-total')), findsOneWidget);
     });
 
     testWidgets('статья открывает экран статьи с диапазоном и периодом', (

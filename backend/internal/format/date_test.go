@@ -74,3 +74,45 @@ func TestMonthFormsPanicOutOfRange(t *testing.T) {
 		}
 	}
 }
+
+func TestPeriodWords(t *testing.T) {
+	d := func(y int, m time.Month, day int) time.Time { return time.Date(y, m, day, 0, 0, 0, 0, time.UTC) }
+	cases := []struct {
+		name     string
+		from, to time.Time
+		want     string
+	}{
+		{"один месяц", d(2026, 12, 1), d(2026, 12, 14), "С 1 по 14~декабря~2026"},
+		{"месяц целиком", d(2026, 10, 1), d(2026, 10, 31), "С 1 по 31~октября~2026"},
+		{"один год", d(2026, 1, 1), d(2026, 12, 14), "С 1~января по 14~декабря~2026"},
+		{"год целиком", d(2025, 1, 1), d(2025, 12, 31), "С 1~января по 31~декабря~2025"},
+		{"разные годы", d(2024, 3, 5), d(2026, 12, 14), "С 5~марта~2024 по 14~декабря~2026"},
+		{"соседние годы, декабрь и январь", d(2025, 12, 20), d(2026, 1, 3), "С 20~декабря~2025 по 3~января~2026"},
+		{"один день", d(2026, 12, 14), d(2026, 12, 14), "14~декабря~2026"},
+	}
+	for _, c := range cases {
+		got := PeriodWords(c.from, c.to)
+		// «~» в ожидании это неразрывный пробел: число с месяцем и месяц с годом не рвутся при переносе строки
+		if got != strings.ReplaceAll(c.want, "~", nbsp) {
+			t.Errorf("%s: %q, ждали %q", c.name, plain(got), c.want)
+		}
+		// число и месяц склеены неразрывным пробелом, год к месяцу тоже: строка рвётся только на «С», «по» и между датами
+		if strings.Contains(got, "  ") || strings.Contains(plain(got), "  ") {
+			t.Errorf("%s: двойной пробел в %q", c.name, got)
+		}
+	}
+	if got := PeriodWords(d0(2026, 12, 1), d0(2026, 12, 14)); !strings.Contains(got, nbsp) {
+		t.Errorf("нет неразрывных пробелов: %q", got)
+	}
+}
+
+func d0(y int, m time.Month, day int) time.Time { return time.Date(y, m, day, 0, 0, 0, 0, time.UTC) }
+
+func TestDataFromWords(t *testing.T) {
+	if got := DataFromWords(d0(2024, 3, 5)); got != "Данные с 5"+nbsp+"марта"+nbsp+"2024" {
+		t.Errorf("%q", got)
+	}
+	if got := DataFromWords(d0(2026, 1, 31)); got != "Данные с 31"+nbsp+"января"+nbsp+"2026" {
+		t.Errorf("%q", got)
+	}
+}

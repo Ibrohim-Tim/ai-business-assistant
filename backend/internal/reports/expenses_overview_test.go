@@ -151,7 +151,7 @@ func TestOverviewYearAndAll(t *testing.T) {
 		t.Errorf("год: итог %d %+v", *y.TotalKopecks, y.Comparison)
 	}
 	prev, err := svc.ExpensesOverview(context.Background(), id, "year", "2025")
-	if err != nil || *prev.TotalKopecks != rubK(120_000) || prev.Period.Partial || prev.Comparison.TotalKopecks != 0 {
+	if err != nil || *prev.TotalKopecks != rubK(120_000) || prev.Period.Partial || prev.Comparison != nil { // 2024 год лежит до начала данных: сравнения нет
 		t.Errorf("2025 целиком: %+v %v", prev.TotalKopecks, err)
 	}
 	all, err := svc.ExpensesOverview(context.Background(), id, "all", "")
@@ -403,5 +403,90 @@ func TestOverviewAllTimeWithoutAnyExpenses(t *testing.T) {
 	o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), id, "all", "")
 	if err != nil || o.TotalKopecks == nil || *o.TotalKopecks != 0 || o.Comparison != nil || len(o.Categories) != 0 {
 		t.Errorf("«Всё» без расходов: %+v %v", o, err)
+	}
+}
+
+func TestOverviewPeriodLine(t *testing.T) {
+	db, id := overviewClient(t)
+	pay(t, db, id, date(2025, 3, 5), "Аренда", rubK(50_000), "", "p1")
+	pay(t, db, id, date(2026, 9, 3), "Аренда", rubK(40_000), "", "p2")
+	svc := &Service{DB: db}
+	line := func(rng, period string) string {
+		o, err := svc.ExpensesOverview(context.Background(), id, rng, period)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(o.PeriodLine, " ", " ")
+	}
+	if got := line("month", ""); got != "С 1 по 15 сентября 2026" {
+		t.Errorf("месяц до as_of: %q", got)
+	}
+	if got := line("month", "2026-08"); got != "С 1 по 31 августа 2026" {
+		t.Errorf("месяц целиком: %q", got)
+	}
+	if got := line("year", ""); got != "С 1 января по 15 сентября 2026" {
+		t.Errorf("год до as_of: %q", got)
+	}
+	if got := line("year", "2025"); got != "С 1 января по 31 декабря 2025" {
+		t.Errorf("год целиком: %q", got)
+	}
+	if got := line("all", ""); got != "Данные с 5 марта 2025" {
+		t.Errorf("всё время: %q", got)
+	}
+}
+
+func TestOverviewPeriodLineIsEmptyWithoutSnapshots(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Пусто", "")
+	for _, rng := range []string{"month", "year", "all"} {
+		o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), c.ID, rng, "")
+		if err != nil || o.PeriodLine != "" {
+			t.Errorf("%s: %q %v", rng, o.PeriodLine, err)
+		}
+	}
+}
+
+// Год сравнивается с прошлым, только если прошлый срок целиком лежит в данных (первый снимок остатка не позже его начала).
+func TestOverviewYearComparisonNeedsThePreviousPeriodInData(t *testing.T) {
+	setup := func(t *testing.T, firstSnapshot time.Time) ExpensesOverview {
+		db := testutil.NewDB(t)
+		c := testutil.CreateClient(t, db, "Год", "")
+		snapshot(t, db, c.ID, firstSnapshot, 100)
+		snapshot(t, db, c.ID, date(2026, 9, 15), 100)
+		pay(t, db, c.ID, date(2026, 2, 5), "Аренда", rubK(60_000), "", "c1")
+		pay(t, db, c.ID, date(2025, 3, 5), "Аренда", rubK(50_000), "", "c2")
+		o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), c.ID, "year", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	t.Run("данные с 1 января прошлого года: сравнение есть", func(t *testing.T) {
+		full := setup(t, date(2025, 1, 1))
+		if full.Comparison == nil || full.Categories[0].Direction != "up" || full.Categories[0].ChangeKopecks == nil {
+			t.Errorf("сравнение должно быть: %+v %+v", full.Comparison, full.Categories)
+		}
+	})
+	t.Run("данные со 2 января: прошлый срок начинается раньше данных, сравнения нет", func(t *testing.T) {
+		cut := setup(t, date(2025, 1, 2))
+		if cut.Comparison != nil || cut.Categories[0].Direction != "none" || cut.Categories[0].ChangeKopecks != nil {
+			t.Errorf("сравнения быть не должно: %+v %+v", cut.Comparison, cut.Categories)
+		}
+		if cut.PeriodLine == "" || *cut.TotalKopecks != rubK(60_000) {
+			t.Errorf("строка периода и итог остаются: %q %v", cut.PeriodLine, cut.TotalKopecks)
+		}
+	})
+}
+
+// Месяц сравнивается по-прежнему, даже когда прошлый месяц начинается раньше данных.
+func TestOverviewMonthComparisonIsUnchangedByDataStart(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Месяц", "")
+	snapshot(t, db, c.ID, date(2026, 8, 20), 100)
+	snapshot(t, db, c.ID, date(2026, 9, 15), 100)
+	pay(t, db, c.ID, date(2026, 9, 3), "Аренда", rubK(40_000), "", "m1")
+	o, err := (&Service{DB: db}).ExpensesOverview(context.Background(), c.ID, "month", "")
+	if err != nil || o.Comparison == nil {
+		t.Fatalf("%+v %v", o.Comparison, err)
 	}
 }

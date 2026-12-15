@@ -23,6 +23,40 @@ void main() {
       expect(o.totalKopecks, 90000000);
     });
 
+    test(
+      'строка периода: берётся из ответа, нет ключа или не строка — пусто',
+      () {
+        expect(
+          ExpensesOverview.fromJson(_copy(overviewJson())).periodLine,
+          'С 1 по 15 сентября 2026',
+        );
+        expect(
+          ExpensesOverview.fromJson(
+            _copy(overviewJson())..remove('period_line'),
+          ).periodLine,
+          '',
+        );
+        expect(
+          ExpensesOverview.fromJson(_copy(overviewJson())..['period_line'] = 5)
+              .periodLine,
+          '',
+          reason: 'второстепенная строка не роняет весь экран',
+        );
+      },
+    );
+
+    test('строка периода входит в сравнение: смена периода при тех же суммах обновляет экран', () {
+      expect(
+        ExpensesOverview.fromJson(_copy(overviewJson())),
+        isNot(
+          ExpensesOverview.fromJson(
+            _copy(overviewJson())
+              ..['period_line'] = 'С 1 января по 15 сентября 2026',
+          ),
+        ),
+      );
+    });
+
     test('нет обязательной строки или не строка: ответ повреждён', () {
       for (final key in ['period_label', 'summary_text', 'speech_text']) {
         expect(

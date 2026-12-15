@@ -196,6 +196,7 @@ class ExpensesOverview extends Equatable {
     required this.asOf,
     required this.periodKey,
     required this.periodLabel,
+    this.periodLine = '',
     required this.totalKopecks,
     required this.comparison,
     required this.categories,
@@ -214,6 +215,9 @@ class ExpensesOverview extends Equatable {
       asOf: _date(json, 'as_of'),
       periodKey: period == null ? null : _text(_map(period), 'key'),
       periodLabel: _text(json, 'period_label'),
+      periodLine: json['period_line'] is String
+          ? json['period_line'] as String
+          : '',
       totalKopecks: _intOrNull(json, 'total_kopecks'),
       comparison: comparison == null
           ? null
@@ -234,6 +238,9 @@ class ExpensesOverview extends Equatable {
   final CalendarDate? asOf;
   final String? periodKey;
   final String periodLabel;
+
+  /// Период словами из дат окна («С 1 января по 14 декабря 2026», у «Всё» «Данные с …»); считает сервер, пусто, если его нет.
+  final String periodLine;
   final int? totalKopecks;
   final ExpensesComparison? comparison;
   final List<ExpenseCategoryRow> categories;
@@ -250,6 +257,7 @@ class ExpensesOverview extends Equatable {
     asOf,
     periodKey,
     periodLabel,
+    periodLine,
     totalKopecks,
     comparison,
     categories,

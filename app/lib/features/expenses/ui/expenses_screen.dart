@@ -126,6 +126,19 @@ class _OverviewBody extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (data.periodLine.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      CappedScale(
+                        child: Text(
+                          data.periodLine,
+                          key: const Key('expenses-period'),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (data.comparison != null &&
                         data.comparison!.phrase.isNotEmpty) ...[
                       const SizedBox(height: 8),

@@ -172,10 +172,12 @@ type Uncategorized struct {
 
 // ExpensesOverview — ответ GET /v1/reports/expenses/overview. Пока снимков остатка нет, as_of, period и total_kopecks равны null.
 type ExpensesOverview struct {
-	AsOf          *Date               `json:"as_of"`
-	Range         string              `json:"range"`
-	Period        *PeriodView         `json:"period"`
-	PeriodLabel   string              `json:"period_label"`
+	AsOf        *Date       `json:"as_of"`
+	Range       string      `json:"range"`
+	Period      *PeriodView `json:"period"`
+	PeriodLabel string      `json:"period_label"`
+	// PeriodLine — период словами из дат окна (у «Всё»: «Данные с …»); пусто, пока снимков нет.
+	PeriodLine    string              `json:"period_line"`
 	TotalKopecks  *int64              `json:"total_kopecks"`
 	Comparison    *OverviewComparison `json:"comparison"`
 	Categories    []OverviewCategory  `json:"categories"`
@@ -278,6 +280,17 @@ func (s *Service) expensesOverview(ctx context.Context, clientID uuid.UUID, rng,
 	if err != nil {
 		return ExpensesOverview{}, err
 	}
+	if rng == RangeYear && prev != nil {
+		// год сравнивается с прошлым годом, только если прошлый срок целиком лежит в данных: иначе «больше» или «раньше не было»
+		// это утверждение о неполных данных (месяц сравнивается по-прежнему)
+		dataFrom, has, err := s.DataFrom(ctx, clientID)
+		if err != nil {
+			return ExpensesOverview{}, err
+		}
+		if !has || prev.From.Before(dataFrom) {
+			prev = nil
+		}
+	}
 	sums, err := s.sumsByCategory(ctx, clientID, cur, prev)
 	if err != nil {
 		return ExpensesOverview{}, err
@@ -361,6 +374,11 @@ func (s *Service) expensesOverview(ctx context.Context, clientID uuid.UUID, rng,
 	}
 	view := cur.view()
 	out.AsOf, out.Period, out.PeriodLabel, out.TotalKopecks = datePtr(asOf), &view, cur.Label, &total
+	if rng == RangeAll {
+		out.PeriodLine = format.DataFromWords(cur.From)
+	} else {
+		out.PeriodLine = format.PeriodWords(cur.From, cur.To)
+	}
 	if prev != nil {
 		ch := total - prevTotal
 		out.Comparison = &OverviewComparison{Label: prev.Label, TotalKopecks: prevTotal, ChangeKopecks: ch, ChangeBps: changeBps(ch, prevTotal), Phrase: changePhrase(ch, prevTotal, prev.PrevLabel)}

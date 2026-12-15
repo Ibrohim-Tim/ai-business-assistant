@@ -63,3 +63,23 @@ const MaxNoBreakRun = 14
 func LongDateBreakable(t time.Time) string {
 	return DayMonth(t) + " " + strconv.Itoa(t.Year()) + nbsp + "года"
 }
+
+// PeriodWords — период словами из двух дат: «С 1 по 14 декабря 2026» (один месяц), «С 1 января по 14 декабря 2026» (один год),
+// «С 5 марта 2024 по 14 декабря 2026» (разные годы). Между числом и месяцем неразрывные пробелы; год без слова «года».
+func PeriodWords(from, to time.Time) string {
+	year := func(t time.Time) string { return nbsp + strconv.Itoa(t.Year()) }
+	switch {
+	case from.Year() != to.Year():
+		return "С " + DayMonth(from) + year(from) + " по " + DayMonth(to) + year(to)
+	case from.Month() != to.Month():
+		return "С " + DayMonth(from) + " по " + DayMonth(to) + year(to)
+	case from.Day() != to.Day():
+		return "С " + strconv.Itoa(from.Day()) + " по " + DayMonth(to) + year(to)
+	}
+	return DayMonth(to) + year(to)
+}
+
+// DataFromWords — «Данные с 5 марта 2024»: с какой даты в данных есть расходы.
+func DataFromWords(from time.Time) string {
+	return "Данные с " + DayMonth(from) + nbsp + strconv.Itoa(from.Year())
+}
