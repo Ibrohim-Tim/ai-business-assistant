@@ -1,6 +1,5 @@
 import 'package:app/app/masked_text.dart';
 import 'package:app/core/format/calendar_date.dart';
-import 'package:app/core/format/money.dart';
 import 'package:app/core/format/plural.dart';
 import 'package:app/features/auth/domain/pin_attempts.dart';
 import 'package:app/features/charts/ui/charts_messages.dart';
