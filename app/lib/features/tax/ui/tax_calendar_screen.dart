@@ -14,7 +14,7 @@ import '../../../core/storage/settings_store.dart';
 import '../../../core/time/app_clock.dart';
 import '../../charts/ui/chart_details.dart'
     show ChartDetailPage, DetailBack, DetailCard;
-import '../../expenses/ui/expenses_widgets.dart' show sectionBody;
+import '../../expenses/ui/expenses_widgets.dart' show OptionSwitch, sectionBody;
 import '../../money/bloc/money_cubit.dart';
 import '../../money/domain/money_view.dart' show formatWholeRubles;
 import '../../money/ui/money_screen.dart' show Disclaimer, MoneyEmpty;
@@ -27,6 +27,7 @@ import '../../settings/ui/settings_messages.dart'
 import '../../settings/ui/settings_screen.dart' show chooseReminders;
 import '../bloc/tax_cubits.dart';
 import '../data/tax_models.dart';
+import '../domain/tax_view.dart' show taxCalendarFilters;
 import '../domain/calendar_view.dart';
 
 const _taxBack = DetailBack(
@@ -79,6 +80,15 @@ class TaxCalendarScreen extends StatelessWidget {
             back: _taxBack,
             onRefresh: c.load,
             children: [
+              // фильтр вне календаря: данные грузятся заново, а выбор остаётся при загрузке
+              OptionSwitch<String>(
+                options: taxCalendarFilters,
+                selected: state.key,
+                onSelect: c.select,
+                label: 'Что показывать в календаре',
+                keyOf: (key) => 'tax-calendar-$key',
+              ),
+              const SizedBox(height: cardGap),
               sectionBody(
                 state.section,
                 onRetry: c.load,

@@ -62,6 +62,20 @@ Future<void> tapVisible(WidgetTester t, Finder f) async {
   await t.pumpAndSettle();
 }
 
+/// Нажатие на элемент в начале списка: список мог уйти вниз, а ленивый список не держит верх в дереве.
+Future<void> tapTop(WidgetTester t, Finder f) async {
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      f,
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
+}
+
 Future<Opened> open(
   WidgetTester t, {
   ReminderChoice general = ReminderChoice.off,
@@ -107,6 +121,33 @@ Future<void> select(WidgetTester t, String date) =>
 
 void main() {
   setUpAll(loadRoboto);
+
+  group('фильтр «Все / Платежи / Отчёты»', () {
+    testWidgets('запрашивает сервер, сетка и карточки следуют ответу', (
+      t,
+    ) async {
+      final o = await open(t);
+      expect(o.fixture.filters, ['all']);
+      await select(t, '2026-12-28');
+      expect(find.byKey(Key('cal-card-2026-12-28-$unified')), findsOneWidget);
+      final allDays = find.byWidgetPredicate(
+        (w) => w.key.toString().startsWith("[<'cal-day-"),
+      );
+      final before = allDays.evaluate().length;
+      await tapTop(t, find.byKey(const Key('option-tax-calendar-reports')));
+      expect(o.fixture.filters, ['all', 'reports']);
+      // отчёт на месте, платежа нет, сетка и выбор целы
+      expect(find.text(notice), findsWidgets);
+      expect(find.text(unified), findsNothing);
+      expect(find.byKey(const Key('cal-month-title')), findsOneWidget);
+      expect(allDays.evaluate().length, before);
+      await tapTop(t, find.byKey(const Key('option-tax-calendar-payments')));
+      expect(o.fixture.filters, ['all', 'reports', 'payments']);
+      expect(find.text(unified), findsWidgets);
+      expect(find.text(notice), findsNothing);
+      expect(find.byKey(const Key('cal-month-title')), findsOneWidget);
+    });
+  });
 
   group('напоминание срока: «как в настройках»', () {
     testWidgets(

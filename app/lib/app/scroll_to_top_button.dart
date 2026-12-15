@@ -5,8 +5,8 @@ import 'theme.dart';
 /// Кнопка «вверх» появляется, когда список прокручен больше чем на столько высот окна списка (около двух экранов).
 const double scrollToTopAfterScreens = 2;
 
-/// Видимый кружок и область нажатия (кружок по макету близок к области нажатия).
-const double scrollToTopCircle = 36;
+/// Видимый кружок 20 pt (вдвое меньше первого макета) и область нажатия 44 pt.
+const double scrollToTopCircle = 20;
 const double scrollToTopHitSize = 44;
 
 /// Сколько вверх прокручивается по нажатию.
@@ -81,7 +81,7 @@ class ScrollToTopButton extends StatelessWidget {
                         ),
                         child: Icon(
                           Icons.arrow_upward_rounded,
-                          size: 20,
+                          size: 14,
                           color: p.text,
                         ),
                       ),

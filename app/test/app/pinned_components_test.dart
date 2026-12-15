@@ -289,7 +289,7 @@ void main() {
       expect(s.controller.offset, 0);
     });
 
-    testWidgets('круг 36, область нажатия 44, справа и снизу от края списка', (
+    testWidgets('круг 20, область нажатия 44, справа и снизу от края списка', (
       t,
     ) async {
       final s = await pump(t);
@@ -308,7 +308,8 @@ void main() {
               (w.decoration! as BoxDecoration).shape == BoxShape.circle,
         ),
       );
-      expect(t.getSize(circle), const Size(36, 36));
+      expect(scrollToTopCircle, 20);
+      expect(t.getSize(circle), const Size(20, 20));
       final box = t.getRect(find.byKey(const Key('scroll-to-top')));
       expect(box.bottom, closeTo(screen.height - 12, 0.5));
       expect(box.right, closeTo(screen.width - (screenPadding - 8), 0.5));

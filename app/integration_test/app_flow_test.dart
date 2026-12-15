@@ -65,6 +65,7 @@ import 'support/chart_checks.dart'
 import 'support/chat_e2e.dart';
 import 'support/debts_checks.dart';
 import 'support/money_settings_checks.dart';
+import 'support/ui_pack_checks.dart';
 import 'support/e2e_support.dart';
 
 const _codeFile = String.fromEnvironment('CODE_FILE');
@@ -2127,6 +2128,19 @@ void main() {
           await moneySettings.walkSettings();
           await e.scrollMoreTop();
 
+          // ---- пакет правок интерфейса 2026-12-15: налоговый календарь (у демо есть налоговый профиль), строки «Ещё N» и «вверх» в «Долгах»,
+          // закреплённая «назад»; плашки магазинов у демо нет (нет разбивки). Те же шаги без симулятора: test/integration_support/ui_pack_driver_test.dart
+          // по решению владельца новые экраны проверяются только на масштабе 1.0 (крупный шрифт для них не делается)
+          final uiPack = UiPackDriver(tester, e.settle, width: width);
+          final normalScale = currentScale() < 1.05;
+          if (normalScale) {
+            await uiPack.walkCalendar();
+            await e.scrollMoreTop();
+            await shot('04e_tax_calendar_$label');
+            await uiPack.walkDebtsMore();
+            await e.scrollMoreTop();
+          }
+
           // ---- возврат на «Обзор»: данные на месте, новых запросов нет (число запросов проверяет запускатель)
           await openTab('Обзор');
           await e.expectOverviewCard(
@@ -2137,6 +2151,8 @@ void main() {
             main,
             'главный текст после возврата на «Обзор»',
           );
+          // у демо-клиента нет разбивки по магазинам: плашки выбора на «Обзоре» нет
+          await uiPack.walkStorePlate(expectPresent: false);
           // 3) после ухода с «Графиков» новых запросов нет: сравнение со снимком ПОСЛЕ обхода деталей (в нём уже есть «прошлый месяц»)
           expectChartCounts(
             detailCounts,
