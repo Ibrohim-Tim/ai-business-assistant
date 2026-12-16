@@ -14,7 +14,12 @@ import 'skeleton_layouts.dart';
 /// - данных нет, есть сбой: карточка с [SectionProblem] и «Повторить»;
 /// - данных нет, идёт загрузка: карточка с [skeleton] (по форме содержимого экрана);
 /// - ничего из этого (секция остановлена: сессия или подписка закончены): пусто, экран уводит роутер.
-class SectionView<T> extends StatelessWidget {
+///
+/// Если экран открыт сдвигом маршрута, данные не строятся, пока страница въезжает (анимация маршрута идёт вперёд): на это время виден
+/// скелетон, а когда переход закончился, он перетекает в данные за [contentFade]. Так тяжёлый экран строится после сдвига, а не посреди
+/// него (иначе кадры перехода рвутся). Сигнал берётся у анимации маршрута, без таймеров; без движения ([motionDuration] равна нулю)
+/// ожидания нет, а уже въехавшая страница (возврат, повторное построение) данные не придерживает.
+class SectionView<T> extends StatefulWidget {
   const SectionView({
     super.key,
     required this.section,
@@ -29,8 +34,46 @@ class SectionView<T> extends StatelessWidget {
   final Widget skeleton;
 
   @override
+  State<SectionView<T>> createState() => _SectionViewState<T>();
+}
+
+class _SectionViewState<T> extends State<SectionView<T>> {
+  Animation<double>? _animation;
+  bool _decided = false;
+
+  /// Страница ещё въезжает: данные придержаны.
+  bool _entering = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    if (_decided || route == null || animation == null) return;
+    _decided = true;
+    _animation = animation..addStatusListener(_onStatus);
+    // страница, построенная вне экрана (первый кадр нового маршрута), считается въезжающей: её анимация там ещё «завершена»
+    _entering =
+        motionDuration(context, detailPushDuration) > Duration.zero &&
+        (animation.status == AnimationStatus.forward || route.offstage);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (_entering && status != AnimationStatus.forward && mounted) {
+      setState(() => _entering = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation?.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final duration = motionDuration(context, contentFade);
+    final phase = _phase();
     // Смена фазы (загрузка, сбой, данные, пусто) идёт перекрёстным затуханием; высота меняется плавно за то же время, поэтому
     // содержимое под телом экрана не прыгает. Обновление данных внутри одной фазы ничего не анимирует: ключ фазы тот же.
     final switcher = AnimatedSwitcher(
@@ -38,10 +81,7 @@ class SectionView<T> extends StatelessWidget {
       switchInCurve: contentFadeCurve,
       switchOutCurve: contentFadeCurve,
       layoutBuilder: _topLayout,
-      child: KeyedSubtree(
-        key: ValueKey<_Phase>(_phaseOf(section)),
-        child: _body(),
-      ),
+      child: KeyedSubtree(key: ValueKey<_Phase>(phase), child: _body(phase)),
     );
     // без движения размер меняется сразу: `AnimatedSize` с нулевой длительностью перекладывает себя прямо в раскладке
     if (duration == Duration.zero) return switcher;
@@ -63,44 +103,46 @@ class SectionView<T> extends StatelessWidget {
     ],
   );
 
-  static _Phase _phaseOf(Section section) {
-    if (section.data != null) return _Phase.data;
+  _Phase _phase() {
+    final section = widget.section;
+    // данные пришли, а страница ещё въезжает: пока виден скелетон
+    if (section.data != null) return _entering ? _Phase.loading : _Phase.data;
     if (section.failure != null) return _Phase.failure;
     if (section.loading) return _Phase.loading;
     return _Phase.none;
   }
 
-  Widget _body() {
-    final data = section.data;
-    if (data != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          builder(data),
-          if (section.failure != null)
+  Widget _body(_Phase phase) {
+    final section = widget.section;
+    switch (phase) {
+      case _Phase.data:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            widget.builder(section.data as T),
+            if (section.failure != null)
+              SectionProblem(
+                failure: section.failure!,
+                stale: true,
+                onRetry: widget.onRetry,
+              ),
+          ],
+        );
+      case _Phase.failure:
+        return DetailCard(
+          children: [
             SectionProblem(
               failure: section.failure!,
-              stale: true,
-              onRetry: onRetry,
+              stale: false,
+              onRetry: widget.onRetry,
             ),
-        ],
-      );
+          ],
+        );
+      case _Phase.loading:
+        return DetailCard(children: [widget.skeleton]);
+      case _Phase.none:
+        return const SizedBox.shrink();
     }
-    if (section.failure != null) {
-      return DetailCard(
-        children: [
-          SectionProblem(
-            failure: section.failure!,
-            stale: false,
-            onRetry: onRetry,
-          ),
-        ],
-      );
-    }
-    if (section.loading) {
-      return DetailCard(children: [skeleton]);
-    }
-    return const SizedBox.shrink();
   }
 }
 
