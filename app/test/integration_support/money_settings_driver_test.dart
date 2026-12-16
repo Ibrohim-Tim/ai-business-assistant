@@ -53,6 +53,37 @@ void main() {
     }
   }
 
+  // у демо-клиента поступлений за 28 дней нет: три сценария совпадают, диапазон называется одним числом («Диапазон: −670 тыс. ₽»)
+  for (final scale in [1.0, _maxScale]) {
+    testWidgets(
+      '«Деньги» без поступлений: границы диапазона равны, масштаб $scale',
+      (t) async {
+        await pumpShell(
+          t,
+          money: MoneyFixture(receiptsWindow: null).api,
+          expenses: ExpensesFixture(),
+          control: ControlFixture(),
+          size: const Size(402, 874),
+          textScale: scale,
+        );
+        await openTab(t, 'Ещё');
+        final driver = MoneySettingsDriver(t, t.pumpAndSettle, width: 402);
+        await driver.tap(driver.key('open-money'));
+        await driver.show(driver.key('money-end-range'));
+        final range = driver.textOf('money-end-range');
+        expect(range, startsWith('Диапазон: '));
+        expect(
+          range,
+          isNot(contains(' до ')),
+          reason: 'равные границы одним числом: $range',
+        );
+        await driver.back();
+        await driver.walkMoney();
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
   for (final scale in [1.0, 2.0, _maxScale]) {
     testWidgets('«Настройки» и скрытие сумм на «Долгах», масштаб $scale', (
       t,
