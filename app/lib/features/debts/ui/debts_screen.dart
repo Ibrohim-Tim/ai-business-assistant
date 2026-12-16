@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/ui/chunked_column.dart';
 import '../../../app/capped_scale.dart';
 import '../../../app/masked_text.dart';
 import '../../../app/router.dart' show debtCardUri, settingsPath;
@@ -264,18 +265,24 @@ class _Body extends StatelessWidget {
             ],
           )
         else
-          for (final item in data.items) ...[
-            _DebtRow(
-              item: item,
-              onTap: () async {
-                await context.push(
-                  debtCardUri(root, data.side.code, item.counterparty),
-                );
-                if (context.mounted) unawaited(cubit.refresh());
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+          ChunkedColumn(
+            count: data.items.length,
+            itemBuilder: (_, i) {
+              final item = data.items[i];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _DebtRow(
+                  item: item,
+                  onTap: () async {
+                    await context.push(
+                      debtCardUri(root, data.side.code, item.counterparty),
+                    );
+                    if (context.mounted) unawaited(cubit.refresh());
+                  },
+                ),
+              );
+            },
+          ),
         if (data.moreCount > 0)
           MoreRow(
             key: const Key('debts-more'),

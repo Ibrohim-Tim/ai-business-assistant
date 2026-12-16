@@ -589,23 +589,25 @@ class _ForecastChartState extends State<ForecastChart> {
                       ...model.high,
                       ...model.low,
                     ]),
-                    builder: (context, progress) => CustomPaint(
-                      painter: _Painter(
-                        plan: plan,
-                        selected: _day,
-                        style: style,
-                        scaler: scaler,
-                        progress: progress,
-                        colors: _Colors(
-                          axis: c.axisText,
-                          strong: Theme.of(context).colorScheme.onSurface,
-                          muted: p.textSecondary,
-                          high: c.scenarioHigh,
-                          mid: c.scenarioMid,
-                          low: c.scenarioLow,
-                          danger: p.error,
-                          history: c.axisText.withValues(alpha: 0.85),
-                          card: c.marker,
+                    builder: (context, progress) => RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _Painter(
+                          plan: plan,
+                          selected: _day,
+                          style: style,
+                          scaler: scaler,
+                          progress: progress,
+                          colors: _Colors(
+                            axis: c.axisText,
+                            strong: Theme.of(context).colorScheme.onSurface,
+                            muted: p.textSecondary,
+                            high: c.scenarioHigh,
+                            mid: c.scenarioMid,
+                            low: c.scenarioLow,
+                            danger: p.error,
+                            history: c.axisText.withValues(alpha: 0.85),
+                            card: c.marker,
+                          ),
                         ),
                       ),
                     ),

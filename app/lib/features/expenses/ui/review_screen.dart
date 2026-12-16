@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/ui/chunked_column.dart';
 import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
@@ -124,12 +125,17 @@ class _Body extends StatelessWidget {
         DetailCard(
           key: const Key('review-list'),
           children: [
-            for (final row in data.items)
-              _PaymentTile(
-                row: row,
-                busy: saving == row.key,
-                onAssign: () => onAssign(row),
-              ),
+            ChunkedColumn(
+              count: data.items.length,
+              itemBuilder: (_, i) {
+                final row = data.items[i];
+                return _PaymentTile(
+                  row: row,
+                  busy: saving == row.key,
+                  onAssign: () => onAssign(row),
+                );
+              },
+            ),
           ],
         ),
         if (data.items.length < data.totalCount)

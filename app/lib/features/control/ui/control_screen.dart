@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/ui/chunked_column.dart';
 import '../../../app/masked_text.dart';
 
 import 'package:go_router/go_router.dart';
@@ -86,13 +87,19 @@ class _Body extends StatelessWidget {
               ],
             )
           else
-            for (final f in data.findings) ...[
-              _FindingTile(
-                finding: f,
-                onTap: () => context.push(controlFindingUri(f.key)),
-              ),
-              const SizedBox(height: 8),
-            ],
+            ChunkedColumn(
+              count: data.findings.length,
+              itemBuilder: (_, i) {
+                final f = data.findings[i];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _FindingTile(
+                    finding: f,
+                    onTap: () => context.push(controlFindingUri(f.key)),
+                  ),
+                );
+              },
+            ),
           if (data.resolvedCount > 0) ...[
             const SizedBox(height: 4),
             _Row(

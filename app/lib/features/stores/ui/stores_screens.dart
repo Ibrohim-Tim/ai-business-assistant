@@ -242,15 +242,17 @@ class StoreRevenueBars extends StatelessWidget {
               for (final part in m.parts) ...[part.storeId, part.revenue],
             ],
           ]),
-          builder: (context, progress) => CustomPaint(
-            painter: _BarsPainter(
-              months: months,
-              order: order,
-              colors: palette.categories,
-              axis: palette.axisText,
-              gap: palette.segmentGap,
-              cardColor: palette.marker,
-              progress: progress,
+          builder: (context, progress) => RepaintBoundary(
+            child: CustomPaint(
+              painter: _BarsPainter(
+                months: months,
+                order: order,
+                colors: palette.categories,
+                axis: palette.axisText,
+                gap: palette.segmentGap,
+                cardColor: palette.marker,
+                progress: progress,
+              ),
             ),
           ),
         ),

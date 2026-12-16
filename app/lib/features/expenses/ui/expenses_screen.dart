@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/ui/chunked_column.dart';
 import '../../../app/masked_text.dart';
 
 import 'package:go_router/go_router.dart';
@@ -167,8 +168,13 @@ class _OverviewBody extends StatelessWidget {
         DetailCard(
           key: const Key('expenses-list'),
           children: [
-            for (final c in data.categories)
-              _CategoryTile(row: c, onTap: () => _open(context, c)),
+            ChunkedColumn(
+              count: data.categories.length,
+              itemBuilder: (_, i) {
+                final c = data.categories[i];
+                return _CategoryTile(row: c, onTap: () => _open(context, c));
+              },
+            ),
             if (data.other != null) _OtherTile(other: data.other!),
           ],
         ),

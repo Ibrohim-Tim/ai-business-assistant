@@ -154,15 +154,17 @@ class _ExpensesDonutState extends State<ExpensesDonut>
           ExcludeSemantics(
             child: AnimatedBuilder(
               animation: Listenable.merge([_appearCurved, _morphCurved]),
-              builder: (context, _) => CustomPaint(
-                size: Size.square(size),
-                painter: DonutPainter(
-                  fractions: _shownFractions(),
-                  colors: _shownColors(),
-                  progress: _appearCurved.value,
-                  track: context.chartColors.grid,
-                  gap: context.chartColors.segmentGap,
-                  background: context.palette.card,
+              builder: (context, _) => RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(size),
+                  painter: DonutPainter(
+                    fractions: _shownFractions(),
+                    colors: _shownColors(),
+                    progress: _appearCurved.value,
+                    track: context.chartColors.grid,
+                    gap: context.chartColors.segmentGap,
+                    background: context.palette.card,
+                  ),
                 ),
               ),
             ),

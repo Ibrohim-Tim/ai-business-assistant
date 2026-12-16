@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/ui/chunked_column.dart';
 import '../../../app/masked_text.dart';
 
 import '../../../app/capped_scale.dart';
@@ -165,14 +166,19 @@ class _Body extends StatelessWidget {
     final theme = Theme.of(context);
     final p = context.palette;
     return [
-      for (final pay in data.payments)
-        _ItemRow(
-          title: paymentLine(pay),
-          amount: formatKopecks(pay.amountKopecks),
-          detail: formatLongDate(pay.date),
-          detailColor: p.textSecondary,
-          style: theme.textTheme,
-        ),
+      ChunkedColumn(
+        count: data.payments.length,
+        itemBuilder: (_, i) {
+          final pay = data.payments[i];
+          return _ItemRow(
+            title: paymentLine(pay),
+            amount: formatKopecks(pay.amountKopecks),
+            detail: formatLongDate(pay.date),
+            detailColor: p.textSecondary,
+            style: theme.textTheme,
+          );
+        },
+      ),
     ];
   }
 }
