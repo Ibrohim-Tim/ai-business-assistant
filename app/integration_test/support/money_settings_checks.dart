@@ -86,7 +86,7 @@ class MoneySettingsDriver {
     );
     await show(key('money-end-range'));
     // «от … до …», а когда границы после округления равны (у демо нет поступлений за 28 дней, три сценария совпадают), одно число:
-    // так задумана `formatPhraseRange` (тест `money_view_test`)
+    // так задумана `formatPhraseRange` (тест `money_screens_test`)
     expect(textOf('money-end-range'), startsWith('Диапазон: '));
     expect(textOf('money-end-expected'), startsWith('около '));
     await show(key('money-forecast-range'), name: 'график прогноза');
