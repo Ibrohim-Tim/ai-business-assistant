@@ -1,3 +1,4 @@
+import 'package:app/app/detail_top_bar.dart' show detailBackShortLabel;
 import 'package:app/app/shell.dart' show AppNavBar;
 import 'package:app/core/format/calendar_date.dart';
 import 'package:app/core/format/money.dart';
@@ -48,6 +49,15 @@ void expectDebtsFrameNotClipped(WidgetTester tester, double width) {
 /// Адрес для сравнения с ожидаемым [want]: у ожидаемого без запроса берётся только путь (`Uri(path:)` не оставляет пустого «?»).
 Uri routeComparable(Uri got, Uri want) =>
     want.hasQuery ? got : Uri(path: got.path);
+
+/// Отмечена ли строка листа фильтров «Долгов» (`sort-…`, `filter-…`): признак `selected` лежит у `Semantics` внутри строки, а ключ
+/// стоит на самой строке, поэтому ищется потомок ключа, а не предок (предок ключа это лист, у него признака нет).
+bool? debtOptionSelected(WidgetTester tester, Finder option) => tester
+    .widget<Semantics>(
+      find.descendant(of: option, matching: find.byType(Semantics)).first,
+    )
+    .properties
+    .selected;
 
 class DebtsReader {
   DebtsReader(this.e) : tester = e.tester;
@@ -110,7 +120,14 @@ class DebtsReader {
     expect(key('detail-title'), findsOneWidget);
     expect(find.text(debtsTitle), findsWidgets);
     expect(
-      find.descendant(of: key('detail-back'), matching: find.text(origin)),
+      find.descendant(
+        of: key('detail-back'),
+        // длинное название не влезает в четверть панели: правило панели «назад» (Б1) показывает «Назад»
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Text && (w.data == origin || w.data == detailBackShortLabel),
+        ),
+      ),
       findsOneWidget,
     );
     expect(find.byType(AppNavBar), findsNothing);

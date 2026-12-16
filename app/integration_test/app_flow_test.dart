@@ -1,3 +1,5 @@
+import 'package:app/app/detail_top_bar.dart' show detailBackShortLabel;
+
 // Сквозной сценарий на симуляторе iOS против настоящего сервера (запускает integration_test/run_on_simulator.sh):
 // чистая установка, вход по демо-коду, «Обзор» против эталона с сервера, блок «Также отмечено», крупный шрифт,
 // pull-to-refresh, вкладки «Сроки», «Графики» (против независимого расчёта по генератору демо-датасета) и «Ещё», выход и
@@ -1369,20 +1371,7 @@ void main() {
         Future<void> chooseDebtOption(String key) async {
           await debts.tap(debts.key(key));
           await debts.waitList();
-          expect(
-            tester
-                .widget<Semantics>(
-                  find
-                      .ancestor(
-                        of: debts.key(key),
-                        matching: find.byType(Semantics),
-                      )
-                      .first,
-                )
-                .properties
-                .selected,
-            isTrue,
-          );
+          expect(debtOptionSelected(tester, debts.key(key)), isTrue);
         }
 
         Future<void> walkChartDebts(String label) async {
@@ -1621,7 +1610,7 @@ void main() {
             await shot('04e_chart_detail_${id}_top_$label');
             expect(
               await detailView.backLabelText(),
-              chartsTitle,
+              anyOf(chartsTitle, detailBackShortLabel),
               reason:
                   'деталь «$id» из «Графиков»: кнопка «назад» называет «Графики»',
             );
@@ -1680,7 +1669,7 @@ void main() {
           );
           expect(
             await detailView.backLabelText(),
-            overviewTitle,
+            anyOf(overviewTitle, detailBackShortLabel),
             reason: 'деталь с «Обзора»: кнопка «назад» называет «Обзор»',
           );
           expect(tester.takeException(), isNull);
