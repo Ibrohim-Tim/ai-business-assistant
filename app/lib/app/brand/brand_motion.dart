@@ -292,6 +292,9 @@ const Duration detailPushDuration = Duration(milliseconds: 450);
 /// Закрытие внутреннего экрана («назад» или свайп).
 const Duration detailPopDuration = Duration(milliseconds: 400);
 
+/// Экраны вне оболочки вкладок («Оплата истекла», «Нет связи»): общее затухание при появлении и уходе.
+const Duration statusScreenFade = Duration(milliseconds: 250);
+
 /// Смена вкладки нижней панели: новая вкладка проступает над прежней.
 const Duration tabSwitchFade = Duration(milliseconds: 200);
 const Curve tabSwitchCurve = Curves.easeInOut;

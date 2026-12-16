@@ -73,6 +73,7 @@ import '../features/tax/domain/tax_view.dart';
 import '../features/tax/ui/tax_calendar_screen.dart';
 import '../features/tax/ui/tax_screens.dart';
 import '../features/overview/ui/overview_screen.dart';
+import 'brand/brand_motion.dart' show statusScreenFade;
 import 'brand_transitions.dart';
 import 'shell.dart';
 
@@ -325,6 +326,12 @@ Page<void> _detailPage(GoRouterState state, Widget child) => MaterialPage<void>(
   ),
 );
 
+/// Обычная страница внутреннего экрана: тот же сдвиг и жест «назад», что у [_detailPage] (их даёт тема, `appPageTransitionsTheme`).
+/// Маршрут с `builder:` внутри ветки вкладки получал страницу без перехода (длительность 0, проверено охранным тестом
+/// `route_transitions_guard_test.dart`), поэтому все внутренние экраны строятся только через `pageBuilder:` и этот помощник.
+Page<T> _materialPage<T>(GoRouterState state, Widget child) =>
+    MaterialPage<T>(key: state.pageKey, child: child);
+
 /// Страница списка должников корзины: свой Cubit на каждое открытие (один запрос), закрывается вместе со страницей.
 /// Экран «Долги»: сторона из запроса (по умолчанию «Мне должны»), фильтр запоминается; старые корзины просрочки открывают его с
 /// фильтром «Просроченные». Без DebtsApi (только тесты других экранов) страница пуста; приложение его всегда передаёт.
@@ -441,119 +448,150 @@ GoRoute _expensesRoute(String path, ExpensesApi? expensesApi) => GoRoute(
 
 GoRoute _moneyRoute(MoneyApi? api) => GoRoute(
   path: 'money',
-  builder: (_, _) => api == null
-      ? const SizedBox.shrink()
-      : BlocProvider(
-          create: (_) => ForecastCubit(api, 30)..load(),
-          child: const MoneyScreen(),
-        ),
+  pageBuilder: (_, state) => _materialPage<void>(
+    state,
+    api == null
+        ? const SizedBox.shrink()
+        : BlocProvider(
+            create: (_) => ForecastCubit(api, 30)..load(),
+            child: const MoneyScreen(),
+          ),
+  ),
   routes: [
     GoRoute(
       path: 'forecast',
-      builder: (_, state) {
+      pageBuilder: (_, state) {
         final horizon = int.tryParse(
           state.uri.queryParameters['horizon'] ?? '',
         );
-        return api == null
-            ? const SizedBox.shrink()
-            : BlocProvider(
-                create: (_) => ForecastCubit(
-                  api,
-                  [60, 90].contains(horizon) ? horizon! : 30,
-                )..load(),
-                child: const ForecastScreen(),
-              );
+        return _materialPage<void>(
+          state,
+          api == null
+              ? const SizedBox.shrink()
+              : BlocProvider(
+                  create: (_) => ForecastCubit(
+                    api,
+                    [60, 90].contains(horizon) ? horizon! : 30,
+                  )..load(),
+                  child: const ForecastScreen(),
+                ),
+        );
       },
     ),
     GoRoute(
       path: 'flow',
-      builder: (_, state) => api == null
-          ? const SizedBox.shrink()
-          : BlocProvider(
-              create: (_) => MoneyFlowCubit(api)..load(),
-              child: MoneyFlowScreen(
-                showWithdrawals:
-                    state.uri.queryParameters['show'] == 'withdrawals',
+      pageBuilder: (_, state) => _materialPage<void>(
+        state,
+        api == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => MoneyFlowCubit(api)..load(),
+                child: MoneyFlowScreen(
+                  showWithdrawals:
+                      state.uri.queryParameters['show'] == 'withdrawals',
+                ),
               ),
-            ),
+      ),
     ),
   ],
 );
 
 GoRoute _storesRoute(StoresApi? api, StoreScope? scope) => GoRoute(
   path: 'stores',
-  builder: (_, _) => api == null
-      ? const SizedBox.shrink()
-      : BlocProvider(
-          create: (_) =>
-              StoresOverviewCubit(api, scope ?? StoreScope())..load(),
-          child: const StoresScreen(),
-        ),
+  pageBuilder: (_, state) => _materialPage<void>(
+    state,
+    api == null
+        ? const SizedBox.shrink()
+        : BlocProvider(
+            create: (_) =>
+                StoresOverviewCubit(api, scope ?? StoreScope())..load(),
+            child: const StoresScreen(),
+          ),
+  ),
   routes: [
     GoRoute(
       path: 'store',
-      builder: (_, state) {
+      pageBuilder: (_, state) {
         final id = state.uri.queryParameters['id'];
-        return api == null || id == null
-            ? const SizedBox.shrink()
-            : BlocProvider(
-                create: (_) => StoreCardCubit(api, id)..load(),
-                child: const StoreScreen(),
-              );
+        return _materialPage<void>(
+          state,
+          api == null || id == null
+              ? const SizedBox.shrink()
+              : BlocProvider(
+                  create: (_) => StoreCardCubit(api, id)..load(),
+                  child: const StoreScreen(),
+                ),
+        );
       },
     ),
     GoRoute(
       path: 'employees',
-      builder: (_, _) => api == null
-          ? const SizedBox.shrink()
-          : BlocProvider(
-              create: (_) => EmployeesCubit(api)..load(),
-              child: const EmployeesScreen(),
-            ),
+      pageBuilder: (_, state) => _materialPage<void>(
+        state,
+        api == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => EmployeesCubit(api)..load(),
+                child: const EmployeesScreen(),
+              ),
+      ),
     ),
   ],
 );
 
 GoRoute _taxRoute(TaxApi? api, MessagesApi? messages) => GoRoute(
   path: 'tax',
-  builder: (_, _) => api == null
-      ? const SizedBox.shrink()
-      : MultiBlocProvider(
-          providers: [
-            BlocProvider(create: (_) => TaxOverviewCubit(api)..load()),
-            BlocProvider(create: (_) => MessagesCubit(messages, 'tax')..load()),
-          ],
-          child: const TaxScreen(),
-        ),
+  pageBuilder: (_, state) => _materialPage<void>(
+    state,
+    api == null
+        ? const SizedBox.shrink()
+        : MultiBlocProvider(
+            providers: [
+              BlocProvider(create: (_) => TaxOverviewCubit(api)..load()),
+              BlocProvider(
+                create: (_) => MessagesCubit(messages, 'tax')..load(),
+              ),
+            ],
+            child: const TaxScreen(),
+          ),
+  ),
   routes: [
     GoRoute(
       path: 'usn',
-      builder: (_, state) {
+      pageBuilder: (_, state) {
         final raw = state.uri.queryParameters['period'];
         final period = taxPeriodOptions.any((o) => o.$1 == raw) ? raw! : 'year';
-        return api == null
-            ? const SizedBox.shrink()
-            : MultiBlocProvider(
-                providers: [
-                  BlocProvider(create: (_) => TaxUsnCubit(api, period)..load()),
-                  BlocProvider(
-                    create: (_) =>
-                        MessagesCubit(messages, 'tax_usn', period: period)
-                          ..load(),
-                  ),
-                ],
-                child: const TaxUsnScreen(),
-              );
+        return _materialPage<void>(
+          state,
+          api == null
+              ? const SizedBox.shrink()
+              : MultiBlocProvider(
+                  providers: [
+                    BlocProvider(
+                      create: (_) => TaxUsnCubit(api, period)..load(),
+                    ),
+                    BlocProvider(
+                      create: (_) =>
+                          MessagesCubit(messages, 'tax_usn', period: period)
+                            ..load(),
+                    ),
+                  ],
+                  child: const TaxUsnScreen(),
+                ),
+        );
       },
     ),
     GoRoute(
       path: 'calendar',
-      builder: (_, _) => api == null
-          ? const SizedBox.shrink()
-          : BlocProvider(
-              create: (_) => TaxCalendarCubit(api)..load(),
-              child: const TaxCalendarScreen(),
-            ),
+      pageBuilder: (_, state) => _materialPage<void>(
+        state,
+        api == null
+            ? const SizedBox.shrink()
+            : BlocProvider(
+                create: (_) => TaxCalendarCubit(api)..load(),
+                child: const TaxCalendarScreen(),
+              ),
+      ),
     ),
   ],
 );
@@ -792,11 +830,22 @@ GoRouter buildRouter(
           child: const LockScreen(),
         ),
       ),
-      GoRoute(path: '/unavailable', builder: (_, _) => const RetryScreen()),
+      GoRoute(
+        path: '/unavailable',
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, statusScreenFade),
+          child: const RetryScreen(),
+        ),
+      ),
       // «Оплата истекла» вне оболочки вкладок: без нижней панели, а Cubit вкладок закрываются вместе с оболочкой.
       GoRoute(
         path: '/expired',
-        builder: (_, _) => ExpiredScreen(settingsApi: settingsApi),
+        pageBuilder: (context, state) => fadePage(
+          state: state,
+          duration: motionDuration(context, statusScreenFade),
+          child: ExpiredScreen(settingsApi: settingsApi),
+        ),
       ),
       // Оболочка вкладок: у каждой ветки свой навигатор, состояние вкладки сохраняется при переключении. Cubit «Обзора» и
       // «Сроков» живут ровно столько, сколько их ветка; Cubit графиков стоят над оболочкой (см. [_withChartCubits]). При
