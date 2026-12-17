@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/app/brand/brand_motion.dart'
-    show collapseSpringDamping, collapseSpringOmega;
+    show collapseEdgeStrength, collapseSpringDamping, collapseSpringOmega;
 import 'package:app/app/brand/collapse_form.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/features/stores/data/store_scope.dart';
@@ -73,12 +73,18 @@ String label(WidgetTester t) =>
 double plateHeight(WidgetTester t) =>
     t.getSize(find.byKey(const Key('store-plate'))).height;
 
-/// Яркость света движения плашки в этом кадре (0…1), как её читает рисовальщик.
-double glow(WidgetTester t) =>
+/// Сила света карточки при схлопывании (литерал из задания; плашка берёт её из общей константы `collapseEdgeStrength`, равенство проверяет тест).
+const double cardEdgeStrength = 1.8;
+
+/// Интенсивность света движения плашки в этом кадре (0…1,8), как её читает рисовальщик и передаёт общей функции карточки.
+double intensity(WidgetTester t) =>
     (t.widget<CustomPaint>(find.byKey(const Key('store-plate'))).painter!
             as StorePlateBackgroundPainter)
         .glow!
         .value;
+
+/// Форма хода света (0…1): интенсивность, поделённая на силу света карточки.
+double glow(WidgetTester t) => intensity(t) / cardEdgeStrength;
 
 void main() {
   setUpAll(loadRoboto);
@@ -591,6 +597,11 @@ void main() {
                 closeTo(expected[frac]!, 0.03),
                 reason: 'доля хода $frac',
               );
+              expect(
+                intensity(t),
+                closeTo(expected[frac]! * 1.8, 0.055),
+                reason: 'интенсивность на доле хода $frac: форма × 1,8',
+              );
             }
           }
           expect(
@@ -690,7 +701,7 @@ void main() {
     }
 
     for (final size in const [Size(354, 44), Size(354, 270)]) {
-      for (final level in const [0.0, 0.25, 0.5, 0.65, 0.84, 1.0]) {
+      for (final level in const [0.0, 0.25, 0.5, 0.65, 0.84, 1.0, 1.4, 1.8]) {
         test(
           'ореол и кромка плашки $size при яркости $level равны кадру карточки (допуск 0)',
           () async {
@@ -803,6 +814,43 @@ void main() {
         },
       );
     }
+
+    for (final closing in [false, true]) {
+      testWidgets(
+        'максимум света плашки при ${closing ? 'закрытии' : 'открытии'} равен максимуму карточки при схлопывании (1,8, из общей константы)',
+        (t) async {
+          await open(t);
+          if (closing) await openPlate(t);
+          await t.tap(find.byKey(const Key('store-filter')));
+          var most = 0.0;
+          for (var i = 0; i < 80; i++) {
+            await t.pump(const Duration(milliseconds: 16));
+            if (intensity(t) > most) most = intensity(t);
+          }
+          expect(most, closeTo(1.8, 0.06));
+          expect(
+            most,
+            lessThanOrEqualTo(1.8 + 1e-9),
+            reason: 'выше карточки не бывает',
+          );
+          await t.pumpAndSettle();
+          expect(intensity(t), 0);
+        },
+      );
+    }
+
+    test('сила света берётся из константы карточки, а не вторым числом', () {
+      expect(collapseEdgeStrength, cardEdgeStrength);
+      final source = File('lib/features/stores/ui/store_plate.dart')
+          .readAsStringSync();
+      expect(source, contains('collapseEdgeStrength'));
+      expect(
+        source,
+        isNot(contains('1.8')),
+        reason: 'своего числа силы света в файле плашки нет',
+      );
+      expect(source, isNot(contains('1,8)')));
+    });
 
     testWidgets(
       'закрытие, начатое посреди открытия, продолжает свет с той же яркости',

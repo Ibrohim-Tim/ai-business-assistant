@@ -5,7 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../app/brand/brand_motion.dart'
-    show collapseSpringDamping, collapseSpringOmega;
+    show collapseEdgeStrength, collapseSpringDamping, collapseSpringOmega;
 import '../../../app/brand/collapse_form.dart';
 import '../../../app/masked_text.dart';
 import '../../../app/theme.dart';
@@ -28,7 +28,7 @@ const double storeMutedAlpha = 0.8;
 
 /// Свет движения плашки (открытие и закрытие одинаково) рисует та же `paintCollapseForm`, что и форму карточки «Обзора»: ореол оранжевого
 /// по краю и кромка с теми же числами и формулами, что у карточки, своих констант света у плашки нет.
-/// Здесь только ход интенсивности: он задан ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода света нет, он нарастает,
+/// Здесь только ход интенсивности (максимум [collapseEdgeStrength], как у карточки): он задан ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода света нет, он нарастает,
 /// достигает максимума к [storeGlowPeakAt] хода (перелёт и «успокоение» пружины) и к концу гаснет.
 const double storeGlowPeakAt = 0.65;
 
@@ -469,8 +469,9 @@ Duration springDuration(Simulation simulation) {
   return Duration(microseconds: (t * 1e6).round());
 }
 
-/// Яркость свечения как анимация: производная от часового хода [parent] (0…1 по времени движения), а не от положения пружины. При
-/// «Уменьшить движение» свечения нет.
+/// Интенсивность света как анимация: производная от часового хода [parent] (0…1 по времени движения), а не от положения пружины:
+/// форма хода [storeGlowLevelAt] (0…1) умноженная на силу света карточки при схлопывании [collapseEdgeStrength] (одна константа на
+/// обе, максимум у плашки равен максимуму карточки). Значение идёт в `paintCollapseForm` как есть. При «Уменьшить движение» света нет.
 class StorePlateGlow extends Animation<double>
     with AnimationWithParentMixin<double> {
   StorePlateGlow(this.parent, {required this.reduceMotion});
@@ -481,7 +482,8 @@ class StorePlateGlow extends Animation<double>
   final bool reduceMotion;
 
   @override
-  double get value => reduceMotion ? 0 : storeGlowLevelAt(parent.value);
+  double get value =>
+      reduceMotion ? 0 : storeGlowLevelAt(parent.value) * collapseEdgeStrength;
 }
 
 /// Высота от [closedHeight] (долю [progress] 0) до естественной высоты содержимого (1): всё, что ниже, обрезается. Доля может немного
