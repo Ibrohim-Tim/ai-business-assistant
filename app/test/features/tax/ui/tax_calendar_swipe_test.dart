@@ -102,22 +102,26 @@ void main() {
 
   group('свайп по сетке', () {
     testWidgets(
-      'влево — следующий месяц, вправо — предыдущий; выбранная дата остаётся как при стрелках',
+      'влево — следующий месяц, вправо — предыдущий; выбор следует за месяцем (правила переноса в tax_calendar_selection_test)',
       (t) async {
         await open(t);
         expect(title(t), 'Декабрь 2026');
         final chosen = selectedTitle(t);
         await dragGrid(t, const Offset(-150, 0));
         expect(title(t), 'Январь 2027');
-        expect(selectedTitle(t), chosen, reason: 'выбор не сбрасывается');
+        expect(
+          find.byKey(const Key('cal-selected-title')),
+          findsNothing,
+          reason: 'в январе сроков нет: выбор снят',
+        );
         await dragGrid(t, const Offset(150, 0));
         expect(title(t), 'Декабрь 2026');
-        expect(selectedTitle(t), chosen);
         expect(
-          find.byKey(const Key('cal-day-2026-12-25')),
-          findsOneWidget,
-          reason: 'выбранная дата снова в сетке',
+          selectedTitle(t),
+          chosen,
+          reason: 'вернулись: ближайший срок месяца',
         );
+        expect(find.byKey(const Key('cal-day-2026-12-25')), findsOneWidget);
       },
     );
 

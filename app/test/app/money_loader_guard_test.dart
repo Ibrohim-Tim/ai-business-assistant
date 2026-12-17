@@ -259,6 +259,7 @@ void main() {
           f.path.endsWith('month_swipe_test.dart') ||
           f.path.endsWith('tax_calendar_swipe_test.dart') ||
           f.path.endsWith('tax_calendar_containment_test.dart') ||
+          f.path.endsWith('tax_calendar_selection_test.dart') ||
           f.path.endsWith('open_screen_measure_test.dart') ||
           f.path.endsWith('support/welcome_harness.dart') ||
           f.path.endsWith('money_loader_guard_test.dart') ||
@@ -287,6 +288,7 @@ void main() {
       '../features/tax/ui/month_swipe_test.dart',
       '../features/tax/ui/tax_calendar_swipe_test.dart',
       '../features/tax/ui/tax_calendar_containment_test.dart',
+      '../features/tax/ui/tax_calendar_selection_test.dart',
     ]) {
       final own = File('test/app/$name').readAsStringSync();
       expect(

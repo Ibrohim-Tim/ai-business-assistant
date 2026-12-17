@@ -78,6 +78,28 @@ CalendarDate? defaultSelectedDate({
   return best;
 }
 
+/// Выбранная дата для показанного месяца [month] (после листания и обновления данных): если [current] лежит в этом месяце и срок на неё
+/// ещё есть, она остаётся; иначе ближайший к [today] срок месяца: первый не раньше [today] (в текущем месяце это сегодня, если на сегодня
+/// есть срок, иначе ближайший будущий; в будущем месяце его первый срок), а будущих сроков в месяце нет (прошлый месяц или конец
+/// текущего) — последний прошедший. Сроков в месяце нет — `null`: под сеткой остаётся только список ближайших сроков.
+CalendarDate? selectedForMonth({
+  required YearMonth month,
+  required CalendarDate today,
+  required Iterable<CalendarDate> dueDates,
+  CalendarDate? current,
+}) {
+  final inMonth = <CalendarDate>{
+    for (final d in dueDates)
+      if (YearMonth.of(d) == month) d,
+  }.toList()..sort((a, b) => a.sortKey.compareTo(b.sortKey));
+  if (inMonth.isEmpty) return null;
+  if (current != null && inMonth.contains(current)) return current;
+  for (final d in inMonth) {
+    if (d.sortKey >= today.sortKey) return d;
+  }
+  return inMonth.last;
+}
+
 /// Месяц, который показывается при открытии: месяц выбранной даты, иначе месяц «сегодня»; всегда внутри [months].
 YearMonth initialMonth({
   required CalendarMonths months,

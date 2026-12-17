@@ -124,6 +124,13 @@ class _CalendarBodyState extends State<_CalendarBody> {
     _months = calendarMonthRange(asOf: data.asOf!, dueDates: dates);
     _selected = defaultSelectedDate(today: _today, dueDates: dates);
     _month = initialMonth(months: _months, today: _today, selected: _selected);
+    // нет будущих сроков: в месяце «сегодня» выбирается последний прошедший, как после листания
+    _selected = selectedForMonth(
+      month: _month,
+      today: _today,
+      dueDates: dates,
+      current: _selected,
+    );
   }
 
   @override
@@ -139,13 +146,16 @@ class _CalendarBodyState extends State<_CalendarBody> {
   void didUpdateWidget(_CalendarBody old) {
     super.didUpdateWidget(old);
     if (old.data == widget.data) return;
-    // после обновления данных границы листания пересчитываются, выбор остаётся, пока такой срок есть
+    // после обновления данных границы листания пересчитываются, выбор остаётся, пока такой срок есть в показанном месяце
     final dates = widget.data.items.map((i) => i.dueDate).toList();
     _months = calendarMonthRange(asOf: widget.data.asOf!, dueDates: dates);
-    if (_selected != null && !dates.contains(_selected)) {
-      _selected = defaultSelectedDate(today: _today, dueDates: dates);
-    }
     _month = _months.clamp(_month);
+    _selected = selectedForMonth(
+      month: _month,
+      today: _today,
+      dueDates: dates,
+      current: _selected,
+    );
   }
 
   void _select(CalendarDate d) => setState(() {
@@ -154,9 +164,17 @@ class _CalendarBodyState extends State<_CalendarBody> {
     if (_months.contains(m)) _month = m;
   });
 
+  /// Листание (стрелки и свайп, один путь): после смены месяца выбор переносится на ближайший срок показанного месяца (`selectedForMonth`),
+  /// сроков нет — выбор снимается. Нажатие на дату или срок ([_select]) выбирает именно её и переключает месяц на её месяц.
   void _shift(int n) => setState(() {
     final next = _month.addMonths(n);
-    if (_months.contains(next)) _month = next;
+    if (!_months.contains(next)) return;
+    _month = next;
+    _selected = selectedForMonth(
+      month: next,
+      today: _today,
+      dueDates: widget.data.items.map((i) => i.dueDate),
+    );
   });
 
   @override
