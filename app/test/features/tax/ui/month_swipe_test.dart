@@ -287,20 +287,55 @@ void main() {
     });
 
     testWidgets(
-      'пока идёт сдвиг, уезжающая сетка обрезается по границам области',
+      'пока идёт сдвиг, обрезка стоит по границам области и не двигается с подачей',
       (t) async {
         await pump(t);
+        Finder clip() => find.descendant(
+          of: find.byKey(swipeArea),
+          matching: find.byType(ClipRect),
+        );
         await t.drag(find.byKey(swipeArea), const Offset(-120, 0));
         await t.pump();
         await t.pump(calendarSwipeDuration ~/ 2);
-        final stacks = find.descendant(
-          of: find.byKey(swipeArea),
-          matching: find.byType(Stack),
+        expect(clip(), findsOneWidget);
+        expect(t.widget<ClipRect>(clip()).clipBehavior, Clip.hardEdge);
+        // обёртка листания и обрезка занимают одну область, а обе сетки видны только внутри неё
+        expect(t.getRect(clip()), t.getRect(find.byKey(swipeArea)));
+        expect(
+          t.getTopLeft(grid(2027, 1)).dx,
+          greaterThan(t.getRect(clip()).left),
         );
         expect(
-          stacks.evaluate().map((e) => (e.widget as Stack).clipBehavior),
-          contains(Clip.hardEdge),
+          t.getRect(grid(2027, 1)).right,
+          greaterThan(t.getRect(clip()).right),
+          reason: 'входящая сетка частично за границей: без обрезки она рисовалась бы за ней',
         );
+      },
+    );
+
+    testWidgets(
+      'подача на границе: обрезка остаётся на месте, сетка внутри неё сдвигается',
+      (t) async {
+        final shifts = await pump(t, first: const YearMonth(2027, 4));
+        final clipHome = t.getTopLeft(find.byType(ClipRect).last).dx;
+        for (var i = 0; i < 2; i++) {
+          await t.drag(find.byKey(swipeArea), const Offset(-120, 0));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 110));
+          expect(
+            t.getTopLeft(find.byType(ClipRect).last).dx,
+            clipHome,
+            reason: 'подача $i: обрезка не едет',
+          );
+          expect(
+            t.getTopLeft(grid(2027, 4)).dx,
+            lessThan(clipHome - 5),
+            reason:
+                'подача $i: сетка подалась (и второй раз тоже, повторный отказ запускает её заново)',
+          );
+          await t.pumpAndSettle();
+        }
+        expect(shifts, isEmpty);
       },
     );
 

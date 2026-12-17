@@ -114,34 +114,39 @@ class _MonthSwipeState extends State<MonthSwipe>
       onHorizontalDragStart: (_) => _dragged = 0,
       onHorizontalDragUpdate: (d) => _dragged += d.delta.dx,
       onHorizontalDragEnd: _end,
-      child: AnimatedBuilder(
-        animation: _nudge,
-        builder: (context, child) => Transform.translate(
-          offset: Offset(
-            _nudgeSign *
-                calendarNudgeDistance *
-                math.sin(math.pi * _nudge.value),
-            0,
-          ),
-          child: child,
-        ),
-        child: _sized(
-          duration,
-          AnimatedSwitcher(
-            duration: duration,
-            switchInCurve: calendarSwipeCurve,
-            switchOutCurve: calendarSwipeCurve.flipped,
-            // новое замыкание на каждую сборку: тогда AnimatedSwitcher заново строит переход и у уходящей сетки, когда месяц сменился
-            transitionBuilder: (child, animation) =>
-                _transition(child, animation),
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.topCenter,
-              clipBehavior: Clip.hardEdge,
-              children: [...previous, ?current],
+      // Обрезка по внутренней области карточки (ширина виджета равна ей, высота идёт за `AnimatedSize`) и неподвижна при подаче: `Stack` сам не
+      // режет сдвиг `SlideTransition` (он рисуется без переполнения раскладки), поэтому соседний месяц выходил бы за карточку на каждом сдвиге.
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: _nudge,
+          builder: (context, child) => Transform.translate(
+            offset: Offset(
+              _nudge.isAnimating
+                  ? _nudgeSign *
+                        calendarNudgeDistance *
+                        math.sin(math.pi * _nudge.value)
+                  : 0,
+              0,
             ),
-            child: KeyedSubtree(
-              key: ValueKey<YearMonth>(widget.month),
-              child: widget.child,
+            child: child,
+          ),
+          child: _sized(
+            duration,
+            AnimatedSwitcher(
+              duration: duration,
+              switchInCurve: calendarSwipeCurve,
+              switchOutCurve: calendarSwipeCurve.flipped,
+              // новое замыкание на каждую сборку: тогда AnimatedSwitcher заново строит переход и у уходящей сетки, когда месяц сменился
+              transitionBuilder: (child, animation) =>
+                  _transition(child, animation),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topCenter,
+                children: [...previous, ?current],
+              ),
+              child: KeyedSubtree(
+                key: ValueKey<YearMonth>(widget.month),
+                child: widget.child,
+              ),
             ),
           ),
         ),
