@@ -255,6 +255,7 @@ void main() {
           f.path.endsWith('section_view_gate_test.dart') ||
           f.path.endsWith('chunked_column_test.dart') ||
           f.path.endsWith('heavy_screens_test.dart') ||
+          f.path.endsWith('store_plate_presence_test.dart') ||
           f.path.endsWith('open_screen_measure_test.dart') ||
           f.path.endsWith('support/welcome_harness.dart') ||
           f.path.endsWith('money_loader_guard_test.dart') ||
@@ -279,6 +280,7 @@ void main() {
       'section_view_gate_test.dart',
       'chunked_column_test.dart',
       'heavy_screens_test.dart',
+      '../features/stores/ui/store_plate_presence_test.dart',
     ]) {
       final own = File('test/app/$name').readAsStringSync();
       expect(

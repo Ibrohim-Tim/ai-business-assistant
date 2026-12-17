@@ -199,15 +199,18 @@ class _Body extends StatelessWidget {
           stage: stage,
           onOpen: (target) => _openHighlight(context, target),
         ),
-        if (sharedDate != null)
-          CascadeItem(
-            index: 1,
-            child: _Freshness(
-              sharedDate,
-              // шапка карточки уже называет эту дату: вторая такая же строка «Данные на …» была бы дублем
-              cardShowsDate: sharedDate == heroDate,
-            ),
-          ),
+        // место под строку свежести есть всегда (пустое, пока дат нет): иначе, когда даты приходят, всё ниже сдвигается по списку, а
+        // элементы без ключей пересоздаются, в том числе плашка магазинов (она моргала)
+        CascadeItem(
+          index: 1,
+          child: sharedDate == null
+              ? const SizedBox.shrink()
+              : _Freshness(
+                  sharedDate,
+                  // шапка карточки уже называет эту дату: вторая такая же строка «Данные на …» была бы дублем
+                  cardShowsDate: sharedDate == heroDate,
+                ),
+        ),
         // общий фильтр магазина: плитки поступлений, прибыли и расходов делятся по магазину, остальное по всей компании
         if (StoreFilterBar.available(context))
           const CascadeItem(

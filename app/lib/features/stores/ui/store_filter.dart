@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../app/brand/brand_motion.dart'
+    show contentFade, contentFadeCurve;
 import '../../../app/masked_text.dart';
+import '../../../app/brand_transitions.dart' show motionDuration;
 import '../../../app/theme.dart';
 import '../../../core/state/section.dart';
 import '../bloc/stores_cubits.dart';
@@ -38,8 +41,102 @@ class TestBadge extends StatelessWidget {
   }
 }
 
+/// Присутствие плашки магазинов на экране, одно для всех четырёх экранов («Обзор», «Графики», «Расходы», «Магазины»).
+///
+/// Пока справочники не пришли, плашки нет и места под неё нет. Когда пришли и выбор есть (магазинов больше одного), плашка один раз
+/// проявляется и вместе с отступом плавно раздвигает соседей ([contentFade]); без движения появляется сразу. Дальше она не скрывается ни
+/// при обновлении справочников, ни при ошибке обновления, ни при пустом ответе без данных (последние справочники помнятся здесь): уходит
+/// только когда сервер сам сказал, что выбора больше нет. Экран, открытый уже при готовых справочниках (возврат на вкладку, «назад»),
+/// показывает её сразу, без нового проявления.
+class _PlateReveal extends StatefulWidget {
+  const _PlateReveal({required this.builder});
+
+  final Widget Function(BuildContext context, Dimensions dims) builder;
+
+  @override
+  State<_PlateReveal> createState() => _PlateRevealState();
+}
+
+class _PlateRevealState extends State<_PlateReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(vsync: this);
+  late final Animation<double> _curve = CurvedAnimation(
+    parent: _fade,
+    curve: contentFadeCurve,
+  );
+  Dimensions? _dims;
+
+  @override
+  void initState() {
+    super.initState();
+    final known = context.read<DimensionsCubit>().state.data;
+    if (known != null && known.hasChoice) {
+      _dims = known;
+      _fade.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  void _onData(Dimensions? data) {
+    // нет данных (загрузка, сбой без прошлых данных): показанная плашка остаётся
+    if (data == null) return;
+    if (!data.hasChoice) {
+      setState(() => _dims = null);
+      _fade.value = 0;
+      return;
+    }
+    setState(() => _dims = data);
+    // проявление идёт один раз: у уже проявленной плашки (значение 1) обновление справочников ничего не запускает
+    _fade.animateTo(1, duration: motionDuration(context, contentFade));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dims = _dims;
+    return BlocListener<DimensionsCubit, Section<Dimensions>>(
+      listenWhen: (a, b) => a.data != b.data,
+      listener: (_, state) => _onData(state.data),
+      child: dims == null
+          ? const SizedBox.shrink()
+          : SizeTransition(
+              sizeFactor: _curve,
+              alignment: Alignment.topCenter,
+              child: FadeTransition(
+                opacity: _curve,
+                child: widget.builder(context, dims),
+              ),
+            ),
+    );
+  }
+}
+
+/// Строка с плашкой и нижним отступом.
+class _PlateRow extends StatelessWidget {
+  const _PlateRow({required this.dims});
+
+  final Dimensions dims;
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocBuilder<StoreFilterCubit, Set<String>>(
+        builder: (context, selected) => Padding(
+          padding: const EdgeInsets.only(bottom: cardGap),
+          child: StorePlate(
+            dims: dims,
+            applied: selected,
+            onApply: (ids) => context.read<StoreFilterCubit>().select(ids),
+          ),
+        ),
+      );
+}
+
 /// Общий фильтр магазинов: плашка выбора ([StorePlate]) под заголовком экрана; выбор общий для экранов и переживает перезапуск. Клиенту
-/// без разбивки и с одним магазином плашки нет.
+/// без разбивки и с одним магазином плашки нет, до ответа справочников её тоже нет ([_PlateReveal]).
 class StoreFilterBar extends StatelessWidget {
   const StoreFilterBar({super.key});
 
@@ -56,22 +153,7 @@ class StoreFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      BlocBuilder<DimensionsCubit, Section<Dimensions>>(
-        builder: (context, dims) {
-          final data = dims.data;
-          if (data == null || !data.hasChoice) return const SizedBox.shrink();
-          return BlocBuilder<StoreFilterCubit, Set<String>>(
-            builder: (context, selected) => Padding(
-              padding: const EdgeInsets.only(bottom: cardGap),
-              child: StorePlate(
-                dims: data,
-                applied: selected,
-                onApply: (ids) => context.read<StoreFilterCubit>().select(ids),
-              ),
-            ),
-          );
-        },
-      );
+      _PlateReveal(builder: (_, dims) => _PlateRow(dims: dims));
 }
 
 /// Блок «Магазин» на «Обзоре» и «Графиках»: строка фильтра и, когда магазин выбран, пояснение, что часть данных по всей компании. У клиента
@@ -85,36 +167,32 @@ class StoreScopeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!StoreFilterBar.available(context)) return const SizedBox.shrink();
-    return BlocBuilder<DimensionsCubit, Section<Dimensions>>(
-      builder: (context, dims) {
-        final data = dims.data;
-        if (data == null || !data.hasChoice) return const SizedBox.shrink();
-        return BlocBuilder<StoreFilterCubit, Set<String>>(
-          builder: (context, selected) {
-            final chosen = normalizeSelection(data, selected);
-            return Padding(
-              padding: const EdgeInsets.only(top: cardGap),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const StoreFilterBar(),
-                  if (chosen.isNotEmpty && note != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: cardGap),
-                      child: Text(
-                        key: const Key('store-scope-note'),
-                        '${chosen.length == 1 ? 'Выбран «${data.store(chosen.single)?.name}»' : 'Выбрано ${selectionLabel(data, chosen)}'}: $note',
-                        mask: false,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: context.palette.textSecondary),
-                      ),
+    return _PlateReveal(
+      builder: (context, data) => BlocBuilder<StoreFilterCubit, Set<String>>(
+        builder: (context, selected) {
+          final chosen = normalizeSelection(data, selected);
+          return Padding(
+            padding: const EdgeInsets.only(top: cardGap),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _PlateRow(dims: data),
+                if (chosen.isNotEmpty && note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: cardGap),
+                    child: Text(
+                      key: const Key('store-scope-note'),
+                      '${chosen.length == 1 ? 'Выбран «${data.store(chosen.single)?.name}»' : 'Выбрано ${selectionLabel(data, chosen)}'}: $note',
+                      mask: false,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: context.palette.textSecondary),
                     ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
