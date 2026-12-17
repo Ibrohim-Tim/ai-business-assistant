@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/app/brand/brand_motion.dart'
     show collapseSpringDamping, collapseSpringOmega;
+import 'package:app/app/brand/collapse_form.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/ui/store_plate.dart';
@@ -13,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../app/shell_test.dart' show openTab, pumpShell;
 import '../../../support/overview_fixture.dart';
 import '../../../support/roboto.dart';
+import '../../../support/theme_audit.dart' show setSystemBrightness;
 import '../../../support/store_plate_driver.dart';
 import '../../../support/stores_fixture.dart';
 
@@ -98,16 +101,51 @@ void main() {
           .widget<CustomPaint>(find.byKey(const Key('store-plate')))
           .painter!;
       expect(painter, isA<StorePlateBackgroundPainter>());
-      // два свечения: бирюзовое справа вверху и синее слева внизу
-      expect(storePlateGlows.map((g) => g.color), [
-        BrandColors.glowTeal,
-        BrandColors.glowBlue,
-      ]);
-      expect(storePlateGlows[1].x, lessThan(0.5));
-      expect(storePlateGlows[1].y, greaterThan(0.5));
-      expect(storePlateGlows[0].x, greaterThan(0.5));
-      expect(storePlateGlows[0].y, lessThan(0.5));
+      // три свечения композиции карточки «Обзора» рисует общая функция формы, у плашки своего списка свечений нет
+      final source = File('lib/features/stores/ui/store_plate.dart')
+          .readAsStringSync();
+      expect(source, contains('paintCollapseForm('));
+      expect(source, isNot(contains('GlowSpec(')));
     });
+
+    testWidgets(
+      'подпись шапки и «Готово» лежат на тёмном стекле, как строки магазинов (контраст на композиции карточки)',
+      (t) async {
+        await open(t);
+        Color? glass(Finder inside) => t
+            .widget<Material>(
+              find.ancestor(of: inside, matching: find.byType(Material)).first,
+            )
+            .color;
+        expect(
+          glass(find.byKey(const Key('store-filter'))),
+          BrandColors.heroTileFill,
+        );
+        // подпись остаётся на прежнем месте: 14 pt от левого края плашки
+        final plateLeft = t.getTopLeft(find.byKey(const Key('store-plate'))).dx;
+        expect(
+          t.getTopLeft(find.byIcon(Icons.storefront_outlined)).dx - plateLeft,
+          closeTo(14, 0.01),
+        );
+        // стекло внутри формы с отступом, вся плашка высотой 44 нажимается
+        final plate = t.getRect(find.byKey(const Key('store-plate')));
+        final strip = t.getRect(find.byKey(const Key('store-filter')));
+        expect(strip.top - plate.top, storeHeaderInset);
+        expect(plate.bottom - strip.bottom, storeHeaderInset);
+        await t.tapAt(Offset(plate.center.dx, plate.top + 1.5));
+        await t.pumpAndSettle();
+        expect(
+          plateHeight(t),
+          greaterThan(storePlateHeight + 150),
+          reason: 'нажатие по отступу над стеклом открывает плашку',
+        );
+        expect(
+          glass(find.byKey(const Key('store-done'))),
+          BrandColors.heroTileFill,
+          reason: '«Готово» на стекле',
+        );
+      },
+    );
 
     testWidgets(
       'подпись по сохранённому выбору: один магазин — название, несколько — «N магазина»',
@@ -590,121 +628,181 @@ void main() {
       );
     }
 
-    var lastRgba = <List<int>>[];
-    test('свет движения: мягкий спад яркости от края наружу, без резкой линии, за пределами охвата пусто', () async {
-      Future<List<int>> column(double level) async {
-        // плашка 100 × 44 в центре холста 200 × 120; читаем альфу вверх от верхнего края, по центру ширины
-        final recorder = ui.PictureRecorder();
-        final canvas = Canvas(recorder);
-        canvas.translate(50, 38);
-        paintStoreGlow(canvas, const Size(100, 44), level);
-        final image = await recorder.endRecording().toImage(200, 120);
-        final bytes = (await image.toByteData())!;
-        lastRgba = [
-          for (var y = 37; y >= 0; y--)
-            [
-              for (var c = 0; c < 4; c++)
-                bytes.getUint8((y * 200 + 100) * 4 + c),
-            ],
-        ];
-        return [for (final px in lastRgba) px[3]];
+    test('свет рисует общая с карточкой функция: в плашке нет собственных констант и фильтров света', () {
+      final source = File('lib/features/stores/ui/store_plate.dart')
+          .readAsStringSync();
+      for (final own in [
+        'MaskFilter',
+        'ImageFilter',
+        'collapseHalo',
+        'collapseRim',
+        'haloAt',
+        'rimAlphaAt',
+        'edgeRim',
+        'glowOrange',
+        'storeGlowAlpha',
+        'storeGlowReach',
+        'storeGlowStep',
+        'paintStoreGlow',
+        'drawRRect',
+      ]) {
+        expect(
+          source,
+          isNot(contains(own)),
+          reason:
+              'в store_plate.dart нет «$own»: свет только через paintCollapseForm',
+        );
+      }
+      expect(source, contains('paintCollapseForm('));
+    });
+
+    /// Кадр плашки размера [size] при яркости [level] её собственным рисовальщиком.
+    Future<List<int>> plateFrame(Size size, double level) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.translate(60, 60);
+      StorePlateBackgroundPainter(glow: AlwaysStoppedAnimation<double>(level))
+          .paint(canvas, size);
+      final image = await recorder.endRecording().toImage(
+        (size.width + 120).round(),
+        (size.height + 120).round(),
+      );
+      return (await image.toByteData())!.buffer.asUint8List();
+    }
+
+    /// Тот же кадр, нарисованный напрямую общей функцией карточки «Обзора» при тех же размерах формы.
+    Future<List<int>> cardFrame(Size size, double level) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.translate(60, 60);
+      paintCollapseForm(
+        canvas,
+        Offset.zero & size,
+        storePlateRadius,
+        gain: 1,
+        edge: level,
+      );
+      final image = await recorder.endRecording().toImage(
+        (size.width + 120).round(),
+        (size.height + 120).round(),
+      );
+      return (await image.toByteData())!.buffer.asUint8List();
+    }
+
+    for (final size in const [Size(354, 44), Size(354, 270)]) {
+      for (final level in const [0.0, 0.25, 0.5, 0.65, 0.84, 1.0]) {
+        test(
+          'ореол и кромка плашки $size при яркости $level равны кадру карточки (допуск 0)',
+          () async {
+            final plate = await plateFrame(size, level);
+            final card = await cardFrame(size, level);
+            expect(plate.length, card.length);
+            var differing = 0;
+            for (var i = 0; i < plate.length; i++) {
+              if (plate[i] != card[i]) differing++;
+            }
+            expect(differing, 0, reason: 'байтов отличается: $differing');
+            if (level == 0) {
+              // без света за границами формы пусто, а при свете есть оранжевый ореол
+              expect(plate[3], 0, reason: 'угол холста прозрачен');
+            }
+          },
+        );
+      }
+    }
+
+    test('ореол есть вне формы только при свете и растёт с яркостью, кромка лежит внутри формы', () async {
+      const size = Size(354, 44);
+      int alphaOutside(List<int> px) {
+        final w = (size.width + 120).round();
+        var best = 0;
+        for (var y = 30; y < 58; y++) {
+          // над плашкой: полоса от y = 30 до верхнего края формы (60)
+          final a = px[(y * w + 60 + 177) * 4 + 3];
+          if (a > best) best = a;
+        }
+        return best;
       }
 
-      final off = await column(0);
+      final off = alphaOutside(await plateFrame(size, 0));
+      final half = alphaOutside(await plateFrame(size, 0.5));
+      final full = alphaOutside(await plateFrame(size, 1));
+      expect(off, 0, reason: 'яркость 0: ореола нет');
+      expect(half, greaterThan(0));
       expect(
-        off.every((a) => a == 0),
-        isTrue,
-        reason: 'яркость 0: ничего не рисуется',
-      );
-      final full = await column(1);
-      // y = 37 — первый пиксель над краем плашки (плашка начинается с y = 38)
-      expect(full.first, greaterThan(40), reason: 'у края свет заметен');
-      for (var i = 1; i < 28; i++) {
-        expect(
-          full[i],
-          lessThanOrEqualTo(full[i - 1] + 1),
-          reason: 'яркость спадает наружу: $i pt',
-        );
-        expect(
-          full[i - 1] - full[i],
-          lessThan(14),
-          reason: 'без резкой линии: шаг между соседними пикселями $i',
-        );
-      }
-      expect(
-        full[20],
-        lessThan(full.first ~/ 2),
-        reason: 'на 20 pt свет уже вдвое слабее',
-      );
-      expect(full[34], 0, reason: 'дальше охвата (32 pt) света нет');
-      expect(
-        full[24],
-        greaterThan(0),
-        reason: 'свет широкий: на 24 pt он ещё есть',
-      );
-      // цвет: у края оранжевая кромка (красного больше синего), вдали синее свечение (синего больше красного)
-      expect(
-        lastRgba[1][0],
-        greaterThan(lastRgba[1][2]),
-        reason: 'у края тёплый свет',
-      );
-      expect(
-        lastRgba[22][2],
-        greaterThan(lastRgba[22][0]),
-        reason: 'вдали холодный свет',
-      );
-      final half = await column(0.5);
-      expect(
-        half.first,
-        closeTo(full.first / 2, full.first * 0.2),
-        reason: 'яркость масштабирует свет',
+        full,
+        greaterThan(half),
+        reason: 'ярче свет — шире и плотнее ореол',
       );
     });
 
-    testWidgets(
-      'свет виден на экране: слева от плашки в разгар движения светлее и теплее, чем в покое, после остановки как в покое',
-      (t) async {
-        await open(t);
-        final plate = find.byKey(const Key('store-plate'));
-        final left = t.getTopLeft(plate).dx;
-        final centerY = t.getCenter(plate).dy;
-        final root = find
-            .ancestor(of: plate, matching: find.byType(RepaintBoundary))
-            .last;
-        // пиксель на 5 pt левее плашки (поле экрана 20 pt, свет выходит в него)
-        Future<List<int>> sample() async {
-          final r = await t.runAsync(() async {
-            final boundary = t.renderObject<RenderRepaintBoundary>(root);
-            final image = await boundary.toImage();
-            final bytes = (await image.toByteData())!;
-            final o = (centerY.floor() * image.width + (left - 5).floor()) * 4;
-            return [for (var c = 0; c < 3; c++) bytes.getUint8(o + c)];
-          });
-          return r!;
-        }
+    /// Цвет пикселя на 5 pt левее плашки (поле экрана 20 pt, свет выходит в него).
+    Future<List<int>> sampleLeft(WidgetTester t) async {
+      final plate = find.byKey(const Key('store-plate'));
+      final left = t.getTopLeft(plate).dx;
+      final centerY = t.getCenter(plate).dy;
+      final root = find
+          .ancestor(of: plate, matching: find.byType(RepaintBoundary))
+          .last;
+      final r = await t.runAsync(() async {
+        final boundary = t.renderObject<RenderRepaintBoundary>(root);
+        final image = await boundary.toImage();
+        final bytes = (await image.toByteData())!;
+        final o = (centerY.floor() * image.width + (left - 5).floor()) * 4;
+        return [for (var c = 0; c < 3; c++) bytes.getUint8(o + c)];
+      });
+      return r!;
+    }
 
-        final rest = await sample();
-        await t.tap(find.byKey(const Key('store-filter')));
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 450));
-        final during = await sample();
-        expect(during, isNot(rest), reason: 'в разгар движения свет есть');
-        expect(
-          (rest[0] - during[0]).abs() +
-              (rest[1] - during[1]).abs() +
-              (rest[2] - during[2]).abs(),
-          greaterThan(20),
-          reason: 'заметно отличается от фона',
-        );
-        expect(
-          during[0] - during[2],
-          greaterThan(rest[0] - rest[2]),
-          reason: 'свет тёплый: красного прибавилось больше синего',
-        );
-        await t.pumpAndSettle();
-        expect(await sample(), rest, reason: 'после остановки света нет');
-      },
-    );
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'свет виден на экране ($brightness): слева от плашки в разгар движения светлее и теплее, чем в покое, после остановки как в покое',
+        (t) async {
+          await open(t);
+          await setSystemBrightness(t, brightness);
+          final rest = await sampleLeft(t);
+          await t.tap(find.byKey(const Key('store-filter')));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 450));
+          final during = await sampleLeft(t);
+          expect(during, isNot(rest), reason: 'в разгар движения свет есть');
+          expect(
+            (rest[0] - during[0]).abs() +
+                (rest[1] - during[1]).abs() +
+                (rest[2] - during[2]).abs(),
+            greaterThan(20),
+            reason: 'заметно отличается от фона',
+          );
+          expect(
+            during[0] - during[2],
+            greaterThan(rest[0] - rest[2]),
+            reason: 'свет тёплый: красного прибавилось больше синего',
+          );
+          await t.pumpAndSettle();
+          expect(
+            await sampleLeft(t),
+            rest,
+            reason: 'после остановки света нет',
+          );
+        },
+      );
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        '«Уменьшить движение» ($brightness): за границей плашки в движении ничего не рисуется',
+        (t) async {
+          await open(t, reduceMotion: true);
+          await setSystemBrightness(t, brightness);
+          final rest = await sampleLeft(t);
+          await t.tap(find.byKey(const Key('store-filter')));
+          for (var i = 0; i < 12; i++) {
+            await t.pump(const Duration(milliseconds: 16));
+            expect(await sampleLeft(t), rest, reason: 'кадр $i');
+          }
+        },
+      );
+    }
 
     testWidgets(
       'закрытие, начатое посреди открытия, продолжает свет с той же яркости',
