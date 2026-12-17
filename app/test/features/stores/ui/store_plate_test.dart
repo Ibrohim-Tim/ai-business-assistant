@@ -2,8 +2,15 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/app/brand/brand_motion.dart'
-    show collapseEdgeStrength, collapseSpringDamping, collapseSpringOmega;
+    show
+        collapseEdgeBase,
+        collapseEdgeStrength,
+        collapseRimWidth,
+        collapseSpringDamping,
+        collapseSpringOmega;
 import 'package:app/app/brand/collapse_form.dart';
+import 'package:app/app/brand/collapse_timeline.dart'
+    show edgeIntensityAt, haloAt, rimAlphaAt;
 import 'package:app/app/theme.dart';
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/ui/store_plate.dart';
@@ -73,18 +80,19 @@ String label(WidgetTester t) =>
 double plateHeight(WidgetTester t) =>
     t.getSize(find.byKey(const Key('store-plate'))).height;
 
-/// Сила света карточки при схлопывании (литерал из задания; плашка берёт её из общей константы `collapseEdgeStrength`, равенство проверяет тест).
-const double cardEdgeStrength = 1.8;
+/// Интенсивность ореола карточки после посадки на свой размер: 0,35 × 1,8 (литерал для независимой проверки; плашка берёт её из констант
+/// карточки `collapseEdgeBase` и `collapseEdgeStrength`, равенство проверяют тесты).
+const double cardLandingIntensity = 0.63;
 
-/// Интенсивность света движения плашки в этом кадре (0…1,8), как её читает рисовальщик и передаёт общей функции карточки.
+/// Интенсивность света движения плашки в этом кадре (0…0,63), как её читает рисовальщик и передаёт общей функции карточки.
 double intensity(WidgetTester t) =>
     (t.widget<CustomPaint>(find.byKey(const Key('store-plate'))).painter!
             as StorePlateBackgroundPainter)
         .glow!
         .value;
 
-/// Форма хода света (0…1): интенсивность, поделённая на силу света карточки.
-double glow(WidgetTester t) => intensity(t) / cardEdgeStrength;
+/// Форма хода света (0…1): интенсивность, поделённая на интенсивность карточки на посадке.
+double glow(WidgetTester t) => intensity(t) / cardLandingIntensity;
 
 void main() {
   setUpAll(loadRoboto);
@@ -107,49 +115,78 @@ void main() {
           .widget<CustomPaint>(find.byKey(const Key('store-plate')))
           .painter!;
       expect(painter, isA<StorePlateBackgroundPainter>());
-      // три свечения композиции карточки «Обзора» рисует общая функция формы, у плашки своего списка свечений нет
+      // форму рисует общая с карточкой функция, а внутренние свечения плашки урезаны ради контраста подписей (store_plate_contrast_test)
       final source = File('lib/features/stores/ui/store_plate.dart')
           .readAsStringSync();
       expect(source, contains('paintCollapseForm('));
-      expect(source, isNot(contains('GlowSpec(')));
+      expect(source, contains('specs: storePlateGlows'));
+      // два свечения: бирюзовое справа вверху и синее слева внизу
+      expect(storePlateGlows.map((g) => g.color), [
+        BrandColors.glowTeal,
+        BrandColors.glowBlue,
+      ]);
+      expect(storePlateGlows[1].x, lessThan(0.5));
+      expect(storePlateGlows[1].y, greaterThan(0.5));
+      expect(storePlateGlows[0].x, greaterThan(0.5));
+      expect(storePlateGlows[0].y, lessThan(0.5));
+      // числа списка до d57cc8f
+      expect(
+        [
+          for (final g in storePlateGlows) [g.x, g.y, g.size, g.alpha],
+        ],
+        [
+          [0.9, 0.05, 0.5, 0.15],
+          [0.10, 0.95, 0.55, 0.45],
+        ],
+      );
     });
 
     testWidgets(
-      'подпись шапки и «Готово» лежат на тёмном стекле, как строки магазинов (контраст на композиции карточки)',
+      'шапка и «Готово» без тёмного стекла (как до d57cc8f); строки магазинов на стекле',
       (t) async {
         await open(t);
-        Color? glass(Finder inside) => t
-            .widget<Material>(
-              find.ancestor(of: inside, matching: find.byType(Material)).first,
+        bool onGlass(Finder inside) => find
+            .ancestor(
+              of: inside,
+              matching: find.byWidgetPredicate(
+                (w) => w is Material && w.color == BrandColors.heroTileFill,
+              ),
             )
-            .color;
+            .evaluate()
+            .isNotEmpty;
+        expect(onGlass(find.byKey(const Key('store-filter'))), isFalse);
+        // шапка: вся плашка высотой 44, подпись в 14 pt от края
+        final plate = t.getRect(find.byKey(const Key('store-plate')));
         expect(
-          glass(find.byKey(const Key('store-filter'))),
-          BrandColors.heroTileFill,
+          t.getSize(find.byKey(const Key('store-filter'))).height,
+          storePlateHeight,
         );
-        // подпись остаётся на прежнем месте: 14 pt от левого края плашки
-        final plateLeft = t.getTopLeft(find.byKey(const Key('store-plate'))).dx;
         expect(
-          t.getTopLeft(find.byIcon(Icons.storefront_outlined)).dx - plateLeft,
+          t.getTopLeft(find.byIcon(Icons.storefront_outlined)).dx - plate.left,
           closeTo(14, 0.01),
         );
-        // стекло внутри формы с отступом, вся плашка высотой 44 нажимается
-        final plate = t.getRect(find.byKey(const Key('store-plate')));
-        final strip = t.getRect(find.byKey(const Key('store-filter')));
-        expect(strip.top - plate.top, storeHeaderInset);
-        expect(plate.bottom - strip.bottom, storeHeaderInset);
-        await t.tapAt(Offset(plate.center.dx, plate.top + 1.5));
+        await t.tap(find.byKey(const Key('store-filter')));
         await t.pumpAndSettle();
-        expect(
-          plateHeight(t),
-          greaterThan(storePlateHeight + 150),
-          reason: 'нажатие по отступу над стеклом открывает плашку',
-        );
-        expect(
-          glass(find.byKey(const Key('store-done'))),
-          BrandColors.heroTileFill,
-          reason: '«Готово» на стекле',
-        );
+        expect(onGlass(find.byKey(const Key('store-done'))), isFalse);
+        // строки: стекло лежит внутри самой строки
+        for (final row in [
+          const Key('store-row-all'),
+          Key('store-row-$s1Id'),
+        ]) {
+          expect(
+            find
+                .descendant(
+                  of: find.byKey(row),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is Material && w.color == BrandColors.heroTileFill,
+                  ),
+                )
+                .evaluate()
+                .length,
+            1,
+            reason: 'строка $row на тёмном стекле',
+          );
+        }
       },
     );
 
@@ -599,8 +636,8 @@ void main() {
               );
               expect(
                 intensity(t),
-                closeTo(expected[frac]! * 1.8, 0.055),
-                reason: 'интенсивность на доле хода $frac: форма × 1,8',
+                closeTo(expected[frac]! * 0.63, 0.02),
+                reason: 'интенсивность на доле хода $frac: форма × 0,63',
               );
             }
           }
@@ -681,7 +718,7 @@ void main() {
       return (await image.toByteData())!.buffer.asUint8List();
     }
 
-    /// Тот же кадр, нарисованный напрямую общей функцией карточки «Обзора» при тех же размерах формы.
+    /// Тот же кадр, нарисованный напрямую общей функцией карточки «Обзора» при тех же размерах формы (свечения внутри формы плашки свои).
     Future<List<int>> cardFrame(Size size, double level) async {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
@@ -692,6 +729,7 @@ void main() {
         storePlateRadius,
         gain: 1,
         edge: level,
+        specs: storePlateGlows,
       );
       final image = await recorder.endRecording().toImage(
         (size.width + 120).round(),
@@ -701,7 +739,7 @@ void main() {
     }
 
     for (final size in const [Size(354, 44), Size(354, 270)]) {
-      for (final level in const [0.0, 0.25, 0.5, 0.65, 0.84, 1.0, 1.4, 1.8]) {
+      for (final level in const [0.0, 0.1, 0.25, 0.4, 0.55, 0.63]) {
         test(
           'ореол и кромка плашки $size при яркости $level равны кадру карточки (допуск 0)',
           () async {
@@ -721,6 +759,35 @@ void main() {
         );
       }
     }
+
+    test('внутри формы плашка рисует свои урезанные свечения, а не композицию карточки', () async {
+      const size = Size(354, 44);
+      final plate = await plateFrame(size, 0);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.translate(60, 60);
+      paintCollapseForm(
+        canvas,
+        Offset.zero & size,
+        storePlateRadius,
+        gain: 1,
+        edge: 0,
+      );
+      final image = await recorder.endRecording().toImage(
+        (size.width + 120).round(),
+        (size.height + 120).round(),
+      );
+      final full = (await image.toByteData())!.buffer.asUint8List();
+      var differing = 0;
+      for (var i = 0; i < plate.length; i++) {
+        if (plate[i] != full[i]) differing++;
+      }
+      expect(
+        differing,
+        greaterThan(100),
+        reason: 'свечения плашки слабее, чем у карточки',
+      );
+    });
 
     test('ореол есть вне формы только при свете и растёт с яркостью, кромка лежит внутри формы', () async {
       const size = Size(354, 44);
@@ -817,7 +884,7 @@ void main() {
 
     for (final closing in [false, true]) {
       testWidgets(
-        'максимум света плашки при ${closing ? 'закрытии' : 'открытии'} равен максимуму карточки при схлопывании (1,8, из общей константы)',
+        'максимум света плашки при ${closing ? 'закрытии' : 'открытии'} равен интенсивности ореола карточки на её размере (0,63), а не схлопывания экрана',
         (t) async {
           await open(t);
           if (closing) await openPlate(t);
@@ -827,11 +894,17 @@ void main() {
             await t.pump(const Duration(milliseconds: 16));
             if (intensity(t) > most) most = intensity(t);
           }
-          expect(most, closeTo(1.8, 0.06));
+          expect(most, closeTo(0.63, 0.02));
           expect(
             most,
-            lessThanOrEqualTo(1.8 + 1e-9),
-            reason: 'выше карточки не бывает',
+            lessThanOrEqualTo(0.63 + 1e-9),
+            reason: 'выше ореола карточки на посадке не бывает',
+          );
+          expect(
+            most,
+            closeTo(edgeIntensityAt(0, 1), 0.02),
+            reason:
+                'та же функция интенсивности, что у карточки, при доле пути 1',
           );
           await t.pumpAndSettle();
           expect(intensity(t), 0);
@@ -839,17 +912,43 @@ void main() {
       );
     }
 
-    test('сила света берётся из константы карточки, а не вторым числом', () {
-      expect(collapseEdgeStrength, cardEdgeStrength);
+    test('сила света равна интенсивности карточки на посадке и берётся из её констант, а не числом', () {
+      expect(
+        collapseEdgeBase * collapseEdgeStrength,
+        closeTo(cardLandingIntensity, 1e-12),
+      );
+      expect(storeGlowPeakIntensity, collapseEdgeBase * collapseEdgeStrength);
+      expect(
+        storeGlowPeakIntensity,
+        edgeIntensityAt(0, 1),
+        reason: 'карточка в начале удержания при посадке (доля пути 1)',
+      );
       final source = File('lib/features/stores/ui/store_plate.dart')
           .readAsStringSync();
-      expect(source, contains('collapseEdgeStrength'));
-      expect(
-        source,
-        isNot(contains('1.8')),
-        reason: 'своего числа силы света в файле плашки нет',
-      );
-      expect(source, isNot(contains('1,8)')));
+      expect(source, contains('collapseEdgeBase * collapseEdgeStrength'));
+      for (final literal in ['1.8', '0.63', '1,8)', '0,63)']) {
+        expect(
+          source,
+          isNot(contains(literal)),
+          reason: 'своего числа «$literal» в файле плашки нет',
+        );
+      }
+    });
+
+    test('параметры ореола и кромки на пике света плашки равны параметрам карточки при посадке', () {
+      final plate = storeGlowPeakIntensity;
+      final card = edgeIntensityAt(0, 1);
+      final a = haloAt(plate);
+      final b = haloAt(card);
+      expect([a.alpha, a.blur, a.spread], [b.alpha, b.blur, b.spread]);
+      expect(rimAlphaAt(plate), rimAlphaAt(card));
+      // независимые числа таблицы для интенсивности 0,63: alpha ореола 0,55 × 0,63, размытие 10 + 34 × 0,63, распространение 2 + 10 × 0,63,
+      // alpha кромки 0,85 × 0,63, ширина кромки 3
+      expect(a.alpha, closeTo(0.3465, 1e-9));
+      expect(a.blur, closeTo(31.42, 1e-9));
+      expect(a.spread, closeTo(8.3, 1e-9));
+      expect(rimAlphaAt(plate), closeTo(0.5355, 1e-9));
+      expect(collapseRimWidth, 3);
     });
 
     testWidgets(

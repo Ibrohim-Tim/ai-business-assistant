@@ -7,8 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/wcag.dart';
 
-// Контраст плашки магазинов на градиенте и свечениях карточки «Обзора» (`glowComposition`, без урезания; подпись шапки и строки лежат на
-// тёмном стекле `heroTileFill`, как плитки карточки: без стекла подпись закрытой плашки на этой композиции 3,89:1): закрытая (354 × 44) и открытая (354 × 270). Фон считается так же, как его рисуют
+// Контраст плашки магазинов на градиенте и свечениях: закрытая (354 × 44) и открытая (354 × 270). Фон считается так же, как его рисуют
 // градиент и `paintGlows`: без отрисовки, по сетке точек. Белый текст и названия не ниже 4,5:1, приглушённые закрытые магазины и
 // статусы тоже, мятная «Готово» на фоне 4,5:1, значки и отметки (не текст) 3:1. Допустимые значения записаны здесь отдельно от кода.
 
@@ -17,7 +16,7 @@ const double _width = 354;
 Color _bgAt(Offset p, Size size) {
   var c = brandGradientColorAt(brandGradient, p.dy / size.height);
   final rect = Offset.zero & size;
-  for (final spec in glowComposition) {
+  for (final spec in storePlateGlows) {
     final (center, _) = glowGeometry(spec, rect);
     final radius = glowFadeRadius(spec, rect);
     final d = (p - center).distance;
@@ -53,13 +52,12 @@ void main() {
   const open = Size(_width, 270);
 
   group('закрытая плашка', () {
-    test('подпись и шеврон (белые) на тёмном стекле шапки ≥ 4,5:1', () {
+    test('подпись и шеврон (белые) на градиенте ≥ 4,5:1', () {
       expect(
         _worst(
           closed,
           const Rect.fromLTWH(14, 4, 326, 36),
           (_) => BrandColors.white,
-          glass: true,
         ),
         greaterThanOrEqualTo(4.5),
       );
@@ -67,13 +65,12 @@ void main() {
   });
 
   group('открытая плашка', () {
-    test('подпись в шапке на тёмном стекле ≥ 4,5:1', () {
+    test('подпись в шапке на фоне ≥ 4,5:1', () {
       expect(
         _worst(
           open,
           const Rect.fromLTWH(14, 4, 326, 36),
           (_) => BrandColors.white,
-          glass: true,
         ),
         greaterThanOrEqualTo(4.5),
       );
@@ -125,13 +122,12 @@ void main() {
       });
     }
 
-    test('«Готово» (мятный) на тёмном стекле внизу плашки, где синее свечение ярче всего, ≥ 4,5:1', () {
+    test('«Готово» (мятный) на фоне внизу плашки, где синее свечение ярче всего, ≥ 4,5:1', () {
       expect(
         _worst(
           open,
           const Rect.fromLTWH(140, 270 - 44, 74, 40),
           (_) => BrandColors.heroTrendUp,
-          glass: true,
         ),
         greaterThanOrEqualTo(4.5),
       );
@@ -140,7 +136,6 @@ void main() {
           open,
           const Rect.fromLTWH(12, 270 - 44, 330, 40),
           (_) => BrandColors.heroTrendUp,
-          glass: true,
         ),
         greaterThanOrEqualTo(4.5),
       );

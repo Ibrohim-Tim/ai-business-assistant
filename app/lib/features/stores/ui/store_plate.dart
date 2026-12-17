@@ -5,8 +5,13 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../app/brand/brand_motion.dart'
-    show collapseEdgeStrength, collapseSpringDamping, collapseSpringOmega;
+    show
+        collapseEdgeBase,
+        collapseEdgeStrength,
+        collapseSpringDamping,
+        collapseSpringOmega;
 import '../../../app/brand/collapse_form.dart';
+import '../../../app/brand/glow_backdrop.dart';
 import '../../../app/masked_text.dart';
 import '../../../app/theme.dart';
 import '../data/stores_models.dart';
@@ -17,9 +22,6 @@ const double storePlateHeight = 44;
 const double storePlateRadius = 22;
 const double storeRowHeight = 44;
 
-/// Отступ стеклянной шапки от края плашки: подпись остаётся на прежнем месте (4 + 10 = 14 pt слева), а стекло лежит внутри формы.
-const double storeHeaderInset = 4;
-
 /// Затухание пружины при закрытии: слабее, чем при открытии ([collapseSpringDamping]), почти без отскока.
 const double storePlateCloseDamping = 0.85;
 
@@ -28,9 +30,21 @@ const double storeMutedAlpha = 0.8;
 
 /// Свет движения плашки (открытие и закрытие одинаково) рисует та же `paintCollapseForm`, что и форму карточки «Обзора»: ореол оранжевого
 /// по краю и кромка с теми же числами и формулами, что у карточки, своих констант света у плашки нет.
-/// Здесь только ход интенсивности (максимум [collapseEdgeStrength], как у карточки): он задан ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода света нет, он нарастает,
+/// Здесь только ход интенсивности (максимум [storeGlowPeakIntensity], как у ореола карточки на её размере): он задан ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода света нет, он нарастает,
 /// достигает максимума к [storeGlowPeakAt] хода (перелёт и «успокоение» пружины) и к концу гаснет.
 const double storeGlowPeakAt = 0.65;
+
+/// Интенсивность света плашки на пике хода: та же, что у ореола карточки «Обзора» после посадки на свой размер (доля пути 1:
+/// `edgeIntensityAt` = [collapseEdgeBase] × [collapseEdgeStrength]), а не пик схлопывания формы размером с экран ([collapseEdgeStrength]).
+const double storeGlowPeakIntensity = collapseEdgeBase * collapseEdgeStrength;
+
+/// Свечения плашки: синее внизу слева, бирюзовое вверху справа (та же краска, что у карточки компании). Яркость и размер подобраны
+/// так, чтобы белый текст и мятная «Готово» держали 4,5:1 (`store_plate_contrast_test`): при яркости синего 0,6 и размере 0,75 ширины
+/// подпись закрытой плашки (44 pt высотой) выходила на 4,18:1, а «Готово» на синем свечении на 3,58:1.
+const List<GlowSpec> storePlateGlows = [
+  GlowSpec(BrandColors.glowTeal, 0.9, 0.05, 0.5, 0.15),
+  GlowSpec(BrandColors.glowBlue, 0.10, 0.95, 0.55, 0.45),
+];
 
 /// Плашка выбора магазинов: закрытая — градиент и свечения как у карточки компании, подпись и шеврон; открытая растёт вниз пружиной и
 /// показывает строки «Все магазины» и по строке на магазин с отметкой, статусом и кнопкой «Готово». Выбор применяется по «Готово» или
@@ -191,29 +205,20 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
                       ],
                     ),
                   ),
-                  // «Готово» на тёмном стекле, как строки магазинов: на свечениях карточки без стекла мятный текст не держал 4,5:1
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                    child: Material(
-                      color: BrandColors.heroTileFill,
-                      borderRadius: BorderRadius.circular(14),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const Key('store-done'),
-                        onTap: _close,
-                        child: SizedBox(
-                          height: storeRowHeight,
-                          child: Center(
-                            child: Text(
-                              'Готово',
-                              mask: false,
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(
-                                    color: BrandColors.heroTrendUp,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
+                  InkWell(
+                    key: const Key('store-done'),
+                    onTap: _close,
+                    child: SizedBox(
+                      height: storeRowHeight + 4,
+                      child: Center(
+                        child: Text(
+                          'Готово',
+                          mask: false,
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: BrandColors.heroTrendUp,
+                                fontWeight: FontWeight.w600,
+                              ),
                         ),
                       ),
                     ),
@@ -251,59 +256,43 @@ class _Header extends StatelessWidget {
     label: 'Магазины: $label',
     excludeSemantics: true,
     onTap: onTap,
-    // вся плашка высотой 44 нажимается; подпись лежит на тёмном стекле, как строки магазинов и плитки карточки «Обзора»: три свечения
-    // композиции карточки без урезания дали бы белому тексту прямо на градиенте 3,89:1 (`store_plate_contrast_test`), на стекле их 7,6
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    child: InkWell(
+      key: const Key('store-filter'),
       onTap: onTap,
+      borderRadius: BorderRadius.circular(storePlateRadius),
       child: SizedBox(
         height: storePlateHeight,
         child: Padding(
-          padding: const EdgeInsets.all(storeHeaderInset),
-          child: Material(
-            color: BrandColors.heroTileFill,
-            borderRadius: BorderRadius.circular(
-              storePlateRadius - storeHeaderInset,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const Key('store-filter'),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.storefront_outlined,
-                      size: 22,
-                      color: BrandColors.white,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        label,
-                        key: const Key('store-filter-label'),
-                        mask: false,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: BrandColors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    ),
-                    Transform.rotate(
-                      key: const Key('store-filter-chevron'),
-                      angle: math.pi * turns,
-                      child: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 26,
-                        color: BrandColors.white,
-                      ),
-                    ),
-                  ],
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.storefront_outlined,
+                size: 22,
+                color: BrandColors.white,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  key: const Key('store-filter-label'),
+                  mask: false,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: BrandColors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
+              Transform.rotate(
+                key: const Key('store-filter-chevron'),
+                angle: math.pi * turns,
+                child: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 26,
+                  color: BrandColors.white,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -425,6 +414,7 @@ class StorePlateBackgroundPainter extends CustomPainter {
       storePlateRadius,
       gain: 1,
       edge: glow?.value ?? 0,
+      specs: storePlateGlows,
     );
   }
 
@@ -470,8 +460,8 @@ Duration springDuration(Simulation simulation) {
 }
 
 /// Интенсивность света как анимация: производная от часового хода [parent] (0…1 по времени движения), а не от положения пружины:
-/// форма хода [storeGlowLevelAt] (0…1) умноженная на силу света карточки при схлопывании [collapseEdgeStrength] (одна константа на
-/// обе, максимум у плашки равен максимуму карточки). Значение идёт в `paintCollapseForm` как есть. При «Уменьшить движение» света нет.
+/// форма хода [storeGlowLevelAt] (0…1), умноженная на [storeGlowPeakIntensity]. Значение идёт в `paintCollapseForm` как есть. При
+/// «Уменьшить движение» света нет.
 class StorePlateGlow extends Animation<double>
     with AnimationWithParentMixin<double> {
   StorePlateGlow(this.parent, {required this.reduceMotion});
@@ -482,8 +472,9 @@ class StorePlateGlow extends Animation<double>
   final bool reduceMotion;
 
   @override
-  double get value =>
-      reduceMotion ? 0 : storeGlowLevelAt(parent.value) * collapseEdgeStrength;
+  double get value => reduceMotion
+      ? 0
+      : storeGlowLevelAt(parent.value) * storeGlowPeakIntensity;
 }
 
 /// Высота от [closedHeight] (долю [progress] 0) до естественной высоты содержимого (1): всё, что ниже, обрезается. Доля может немного
