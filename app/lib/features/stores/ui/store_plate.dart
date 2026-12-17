@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../app/brand/brand_motion.dart'
     show
+        collapseCardHeight,
         collapseEdgeBase,
         collapseEdgeStrength,
         collapseSpringDamping,
@@ -29,7 +30,7 @@ const double storePlateCloseDamping = 0.85;
 const double storeMutedAlpha = 0.8;
 
 /// Свет движения плашки (открытие и закрытие одинаково) рисует та же `paintCollapseForm`, что и форму карточки «Обзора»: ореол оранжевого
-/// по краю и кромка с теми же числами и формулами, что у карточки, своих констант света у плашки нет.
+/// по краю (яркость по тем же формулам, что у карточки, размер по высоте плашки) без кромки поверх формы; своих констант яркости света у плашки нет.
 /// Здесь только ход интенсивности (максимум [storeGlowPeakIntensity], как у ореола карточки на её размере): он задан ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода света нет, он нарастает,
 /// достигает максимума к [storeGlowPeakAt] хода (перелёт и «успокоение» пружины) и к концу гаснет.
 const double storeGlowPeakAt = 0.65;
@@ -37,6 +38,14 @@ const double storeGlowPeakAt = 0.65;
 /// Интенсивность света плашки на пике хода: та же, что у ореола карточки «Обзора» после посадки на свой размер (доля пути 1:
 /// `edgeIntensityAt` = [collapseEdgeBase] × [collapseEdgeStrength]), а не пик схлопывания формы размером с экран ([collapseEdgeStrength]).
 const double storeGlowPeakIntensity = collapseEdgeBase * collapseEdgeStrength;
+
+/// Нижняя граница масштаба размера ореола: у закрытой плашки (44 pt) пропорция к карточке дала бы 0,28, и свет почти пропал бы.
+const double storeHaloMinScale = 0.35;
+
+/// Масштаб размера ореола (размытие и распространение, яркость не меняется) для формы высотой [height]: пропорционально высоте карточки
+/// «Обзора» ([collapseCardHeight], на ней 1 и прежние значения), не меньше [storeHaloMinScale] и не больше 1.
+double storeHaloScale(double height) =>
+    (height / collapseCardHeight).clamp(storeHaloMinScale, 1.0);
 
 /// Свечения плашки: синее внизу слева, бирюзовое вверху справа (та же краска, что у карточки компании). Яркость и размер подобраны
 /// так, чтобы белый текст и мятная «Готово» держали 4,5:1 (`store_plate_contrast_test`): при яркости синего 0,6 и размере 0,75 ширины
@@ -415,6 +424,9 @@ class StorePlateBackgroundPainter extends CustomPainter {
       gain: 1,
       edge: glow?.value ?? 0,
       specs: storePlateGlows,
+      // свет только позади формы: без кромки поверх, размер ореола по высоте плашки
+      rim: false,
+      haloScale: storeHaloScale(size.height),
     );
   }
 

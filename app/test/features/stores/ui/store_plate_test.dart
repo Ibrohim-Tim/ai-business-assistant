@@ -3,12 +3,15 @@ import 'dart:ui' as ui;
 
 import 'package:app/app/brand/brand_motion.dart'
     show
+        collapseCardHeight,
         collapseEdgeBase,
         collapseEdgeStrength,
         collapseRimWidth,
         collapseSpringDamping,
         collapseSpringOmega;
+import 'package:app/app/brand/brand_gradient.dart';
 import 'package:app/app/brand/collapse_form.dart';
+import 'package:app/app/brand/glow_backdrop.dart';
 import 'package:app/app/brand/collapse_timeline.dart'
     show edgeIntensityAt, haloAt, rimAlphaAt;
 import 'package:app/app/theme.dart';
@@ -730,6 +733,8 @@ void main() {
         gain: 1,
         edge: level,
         specs: storePlateGlows,
+        rim: false,
+        haloScale: storeHaloScale(size.height),
       );
       final image = await recorder.endRecording().toImage(
         (size.width + 120).round(),
@@ -788,6 +793,304 @@ void main() {
         reason: 'свечения плашки слабее, чем у карточки',
       );
     });
+
+    /// Картинка кадра рисовальщика плашки (размер [size], интенсивность [level]) с полем 60 pt вокруг; байты RGBA.
+    int differInside(List<int> a, List<int> b, Size size) {
+      // внутри формы без 1 pt по краю (сглаженный край смешивается с ореолом по задумке)
+      final w = (size.width + 120).round();
+      final inner = RRect.fromRectAndRadius(
+        const Offset(60, 60) & size,
+        const Radius.circular(storePlateRadius),
+      ).deflate(1);
+      var n = 0;
+      for (var y = 60; y < 60 + size.height; y++) {
+        for (var x = 60; x < 60 + size.width; x++) {
+          if (!inner.contains(Offset(x + 0.5, y + 0.5))) continue;
+          for (var c = 0; c < 4; c++) {
+            if (a[(y * w + x) * 4 + c] != b[(y * w + x) * 4 + c]) n++;
+          }
+        }
+      }
+      return n;
+    }
+
+    for (final size in const [Size(354, 44), Size(354, 270)]) {
+      for (final level in const [0.1, 0.4, 0.63, 1.8]) {
+        test(
+          'свет только позади: внутри формы $size при интенсивности $level ни одного пикселя света (углы и тонкий край), кромки нет',
+          () async {
+            final lit = await plateFrame(size, level);
+            final dark = await plateFrame(size, 0);
+            expect(
+              differInside(lit, dark, size),
+              0,
+              reason: 'внутри формы ореол и кромка не видны',
+            );
+            // вне формы свет есть
+            var outside = 0;
+            final w = (size.width + 120).round();
+            for (var x = 60; x < 60 + size.width; x++) {
+              outside += lit[(57 * w + x) * 4 + 3];
+            }
+            expect(outside, greaterThan(0), reason: 'ореол выходит за форму');
+          },
+        );
+      }
+    }
+
+    for (final closing in [false, true]) {
+      testWidgets(
+        'кадры хода 0, 25, 50, 75, 100% при ${closing ? 'закрытии' : 'открытии'}: внутри формы нет света и кромки, размер ореола идёт за высотой плашки',
+        (t) async {
+          await open(t);
+          if (closing) await openPlate(t);
+          await t.tap(find.byKey(const Key('store-filter')));
+          // длительность хода: как в тесте кадров выше
+          final spring = SpringDescription.withDampingRatio(
+            mass: 1,
+            stiffness: collapseSpringOmega * collapseSpringOmega,
+            ratio: closing ? storePlateCloseDamping : collapseSpringDamping,
+          );
+          final total = springDuration(
+            SpringSimulation(
+              spring,
+              closing ? 1 : 0,
+              closing ? 0 : 1,
+              0,
+              tolerance: const Tolerance(distance: 0.002, velocity: 0.02),
+            ),
+          );
+          await t.pump();
+          var at = Duration.zero;
+          var litFrames = 0;
+          for (final frac in [0.0, 0.25, 0.5, 0.75, 1.0]) {
+            final to = Duration(
+              microseconds: (total.inMicroseconds * frac).round(),
+            );
+            await t.pump(to - at);
+            at = to;
+            final size = t.getSize(find.byKey(const Key('store-plate')));
+            final level = intensity(t);
+            Future<List<int>> frame(double edge) async {
+              final recorder = ui.PictureRecorder();
+              final canvas = Canvas(recorder)..translate(60, 60);
+              StorePlateBackgroundPainter(
+                glow: AlwaysStoppedAnimation<double>(edge),
+              ).paint(canvas, size);
+              final image = await recorder.endRecording().toImage(
+                (size.width + 120).round(),
+                (size.height + 120).round(),
+              );
+              return (await image.toByteData())!.buffer.asUint8List();
+            }
+
+            final lit = await t.runAsync(() => frame(level));
+            final dark = await t.runAsync(() => frame(0));
+            expect(
+              differInside(lit!, dark!, size),
+              0,
+              reason:
+                  'доля хода $frac, высота ${size.height}, интенсивность $level: внутри формы света нет',
+            );
+            if (level > 0.2) litFrames++;
+            expect(
+              storeHaloScale(size.height),
+              closeTo((size.height / 156).clamp(0.35, 1.0), 1e-9),
+            );
+          }
+          expect(
+            litFrames,
+            greaterThanOrEqualTo(2),
+            reason: 'в середине хода свет есть',
+          );
+          await t.pumpAndSettle();
+        },
+      );
+    }
+
+    test('масштаб размера ореола по высоте формы: карточка 1, закрытая плашка нижняя граница, открытая не выше 1', () {
+      expect(
+        storeHaloScale(156),
+        1,
+        reason: 'высота карточки «Обзора»: прежние значения',
+      );
+      expect(storeHaloScale(44), 0.35, reason: '44 / 156 = 0,28 ниже границы');
+      expect(storeHaloScale(270), 1, reason: 'выше карточки не больше 1');
+      expect(
+        storeHaloScale(100),
+        closeTo(100 / 156, 1e-12),
+        reason: 'между границами пропорционально высоте',
+      );
+      expect(storeHaloScale(0), 0.35);
+      expect(collapseCardHeight, 156);
+      final source = File('lib/features/stores/ui/store_plate.dart')
+          .readAsStringSync();
+      expect(source, contains('collapseCardHeight'));
+      expect(
+        source,
+        isNot(contains('156')),
+        reason: 'высота карточки только из константы',
+      );
+      expect(source, contains('rim: false'));
+    });
+
+    test('ореол закрытой плашки у́же ореола открытой: размер идёт по высоте, а не по ширине', () async {
+      int reach(List<int> px, Size size) {
+        final w = (size.width + 120).round();
+        var far = 0;
+        for (var y = 59; y >= 0; y--) {
+          if (px[(y * w + 60 + 177) * 4 + 3] > 2) far = 60 - y;
+        }
+        return far;
+      }
+
+      final closed = reach(
+        await plateFrame(const Size(354, 44), 0.63),
+        const Size(354, 44),
+      );
+      final opened = reach(
+        await plateFrame(const Size(354, 270), 0.63),
+        const Size(354, 270),
+      );
+      expect(closed, lessThan(opened));
+      expect(closed, inInclusiveRange(10, 30));
+      expect(opened, inInclusiveRange(30, 60));
+    });
+
+    /// Прежняя `paintCollapseForm` до параметров `rim` и `haloScale`, записанная в тесте отдельно: карточка и приветствие вызывают её без них.
+    void referencePaint(
+      Canvas canvas,
+      Rect rect,
+      double radius,
+      double gain,
+      double edge,
+    ) {
+      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+      if (edge > 0) {
+        final halo = haloAt(edge);
+        canvas.drawRRect(
+          rrect.inflate(halo.spread),
+          Paint()
+            ..color = BrandColors.glowOrange.withValues(alpha: halo.alpha)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, halo.blur / 2),
+        );
+      }
+      canvas.save();
+      canvas.clipRRect(rrect);
+      canvas.drawRect(rect, Paint()..shader = brandGradient.createShader(rect));
+      paintGlows(canvas, rect, gain: gain);
+      canvas.restore();
+      if (edge > 0) {
+        canvas.drawRRect(
+          rrect.deflate(collapseRimWidth / 2),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = collapseRimWidth
+            ..color = BrandColors.edgeRim.withValues(alpha: rimAlphaAt(edge)),
+        );
+      }
+    }
+
+    /// Независимая запись кадра плашки: ореол с размером по масштабу, форма со свечениями плашки, без кромки.
+    void referencePlate(Canvas canvas, Size size, double edge, double scale) {
+      final rect = Offset.zero & size;
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(22));
+      if (edge > 0) {
+        final halo = haloAt(edge);
+        canvas.drawRRect(
+          rrect.inflate(halo.spread * scale),
+          Paint()
+            ..color = BrandColors.glowOrange.withValues(alpha: halo.alpha)
+            ..maskFilter = MaskFilter.blur(
+              BlurStyle.normal,
+              halo.blur * scale / 2,
+            ),
+        );
+      }
+      canvas.save();
+      canvas.clipRRect(rrect);
+      canvas.drawRect(rect, Paint()..shader = brandGradient.createShader(rect));
+      paintGlows(canvas, rect, specs: storePlateGlows);
+      canvas.restore();
+    }
+
+    for (final (size, scale) in const [
+      (Size(354, 44), 0.35),
+      (Size(354, 270), 1.0),
+    ]) {
+      for (final edge in const [0.2, 0.63, 1.8]) {
+        test(
+          'кадр плашки $size при $edge равен независимой записи: ореол в масштабе $scale по высоте, кромки нет',
+          () async {
+            final recorder = ui.PictureRecorder();
+            final canvas = Canvas(recorder)..translate(60, 60);
+            referencePlate(canvas, size, edge, scale);
+            final image = await recorder.endRecording().toImage(
+              (size.width + 120).round(),
+              (size.height + 120).round(),
+            );
+            final reference = (await image.toByteData())!.buffer.asUint8List();
+            expect(await plateFrame(size, edge), reference);
+          },
+        );
+      }
+    }
+
+    for (final edge in const [0.0, 0.2, 0.63, 1.8]) {
+      for (final gain in const [1.0, 1.7]) {
+        test(
+          'карточка «Обзора» рисуется как раньше: кадр 276 × 156, интенсивность $edge, усиление $gain побайтно прежний',
+          () async {
+            Future<List<int>> frame(void Function(Canvas) draw) async {
+              final recorder = ui.PictureRecorder();
+              final canvas = Canvas(recorder);
+              canvas.translate(60, 60);
+              draw(canvas);
+              final image = await recorder.endRecording().toImage(396, 276);
+              return (await image.toByteData())!.buffer.asUint8List();
+            }
+
+            const rect = Rect.fromLTWH(0, 0, 276, collapseCardHeight);
+            final before = await frame(
+              (c) => referencePaint(c, rect, 22, gain, edge),
+            );
+            final now = await frame(
+              (c) => paintCollapseForm(c, rect, 22, gain: gain, edge: edge),
+            );
+            final explicit = await frame(
+              (c) => paintCollapseForm(
+                c,
+                rect,
+                22,
+                gain: gain,
+                edge: edge,
+                rim: true,
+                haloScale: 1,
+              ),
+            );
+            expect(now, before);
+            expect(explicit, before);
+            if (edge > 0) {
+              final noRim = await frame(
+                (c) => paintCollapseForm(
+                  c,
+                  rect,
+                  22,
+                  gain: gain,
+                  edge: edge,
+                  rim: false,
+                ),
+              );
+              expect(
+                noRim,
+                isNot(before),
+                reason: 'кромка у карточки есть, а без неё кадр другой',
+              );
+            }
+          },
+        );
+      }
+    }
 
     test('ореол есть вне формы только при свете и растёт с яркостью, кромка лежит внутри формы', () async {
       const size = Size(354, 44);
@@ -949,6 +1252,11 @@ void main() {
       expect(a.spread, closeTo(8.3, 1e-9));
       expect(rimAlphaAt(plate), closeTo(0.5355, 1e-9));
       expect(collapseRimWidth, 3);
+      // размер ореола по высоте формы: карточка 156 pt — 1, закрытая плашка 44 pt — 0,35, открытая 270 pt — 1 (размытие 31,42 / 11,0 / 31,42)
+      expect(a.blur * storeHaloScale(156), closeTo(31.42, 1e-9));
+      expect(a.blur * storeHaloScale(44), closeTo(31.42 * 0.35, 1e-9));
+      expect(a.spread * storeHaloScale(44), closeTo(8.3 * 0.35, 1e-9));
+      expect(a.blur * storeHaloScale(270), closeTo(31.42, 1e-9));
     });
 
     testWidgets(
