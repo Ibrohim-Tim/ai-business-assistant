@@ -24,6 +24,16 @@ const double storePlateCloseDamping = 0.85;
 /// Прозрачность белого у закрытого магазина (приглушён, но текст читается: контраст проверяет `store_plate_contrast_test`).
 const double storeMutedAlpha = 0.8;
 
+/// Свечение плашки на время движения (открытие и закрытие одинаково): мягкий свет за плашкой, который растёт от её края наружу и спадает
+/// без резкой линии. Яркость задана ходом движения по ВРЕМЕНИ, а не положением пружины: в начале хода свечения нет, оно нарастает,
+/// достигает максимума к [storeGlowPeakAt] хода (перелёт и «успокоение» пружины) и к концу гаснет.
+const double storeGlowPeakAt = 0.65;
+
+/// Ширина света наружу от края плашки, шаг между кольцами и доля яркости у самого края.
+const double storeGlowReach = 32;
+const double storeGlowStep = 0.6;
+const double storeGlowAlpha = 0.55;
+
 /// Свечения плашки: синее внизу слева, бирюзовое вверху справа (та же краска, что у карточки компании). Яркость и размер подобраны
 /// так, чтобы белый текст и мятная «Готово» держали 4,5:1 (`store_plate_contrast_test`): при яркости синего 0,6 и размере 0,75 ширины
 /// подпись закрытой плашки (44 pt высотой) выходила на 4,18:1, а «Готово» на синем свечении на 3,58:1.
@@ -60,12 +70,15 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
   late final AnimationController _progress = AnimationController.unbounded(
     vsync: this,
   );
+  // ход света: 0…1 по времени движения пружины, запускается вместе с ней (см. [storeGlowLevelAt])
+  late final AnimationController _glowClock = AnimationController(vsync: this);
   bool _open = false;
   late Set<String> _draft = {...widget.applied};
   int _generation = 0;
 
   @override
   void dispose() {
+    _glowClock.dispose();
     _progress.dispose();
     super.dispose();
   }
@@ -107,17 +120,18 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
       stiffness: collapseSpringOmega * collapseSpringOmega,
       ratio: closing ? storePlateCloseDamping : collapseSpringDamping,
     );
-    _progress
-        .animateWith(
-          SpringSimulation(
-            spring,
-            _progress.value,
-            target,
-            _progress.velocity,
-            tolerance: const Tolerance(distance: 0.002, velocity: 0.02),
-          ),
-        )
-        .then((_) => _settled(target, gen));
+    final simulation = SpringSimulation(
+      spring,
+      _progress.value,
+      target,
+      _progress.velocity,
+      tolerance: const Tolerance(distance: 0.002, velocity: 0.02),
+    );
+    // свет идёт по времени всего движения; начатое посреди прежнего продолжает свет с той же яркости
+    _glowClock
+      ..duration = springDuration(simulation)
+      ..forward(from: storeGlowStartFor(storeGlowLevelAt(_glowClock.value)));
+    _progress.animateWith(simulation).then((_) => _settled(target, gen));
   }
 
   /// Движение дошло до цели: значение приводится к цели точно (пружина останавливается в пределах допуска), строки закрытой плашки
@@ -148,9 +162,8 @@ class _StorePlateState extends State<StorePlate> with TickerProviderStateMixin {
         final body = _open || p.abs() > 0.001 || _progress.isAnimating;
         return CustomPaint(
           key: const Key('store-plate'),
-          painter: StorePlateBackgroundPainter(),
-          foregroundPainter: StorePlateRimPainter(
-            StorePlateRim(_progress, reduceMotion: _reduceMotion),
+          painter: StorePlateBackgroundPainter(
+            glow: StorePlateGlow(_glowClock, reduceMotion: _reduceMotion),
           ),
           child: _Reveal(
             closedHeight: storePlateHeight,
@@ -380,10 +393,16 @@ class _Check extends StatelessWidget {
   );
 }
 
-/// Фон плашки: градиент фирменного цвета и два свечения внутри скруглённого прямоугольника.
+/// Фон плашки: свет движения за плашкой ([glow], если есть), градиент фирменного цвета и два свечения внутри скруглённого прямоугольника.
 class StorePlateBackgroundPainter extends CustomPainter {
+  StorePlateBackgroundPainter({this.glow}) : super(repaint: glow);
+
+  /// Яркость света движения (0…1); тесты читают её с рисовальщика.
+  final Animation<double>? glow;
+
   @override
   void paint(Canvas canvas, Size size) {
+    paintStoreGlow(canvas, size, glow?.value ?? 0);
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(
       rect,
@@ -397,18 +416,51 @@ class StorePlateBackgroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(StorePlateBackgroundPainter old) => false;
+  bool shouldRepaint(StorePlateBackgroundPainter old) => old.glow != glow;
 }
 
-/// Яркость кромки по ходу пружины [progress] (0 — закрыта, 1 — открыта): растёт вместе с движением, максимум в середине хода, на
-/// концах (в покое) нуль. Только функция значения анимации, нажатие и время на неё не влияют; отскок за 0…1 даёт нуль.
-double rimIntensityAt(double progress) =>
-    progress <= 0 || progress >= 1 ? 0 : math.sin(math.pi * progress);
+/// Яркость свечения на доле [t] (0…1) хода движения: нуль в начале и в конце, максимум при [storeGlowPeakAt], между ними плавная
+/// колоколообразная кривая sin²(π·t^k), k так, чтобы вершина лежала на [storeGlowPeakAt]. Только функция доли хода: направление
+/// движения, значение пружины и нажатие на неё не влияют.
+double storeGlowLevelAt(double t) {
+  if (t <= 0 || t >= 1) return 0;
+  final k = math.log(0.5) / math.log(storeGlowPeakAt);
+  final s = math.sin(math.pi * math.pow(t, k));
+  return s * s;
+}
 
-/// Яркость кромки как анимация, производная от хода пружины: и при открытии, и при закрытии. При «Уменьшить движение» кромки нет.
-class StorePlateRim extends Animation<double>
+/// Доля хода на растущей ветке (до максимума), где яркость равна [level]: новое движение, начатое посреди прежнего, продолжает свечение с
+/// той же яркости, а не гасит его скачком. Нуль яркости даёт нуль.
+double storeGlowStartFor(double level) {
+  if (level <= 0) return 0;
+  var lo = 0.0;
+  var hi = storeGlowPeakAt;
+  for (var i = 0; i < 40; i++) {
+    final mid = (lo + hi) / 2;
+    if (storeGlowLevelAt(mid) < level) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return (lo + hi) / 2;
+}
+
+/// Сколько длится движение [simulation] (до остановки с допуском симуляции): по нему идёт часовой ход свечения.
+Duration springDuration(Simulation simulation) {
+  const step = 1 / 120;
+  var t = 0.0;
+  while (t < 4 && !simulation.isDone(t)) {
+    t += step;
+  }
+  return Duration(microseconds: (t * 1e6).round());
+}
+
+/// Яркость свечения как анимация: производная от часового хода [parent] (0…1 по времени движения), а не от положения пружины. При
+/// «Уменьшить движение» свечения нет.
+class StorePlateGlow extends Animation<double>
     with AnimationWithParentMixin<double> {
-  StorePlateRim(this.parent, {required this.reduceMotion});
+  StorePlateGlow(this.parent, {required this.reduceMotion});
 
   @override
   final Animation<double> parent;
@@ -416,41 +468,41 @@ class StorePlateRim extends Animation<double>
   final bool reduceMotion;
 
   @override
-  double get value => reduceMotion ? 0 : rimIntensityAt(parent.value);
+  double get value => reduceMotion ? 0 : storeGlowLevelAt(parent.value);
 }
 
-/// Оранжевая кромка по краю плашки на время движения: яркость задаёт [intensity] (0…1; тесты читают её с рисовальщика).
-class StorePlateRimPainter extends CustomPainter {
-  StorePlateRimPainter(this.intensity) : super(repaint: intensity);
-
-  final Animation<double> intensity;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final a = intensity.value.clamp(0.0, 1.0);
-    if (a <= 0) return;
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(storePlateRadius),
-    );
+/// Свет за плашкой: слои заливки от края наружу, каждый чуть больше предыдущего и совсем прозрачный; слои копятся, так что итоговая
+/// яркость на расстоянии d от края равна [storeGlowAlpha] × яркость × exp(−(d/σ)²) (гладкий спад без линии и швов, без размытия-фильтра),
+/// а цвет идёт от оранжевой кромки у края к синему свечению вдали. Свет лежит под плашкой и выходит за её границу на [storeGlowReach].
+void paintStoreGlow(Canvas canvas, Size size, double level) {
+  final a = level.clamp(0.0, 1.0);
+  if (a <= 0) return;
+  final base = RRect.fromRectAndRadius(
+    Offset.zero & size,
+    const Radius.circular(storePlateRadius),
+  );
+  const layers = 54;
+  const sigma = storeGlowReach * 0.42;
+  // накопленная яркость, нужная на расстоянии d (середина кольца слоя)
+  double target(int i) =>
+      storeGlowAlpha *
+      a *
+      math.exp(-math.pow((i + 0.5) * storeGlowStep / sigma, 2));
+  for (var i = layers - 1; i >= 0; i--) {
+    final outer = i == layers - 1 ? 0.0 : target(i + 1);
+    final own = (target(i) - outer) / (1 - outer);
+    if (own <= 0) continue;
+    final far = ((i + 1) * storeGlowStep / storeGlowReach).clamp(0.0, 1.0);
     canvas.drawRRect(
-      rrect,
+      base.inflate((i + 1) * storeGlowStep),
       Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..color = BrandColors.edgeRim.withValues(alpha: 0.25 * a),
-    );
-    canvas.drawRRect(
-      rrect.deflate(1),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = BrandColors.edgeRim.withValues(alpha: a),
+        ..color = Color.lerp(
+          BrandColors.edgeRim,
+          BrandColors.glowBlue,
+          far * far * (3 - 2 * far),
+        )!.withValues(alpha: own),
     );
   }
-
-  @override
-  bool shouldRepaint(StorePlateRimPainter old) => old.intensity != intensity;
 }
 
 /// Высота от [closedHeight] (долю [progress] 0) до естественной высоты содержимого (1): всё, что ниже, обрезается. Доля может немного

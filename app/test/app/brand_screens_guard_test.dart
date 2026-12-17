@@ -25,6 +25,8 @@ const List<String> _brandFiles = [
   'lib/app/brand/face_id_icon.dart',
   'lib/app/brand/hero_stage.dart',
   'lib/features/overview/ui/hero_card.dart',
+  // свет плашки магазинов (слои заливки без размытия-фильтра)
+  'lib/features/stores/ui/store_plate.dart',
 ];
 
 String _code(String path) => File(path)

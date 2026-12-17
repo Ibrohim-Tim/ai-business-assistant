@@ -234,13 +234,9 @@ void main() {
         await t.pump(const Duration(seconds: 1));
         expect(plate, findsNothing);
         expect(
-          find
-              .byType(SizeTransition)
-              .evaluate()
-              .where(
-                (e) => (e.widget as SizeTransition).child is FadeTransition,
-              ),
-          isEmpty,
+          t.getSize(find.byType(StoreScopeBlock)).height,
+          0,
+          reason: 'места под плашку нет',
         );
       },
     );
@@ -319,6 +315,33 @@ void main() {
         );
         await t.pump(contentFade);
         expect(opacity(t), 1.0);
+      },
+    );
+
+    testWidgets(
+      'готовую плашку ничто не обрезает (свет движения выходит за её край), пока идёт проявление обрезка есть',
+      (t) async {
+        final o = await open(t);
+        o.gates.dims.complete(dimsOf());
+        await t.pump();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 40));
+        List<Clip> clips() {
+          final found = <Clip>[];
+          _plateElement!.visitAncestorElements((a) {
+            final w = a.widget;
+            if (w is StoreFilterBar || w is StoreScopeBlock) return false;
+            if (w is ClipRect) found.add(w.clipBehavior);
+            return true;
+          });
+          return found;
+        }
+
+        expect(clips(), [Clip.hardEdge], reason: 'идёт проявление');
+        await t.pump(contentFade);
+        expect(clips(), [
+          Clip.none,
+        ], reason: 'проявилась: света ничто не режет');
       },
     );
 

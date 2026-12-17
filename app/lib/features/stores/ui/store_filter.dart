@@ -103,9 +103,18 @@ class _PlateRevealState extends State<_PlateReveal>
       listener: (_, state) => _onData(state.data),
       child: dims == null
           ? const SizedBox.shrink()
-          : SizeTransition(
-              sizeFactor: _curve,
-              alignment: Alignment.topCenter,
+          // высота растёт вместе с проявлением; обрезка только пока идёт проявление: готовую плашку ничто не режет, и свет движения
+          // (он выходит за её край) виден целиком
+          : AnimatedBuilder(
+              animation: _curve,
+              builder: (context, child) => ClipRect(
+                clipBehavior: _fade.value < 1 ? Clip.hardEdge : Clip.none,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  heightFactor: _curve.value,
+                  child: child,
+                ),
+              ),
               child: FadeTransition(
                 opacity: _curve,
                 child: widget.builder(context, dims),

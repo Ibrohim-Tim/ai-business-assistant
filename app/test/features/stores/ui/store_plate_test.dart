@@ -1,7 +1,13 @@
+import 'dart:ui' as ui;
+
+import 'package:app/app/brand/brand_motion.dart'
+    show collapseSpringDamping, collapseSpringOmega;
 import 'package:app/app/theme.dart';
 import 'package:app/features/stores/data/store_scope.dart';
 import 'package:app/features/stores/ui/store_plate.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../app/shell_test.dart' show openTab, pumpShell;
@@ -64,12 +70,11 @@ String label(WidgetTester t) =>
 double plateHeight(WidgetTester t) =>
     t.getSize(find.byKey(const Key('store-plate'))).height;
 
-double rim(WidgetTester t) =>
-    (t
-                .widget<CustomPaint>(find.byKey(const Key('store-plate')))
-                .foregroundPainter!
-            as StorePlateRimPainter)
-        .intensity
+/// Яркость света движения плашки в этом кадре (0…1), как её читает рисовальщик.
+double glow(WidgetTester t) =>
+    (t.widget<CustomPaint>(find.byKey(const Key('store-plate'))).painter!
+            as StorePlateBackgroundPainter)
+        .glow!
         .value;
 
 void main() {
@@ -433,20 +438,20 @@ void main() {
     });
   });
 
-  group('пружина и кромка', () {
+  group('пружина и свет', () {
     testWidgets(
-      'открытие: высота растёт, на пути выходит за конечную (отскок) и оседает; кромка идёт за пружиной',
+      'открытие: высота растёт, на пути выходит за конечную (отскок) и оседает; свет идёт по времени движения',
       (t) async {
         await open(t);
         final closed = plateHeight(t);
-        expect(rim(t), 0);
+        expect(glow(t), 0);
         await t.tap(find.byKey(const Key('store-filter')));
         var maxHeight = 0.0;
-        var maxRim = 0.0;
+        var maxGlow = 0.0;
         for (var i = 0; i < 150; i++) {
           await t.pump(const Duration(milliseconds: 16));
           maxHeight = maxHeight < plateHeight(t) ? plateHeight(t) : maxHeight;
-          maxRim = maxRim < rim(t) ? rim(t) : maxRim;
+          maxGlow = maxGlow < glow(t) ? glow(t) : maxGlow;
         }
         await t.pumpAndSettle();
         final open_ = plateHeight(t);
@@ -458,32 +463,32 @@ void main() {
         );
         expect(maxHeight, lessThan(open_ * 1.1));
         expect(
-          maxRim,
+          maxGlow,
           greaterThan(0.95),
-          reason: 'около середины хода кромка почти полная',
+          reason: 'на пути к концу хода свет доходит до максимума',
         );
-        expect(rim(t), 0, reason: 'после остановки кромка погасла');
+        expect(glow(t), 0, reason: 'после остановки свет погас');
       },
     );
 
     testWidgets(
-      'закрытие слабее открытия: отскок ниже, кромка идёт за пружиной, а не вспыхивает при нажатии',
+      'закрытие слабее открытия: отскок ниже, свет идёт по времени движения, а не вспыхивает при нажатии',
       (t) async {
         await open(t);
         await openPlate(t);
         final open_ = plateHeight(t);
         await t.tap(find.byKey(const Key('store-filter')));
         expect(
-          rim(t),
+          glow(t),
           0,
           reason: 'сразу после нажатия часы не двигались: кромки ещё нет',
         );
         var minHeight = 1e9;
-        var maxRim = 0.0;
+        var maxGlow = 0.0;
         for (var i = 0; i < 150; i++) {
           await t.pump(const Duration(milliseconds: 16));
           minHeight = minHeight > plateHeight(t) ? plateHeight(t) : minHeight;
-          maxRim = maxRim < rim(t) ? rim(t) : maxRim;
+          maxGlow = maxGlow < glow(t) ? glow(t) : maxGlow;
         }
         await t.pumpAndSettle();
         expect(plateHeight(t), storePlateHeight);
@@ -497,57 +502,268 @@ void main() {
           lessThan((open_ - storePlateHeight) * 0.03),
           reason: 'отскок закрытия слабее: затухание 0,85',
         );
-        expect(maxRim, greaterThan(0.95));
-        expect(rim(t), 0);
+        expect(maxGlow, greaterThan(0.95));
+        expect(glow(t), 0);
       },
     );
 
     for (final closing in [false, true]) {
       testWidgets(
-        '${closing ? 'закрытие' : 'открытие'}: яркость кромки в каждом кадре равна функции хода пружины (поддельные часы)',
+        '${closing ? 'закрытие' : 'открытие'}: свет по доле времени хода 0, 25, 50, 75, 100 % (поддельные часы), максимум ближе к концу',
         (t) async {
           await open(t);
-          // высота открытой плашки: открыть и закрыть без участия проверяемого движения
           await openPlate(t);
-          final span = plateHeight(t) - storePlateHeight;
-          expect(span, greaterThan(150));
           if (!closing) {
             await t.tap(find.byKey(const Key('store-filter')));
             await t.pumpAndSettle();
           }
           await t.tap(find.byKey(const Key('store-filter')));
-          // t = 0: часы не двигались, нажатие ничего не зажгло
-          expect(rim(t), 0);
-          await t.pump(Duration.zero);
-          expect(rim(t), 0, reason: 'без хода часов яркость не меняется');
-          final samples = <double>[];
-          for (var i = 0; i < 90; i++) {
-            await t.pump(const Duration(milliseconds: 16));
-            final progress = (plateHeight(t) - storePlateHeight) / span;
-            expect(
-              rim(t),
-              closeTo(rimIntensityAt(progress), 0.02),
-              reason: 'кадр $i: ход ${progress.toStringAsFixed(3)}',
+          expect(glow(t), 0, reason: 'до первого кадра часы не двигались');
+          // первый кадр после нажатия задаёт начало хода
+          await t.pump();
+          final spring = SpringDescription.withDampingRatio(
+            mass: 1,
+            stiffness: collapseSpringOmega * collapseSpringOmega,
+            ratio: closing ? storePlateCloseDamping : collapseSpringDamping,
+          );
+          final total = springDuration(
+            SpringSimulation(
+              spring,
+              closing ? 1 : 0,
+              closing ? 0 : 1,
+              0,
+              tolerance: const Tolerance(distance: 0.002, velocity: 0.02),
+            ),
+          );
+          expect(total.inMilliseconds, inInclusiveRange(600, 900));
+          // независимые ожидания sin²(π·t^k), k = ln 0,5 / ln 0,65 (вершина при 65 % хода)
+          final expected = {0.25: 0.110, 0.5: 0.732, 0.75: 0.842};
+          var at = Duration.zero;
+          final samples = <double, double>{};
+          for (final frac in [0.0, 0.25, 0.5, 0.75]) {
+            final to = Duration(
+              microseconds: (total.inMicroseconds * frac).round(),
             );
-            samples.add(rim(t));
+            await t.pump(to - at);
+            at = to;
+            samples[frac] = glow(t);
+            if (expected[frac] != null) {
+              expect(
+                glow(t),
+                closeTo(expected[frac]!, 0.03),
+                reason: 'доля хода $frac',
+              );
+            }
           }
-          expect(samples.reduce((a, b) => a > b ? a : b), greaterThan(0.95));
           expect(
-            samples.last,
+            samples[0.0],
+            closeTo(0, 0.01),
+            reason: 'в начале хода света нет',
+          );
+          // середина хода ярче начала и конца: максимум не в начале
+          final fine = <double>[];
+          for (var i = 1; i <= 20; i++) {
+            final to = Duration(
+              microseconds: (total.inMicroseconds * (0.75 + i * 0.0125))
+                  .round(),
+            );
+            await t.pump(to - at);
+            at = to;
+            fine.add(glow(t));
+          }
+          expect(
+            fine.last,
             lessThan(0.05),
-            reason: 'пружина успокоилась: кромка погасла',
+            reason: 'к концу хода (100 %) свет погас',
+          );
+          expect(
+            samples[0.25]!,
+            lessThan(samples[0.5]!),
+            reason: 'свет нарастает, а не вспыхивает в начале',
+          );
+          expect(
+            samples[0.75]!,
+            greaterThan(samples[0.25]!),
+            reason: 'на 75 % хода свет ещё сильнее, чем на 25 %',
           );
         },
       );
     }
 
-    test('яркость кромки: нуль на концах и в отскоке, максимум в середине', () {
-      expect(rimIntensityAt(0), 0);
-      expect(rimIntensityAt(1), closeTo(0, 1e-9));
-      expect(rimIntensityAt(0.5), closeTo(1, 1e-9));
-      expect(rimIntensityAt(-0.03), 0);
-      expect(rimIntensityAt(1.05), closeTo(0, 1e-9));
-      expect(rimIntensityAt(0.25), closeTo(rimIntensityAt(0.75), 1e-9));
+    var lastRgba = <List<int>>[];
+    test('свет движения: мягкий спад яркости от края наружу, без резкой линии, за пределами охвата пусто', () async {
+      Future<List<int>> column(double level) async {
+        // плашка 100 × 44 в центре холста 200 × 120; читаем альфу вверх от верхнего края, по центру ширины
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        canvas.translate(50, 38);
+        paintStoreGlow(canvas, const Size(100, 44), level);
+        final image = await recorder.endRecording().toImage(200, 120);
+        final bytes = (await image.toByteData())!;
+        lastRgba = [
+          for (var y = 37; y >= 0; y--)
+            [
+              for (var c = 0; c < 4; c++)
+                bytes.getUint8((y * 200 + 100) * 4 + c),
+            ],
+        ];
+        return [for (final px in lastRgba) px[3]];
+      }
+
+      final off = await column(0);
+      expect(
+        off.every((a) => a == 0),
+        isTrue,
+        reason: 'яркость 0: ничего не рисуется',
+      );
+      final full = await column(1);
+      // y = 37 — первый пиксель над краем плашки (плашка начинается с y = 38)
+      expect(full.first, greaterThan(40), reason: 'у края свет заметен');
+      for (var i = 1; i < 28; i++) {
+        expect(
+          full[i],
+          lessThanOrEqualTo(full[i - 1] + 1),
+          reason: 'яркость спадает наружу: $i pt',
+        );
+        expect(
+          full[i - 1] - full[i],
+          lessThan(14),
+          reason: 'без резкой линии: шаг между соседними пикселями $i',
+        );
+      }
+      expect(
+        full[20],
+        lessThan(full.first ~/ 2),
+        reason: 'на 20 pt свет уже вдвое слабее',
+      );
+      expect(full[34], 0, reason: 'дальше охвата (32 pt) света нет');
+      expect(
+        full[24],
+        greaterThan(0),
+        reason: 'свет широкий: на 24 pt он ещё есть',
+      );
+      // цвет: у края оранжевая кромка (красного больше синего), вдали синее свечение (синего больше красного)
+      expect(
+        lastRgba[1][0],
+        greaterThan(lastRgba[1][2]),
+        reason: 'у края тёплый свет',
+      );
+      expect(
+        lastRgba[22][2],
+        greaterThan(lastRgba[22][0]),
+        reason: 'вдали холодный свет',
+      );
+      final half = await column(0.5);
+      expect(
+        half.first,
+        closeTo(full.first / 2, full.first * 0.2),
+        reason: 'яркость масштабирует свет',
+      );
+    });
+
+    testWidgets(
+      'свет виден на экране: слева от плашки в разгар движения светлее и теплее, чем в покое, после остановки как в покое',
+      (t) async {
+        await open(t);
+        final plate = find.byKey(const Key('store-plate'));
+        final left = t.getTopLeft(plate).dx;
+        final centerY = t.getCenter(plate).dy;
+        final root = find
+            .ancestor(of: plate, matching: find.byType(RepaintBoundary))
+            .last;
+        // пиксель на 5 pt левее плашки (поле экрана 20 pt, свет выходит в него)
+        Future<List<int>> sample() async {
+          final r = await t.runAsync(() async {
+            final boundary = t.renderObject<RenderRepaintBoundary>(root);
+            final image = await boundary.toImage();
+            final bytes = (await image.toByteData())!;
+            final o = (centerY.floor() * image.width + (left - 5).floor()) * 4;
+            return [for (var c = 0; c < 3; c++) bytes.getUint8(o + c)];
+          });
+          return r!;
+        }
+
+        final rest = await sample();
+        await t.tap(find.byKey(const Key('store-filter')));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 450));
+        final during = await sample();
+        expect(during, isNot(rest), reason: 'в разгар движения свет есть');
+        expect(
+          (rest[0] - during[0]).abs() +
+              (rest[1] - during[1]).abs() +
+              (rest[2] - during[2]).abs(),
+          greaterThan(20),
+          reason: 'заметно отличается от фона',
+        );
+        expect(
+          during[0] - during[2],
+          greaterThan(rest[0] - rest[2]),
+          reason: 'свет тёплый: красного прибавилось больше синего',
+        );
+        await t.pumpAndSettle();
+        expect(await sample(), rest, reason: 'после остановки света нет');
+      },
+    );
+
+    testWidgets(
+      'закрытие, начатое посреди открытия, продолжает свет с той же яркости',
+      (t) async {
+        await open(t);
+        await t.tap(find.byKey(const Key('store-filter')));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        final before = glow(t);
+        expect(before, greaterThan(0.3));
+        await t.tap(find.byKey(const Key('store-filter')));
+        await t.pump();
+        expect(
+          glow(t),
+          closeTo(before, 0.08),
+          reason: 'без скачка при смене направления',
+        );
+        await t.pumpAndSettle();
+        expect(glow(t), 0);
+      },
+    );
+
+    test('яркость света: нуль на концах и вне хода, вершина при 65 %, плавный подъём и спад', () {
+      expect(storeGlowLevelAt(0), 0);
+      expect(storeGlowLevelAt(1), 0);
+      expect(storeGlowLevelAt(-0.1), 0);
+      expect(storeGlowLevelAt(1.2), 0);
+      expect(storeGlowLevelAt(storeGlowPeakAt), closeTo(1, 1e-9));
+      var prev = 0.0;
+      for (var i = 1; i <= 65; i++) {
+        final v = storeGlowLevelAt(i / 100);
+        expect(
+          v,
+          greaterThanOrEqualTo(prev),
+          reason: 'до вершины только растёт: $i %',
+        );
+        prev = v;
+      }
+      for (var i = 66; i <= 100; i++) {
+        final v = storeGlowLevelAt(i / 100);
+        expect(
+          v,
+          lessThanOrEqualTo(prev),
+          reason: 'после вершины только спадает: $i %',
+        );
+        prev = v;
+      }
+      // мягкое начало и конец: в первых 5 % и последних 3 % свет слабее 7 %
+      expect(storeGlowLevelAt(0.05), lessThan(0.07));
+      expect(storeGlowLevelAt(0.97), lessThan(0.07));
+    });
+
+    test('доля хода по яркости на растущей ветке обратна яркости', () {
+      for (final level in [0.05, 0.3, 0.6, 0.95]) {
+        final t0 = storeGlowStartFor(level);
+        expect(t0, lessThanOrEqualTo(storeGlowPeakAt));
+        expect(storeGlowLevelAt(t0), closeTo(level, 1e-6));
+      }
+      expect(storeGlowStartFor(0), 0);
     });
 
     testWidgets('затухание закрытия выше, чем открытия', (t) async {
@@ -561,11 +777,11 @@ void main() {
       await open(t, reduceMotion: true);
       await t.tap(find.byKey(const Key('store-filter')));
       var maxHeight = 0.0;
-      var maxRim = 0.0;
+      var maxGlow = 0.0;
       for (var i = 0; i < 12; i++) {
         await t.pump(const Duration(milliseconds: 16));
         maxHeight = maxHeight < plateHeight(t) ? plateHeight(t) : maxHeight;
-        maxRim = maxRim < rim(t) ? rim(t) : maxRim;
+        maxGlow = maxGlow < glow(t) ? glow(t) : maxGlow;
       }
       await t.pump(const Duration(milliseconds: 16));
       final open_ = plateHeight(t);
@@ -575,7 +791,7 @@ void main() {
         closeTo(open_, 0.5),
         reason: 'высота растёт монотонно, не выходя за конечную',
       );
-      expect(maxRim, 0);
+      expect(maxGlow, 0);
     });
 
     testWidgets('закрытие тоже за 150 мс, выбор применяется', (t) async {
@@ -583,7 +799,7 @@ void main() {
       await chooseStores(t, ids: {s1Id}, all: all4);
       expect(o.scope.ids, {s1Id});
       expect(plateHeight(t), storePlateHeight);
-      expect(rim(t), 0);
+      expect(glow(t), 0);
     });
   });
 }
