@@ -28,6 +28,7 @@ import '../bloc/tax_cubits.dart';
 import '../data/tax_models.dart';
 import '../domain/tax_view.dart' show taxCalendarFilters;
 import '../domain/calendar_view.dart';
+import 'month_swipe.dart';
 import '../../../app/section_view.dart';
 
 const _taxBack = DetailBack(
@@ -173,27 +174,42 @@ class _CalendarBodyState extends State<_CalendarBody> {
     final visible = _expanded || sorted.length <= calendarListVisible
         ? sorted
         : sorted.take(calendarListVisible).toList();
+    final canBack = _months.contains(_month.addMonths(-1));
+    final canForward = _months.contains(_month.addMonths(1));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         StaleDataNotice(asOf: widget.data.asOf, bottomGap: cardGap),
-        _MonthHeader(
-          month: _month,
-          canBack: _months.contains(_month.addMonths(-1)),
-          canForward: _months.contains(_month.addMonths(1)),
-          onBack: () => _shift(-1),
-          onForward: () => _shift(1),
+        // месяц, сетка и легенда лежат в карточке: на светлой теме она белая и не сливается с фоном экрана
+        DetailCard(
+          key: const Key('cal-card'),
+          children: [
+            _MonthHeader(
+              month: _month,
+              canBack: canBack,
+              canForward: canForward,
+              onBack: () => _shift(-1),
+              onForward: () => _shift(1),
+            ),
+            const SizedBox(height: 8),
+            MonthSwipe(
+              key: const Key('cal-swipe'),
+              month: _month,
+              canBack: canBack,
+              canForward: canForward,
+              onShift: _shift,
+              child: _Grid(
+                month: _month,
+                today: _today,
+                selected: _selected,
+                byDate: byDate,
+                onSelect: _select,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const _Legend(),
+          ],
         ),
-        const SizedBox(height: 8),
-        _Grid(
-          month: _month,
-          today: _today,
-          selected: _selected,
-          byDate: byDate,
-          onSelect: _select,
-        ),
-        const SizedBox(height: 8),
-        const _Legend(),
         const SizedBox(height: cardGap),
         if (_selected != null) ...[
           Text(
@@ -404,7 +420,8 @@ class _DayCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final bg = Theme.of(context).scaffoldBackgroundColor;
+    // залитая выбранная дата: число и точки цветом экрана на заливке цвета текста (пара проверена контрастом проекта)
+    final bg = p.background;
     final words = dots.map(_dotWord).join(', ');
     return Semantics(
       button: true,

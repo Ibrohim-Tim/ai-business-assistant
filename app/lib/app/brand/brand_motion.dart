@@ -308,6 +308,17 @@ const Curve tabBarCurve = Curves.easeInOutCubic;
 const Duration contentFade = Duration(milliseconds: 220);
 const Curve contentFadeCurve = Curves.easeOut;
 
+/// Листание месяцев налогового календаря (свайп по сетке и стрелки): сетка нового месяца въезжает со стороны листания, прежняя уезжает,
+/// высота сетки (5 или 6 недель) меняется за то же время. Жест засчитывается от [calendarSwipeMinDistance] pt смещения или
+/// [calendarSwipeMinVelocity] pt/с. На границе диапазона месяцев сетка слегка подаётся в сторону жеста на [calendarNudgeDistance] pt и
+/// возвращается за [calendarNudgeDuration] (мягкий отказ). Без движения смена мгновенная, подачи нет.
+const Duration calendarSwipeDuration = Duration(milliseconds: 250);
+const Curve calendarSwipeCurve = Curves.easeOutCubic;
+const double calendarSwipeMinDistance = 40;
+const double calendarSwipeMinVelocity = 300;
+const double calendarNudgeDistance = 14;
+const Duration calendarNudgeDuration = Duration(milliseconds: 220);
+
 /// «Уменьшить движение»: открытие и закрытие внутреннего экрана простым кросс-фейдом без сдвига и без жеста.
 const Duration reduceMotionPageFade = Duration(milliseconds: 150);
 
