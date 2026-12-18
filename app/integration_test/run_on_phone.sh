@@ -28,6 +28,17 @@
 #     DEMO_COVER_LOG=1 (необязательно): добавляет --dart-define=COVER_LOG=true, диагностический журнал [COVER] (см. app/README.md).
 #  6. Журналы в $TMPDIR (каталог 700, файлы 600), в конце прогон через secretscan --file.
 #  7. После выхода: сервер остановлен, порт закрыт, процессы запуска не висят, контейнер базы и том на месте.
+# Режим --pilot: то же приложение на телефон против ПИЛОТНОЙ базы (assistant_pilot, тестовые данные 1С, загрузчик backend/cmd/import1c) вместо
+#  демо-клиента: bash app/integration_test/run_on_phone.sh --pilot   (сочетается с --check). Что иначе, чем в демо-режиме:
+#   - всегда profile-сборка (--pilot включает --profile);
+#   - сервер на 0.0.0.0:8080 с DATABASE_URL пилота; адрес Мака в локальной сети определяется сам (LAN_IP=<адрес> задаёт вручную);
+#   - телефон может быть беспроводным (Wi-Fi): в демо-режиме скрипт требует кабель;
+#   - база и клиент берутся из ~/ClientData/work/pilot.env (права 600, вне репозитория; переменная PILOT_ENV_FILE для тестов):
+#     PILOT_DATABASE_URL (только локальная база assistant_pilot, порт 5432) и PILOT_CLIENT_ID (id пилотного клиента из вывода загрузчика;
+#     клиент по имени или «первый попавшийся» не выбирается). Значения нигде не печатаются;
+#   - seeddemo и выставление подписки не запускаются (данные и подписку пилота ведёт загрузчик), только код активации (одноразовый, 24 часа):
+#     он идёт в буфер обмена тем же способом, что в демо-режиме, и нигде не печатается и не пишется в журналы;
+#   - LLM выключен, как в демо-режиме (данные пилота в облако не уходят); RESPONSE_DELAY_MS и --loader-preview с --pilot несовместимы (код 2).
 # Режим --loader-preview: показать на телефоне индикатор MoneyLoader (app/tool/loader_preview.dart, отдельная точка входа). БЕЗ бэкенда,
 #  Docker, базы, сервера, кода активации и буфера обмена: из проверок остаются flutter в PATH, телефон виден по кабелю, подпись; всё про
 #  сервер и код пропускается. Запуск: flutter run на выбранный телефон с точкой входа tool/loader_preview.dart, debug. Выход: q в этом окне или Ctrl+C.
@@ -56,6 +67,10 @@ DEMO_FIRST_NAME=""                       # необязательное имя �
 NAME_ARGS=()                             # --first-name <имя> для issuecode, если имя задано; пусто — флаг не передаётся
 MAX_ACTIVE_TOKENS=8                      # лимит сервера 10 активных токенов на клиента: оставляем запас
 CHECK_ONLY=0
+PILOT=0                                  # 1 — режим --pilot: пилотная база вместо демо (см. шапку)
+PILOT_ENV_FILE="${PILOT_ENV_FILE:-$HOME/ClientData/work/pilot.env}"   # переменную окружения задают тесты скриптов
+PILOT_DSN=""                             # значение PILOT_DATABASE_URL: только в памяти скрипта и в окружении подпроцессов backend, нигде не печатается
+PILOT_PASSWORD=""                        # пароль из него: только чтобы проверить, что его нет ни в одном журнале
 LOADER_PREVIEW=0                         # 1 — режим --loader-preview: ни сервера, ни базы, ни кода активации
 RUN_MODE=debug                           # режим сборки приложения на телефон: debug, а по флагу profile; release скрипт не собирает
 for arg in "$@"; do
@@ -63,6 +78,7 @@ for arg in "$@"; do
     --check) CHECK_ONLY=1 ;;
     --loader-preview) LOADER_PREVIEW=1 ;;
     --profile) RUN_MODE=profile ;;
+    --pilot) PILOT=1; RUN_MODE=profile ;;
   esac
 done
 
@@ -145,7 +161,8 @@ preflight_pub() {
 
 # Команды backend (issuecode, tokens, subscription, seeddemo) читают backend/.env из ТЕКУЩЕГО каталога (godotenv.Load): без него нет
 # DATABASE_URL, и они завершаются ошибкой. Поэтому все они запускаются отсюда, а не из корня репозитория.
-backend_cmd() { ( cd "$REPO/backend" && "$@" ); }
+# В режиме --pilot команды и сервер получают DATABASE_URL пилота через окружение подпроцесса (не через аргументы: в `ps` значения нет).
+backend_cmd() { ( cd "$REPO/backend" && if [ "$PILOT" = "1" ]; then export DATABASE_URL="$PILOT_DSN"; fi && "$@" ); }
 
 # Фильтр для вывода команд на экран и в журнал: маскирует всё, похожее на код активации (с дефисами и без), токен (32 и больше знаков
 # base64url), «Bearer …», пароль в строке подключения и учётные данные в адресе. Читает stdin.
@@ -348,6 +365,15 @@ cleanup() {
         fi
       done
     fi
+    # пароль и строка подключения пилота не должны оказаться ни в одном журнале (сам скрипт их не печатает); значения не показываются
+    if [ "$PILOT" = "1" ]; then
+      for f in "$T/run.log" "$T/server.log" "$T/proxy.log" "$T/flutter.log"; do
+        [ -s "$f" ] || continue
+        if { [ -n "$PILOT_PASSWORD" ] && grep -qF -- "$PILOT_PASSWORD" "$f"; } || { [ -n "$PILOT_DSN" ] && grep -qF -- "$PILOT_DSN" "$f"; }; then
+          log "    ВНИМАНИЕ: в журнале $(basename "$f") найдены значения из pilot.env (значения не показываются); журнал не публикуйте"; problems=1
+        fi
+      done
+    fi
     log "    журналы: $T (run.log, server.log, proxy.log, flutter.log)"
   fi
   [ "$problems" = "0" ] && log "Готово: всё остановлено, база на месте." || log "Остановка с замечаниями, см. выше."
@@ -363,6 +389,10 @@ if ! valid_delay "$RESPONSE_DELAY_MS"; then
   echo "RESPONSE_DELAY_MS задан неверно: допустимо целое число миллисекунд от 1 до 10000 (задержка ответов для просмотра индикатора) или 0 / не задано (без задержки). Скрипт ничего не запускал."
   exit 2
 fi
+if [ "$PILOT" = "1" ] && { [ "$LOADER_PREVIEW" = "1" ] || [ "$RESPONSE_DELAY_MS" != "0" ]; }; then
+  echo "--pilot несовместим с --loader-preview и с RESPONSE_DELAY_MS: это разные режимы. Скрипт ничего не запускал."
+  exit 2
+fi
 if [ "$RESPONSE_DELAY_MS" != "0" ] && [ "$LOADER_PREVIEW" != "1" ]; then
   DELAY_ON=1
   SERVER_PORT=$REAL_SERVER_PORT_WITH_DELAY
@@ -375,10 +405,18 @@ fi
 # Режим --loader-preview базы не касается.
 if [ "$LOADER_PREVIEW" != "1" ]; then
   command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
-  python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
-  DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
-  # необязательное имя для приветствия (DEMO_FIRST_NAME в demo_client.env): проверка до сервера, значение не печатается
-  load_demo_first_name "$DEMO_CLIENT_FILE" || exit $?
+  if [ "$PILOT" = "1" ]; then
+    # пилот: база только assistant_pilot и локальная, id клиента из pilot.env; пароль, строка подключения и id нигде не печатаются
+    python3 "$HERE/tools/preflight_env.py" pilot "$PILOT_ENV_FILE" || exit $?
+    DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" pilot-client-id "$PILOT_ENV_FILE")" || exit $?
+    PILOT_DSN="$(python3 "$HERE/tools/preflight_env.py" pilot-dsn "$PILOT_ENV_FILE")" || exit $?
+    PILOT_PASSWORD="$(python3 "$HERE/tools/preflight_env.py" pilot-password "$PILOT_ENV_FILE")" || PILOT_PASSWORD=""
+  else
+    python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
+    DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+    # необязательное имя для приветствия (DEMO_FIRST_NAME в demo_client.env): проверка до сервера, значение не печатается
+    load_demo_first_name "$DEMO_CLIENT_FILE" || exit $?
+  fi
 fi
 
 trap cleanup EXIT
@@ -395,6 +433,8 @@ cd "$REPO" || exit 1
 
 if [ "$LOADER_PREVIEW" = "1" ]; then
   log "Предпросмотр индикатора загрузки на iPhone ($RUN_MODE-сборка, без сервера, базы и кода активации)"
+elif [ "$PILOT" = "1" ]; then
+  log "Просмотр приложения на iPhone (пилот: база assistant_pilot, тестовые данные 1С, $RUN_MODE-сборка)"
 else
   log "Просмотр приложения на iPhone (демо-клиент, $RUN_MODE-сборка)"
 fi
@@ -412,7 +452,8 @@ if [ "$LOADER_PREVIEW" != "1" ]; then
 command -v go >/dev/null 2>&1 || die "не найден go в PATH: он нужен, чтобы собрать сервер"
 command -v pbcopy >/dev/null 2>&1 || die "не найден pbcopy (скрипт только для macOS): код активации некуда положить"
 [ -f "$REPO/backend/.env" ] || die "нет backend/.env: скопируйте backend/.env.example и заполните (подробности в CLAUDE.md)"
-log "    база локальная, демо-клиент: $DEMO_CLIENT_ID (id из demo_client.env)"
+if [ "$PILOT" = "1" ]; then log "    база локальная (assistant_pilot), клиент пилота задан в pilot.env (id не показывается)"
+else log "    база локальная, демо-клиент: $DEMO_CLIENT_ID (id из demo_client.env)"; fi
 
 
 if ! docker info >/dev/null 2>&1; then
@@ -448,9 +489,14 @@ fi
 printf '%s\n' "$phones" | cut -f1 | grep -qxF "$PHONE_ID" || die "телефон $PHONE_ID не найден среди подключённых iPhone"
 PHONE_NAME="$(printf '%s\n' "$phones" | awk -F'\t' -v id="$PHONE_ID" '$1 == id {print $2; exit}')"
 if is_wireless_line "$(flutter devices 2>/dev/null | grep -F "$PHONE_ID" | head -n 1)"; then
-  die "телефон найден по Wi-Fi (wireless): подключите его кабелем, чтобы установка и отладка шли по USB, и запустите скрипт снова"
+  if [ "$PILOT" = "1" ]; then
+    log "    iPhone: $PHONE_NAME (по Wi-Fi, wireless: в режиме --pilot допустимо; Мак и телефон должны быть в одной сети)"
+  else
+    die "телефон найден по Wi-Fi (wireless): подключите его кабелем, чтобы установка и отладка шли по USB, и запустите скрипт снова"
+  fi
+else
+  log "    iPhone: $PHONE_NAME (по кабелю)"
 fi
-log "    iPhone: $PHONE_NAME (по кабелю)"
 
 PBX="$REPO/app/ios/Runner.xcodeproj/project.pbxproj"
 BUNDLE_ID="$(grep -E 'PRODUCT_BUNDLE_IDENTIFIER = ' "$PBX" | grep -v 'RunnerTests' | head -n 1 | sed -E 's/.*= ([^;]+);.*/\1/')"
@@ -517,6 +563,10 @@ fi
 
 # ================================================================ 2. Демо-данные
 log ""
+if [ "$PILOT" = "1" ]; then
+  log "2. Данные пилота"
+  log "    загружены загрузчиком (backend/cmd/import1c): скрипт их не трогает, seeddemo не запускается"
+else
 log "2. Демо-клиент (seeddemo без --reset)"
 if ( cd "$REPO/backend" && "$T/seeddemo" ) > "$T/seed.out" 2>&1; then
   log "    демо-данные записаны (их не было)"
@@ -525,6 +575,7 @@ elif grep -q 'уже есть данные' "$T/seed.out"; then
 else
   log "    seeddemo завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/seed.out"
   die "seeddemo не отработал: причина выше (вручную: cd backend && go run ./cmd/seeddemo)"
+fi
 fi
 
 # ================================================================ 3. Сервер в локальной сети
@@ -535,6 +586,8 @@ else
   log "3. Сервер на 0.0.0.0:$PORT (только на время работы скрипта)"
 fi
 (
+  # пилот: база через окружение подпроцесса (не через аргументы), строка подключения нигде не печатается
+  if [ "$PILOT" = "1" ]; then export DATABASE_URL="$PILOT_DSN"; fi
   cd "$REPO/backend" && exec env LISTEN_HOST="$SERVER_HOST" PORT="$SERVER_PORT" LLM_API_KEY= LLM_PROJECT= \
     PAYMENT_SBP_PHONE="+7 900 000-00-00" PAYMENT_AMOUNT_RUB=15000 PAYMENT_SUPPORT_CONTACT="@support_example" \
     "$T/server" >> "$T/server.log" 2>&1
@@ -570,6 +623,9 @@ log "4. Подписка демо-клиента и код активации"
 # процессов он не попадает. В буфер он кладётся не здесь, а на шаге 5 прямо перед `flutter run` (после него идёт только долгая сборка
 # самого flutter run): так код не лежит в буфере всё время подготовки и меньше риск, что его затрёт что-то другое.
 issue_demo_code || die "не удалось выдать код активации (issuecode): причина выше"
+if [ "$PILOT" = "1" ]; then
+  log "    подписку пилота скрипт не меняет (её выставил загрузчик); если приложение покажет «Оплата истекла», срок смотрит владелец командой subscription show"
+else
 PAID_UNTIL="$(TZ=Europe/Moscow date -v+30d +%Y-%m-%d)"
 if backend_cmd "$T/subscription" set --client "$CLIENT_ID" --until "$PAID_UNTIL" > "$T/subscription.out" 2>&1; then
   log "    подписка демо-клиента: оплачено до $PAID_UNTIL"
@@ -577,6 +633,7 @@ else
   ISSUED_CODE=""
   log "    subscription set завершился с ошибкой; его сообщение (коды и токены скрыты):"; show_masked "$T/subscription.out"
   die "не удалось выставить подписку демо-клиента (subscription set)"
+fi
 fi
 
 # ================================================================ 5. Приложение на телефон
@@ -593,6 +650,9 @@ COVER_LOG_ARGS=()
 if [ "${DEMO_COVER_LOG:-0}" = "1" ]; then
   COVER_LOG_ARGS=("--dart-define=COVER_LOG=true")
   log "    DEMO_COVER_LOG=1: журнал [COVER] включён"
+fi
+if [ "$PILOT" = "1" ]; then
+  log "    пилот: код одноразовый и выдан клиенту пилота; на телефоне после ввода кода придумайте свой код входа (5 цифр); вход открывает тестовые данные пилота"
 fi
 # Буфер обмена: ПРЯМО перед flutter run, между этими строками и запуском нет ни одного долгого шага (только вывод строк).
 printf '%s' "$ISSUED_CODE" | pbcopy

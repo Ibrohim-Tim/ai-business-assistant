@@ -5,6 +5,13 @@
 Запуск (его делают скрипты, до сборки, сервера и любого теста):
     preflight_env.py db [ENV_FILE]       DATABASE_URL указывает на локальную Docker-базу проекта
     preflight_env.py demo-id FILE        id демо-клиента из файла demo_client.env (печатает только id)
+    preflight_env.py pilot FILE          режим --pilot у run_on_phone.sh: файл настроек пилота (pilot.env, права не шире 600): PILOT_DATABASE_URL
+                                         указывает на локальную базу assistant_pilot (host localhost, 127.0.0.1 или ::1, port 5432), PILOT_CLIENT_ID
+                                         задан (UUID); печатает только «база локальная…» без пароля и id
+    preflight_env.py pilot-client-id FILE | pilot-dsn FILE | pilot-password FILE
+                                         после той же проверки печатают id пилотного клиента, строку подключения или только пароль из неё
+                                         (для скрипта: значения идут в переменные оболочки и в окружение подпроцессов, на экран и в журналы
+                                         не попадают; пароль нужен лишь для проверки журналов)
 
 Коды возврата: 0 — всё в порядке; 2 — неверное использование; 3 — база не та (не локальная, не тот порт или имя); 4 — DATABASE_URL
 пуст или не разобран; 5 — id демо-клиента не задан или неверный.
@@ -29,6 +36,9 @@ EXIT_USAGE = 2
 EXIT_WRONG_DB = 3
 EXIT_BAD_VALUE = 4
 EXIT_BAD_DEMO_ID = 5
+PILOT_DB = "assistant_pilot"
+PILOT_KEY = "PILOT_DATABASE_URL"
+PILOT_CLIENT_KEY = "PILOT_CLIENT_ID"
 
 KEY = "DATABASE_URL"
 LOCAL_NAMES = ("localhost",)
@@ -190,14 +200,14 @@ def _shown(text):
     return text if SAFE_SHOWN.match(text or "") else "(не показан)"
 
 
-def evaluate(value):
+def evaluate(value, expected_db=PROJECT_DB, name=KEY, empty_hint="ни в окружении, ни в backend/.env"):
     """(код возврата, сообщение). Сообщение никогда не содержит пароль и пользователя."""
     if value is None or value.strip() == "":
-        return EXIT_BAD_VALUE, "DATABASE_URL не задан или пуст (ни в окружении, ни в backend/.env)."
+        return EXIT_BAD_VALUE, "%s не задан или пуст (%s)." % (name, empty_hint)
     try:
         d = parse_dsn(value.strip())
     except DsnError:
-        return EXIT_BAD_VALUE, "не удалось разобрать DATABASE_URL (значение не показывается, чтобы не вывести пароль)."
+        return EXIT_BAD_VALUE, "не удалось разобрать %s (значение не показывается, чтобы не вывести пароль)." % name
 
     db_names = {d[k] for k in ("dbname", "database") if k in d}
     host = d.get("host", "")
@@ -222,15 +232,15 @@ def evaluate(value):
         problems.append("имя базы указано дважды по-разному")
     elif not dbname:
         problems.append("имя базы (dbname) не указано явно")
-    elif dbname != PROJECT_DB:
-        problems.append("база не %s" % PROJECT_DB)
+    elif dbname != expected_db:
+        problems.append("база не %s" % expected_db)
 
     if not problems:
         return EXIT_OK, "база локальная: host=%s, port=%s, dbname=%s" % (_shown(host), _shown(port), _shown(dbname))
     msg = (
-        "DATABASE_URL указывает не на локальную базу проекта: %s. Найдено: host=%s, port=%s, dbname=%s (пароль и пользователь не показываются). "
+        "%s указывает не на локальную базу проекта: %s. Найдено: host=%s, port=%s, dbname=%s (пароль и пользователь не показываются). "
         "Нужно: host localhost, 127.0.0.1 или ::1, port %s, dbname %s (Docker-база из docker-compose.yml)."
-        % ("; ".join(problems), _shown(host), _shown(port), _shown(dbname), PROJECT_PORT, PROJECT_DB)
+        % (name, "; ".join(problems), _shown(host), _shown(port), _shown(dbname), PROJECT_PORT, expected_db)
     )
     return EXIT_WRONG_DB, msg
 
@@ -268,6 +278,53 @@ def read_demo_id(path):
     return EXIT_OK, raw.lower()
 
 
+# ---------------------------------------------------------------- пилот (run_on_phone.sh --pilot)
+
+
+def read_pilot(path):
+    """(код, сообщение, значения). Значения (dsn, client_id) только при коде 0. Сообщение не содержит ничего из значений."""
+    hint = (
+        "Файл настроек пилота (по умолчанию ~/ClientData/work/pilot.env, вне репозитория, права 600): PILOT_DATABASE_URL (локальная база "
+        "assistant_pilot) и PILOT_CLIENT_ID (id пилотного клиента из вывода загрузчика backend/cmd/import1c). Порядок: backend/cmd/import1c/README.md."
+    )
+    if not os.path.isfile(path):
+        return EXIT_BAD_VALUE, "нет файла настроек пилота. " + hint, None
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return EXIT_BAD_VALUE, "файл настроек пилота не читается. " + hint, None
+    if mode & 0o077:
+        return EXIT_BAD_VALUE, "права файла настроек пилота шире 600 (в нём пароль базы): chmod 600 на этот файл.", None
+    try:
+        values = parse_env_file(path)
+    except (OSError, UnicodeDecodeError):
+        return EXIT_BAD_VALUE, "файл настроек пилота не читается. " + hint, None
+    code, msg = evaluate(
+        values.get(PILOT_KEY), expected_db=PILOT_DB, name=PILOT_KEY, empty_hint="в файле настроек пилота его нет"
+    )
+    if code != EXIT_OK:
+        return code, msg + " " + hint, None
+    raw = values.get(PILOT_CLIENT_KEY, "").strip()
+    if not raw:
+        return EXIT_BAD_DEMO_ID, "в файле настроек пилота нет PILOT_CLIENT_ID. " + hint, None
+    if not UUID_RE.match(raw) or raw == NIL_UUID:
+        return EXIT_BAD_DEMO_ID, "PILOT_CLIENT_ID должен быть UUID клиента пилота (не шаблон из нулей). " + hint, None
+    return EXIT_OK, "база пилота локальная (%s), клиент пилота задан" % PILOT_DB, {
+        "dsn": values[PILOT_KEY].strip(),
+        "client_id": raw.lower(),
+    }
+
+
+def dsn_password(dsn):
+    """Пароль из строки подключения (пустая строка, если его нет или строка не разобрана)."""
+    try:
+        if dsn.startswith(("postgres://", "postgresql://")):
+            return urlsplit(dsn).password or ""
+        return parse_dsn(dsn).get("password", "")
+    except (DsnError, ValueError):
+        return ""
+
+
 # ---------------------------------------------------------------- командная строка
 
 
@@ -291,7 +348,24 @@ def main(argv=None, environ=None, out=None, err=None):
         else:
             err.write("    ОСТАНОВКА: " + msg + "\n")
         return code
-    err.write("неверное использование: preflight_env.py db [ENV_FILE] | demo-id FILE\n")
+    if cmd in ("pilot", "pilot-client-id", "pilot-dsn", "pilot-password") and len(rest) == 1:
+        code, msg, vals = read_pilot(rest[0])
+        if code != EXIT_OK:
+            err.write("    ОСТАНОВКА: " + msg + "\n")
+            return code
+        if cmd == "pilot":
+            out.write("    " + msg + "\n")
+        elif cmd == "pilot-client-id":
+            out.write(vals["client_id"] + "\n")
+        elif cmd == "pilot-dsn":
+            out.write(vals["dsn"] + "\n")
+        else:
+            pw = dsn_password(vals["dsn"])
+            if not pw:
+                return 1
+            out.write(pw + "\n")
+        return EXIT_OK
+    err.write("неверное использование: preflight_env.py db [ENV_FILE] | demo-id FILE | pilot FILE | pilot-client-id FILE | pilot-dsn FILE | pilot-password FILE\n")
     return EXIT_USAGE
 
 
