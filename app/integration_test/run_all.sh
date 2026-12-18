@@ -32,6 +32,11 @@
 #   bash run_all.sh                      все слои
 #   bash run_all.sh --layers 1,2         только слои 1 и 2
 #   bash run_all.sh --only native        только нативный слой (имя или номер)
+#   bash run_all.sh --only 1,2,3         то же, что --layers: список слоёв через запятую (номера или имена)
+#   bash run_all.sh --overnight          ночной прогон: сам под caffeinate -i, весь вывод и в терминал, и в /tmp/layers_overnight_<время>.log
+#                                        (права 600), в конце итоговая таблица по слоям в том же файле и уборка (сервер уже остановлен
+#                                        очисткой; здесь ещё останавливается ТОЛЬКО симулятор слоёв и проверяется порт 8080); код выхода
+#                                        прогона сохраняется. Сочетается с --layers/--only и остальными флагами: `--overnight --only 1,2,3`
 #   bash run_all.sh --update-goldens     принять снимки слоя 4 как эталоны, но только если слой 1 прошёл целиком (иначе эталоны не
 #                                        меняются, слой 4 = УПАЛ); без --layers идут все слои, для одного приёма достаточно
 #                                        `--layers 1,4 --update-goldens`
@@ -111,12 +116,17 @@ CHAT_HOST_EXHAUST=61     # слой 2, E16: хост нарочно выбира
 ACTIVE_BEFORE_MAX=5      # больше активных токенов у демо-клиента до запуска: не начинаем (лимит сервера 10)
 
 LAYERS="1,2,3,4,5"
+OVERNIGHT=0
+RUN_STARTED="$(date +%s)"
+# аргументы без --overnight: их получит дочерний запуск под caffeinate
+PASS_ARGS=()
+for a in "$@"; do [ "$a" = "--overnight" ] || PASS_ARGS[${#PASS_ARGS[@]}]="$a"; done
 UPDATE_GOLDENS=0
 FRESH_SIM=0
 CHECK_ONLY=0
 LAYER_TIMEOUT_MIN=30   # слой 2 с 8В длиннее (пять сценариев, две паузы по 30 с), с этапа 6 ещё четыре сценария чата (у каждого перезапуск сервера, приложения и вход); предел включает сборку; данных о длительности зелёного прогона нет, запас взят с запасом
 
-usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -125,11 +135,27 @@ while [ $# -gt 0 ]; do
     --update-goldens) UPDATE_GOLDENS=1; shift ;;
     --fresh-sim) FRESH_SIM=1; shift ;;
     --check) CHECK_ONLY=1; shift ;;
+    --overnight) OVERNIGHT=1; shift ;;
     --layer-timeout) LAYER_TIMEOUT_MIN="${2:-30}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
   esac
 done
+
+# итоговая таблица по слоям (только в дочернем запуске ночного прогона; печатается из «Итога по слоям»)
+overnight_table() {
+  local n name st rs short
+  echo
+  echo "=== Таблица итогов (ночной прогон, всего $(( ( $(date +%s) - RUN_STARTED ) / 60 )) мин)"
+  echo "| слой | что проверяет | результат | причина |"
+  echo "|---|---|---|---|"
+  for n in 1 2 3 4 5; do
+    case "$n" in 1) name="сквозной" ;; 2) name="ошибки" ;; 3) name="нативный" ;; 4) name="эталоны" ;; 5) name="доступность" ;; esac
+    eval "st=\$ST$n; rs=\$RS$n"
+    short="$(printf '%s' "$rs" | tr '|\n' '//' | cut -c1-160)"
+    echo "| $n | $name | $st | ${short:--} |"
+  done
+}
 
 # имена слоёв → номера
 LAYERS="$(printf '%s' "$LAYERS" | sed -e 's/e2e/1/g' -e 's/errors/2/g' -e 's/native/3/g' -e 's/golden/4/g' -e 's/a11y/5/g')"
@@ -168,6 +194,47 @@ preflight_pub() {
 command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
 python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
 DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+
+# ================================================================ Ночной прогон (--overnight)
+# Стоит ПОСЛЕ проверки базы и id клиента (родитель тоже ничего не делает до них, а ошибка в аргументах или в базе видна сразу, до ухода на ночь).
+# Родитель запускает этот же скрипт (без --overnight) под caffeinate -i, пишет вывод в журнал и в терминал, после конца убирает за ним
+# и возвращает его код выхода. Дочерний запуск узнаёт себя по RUN_ALL_OVERNIGHT_CHILD и в конце печатает итоговую таблицу.
+# Журнал создаётся с правами 600; в него идёт только то, что скрипт и так печатает (вывод тестов проходит проверку на коды и токены).
+overnight_tidy() {
+  echo
+  echo "=== Уборка после ночного прогона"
+  # сервер прогона остановлен очисткой дочернего запуска; здесь только проверка: чужой процесс (например, сервер владельца) не трогается
+  if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:8080 -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "    ВНИМАНИЕ: порт 8080 занят (прогон его уже освободил; это другой процесс, он не тронут)"
+  else
+    echo "    порт 8080 свободен"
+  fi
+  # симулятор слоёв выключается; симулятор владельца никогда
+  if [ "$SIM_PINNED" = "$SIM_OWNER" ]; then
+    echo "    симулятор слоёв совпадает с симулятором владельца: ничего не выключаю"
+  elif xcrun simctl list devices 2>/dev/null | grep "$SIM_PINNED" | grep -q "Booted"; then
+    xcrun simctl shutdown "$SIM_PINNED" >/dev/null 2>&1 && echo "    симулятор слоёв выключен" || echo "    ВНИМАНИЕ: симулятор слоёв не выключился"
+  else
+    echo "    симулятор слоёв уже выключен"
+  fi
+  echo "    симулятор владельца не тронут"
+}
+if [ "$OVERNIGHT" = "1" ] && [ "${RUN_ALL_OVERNIGHT_CHILD:-0}" != "1" ]; then
+  command -v caffeinate >/dev/null 2>&1 || { echo "ночной прогон: не найден caffeinate (нужен macOS)"; exit 1; }
+  OV_LOG="${RUN_ALL_OVERNIGHT_DIR:-/tmp}/layers_overnight_$(date +%Y%m%d_%H%M%S).log"
+  ( umask 077; : > "$OV_LOG" ) || { echo "ночной прогон: не удалось создать журнал $OV_LOG"; exit 1; }
+  chmod 600 "$OV_LOG"
+  {
+    echo "ночной прогон: начат $(date '+%Y-%m-%d %H:%M:%S'), журнал $OV_LOG"
+    echo "аргументы: ${PASS_ARGS[*]-(нет)}"
+  } | tee -a "$OV_LOG"
+  RUN_ALL_OVERNIGHT_CHILD=1 caffeinate -i bash "$HERE/$(basename "$0")" ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} 2>&1 | tee -a "$OV_LOG"
+  OV_RC="${PIPESTATUS[0]}"
+  overnight_tidy 2>&1 | tee -a "$OV_LOG"
+  echo "ночной прогон: закончен $(date '+%Y-%m-%d %H:%M:%S'), код выхода $OV_RC, журнал $OV_LOG" | tee -a "$OV_LOG"
+  exit "$OV_RC"
+fi
+
 
 preflight_pub
 
@@ -1246,5 +1313,6 @@ done
 echo "    повторов запуска приложения за весь запуск: $LAUNCH_TOTAL   (повтор делается только при сбое запуска до старта теста; упавший тест не повторяется)"
 echo "    повторов ввода: $(cat "$T"/progress_*.log 2>/dev/null | grep -c '^WARN ввод кода')   (больше одного повтора в E2 или E3 — возможный дефект приложения: поле не принимает ввод, пока идёт запрос)"
 echo "    проверки после прогонов (токены, утечки): $([ "$OK" = "1" ] && echo в порядке || echo "ЕСТЬ ЗАМЕЧАНИЯ")"
+[ "${RUN_ALL_OVERNIGHT_CHILD:-0}" = "1" ] && overnight_table
 echo "    Дальше сработает очистка: отзыв своих токенов и кодов, остановка сервера, возврат шрифта, удаление временных файлов."
 if [ "$FAILED" = "0" ] && [ "$OK" = "1" ]; then exit 0; else exit 1; fi
