@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Проверка перед пушем одной командой. Сам ничего не пушит: печатает «можно пушить» или причины отказа (код 0 или 1).
+#
+#   bash scripts/prepush            fetch, затем все проверки
+#   bash scripts/prepush --no-fetch без git fetch (нет сети; проверка по уже известному origin/main)
+#
+# Проверки:
+#   1. git fetch (если не --no-fetch): без свежего origin/main остальное ничего не доказывает;
+#   2. origin/main — предок HEAD (пуш не потребует --force и не затрёт чужие коммиты);
+#   3. backend/tools/secretscan/scan.py origin/main..HEAD (значения из backend/.env не попали в добавленные строки);
+#   4. git diff --stat origin/main..HEAD и запрещённые файлы по scripts/prepush.conf (единственный список);
+#   5. в сообщениях коммитов диапазона нет строк атрибуции (Co-Authored-By, Claude-Session, Generated with).
+# Отказ по одной проверке не прерывает остальные: в конце все причины списком.
+#
+# Переменные для тестов: PREPUSH_REPO (каталог репозитория), PREPUSH_BASE (по умолчанию origin/main), PREPUSH_CONF,
+# PREPUSH_SECRETSCAN (путь к scan.py). Совместимо с bash 3.2.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="${PREPUSH_REPO:-$(cd "$HERE/.." && pwd)}"
+BASE="${PREPUSH_BASE:-origin/main}"
+CONF="${PREPUSH_CONF:-$HERE/prepush.conf}"
+SCAN="${PREPUSH_SECRETSCAN:-$HERE/../backend/tools/secretscan/scan.py}"
+ATTRIBUTION='Co-Authored-By|Claude-Session|Generated with'
+
+DO_FETCH=1
+case "${1:-}" in
+  "") ;;
+  --no-fetch) DO_FETCH=0 ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
+esac
+
+cd "$REPO" || { echo "нет каталога репозитория: $REPO"; exit 2; }
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "не git-репозиторий: $REPO"; exit 2; }
+[ -r "$CONF" ] || { echo "нет файла настроек: $CONF"; exit 2; }
+
+REASONS=""
+fail() { REASONS="${REASONS}  - $1
+"; echo "    ОТКАЗ: $1"; }
+step() { printf '\n[%s] %s\n' "$1" "$2"; }
+
+echo "prepush: $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD), база $BASE"
+
+# 1. fetch
+step 1 "git fetch"
+if [ "$DO_FETCH" = "1" ]; then
+  if git fetch --quiet 2>/dev/null; then echo "    ok"; else fail "git fetch не удался (нет сети или доступа): свежесть $BASE не подтверждена; без сети: --no-fetch"; fi
+else
+  echo "    пропущен (--no-fetch): $BASE может быть устаревшим"
+fi
+
+if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+  fail "нет ссылки $BASE: сравнивать не с чем"
+  echo; echo "НЕЛЬЗЯ ПУШИТЬ. Причины:"; printf '%s' "$REASONS"; exit 1
+fi
+RANGE="$BASE..HEAD"
+echo "    коммитов к отправке: $(git rev-list --count "$RANGE")"
+
+# 2. предок
+step 2 "$BASE — предок HEAD"
+if git merge-base --is-ancestor "$BASE" HEAD; then echo "    ok"; else fail "$BASE не предок HEAD: история разошлась, нужен rebase или merge (не --force)"; fi
+
+# 3. secretscan
+step 3 "secretscan $RANGE"
+if [ ! -f "$SCAN" ]; then
+  fail "нет secretscan: $SCAN"
+else
+  scan_out="$(python3 "$SCAN" "$RANGE" 2>&1)"; scan_rc=$?
+  printf '%s\n' "$scan_out" | tail -n 3 | sed 's/^/    /'
+  [ "$scan_rc" = "0" ] || fail "secretscan: код $scan_rc (находки или ошибка запуска; значения скрипт не печатает)"
+fi
+
+# 4. файлы диапазона
+step 4 "файлы диапазона"
+git diff --stat "$RANGE" | tail -n 25 | sed 's/^/    /'
+bad_files=""
+files="$(git diff --name-only --diff-filter=ACMRT "$RANGE")"
+if [ -n "$files" ]; then
+  deny_list="$(grep -E '^deny[[:space:]]+' "$CONF" | sed -E 's/^deny[[:space:]]+//')"
+  allow_list="$(grep -E '^allow[[:space:]]+' "$CONF" | sed -E 's/^allow[[:space:]]+//')"
+  oldifs="$IFS"; IFS='
+'
+  for f in $files; do
+    hit=0
+    for re in $deny_list; do
+      if printf '%s\n' "$f" | grep -Eq -- "$re"; then hit=1; break; fi
+    done
+    if [ "$hit" = "1" ]; then
+      for re in $allow_list; do
+        if printf '%s\n' "$f" | grep -Eq -- "$re"; then hit=0; break; fi
+      done
+    fi
+    [ "$hit" = "1" ] && bad_files="${bad_files}${f}
+"
+  done
+  IFS="$oldifs"
+fi
+if [ -z "$bad_files" ]; then
+  echo "    запрещённых файлов нет"
+else
+  printf '%s' "$bad_files" | sed 's/^/    запрещён: /'
+  fail "в диапазоне запрещённые файлы (список правил: scripts/prepush.conf): $(printf '%s' "$bad_files" | grep -c .)"
+fi
+
+# 5. атрибуция в сообщениях
+step 5 "строки атрибуции в сообщениях коммитов"
+attr=""
+for c in $(git rev-list "$RANGE"); do
+  if git log -1 --format=%B "$c" | grep -Eiq -- "$ATTRIBUTION"; then attr="${attr}$(git rev-parse --short "$c") "; fi
+done
+if [ -z "$attr" ]; then echo "    ok"; else fail "строки атрибуции в сообщениях коммитов: $attr(править историю, не пушить)"; fi
+
+echo
+if [ -z "$REASONS" ]; then
+  n="$(git rev-list --count "$RANGE")"
+  if [ "$n" = "0" ]; then echo "НЕЧЕГО ПУШИТЬ: HEAD совпадает с $BASE. Проверки прошли."; else echo "МОЖНО ПУШИТЬ ($n коммитов). Скрипт ничего не отправлял."; fi
+  exit 0
+fi
+echo "НЕЛЬЗЯ ПУШИТЬ. Причины:"
+printf '%s' "$REASONS"
+exit 1
