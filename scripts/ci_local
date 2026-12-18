@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# Те же проверки, что в CI (.github/workflows/ci.yml), одной командой на этом Маке и без GitHub. Страховка на случай, если CI
+# перестанет быть доступен: после неё можно пушить уверенно.
+#
+#   bash scripts/ci_local                  все проверки
+#   bash scripts/ci_local --fast           только затронутое по git diff (см. ниже)
+#   bash scripts/ci_local --list           показать шаги и выйти (с --fast: какие шаги выбраны)
+#   bash scripts/ci_local --online         не запрещать сеть (по умолчанию GOPROXY=off и flutter pub get --offline)
+#   bash scripts/ci_local --keep-logs      не удалять журналы шагов (по умолчанию остаются только при падении)
+#
+# Шаги (как в CI): gofmt, go vet, go build, golangci-lint, go test (PostgreSQL), flutter pub get/analyze/test, secretscan по диапазону
+# и индексу, лишние файлы в диффе, Python-тесты (скрипты, инструменты, openpyxl-инструменты), bash -n и swiftc -parse.
+# Итог: таблица «шаг, результат, время». Код выхода 0 только если ни один шаг не упал И ни один не пропущен (пропуск из-за
+# отсутствия инструмента или базы это «не проверено», а не «в порядке»).
+#
+# --fast берёт файлы из `git diff origin/main` (закоммиченное, изменённое и проиндексированное) и непроиндексированные новые:
+#   backend/**                         -> gofmt, vet, build, golangci-lint и go test только по затронутым пакетам (без зависящих от них;
+#                                         полный прогон без --fast проверяет всё);
+#   app/lib, app/test, pubspec*        -> flutter pub get, analyze и test по изменённым тестам и тестам с зеркальным путём;
+#   app/integration_test, app/ios, scripts, .github, backend/tools -> bash -n, swiftc -parse (только app/ios) и Python-тесты затронутых каталогов.
+# secretscan и лишние файлы идут всегда.
+#
+# База для go test: TEST_DATABASE_URL из окружения или из backend/.env (значение не печатается). Без неё go test «пропущен».
+# Сеть не используется: Go с GOPROXY=off (кеш модулей должен быть полон), Flutter pub get --offline.
+# Переменные для тестов: CI_LOCAL_REPO, CI_LOCAL_BASE (по умолчанию origin/main), CI_LOCAL_PYTHON (python с openpyxl).
+# Совместимо с bash 3.2.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="${CI_LOCAL_REPO:-$(cd "$HERE/.." && pwd)}"
+BASE="${CI_LOCAL_BASE:-origin/main}"
+PY="${CI_LOCAL_PYTHON:-python3}"
+
+FAST=0; LIST=0; ONLINE=0; KEEP=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) FAST=1 ;;
+    --list) LIST=1 ;;
+    --online) ONLINE=1 ;;
+    --keep-logs) KEEP=1 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
+  esac
+  shift
+done
+
+cd "$REPO" || { echo "нет каталога репозитория: $REPO"; exit 2; }
+# строка базы нужна только go test: читаем её один раз и убираем из окружения остальных шагов (vet, build, flutter, python-тесты)
+DBURL="${TEST_DATABASE_URL:-}"; unset TEST_DATABASE_URL
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "не git-репозиторий: $REPO"; exit 2; }
+
+# ---------------------------------------------------------------- что затронуто
+CHANGED=""
+if [ "$FAST" = "1" ]; then
+  if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then ref="$BASE"; else ref="HEAD"; fi
+  CHANGED="$( { git diff --name-only --diff-filter=ACMRTD "$ref"; git diff --name-only --cached; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u | grep . )"
+fi
+touched() { # touched ERE: есть ли среди изменённых файлов подходящий (в полном режиме всегда да)
+  [ "$FAST" = "1" ] || return 0
+  printf '%s\n' "$CHANGED" | grep -Eq -- "$1"
+}
+
+# ---------------------------------------------------------------- шаги
+STEPS="gofmt govet gobuild golint gotest flpub flanalyze fltest secretscan extrafiles pytests pyxlsx bashn swiftparse"
+step_title() {
+  case "$1" in
+    gofmt) echo "gofmt -l (пусто)" ;; govet) echo "go vet" ;; gobuild) echo "go build" ;; golint) echo "golangci-lint" ;;
+    gotest) echo "go test (PostgreSQL)" ;; flpub) echo "flutter pub get" ;; flanalyze) echo "flutter analyze" ;;
+    fltest) echo "flutter test" ;; secretscan) echo "secretscan (диапазон и индекс)" ;; extrafiles) echo "лишние файлы в диффе" ;;
+    pytests) echo "Python-тесты (скрипты и инструменты)" ;; pyxlsx) echo "Python-тесты profile1c, import1c" ;;
+    bashn) echo "bash -n" ;; swiftparse) echo "swiftc -parse" ;;
+  esac
+}
+step_wanted() {
+  case "$1" in
+    gofmt|govet|gobuild|golint|gotest) touched '^backend/.*(\.go|go\.mod|go\.sum|\.golangci\.yml)$' ;;
+    flpub|flanalyze|fltest) touched '^app/(lib/|test/|pubspec\.(yaml|lock)|analysis_options\.yaml|assets/)' ;;
+    secretscan|extrafiles) return 0 ;;
+    pytests) touched '^(scripts/|app/integration_test/|app/tools/|backend/tools/(secretscan|asklive|mutation)/)' ;;
+    pyxlsx) touched '^backend/tools/(profile1c|import1c)/' ;;
+    bashn) touched '^(scripts/|app/integration_test/.*\.sh$|\.github/)' ;;
+    swiftparse) touched '^app/ios/.*\.swift$' ;;
+  esac
+}
+
+if [ "$LIST" = "1" ]; then
+  for s in $STEPS; do
+    if step_wanted "$s"; then echo "  идёт   $s  $(step_title "$s")"; else echo "  не затронуто  $s  $(step_title "$s")"; fi
+  done
+  exit 0
+fi
+
+umask 077
+LOGS="$(mktemp -d)" || exit 1
+chmod 700 "$LOGS"
+RESULTS=""   # строки «id|статус|секунды|примечание»
+FAILED=0; SKIPPED=0
+add_result() { RESULTS="${RESULTS}$1|$2|$3|$4
+"; }
+
+now() { date +%s; }
+# pad СТРОКА ШИРИНА: дополнение пробелами по символам, а не по байтам (кириллица)
+pad() { local n; n="$(printf '%s' "$1" | LC_ALL=en_US.UTF-8 wc -m | tr -d ' ')"; printf '%s' "$1"; [ "$n" -ge "$2" ] || printf '%*s' $(( $2 - n )) ''; }
+# run_step ID РАБОЧИЙ_КАТАЛОГ КОМАНДА...: запуск с журналом, итог в таблицу
+run_step() {
+  local id="$1" dir="$2" t0 rc; shift 2
+  t0="$(now)"
+  printf '  %s ' "$(pad "$(step_title "$id")" 38)"
+  ( cd "$dir" && "$@" ) > "$LOGS/$id.log" 2>&1; rc=$?
+  if [ "$rc" = "0" ]; then
+    echo "ok ($(( $(now) - t0 )) с)"; add_result "$id" "ok" "$(( $(now) - t0 ))" ""
+  else
+    echo "УПАЛ (код $rc)"; add_result "$id" "УПАЛ" "$(( $(now) - t0 ))" "код $rc, журнал $LOGS/$id.log"; FAILED=1
+    tail -n 15 "$LOGS/$id.log" | sed 's/^/        | /'
+  fi
+}
+skip_step() { # skip_step ID причина
+  printf '  %s пропущен: %s\n' "$(pad "$(step_title "$1")" 38)" "$2"
+  add_result "$1" "ПРОПУЩЕН" "0" "$2"; SKIPPED=1
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [ "$ONLINE" = "0" ]; then export GOPROXY=off; fi
+
+echo "ci_local: $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)$([ "$FAST" = "1" ] && echo ", --fast" || echo ", все проверки"), сеть: $([ "$ONLINE" = "1" ] && echo разрешена || echo "не используется")"
+if [ "$FAST" = "1" ]; then
+  echo "затронуто файлов: $(printf '%s\n' "$CHANGED" | grep -c .)"
+fi
+echo
+
+# ---------------------------------------------------------------- Go
+go_pkgs() { # пакеты затронутых каталогов (--fast) или ./...
+  if [ "$FAST" != "1" ]; then echo "./..."; return; fi
+  local dirs d out=""
+  dirs="$(printf '%s\n' "$CHANGED" | grep -E '^backend/.*\.go$' | sed -E 's#^backend/##; s#/[^/]*$##' | sort -u)"
+  for d in $dirs; do [ -d "backend/$d" ] && out="$out ./$d"; done
+  if printf '%s\n' "$CHANGED" | grep -Eq '^backend/(go\.mod|go\.sum)$' || [ -z "$out" ]; then echo "./..."; else echo "$out"; fi
+}
+if step_wanted gofmt; then
+  if ! have go; then for s in gofmt govet gobuild golint gotest; do skip_step "$s" "нет go в PATH"; done
+  else
+    run_step gofmt backend bash -c 'out="$(gofmt -l .)"; [ -z "$out" ] || { echo "не отформатированы:"; echo "$out"; exit 1; }'
+    PKGS="$(go_pkgs)"
+    run_step govet backend go vet $PKGS
+    run_step gobuild backend go build $PKGS
+    GL="$(command -v golangci-lint || true)"; [ -n "$GL" ] || { [ -x "$HOME/go/bin/golangci-lint" ] && GL="$HOME/go/bin/golangci-lint"; }
+    if [ -n "$GL" ]; then run_step golint backend "$GL" run $PKGS; else skip_step golint "golangci-lint не установлен (CI его запускает)"; fi
+    if [ -z "$DBURL" ] && [ -f backend/.env ]; then DBURL="$(grep -E '^TEST_DATABASE_URL=' backend/.env | head -n 1 | sed -E 's/^TEST_DATABASE_URL=//; s/^"//; s/"$//')"; fi
+    if [ -z "$DBURL" ]; then skip_step gotest "нет TEST_DATABASE_URL (окружение или backend/.env): тесты с базой не запустить"
+    else run_step gotest backend env TEST_DATABASE_URL="$DBURL" go test $PKGS -count=1 -timeout 20m; fi
+  fi
+else
+  for s in gofmt govet gobuild golint gotest; do add_result "$s" "не затронуто" "0" ""; done
+fi
+
+# ---------------------------------------------------------------- Flutter
+if step_wanted flanalyze; then
+  if ! have flutter; then for s in flpub flanalyze fltest; do skip_step "$s" "нет flutter в PATH"; done
+  else
+    if [ "$ONLINE" = "1" ]; then run_step flpub app flutter pub get; else run_step flpub app flutter pub get --offline; fi
+    run_step flanalyze app flutter analyze --no-pub
+    if [ "$FAST" = "1" ]; then
+      ft=""
+      for f in $(printf '%s\n' "$CHANGED" | grep -E '^app/test/.*_test\.dart$' | sed 's#^app/##'); do [ -f "app/$f" ] && ft="$ft $f"; done
+      for f in $(printf '%s\n' "$CHANGED" | grep -E '^app/lib/.*\.dart$' | sed -E 's#^app/lib/#test/#; s#\.dart$#_test.dart#'); do [ -f "app/$f" ] && ft="$ft $f"; done
+      ft="$(printf '%s\n' $ft | sort -u | tr '\n' ' ')"
+      if [ -z "${ft// /}" ]; then add_result fltest "нет тестов" "0" "затронутым файлам не нашлось тестов по зеркальному пути; полный прогон без --fast"; printf '  %s нет тестов по затронутым файлам (полный прогон без --fast)\n' "$(pad "$(step_title fltest)" 38)"
+      else run_step fltest app flutter test --no-pub $ft; fi
+    else
+      run_step fltest app flutter test --no-pub
+    fi
+  fi
+else
+  for s in flpub flanalyze fltest; do add_result "$s" "не затронуто" "0" ""; done
+fi
+
+# ---------------------------------------------------------------- secretscan и лишние файлы
+ss() {
+  local rc=0
+  if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+    "$PY" "$HERE/../backend/tools/secretscan/scan.py" "$BASE..HEAD" || rc=1
+  else
+    echo "нет $BASE: диапазон не проверен"
+  fi
+  "$PY" "$HERE/../backend/tools/secretscan/scan.py" || rc=1
+  return $rc
+}
+if [ -f "$HERE/../backend/tools/secretscan/scan.py" ]; then run_step secretscan . ss; else skip_step secretscan "нет backend/tools/secretscan/scan.py"; fi
+extra() { # те же правила, что шаг «Файлы, которых в диффе быть не должно» в CI
+  local r="$BASE..HEAD" bad
+  git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || r="HEAD"
+  bad="$( { git diff --name-only --diff-filter=AMR "$r" 2>/dev/null; git diff --name-only --cached --diff-filter=AMR; } | sort -u \
+    | grep -E '(^|/)\.env($|\.)|\.(log|zip|orig|bak|dump|pem|p12)$|(^|/)demo_client\.env$' \
+    | grep -vE '(^|/)\.env\.example$|(^|/)demo_client\.env\.example$' || true)"
+  if [ -n "$bad" ]; then echo "в диффе файлы, которых там быть не должно:"; echo "$bad"; return 1; fi
+  echo "лишних файлов в диффе нет"
+}
+run_step extrafiles . extra
+
+# ---------------------------------------------------------------- Python
+py_dirs() { # каталоги unittest, затронутые (или все)
+  local d out=""
+  for d in scripts app/integration_test/tools app/tools backend/tools/secretscan backend/tools/asklive backend/tools/mutation/lib; do
+    [ -d "$d" ] || continue
+    case "$d" in
+      scripts) touched '^scripts/' && out="$out $d" ;;
+      app/integration_test/tools) touched '^app/integration_test/' && out="$out $d" ;;
+      app/tools) touched '^app/tools/' && out="$out $d" ;;
+      *) touched "^$d/" && out="$out $d" ;;
+    esac
+  done
+  echo $out
+}
+py_run() {
+  local d rc=0
+  for d in $(py_dirs); do
+    echo "== unittest $d"
+    "$PY" -m unittest discover -s "$d" -p 'test_*.py' || rc=1
+  done
+  return $rc
+}
+if step_wanted pytests; then
+  if [ -z "$(py_dirs)" ]; then add_result pytests "не затронуто" "0" ""; else
+    if have "$PY"; then run_step pytests . py_run; else skip_step pytests "нет $PY"; fi
+  fi
+else add_result pytests "не затронуто" "0" ""; fi
+
+if step_wanted pyxlsx; then
+  if "$PY" -c 'import openpyxl' >/dev/null 2>&1; then
+    xl_run() { "$PY" -m unittest discover -s backend/tools/profile1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/import1c -p 'test_*.py'; }
+    run_step pyxlsx . xl_run
+  else
+    skip_step pyxlsx "нет openpyxl (pip install -r backend/tools/profile1c/requirements.txt в отдельное окружение; CI_LOCAL_PYTHON=путь к его python)"
+  fi
+else add_result pyxlsx "не затронуто" "0" ""; fi
+
+# ---------------------------------------------------------------- bash -n и swiftc -parse
+bashn_run() {
+  local f rc=0
+  for f in app/integration_test/*.sh scripts/*; do
+    [ -f "$f" ] || continue
+    head -n 1 "$f" | grep -q 'bash' || continue
+    /bin/bash -n "$f" || { echo "bash -n: $f"; rc=1; }
+  done
+  return $rc
+}
+if step_wanted bashn; then run_step bashn . bashn_run; else add_result bashn "не затронуто" "0" ""; fi
+swift_run() {
+  local f rc=0
+  for f in app/ios/Runner/*.swift app/ios/RunnerTests/*.swift; do
+    [ -f "$f" ] || continue
+    swiftc -parse "$f" || { echo "swiftc -parse: $f"; rc=1; }
+  done
+  return $rc
+}
+if step_wanted swiftparse; then
+  if have swiftc; then run_step swiftparse . swift_run; else skip_step swiftparse "нет swiftc (нужен Xcode)"; fi
+else add_result swiftparse "не затронуто" "0" ""; fi
+
+# ---------------------------------------------------------------- итог
+echo
+echo "Итог"
+printf '  %s %s %s\n' "$(pad "шаг" 38)" "$(pad "результат" 14)" "время"
+printf '%s' "$RESULTS" | while IFS='|' read -r id st secs note; do
+  [ -n "$id" ] || continue
+  printf '  %s %s %s\n' "$(pad "$(step_title "$id")" 38)" "$(pad "$st" 14)" "$([ "$st" = "ok" ] || [ "$st" = "УПАЛ" ] && echo "$secs с")"
+  [ -n "$note" ] && [ "$st" != "ok" ] && printf '      %s\n' "$note"
+done
+echo
+if [ "$FAILED" = "1" ]; then
+  echo "ЕСТЬ ПАДЕНИЯ: пушить нельзя. Журналы шагов: $LOGS"
+  exit 1
+fi
+if [ "$SKIPPED" = "1" ]; then
+  echo "НЕ ВСЁ ПРОВЕРЕНО: часть шагов пропущена (см. выше). Это не «всё в порядке»."
+  [ "$KEEP" = "1" ] || rm -rf "$LOGS"
+  exit 1
+fi
+echo "ВСЁ ЗЕЛЁНОЕ$([ "$FAST" = "1" ] && echo " (только затронутое, --fast: перед пушем лучше полный прогон)")."
+[ "$KEEP" = "1" ] && echo "Журналы шагов: $LOGS" || rm -rf "$LOGS"
+exit 0
