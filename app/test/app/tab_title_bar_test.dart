@@ -121,6 +121,89 @@ void main() {
     });
   }
 
+  group(
+    'содержимое стало короче экрана: позиция прокрутки сброшена без жеста',
+    () {
+      // Контроллер не сообщает слушателям о сбросе позиции при смене размеров (correctPixels молчит), поэтому панель обязана
+      // пересчитываться по уведомлению о смене размеров прокрутки, а не только по контроллеру.
+      testWidgets(
+        'чат: после ответа лента короче экрана, панели нет (offset 137 до, 0 после)',
+        (t) async {
+          await pumpShell(t, chat: ChatFixture(), size: const Size(402, 760));
+          await openTab(t, 'ИИ');
+          await t.pumpAndSettle();
+          final feed = find.descendant(
+            of: find.byKey(const Key('chat-screen')),
+            matching: find.byType(Scrollable),
+          );
+          final position = t.state<ScrollableState>(feed.first).position;
+          position.jumpTo(position.maxScrollExtent);
+          await t.pumpAndSettle();
+          expect(
+            position.pixels,
+            137,
+            reason: 'до ответа лента прокручена до конца',
+          );
+          expect(bar, findsOneWidget, reason: 'до ответа панель показана');
+
+          await t.tap(find.text('Сколько на счетах?').first);
+          await t.pumpAndSettle();
+          expect(
+            position.pixels,
+            0,
+            reason: 'ответ короче экрана: позиция сброшена',
+          );
+          expect(position.maxScrollExtent, 0);
+          expect(bar, findsNothing, reason: 'у верхнего края панели нет');
+        },
+      );
+
+      for (final (name, from, to) in const [
+        ('после сжатия одна строка', 400.0, 1),
+        ('после сжатия три строки', 400.0, 3),
+      ]) {
+        testWidgets('общая панель: $name', (t) async {
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          late StateSetter set;
+          var rows = 40;
+          await t.pumpWidget(
+            MaterialApp(
+              theme: buildAppTheme(),
+              home: StatefulBuilder(
+                builder: (context, setState) {
+                  set = setState;
+                  return TabTitleOverlay(
+                    title: 'Название',
+                    controller: controller,
+                    child: ListView(
+                      controller: controller,
+                      children: [
+                        for (var i = 0; i < rows; i++)
+                          const SizedBox(height: 50, child: Text('строка')),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          controller.jumpTo(from);
+          await t.pump();
+          expect(bar, findsOneWidget);
+          set(() => rows = to);
+          await t.pumpAndSettle();
+          expect(controller.offset, 0);
+          expect(
+            bar,
+            findsNothing,
+            reason: 'содержимое короче экрана: панели нет',
+          );
+        });
+      }
+    },
+  );
+
   testWidgets('панель между порогами проступает частично', (t) async {
     await pumpShell(t, chat: ChatFixture(), size: screen);
     await scrollTabTo(t, (tabTitleFadeStart + tabTitleFadeEnd) / 2);

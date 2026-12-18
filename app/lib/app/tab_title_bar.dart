@@ -20,18 +20,27 @@ double tabTitleOpacityAt(double offset) =>
 
 /// Компактная панель с названием главной вкладки (Обзор, Графики, ИИ, Сроки, Ещё), одна на все пять: по центру название уменьшенным
 /// шрифтом, снизу тонкая линия. Наверху списка панели нет (рисуется пусто), по мере ухода крупного заголовка она проступает, как в iOS.
-/// Состояние берётся из положения [controller], таймеров нет.
+/// Состояние берётся из положения [controller], таймеров нет. Контроллер молчит, когда позицию сбросила смена размеров (содержимое
+/// стало короче экрана), поэтому панель пересчитывается и по [refresh]: его дёргает уведомление о смене размеров прокрутки.
 class TabTitleBar extends StatelessWidget {
-  const TabTitleBar({super.key, required this.title, required this.controller});
+  const TabTitleBar({
+    super.key,
+    required this.title,
+    required this.controller,
+    this.refresh,
+  });
 
   final String title;
   final ScrollController controller;
+  final Listenable? refresh;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return ListenableBuilder(
-      listenable: controller,
+      listenable: refresh == null
+          ? controller
+          : Listenable.merge([controller, refresh]),
       builder: (context, _) {
         final offset = controller.hasClients ? controller.offset : 0.0;
         final opacity = tabTitleOpacityAt(offset);
@@ -73,7 +82,7 @@ class TabTitleBar extends StatelessWidget {
 
 /// Список вкладки с панелью названия поверх: панель лежит у верхнего края под безопасной областью и закрывает только то, что уже
 /// прокручено за этот край; в начале списка её нет, и разметка вкладки не сдвигается. Одно оформление на все пять вкладок.
-class TabTitleOverlay extends StatelessWidget {
+class TabTitleOverlay extends StatefulWidget {
   const TabTitleOverlay({
     super.key,
     required this.title,
@@ -86,14 +95,41 @@ class TabTitleOverlay extends StatelessWidget {
   final Widget child;
 
   @override
+  State<TabTitleOverlay> createState() => _TabTitleOverlayState();
+}
+
+class _TabTitleOverlayState extends State<TabTitleOverlay> {
+  /// Меняется при каждом уведомлении о смене размеров прокрутки (содержимое выросло или стало короче, поменялся экран): позиция
+  /// при этом могла быть сброшена без уведомления контроллера. Событие, а не слежение за кадрами: между событиями ничего не считается.
+  final ValueNotifier<int> _metrics = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _metrics.dispose();
+    super.dispose();
+  }
+
+  bool _onMetrics(ScrollMetricsNotification notification) {
+    _metrics.value++;
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) => Stack(
     children: [
-      child,
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: widget.child,
+      ),
       Positioned(
         top: 0,
         left: 0,
         right: 0,
-        child: TabTitleBar(title: title, controller: controller),
+        child: TabTitleBar(
+          title: widget.title,
+          controller: widget.controller,
+          refresh: _metrics,
+        ),
       ),
     ],
   );
