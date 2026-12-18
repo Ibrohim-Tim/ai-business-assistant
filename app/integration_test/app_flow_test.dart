@@ -2181,6 +2181,8 @@ void main() {
             'list/customers/amount/overdue', // старый URL
             'list/customers/amount/all', // «Ещё»
             'list/customers/amount/all', // «Скрывать суммы» в настройках
+            // «Долги» из «Ещё» (UiPackDriver.walkDebtsMore, «Ещё N» и «вверх»): шаг идёт только на обычном масштабе
+            if (currentScale() < 1.05) 'list/customers/amount/all',
           ], reason: 'запросы «Долгов» на масштабе $label');
           progress(
             'OK Долги, $label: ${after.length - before.length} запросов',
