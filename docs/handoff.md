@@ -14,7 +14,7 @@
 | ТЗ, проекты экранов, решения | `docs/tz-ai-assistent-mvp.md`, `docs/design/*.md`, `docs/chat-llm.md`, `docs/settings.md` |
 | Подробности правил из `CLAUDE.md` | `docs/dev/*.md` |
 | Загрузка из нескольких источников (проект, не реализовано) | `docs/design/multi-source.md` |
-| Скрипты потока разработки | `scripts/` (`prepush`, `ci_local`, `flutter_shards.py`, `check_claude_md.py`, тесты `scripts/test_*.py`) |
+| Скрипты потока разработки | `scripts/` (`prepush`, `push_all`, `history_check.py`, `ci_local`, `flutter_shards.py`, `check_claude_md.py`, тесты `scripts/test_*.py`) |
 | Мутационное тестирование | `backend/tools/mutation/` (README, `mutate.py`, `specs/*.json`, `equivalents.md`) |
 | Скан секретов | `backend/tools/secretscan/scan.py` |
 | CI | `.github/workflows/ci.yml` (на push и pull request в `main`) |
@@ -28,6 +28,7 @@
 | Команда | Что делает | Когда |
 |---|---|---|
 | `bash scripts/prepush` | `git fetch`, `origin/main` предок `HEAD`, secretscan по `origin/main..HEAD`, запрещённые файлы (список в `scripts/prepush.conf`), нет строк атрибуции в сообщениях. Ничего не пушит, печатает «можно пушить» или причины (код 0 или 1) | перед каждым push |
+| `bash scripts/push_all` | отправка `main` в оба адреса после проверок: для каждого адреса отдельно (`origin/main..HEAD` и `gitlab/main..HEAD` через `prepush`), сначала `origin`, потом `gitlab`; `--check` только проверки, `--only <адрес>`, `--no-fetch`. `gitlab` недоступен или не настроен: предупреждение (GitHub основной), сказано в выводе дважды; сбой `origin` или находка это ошибка, ничего не уходит. `--full-history --only <адрес>` первая отправка в ПУСТОЙ адрес: `scripts/history_check.py` проверяет все коммиты (значения `backend/.env`, стоп-листы клиента вне репозитория, запрещённые файлы, атрибуция); известные находки только по `scripts/history_exceptions.conf` с полными хэшами коммитов, новые коммиты исключениями не покрываются; теги уходят только в этом режиме | вместо ручного `git push` по слову владельца |
 | `bash scripts/ci_local` | те же проверки, что в CI, без GitHub: gofmt, vet, build, golangci-lint, go test (PostgreSQL), flutter analyze и test, охрана частей тестов, secretscan, Python-тесты, `bash -n`, `swiftc -parse`; итоговая таблица. `--fast` только затронутое, `--list` показать шаги | перед push, по ходу работы |
 | `python3 scripts/flutter_shards.py check` | охрана: каждый тест `app/test` ровно в одной из частей CI (`scripts/flutter_shards.json`); `files <часть>`, `names` | идёт в CI и в `ci_local` |
 | `python3 scripts/check_claude_md.py` | охрана полноты сокращённого `CLAUDE.md` (ни одна строка прежнего файла не потеряна) | после правок `CLAUDE.md` и `docs/dev` |
@@ -61,13 +62,14 @@
 1. Всё нужное закоммичено отдельными коммитами (сообщения по делу, без пересказа тестов и без атрибуции; в сообщении: сколько мутантов, что показали выжившие).
 2. `bash scripts/ci_local` зелёный (в крайнем случае `--fast` плюс полный прогон затронутых частей).
 3. `bash scripts/prepush`: «можно пушить». Он же проверяет, что в диффе нет `.agents/`, `.codex/`, `AGENTS.md`, `docs/ideas-validator-from-habr.md`, PNG, `.env`, журналов, xlsx, zip.
-4. Слово владельца на push. Затем `git push origin main` (ветки не создаются, без `--force`).
+4. Слово владельца на push. Затем `bash scripts/push_all` (проверяет и отправляет в `origin`, затем в резервный `gitlab`; ветки не создаются, без принудительной отправки). Только GitHub: `bash scripts/push_all --only origin`.
 5. Дождаться CI по каждому заданию: `gh run list --branch main --limit 1`, `gh run view <id> --json status,conclusion,jobs`; итог сообщить по заданиям (Flutter analyze, Flutter test по трём частям, Go, secretscan, Python-инструменты, «Скрипты» может быть пропущено, «CI итог»).
-6. Резервная копия репозитория по просьбе: `git bundle create ~/Backups/ai-assistant/<имя>.bundle --all`, затем `git bundle verify`.
+6. Резервный адрес `gitlab` (GitLab, приватный; ключ `~/.ssh/id_ed25519_gitlab` назначен для `gitlab.com` в `~/.ssh/config` с `IdentitiesOnly`; приватный ключ не читать и не печатать). CI на GitLab не настроен. Если `gitlab` недоступен, `push_all` сообщает, что резервная копия отстаёт, а GitHub всё равно обновляется; позже повторить `bash scripts/push_all --only gitlab`.
+7. Резервная копия репозитория по просьбе: `git bundle create ~/Backups/ai-assistant/<имя>.bundle --all`, затем `git bundle verify`.
 
 ## 5. Незавершённое и ждёт слова владельца
 
-- **Push** всех локальных коммитов поверх `origin/main` (смотреть `git log origin/main..HEAD`); после него замерить время CI по частям (до разбиения Flutter-задание шло около 19,5 минут, из них `flutter test` 18 минут; прогон `50477053381`) и проверить на настоящем прогоне, что «CI итог» краснеет при падении любой части `flutter-test` (документация GitHub про `needs.<matrix>.result` прямо не отвечает).
+- **Push** локальных коммитов поверх `origin/main` (смотреть `git log origin/main..HEAD`) только по слову владельца. Разбиение Flutter-CI замерено (весь прогон 8 мин 16 с против 19,5 мин), а что «CI итог» краснеет при падении одной части матрицы, проверено на настоящем прогоне.
 - **Слои симулятора** после последних правок приложения не запускались (слой 4 прошёл 2026-12-18, 11 эталонов). На обогащённом демо слой 1 упадёт на `walkStorePlate(expectPresent: false)`: переключить на `expectPresent: true` одновременно с `seeddemo --enrich`; шагов слоя 1 для экранов «Магазины», «Магазин», «Сотрудники» и для «Налогов» (кроме календаря) нет.
 - **Демо-клиент рабочей базы** владельца разбивку по магазинам получит только после `seeddemo --enrich` по его слову; новые демо и `--reset` строят её сами.
 - **Выгрузки второго клиента** (три магазина, кассовые базы и бухгалтерия): проект `docs/design/multi-source.md` готов, реализации нет; ждём выгрузки за единый период от бухгалтера. Решения владельца записаны в разделе «Решения владельца» того документа.
