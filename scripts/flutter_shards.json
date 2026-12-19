@@ -1,0 +1,8 @@
+{
+  "comment": "Разбиение тестов Flutter на параллельные части CI (задание flutter-test, матрица shard). Значения: каталоги и файлы относительно app/, всё, что не названо, достаётся части с \"*\" (так новый каталог тестов не может потеряться). Ёмкость частей подобрана по замеру времени файлов (flutter test --reporter json, 2026-12-19): app ≈ 417 с, charts ≈ 400 с, rest ≈ 420 с суммарного времени тестов. Проверка: python3 scripts/flutter_shards.py check (в задании flutter-analyze на каждом прогоне) и scripts/test_flutter_shards.py.",
+  "shards": {
+    "app": ["test/app", "test/core", "test/features/more", "test/features/debts"],
+    "charts": ["test/features/charts", "test/features/tax", "test/features/money", "test/features/stores"],
+    "rest": ["*"]
+  }
+}

@@ -1,0 +1,189 @@
+{
+ "name": "ci_flutter",
+ "title": "ci.yml: части Flutter и итоговое задание",
+ "lang": "generic",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_flutter_shards.py'",
+ "mutants": [
+  {
+   "id": "Y1",
+   "title": "часть rest выпала из матрицы",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "shard: [app, charts, rest]",
+     "new": "shard: [app, charts]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y2",
+   "title": "упавшая часть отменяет остальные",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "fail-fast: false",
+     "new": "fail-fast: true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y3",
+   "title": "итог не ждёт flutter-test",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "needs: [changes, flutter-analyze, flutter-test, go,",
+     "new": "needs: [changes, flutter-analyze, go,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y4",
+   "title": "итог не ждёт flutter-analyze",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "needs: [changes, flutter-analyze, flutter-test, go,",
+     "new": "needs: [changes, flutter-test, go,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y5",
+   "title": "результат flutter-test не читается",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "FLUTTER_TEST: ${{ needs.flutter-test.result }}",
+     "new": "FLUTTER_TEST: success",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y6",
+   "title": "результат flutter-analyze не читается",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "FLUTTER_ANALYZE: ${{ needs.flutter-analyze.result }}",
+     "new": "FLUTTER_ANALYZE: success",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y7",
+   "title": "итоговый цикл не проверяет flutter-test",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "\"$FLUTTER_ANALYZE\" \"$FLUTTER_TEST\" \"$GO\"",
+     "new": "\"$FLUTTER_ANALYZE\" \"$GO\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y8",
+   "title": "охрана частей не запускается в analyze",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "run: python3 scripts/flutter_shards.py check",
+     "new": "run: \"true\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y9",
+   "title": "каждая часть гоняет все тесты",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "flutter test --no-pub $files",
+     "new": "flutter test --no-pub",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y10",
+   "title": "все части берут часть app",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "files \"${{ matrix.shard }}\")",
+     "new": "files app)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y11",
+   "title": "analyze не запускается",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "run: flutter analyze",
+     "new": "run: \"true\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y12",
+   "title": "правки scripts/ не запускают macOS-задание",
+   "file": ".github/workflows/ci.yml",
+   "edits": [
+    {
+     "old": "scripts/|\\.github/workflows/)'",
+     "new": "\\.github/workflows/)'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Z1",
+   "title": "нет части «*»",
+   "file": "scripts/flutter_shards.json",
+   "edits": [
+    {
+     "old": ",\n    \"rest\": [\"*\"]",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Z2",
+   "title": "устаревший путь в списке",
+   "file": "scripts/flutter_shards.json",
+   "edits": [
+    {
+     "old": "\"test/features/debts\"]",
+     "new": "\"test/features/debts\", \"test/features/gone\"]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Z3",
+   "title": "каталог назван двумя частями",
+   "file": "scripts/flutter_shards.json",
+   "edits": [
+    {
+     "old": "\"test/features/stores\"]",
+     "new": "\"test/features/stores\", \"test/features/debts\"]",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

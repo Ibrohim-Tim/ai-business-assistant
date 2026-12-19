@@ -11,7 +11,7 @@ name: CI
 #
 # В задание go входит golangci-lint (errcheck, govet, ineffassign, staticcheck, unused) только по новым замечаниям: конфиг backend/.golangci.yml.
 #
-# Задания flutter, go, pytools (тесты Python-инструментов с openpyxl) и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
+# Задания flutter-analyze, flutter-test (три части матрицей), go, pytools (тесты Python-инструментов с openpyxl) и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
 # изменились app/integration_test/**, app/ios/**, scripts/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
 # Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
 on:
@@ -36,10 +36,13 @@ env:
   FLUTTER_VERSION: "3.47.5"
 
 jobs:
-  flutter:
-    name: Flutter (pub get, analyze, test)
+  # Flutter идёт двумя заданиями: быстрый analyze (с охраной разбиения тестов) и тесты тремя параллельными частями (матрица shard). Части и их
+  # состав: scripts/flutter_shards.json; последняя часть берёт всё, что не названо, поэтому новый тест не теряется. Охрана разбиения идёт
+  # на каждом прогоне здесь же (python3 scripts/flutter_shards.py check): задание «scripts» на macOS при правках одних тестов не запускается.
+  flutter-analyze:
+    name: Flutter (pub get, analyze, охрана частей тестов)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: app
@@ -65,8 +68,44 @@ jobs:
       - name: flutter analyze
         run: flutter analyze
 
-      - name: flutter test
-        run: flutter test
+      # Каждый тест app/test ровно в одной части матрицы и ни один не потерян; в списках нет устаревших путей.
+      - name: Охрана частей тестов (каждый тест ровно в одной части)
+        working-directory: .
+        run: python3 scripts/flutter_shards.py check
+
+  flutter-test:
+    name: Flutter test (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      # Одна упавшая часть не отменяет остальные: виден полный список падений за один прогон.
+      fail-fast: false
+      matrix:
+        # Имена совпадают с ключами scripts/flutter_shards.json (проверка в scripts/test_flutter_shards.py).
+        shard: [app, charts, rest]
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      - name: flutter test (часть ${{ matrix.shard }})
+        run: |
+          files="$(python3 ../scripts/flutter_shards.py files "${{ matrix.shard }}")"
+          echo "тестов в части ${{ matrix.shard }}: $(printf '%s\n' "$files" | grep -c .)"
+          # пути без пробелов: разбиение по словам нужно, чтобы каждый файл стал отдельным аргументом
+          flutter test --no-pub $files
 
   go:
     name: Go (gofmt, vet, build, test с PostgreSQL)
@@ -357,22 +396,24 @@ jobs:
   result:
     name: CI итог
     if: ${{ always() }}
-    needs: [changes, flutter, go, scripts, secretscan, pytools]
+    needs: [changes, flutter-analyze, flutter-test, go, scripts, secretscan, pytools]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Свести результаты заданий
         env:
           CHANGES: ${{ needs.changes.result }}
-          FLUTTER: ${{ needs.flutter.result }}
+          FLUTTER_ANALYZE: ${{ needs.flutter-analyze.result }}
+          # результат задания с матрицей: success только если успешны ВСЕ части (упала или отменена любая, результат не success)
+          FLUTTER_TEST: ${{ needs.flutter-test.result }}
           GO: ${{ needs.go.result }}
           SCRIPTS: ${{ needs.scripts.result }}
           SECRETSCAN: ${{ needs.secretscan.result }}
           PYTOOLS: ${{ needs.pytools.result }}
         run: |
-          echo "changes=$CHANGES flutter=$FLUTTER go=$GO scripts=$SCRIPTS secretscan=$SECRETSCAN pytools=$PYTOOLS"
+          echo "changes=$CHANGES flutter-analyze=$FLUTTER_ANALYZE flutter-test=$FLUTTER_TEST go=$GO scripts=$SCRIPTS secretscan=$SECRETSCAN pytools=$PYTOOLS"
           fail=0
-          for r in "$CHANGES" "$FLUTTER" "$GO" "$SECRETSCAN" "$PYTOOLS"; do
+          for r in "$CHANGES" "$FLUTTER_ANALYZE" "$FLUTTER_TEST" "$GO" "$SECRETSCAN" "$PYTOOLS"; do
             [ "$r" = "success" ] || fail=1
           done
           # macOS-задание: успех или пропуск (skipped) допустимы, остальное нет

@@ -1,0 +1,238 @@
+{
+ "name": "flutter_shards",
+ "title": "scripts/flutter_shards.py (разбиение тестов Flutter)",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_flutter_shards.py'",
+ "mutants": [
+  {
+   "id": "F1",
+   "title": "префикс пути без границы по слэшу",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "path.startswith(entry + \"/\")",
+     "new": "path.startswith(entry)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "title": "запись-файл не владеет собой",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "return path == entry or path.startswith",
+     "new": "return path.startswith",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F3",
+   "title": "тестом считается любой dart-файл",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "name.endswith(SUFFIX)",
+     "new": "name.endswith(\".dart\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "title": "неназванный тест не достаётся части «*»",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "result[f] = named or [rest]",
+     "new": "result[f] = named",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F5",
+   "title": "дубль в двух частях не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if len(names) > 1:",
+     "new": "if len(names) > 9:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F6",
+   "title": "устаревший путь не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if not os.path.exists(path):",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F7",
+   "title": "запись без тестов не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "elif not any(owns(e, f) for f in files):",
+     "new": "elif False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F8",
+   "title": "пустая часть не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "for n in empty:",
+     "new": "for n in []:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F9",
+   "title": "пустой набор тестов не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if not files:\n        problems.append",
+     "new": "if False:\n        problems.append",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "title": "две части с «*» допускаются",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if len(rest) != 1:",
+     "new": "if len(rest) < 1:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F11",
+   "title": "«*» смешивается с путями",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if shards[rest[0]] != [REST]:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F12",
+   "title": "имя части не проверяется",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "not all(c.isalnum() or c in \"-_\" for c in name)",
+     "new": "False",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F13",
+   "title": "охрана с проблемами выходит с кодом 0",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "                    print(\"ОШИБКА: \" + p, file=sys.stderr)\n                return 1",
+     "new": "                    print(\"ОШИБКА: \" + p, file=sys.stderr)\n                return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F14",
+   "title": "пустая часть печатает пустой список",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if not names:\n                raise ShardError(\"часть %s пуста\" % argv[1])",
+     "new": "if False:\n                raise ShardError(\"часть %s пуста\" % argv[1])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F15",
+   "title": "имена частей через запятую",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "print(\" \".join(shards))",
+     "new": "print(\",\".join(shards))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F16",
+   "title": "неверное использование выходит с кодом 0",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "print(__doc__, file=sys.stderr)\n        return 2",
+     "new": "print(__doc__, file=sys.stderr)\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F17",
+   "title": "список тестов не отсортирован",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "return sorted(out)",
+     "new": "return out",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F18",
+   "title": "потеря файла в объединении не замечается",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "if sorted(union) != sorted(files) or len(set(union)) != len(union):",
+     "new": "if False:",
+     "count": 1
+    }
+   ],
+   "equivalent": "объединение частей строится из shard_files, где файл с двумя владельцами не попадает ни в одну часть, а потерянного файла быть не может: assign даёт каждому файлу хотя бы одного владельца (часть «*»); оба случая уже называются раньше (дубль: «назван сразу в частях», пустая часть); проверка оставлена как защитная на случай правки assign или shard_files"
+  },
+  {
+   "id": "F19",
+   "title": "ошибка конфигурации выходит с кодом 0",
+   "file": "scripts/flutter_shards.py",
+   "edits": [
+    {
+     "old": "print(\"ОШИБКА: %s\" % exc, file=sys.stderr)\n        return 2",
+     "new": "print(\"ОШИБКА: %s\" % exc, file=sys.stderr)\n        return 0",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

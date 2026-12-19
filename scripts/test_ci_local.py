@@ -389,6 +389,40 @@ class Fast(Fake):
         self.assertIn('полный прогон', r.stdout)
 
 
+class FlutterShardsStep(Fake):
+    """Охрана частей тестов Flutter (в CI она в задании flutter-analyze) есть и в ci_local."""
+
+    def stub_python(self, fail_on):
+        path = os.path.join(self.tmp, 'pystub')
+        with open(path, 'w') as f:
+            f.write('#!/bin/bash\ncase "$*" in *%s*) echo "ошибка охраны"; exit 1 ;; esac\nexec python3 "$@"\n' % fail_on)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        return path
+
+    def test_step_is_listed_and_runs_in_a_full_run(self):
+        self.assertRegex(self.ci('--list').stdout, r'идёт\s+fshards')
+        r = self.ci()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r'части тестов Flutter \(охрана\)\s+ok')
+
+    def test_a_failed_guard_fails_the_run(self):
+        r = self.ci(env={'CI_LOCAL_PYTHON': self.stub_python('flutter_shards.py')})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout, r'части тестов Flutter \(охрана\)\s+УПАЛ')
+        self.assertIn('ошибка охраны', r.stdout)
+
+    def test_fast_runs_the_guard_for_changed_tests_only(self):
+        self.write('app/test/features/x/foo_test.dart', '// changed\n')
+        self.commit()
+        r = self.ci('--fast', '--list')
+        self.assertRegex(r.stdout, r'идёт\s+fshards')
+        git(self.work, 'reset', '-q', '--hard', 'origin/main')
+        self.write('backend/internal/a/a.go', 'package a\n// c\n')
+        self.commit()
+        r = self.ci('--fast', '--list')
+        self.assertRegex(r.stdout, r'не затронуто\s+fshards')
+
+
 class CiYmlParity(unittest.TestCase):
     """ci_local обещает «те же проверки, что в CI»: каталоги python-тестов в нём и в задании «Скрипты» ci.yml совпадают, и правки
     в scripts/ запускают macOS-задание. Читаются настоящие файлы репозитория, не временный клон."""
