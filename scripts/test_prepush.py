@@ -180,6 +180,28 @@ class ForbiddenFiles(Repo):
         r = self.prepush('--no-fetch')
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_modified_and_renamed_forbidden_files_block(self):
+        # запрещённый файл, который уже был в базе, правят или переименовывают в запрещённое имя: статус M и R, а не A
+        self.write('old.log', 'one\n')
+        self.write('plain.txt', 'p\n')
+        self.commit('база')
+        git(self.work, 'push', '-q', 'origin', 'main')
+        self.write('old.log', 'two\n')
+        self.commit('правка журнала')
+        r = self.prepush('--no-fetch', env={'PREPUSH_SECRETSCAN': '/nonexistent'})
+        self.assertIn('запрещён: old.log', r.stdout)
+        git(self.work, 'reset', '-q', '--hard', 'origin/main')
+        git(self.work, 'mv', 'plain.txt', 'renamed.log')
+        self.commit('переименовал в журнал')
+        r = self.prepush('--no-fetch', env={'PREPUSH_SECRETSCAN': '/nonexistent'})
+        self.assertIn('запрещён: renamed.log', r.stdout)
+
+    def test_missing_config_is_exit_2(self):
+        r = self.prepush('--no-fetch', env={'PREPUSH_CONF': os.path.join(self.tmp, 'нет.conf')})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('нет файла настроек', r.stdout)
+        self.assertNotIn('МОЖНО ПУШИТЬ', r.stdout)
+
     def test_stat_is_printed(self):
         self.write('app/lib/b.dart')
         self.commit('b')
@@ -230,6 +252,17 @@ class Attribution(Repo):
                 r = self.prepush('--no-fetch')
                 self.assertEqual(r.returncode, 1, line)
                 self.assertIn('строки атрибуции', r.stdout)
+
+    def test_attribution_in_an_older_commit_of_the_range_blocks(self):
+        self.write('a.txt')
+        git(self.work, 'add', '-A')
+        git(self.work, 'commit', '-q', '-m', 'старый\n\nCo-Authored-By: X <x@example.invalid>')
+        old = git(self.work, 'rev-parse', '--short', 'HEAD').strip()
+        self.write('b.txt')
+        self.commit('чистый последний')
+        r = self.prepush('--no-fetch')
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(old, r.stdout.split('строки атрибуции в сообщениях коммитов:')[-1])
 
     def test_only_the_offending_commit_is_named(self):
         self.write('a.txt')
