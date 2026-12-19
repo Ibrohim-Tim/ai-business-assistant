@@ -30,6 +30,13 @@ def caches(tmp):
     return [d for d in os.listdir(tmp) if d.startswith('mutation-gocache.')]
 
 
+def restore_signals():
+    """Тест запускают и из фона (nohup, ci_local в фоне): такой процесс получает SIGINT и SIGHUP игнорируемыми, а игнорируемое при старте
+    шелл ловушкой не поймает. Проверяется сам wrapper, поэтому дочернему процессу возвращаются обычные действия."""
+    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_DFL)
+
+
 class TemporaryGoCache(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -79,7 +86,7 @@ class TemporaryGoCache(unittest.TestCase):
         env = dict(os.environ, TMPDIR=self.tmp)
         env.pop('MUTATION_KEEP_GOCACHE', None)
         p = subprocess.Popen([shell, WRAPPER, 'sh', '-c', 'touch "$GOCACHE/x"; sleep %d' % self.CHILD_SLEEP], env=env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, preexec_fn=restore_signals)
         for _ in range(self.WAIT_SECONDS * 20):
             if caches(self.tmp):
                 break
