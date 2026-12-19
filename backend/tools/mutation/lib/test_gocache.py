@@ -70,19 +70,24 @@ class TemporaryGoCache(unittest.TestCase):
         r = run(['sh', '-c', 'echo "$GOCACHE"'], self.tmp, {'MUTATION_KEEP_GOCACHE': '1', 'GOCACHE': '/var/empty/own'})
         self.assertEqual(r.stdout.strip(), '/var/empty/own')
 
+    # Запас по времени только на ожидание (под параллельной нагрузкой шелл стартует и завершается секундами): сама проверка,
+    # что после сигнала кэша нет, от запаса не зависит. Дочерний sleep дольше любого ожидания, чтобы он не успевал кончиться сам.
+    WAIT_SECONDS = 60
+    CHILD_SLEEP = 120
+
     def _signal_case(self, shell, sig):
         env = dict(os.environ, TMPDIR=self.tmp)
         env.pop('MUTATION_KEEP_GOCACHE', None)
-        p = subprocess.Popen([shell, WRAPPER, 'sh', '-c', 'touch "$GOCACHE/x"; sleep 20'], env=env,
+        p = subprocess.Popen([shell, WRAPPER, 'sh', '-c', 'touch "$GOCACHE/x"; sleep %d' % self.CHILD_SLEEP], env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(100):
+        for _ in range(self.WAIT_SECONDS * 20):
             if caches(self.tmp):
                 break
             time.sleep(0.05)
         self.assertEqual(len(caches(self.tmp)), 1, '%s: кэш не создан' % shell)
         os.killpg(p.pid, sig)
-        p.wait(timeout=10)
-        for _ in range(100):
+        p.wait(timeout=self.WAIT_SECONDS)
+        for _ in range(self.WAIT_SECONDS * 20):
             if not caches(self.tmp):
                 break
             time.sleep(0.05)
