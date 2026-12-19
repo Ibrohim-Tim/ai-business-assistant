@@ -12,7 +12,7 @@ name: CI
 # В задание go входит golangci-lint (errcheck, govet, ineffassign, staticcheck, unused) только по новым замечаниям: конфиг backend/.golangci.yml.
 #
 # Задания flutter, go, pytools (тесты Python-инструментов с openpyxl) и secretscan идут на каждый push и pull request. Задание scripts (macOS, минуты дороже в 10 раз) идёт, только если
-# изменились app/integration_test/**, app/ios/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
+# изменились app/integration_test/**, app/ios/**, scripts/** или .github/workflows/** (задание changes), и всегда при ручном запуске (workflow_dispatch).
 # Итог всего прогона даёт задание «CI итог»: пропущенное scripts его не роняет, упавшее или отменённое любое другое — роняет.
 on:
   push:
@@ -142,7 +142,7 @@ jobs:
           fetch-depth: 0 # оба конца диапазона должны быть в клоне
           persist-credentials: false
 
-      - name: Изменились ли app/integration_test, app/ios, .github/workflows
+      - name: Изменились ли app/integration_test, app/ios, scripts, .github/workflows
         id: filter
         env:
           EVENT: ${{ github.event_name }}
@@ -151,7 +151,7 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           PUSH_SHA: ${{ github.sha }}
         run: |
-          pattern='^(app/integration_test/|app/ios/|\.github/workflows/)'
+          pattern='^(app/integration_test/|app/ios/|scripts/|\.github/workflows/)'
           decide() { echo "scripts=$1" >> "$GITHUB_OUTPUT"; echo "macOS-задание: $1 ($2)"; }
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
@@ -180,7 +180,7 @@ jobs:
             printf '%s\n' "$hits"
             decide true "есть изменения в отслеживаемых каталогах"
           else
-            decide false "в app/integration_test, app/ios и .github/workflows изменений нет"
+            decide false "в app/integration_test, app/ios, scripts и .github/workflows изменений нет"
           fi
 
   scripts:
@@ -224,6 +224,16 @@ jobs:
             /bin/bash -n "$f"
           done
 
+      # scripts/prepush и scripts/ci_local без расширения: берём те, у кого в первой строке bash.
+      - name: bash -n для scripts/
+        run: |
+          for f in scripts/*; do
+            [ -f "$f" ] || continue
+            head -n 1 "$f" | grep -q bash || continue
+            echo "bash -n $f"
+            /bin/bash -n "$f"
+          done
+
       # Тесты `run_on_phone.sh` (режимы --check и --loader-preview, занятые порты) требуют, чтобы файл backend/.env существовал: скрипт
       # без него останавливается, а проверка журналов в конце гоняет secretscan. Без файла 14 тестов пропускались (в CI skipped=15
       # против 1 у владельца). Файл здесь выдуманный, только на время задания на раннере, в git не попадает; настоящих значений в
@@ -244,6 +254,7 @@ jobs:
 
       - name: Python-тесты скриптов
         run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
           python3 -m unittest discover -s app/integration_test/tools -p 'test_*.py'
           python3 -m unittest discover -s app/tools -p 'test_*.py'
           python3 -m unittest discover -s backend/tools/secretscan -p 'test_*.py'

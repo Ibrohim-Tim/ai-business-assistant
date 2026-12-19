@@ -6,6 +6,7 @@
 что значения из backend/.env не печатаются. Значения выдуманные. Запуск: python3 -m unittest discover -s scripts -p 'test_*.py'
 """
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -386,6 +387,40 @@ class Fast(Fake):
         self.commit()
         r = self.ci('--fast')
         self.assertIn('полный прогон', r.stdout)
+
+
+class CiYmlParity(unittest.TestCase):
+    """ci_local обещает «те же проверки, что в CI»: каталоги python-тестов в нём и в задании «Скрипты» ci.yml совпадают, и правки
+    в scripts/ запускают macOS-задание. Читаются настоящие файлы репозитория, не временный клон."""
+
+    ROOT = os.path.dirname(HERE)
+
+    def ci_yml(self):
+        with open(os.path.join(self.ROOT, '.github', 'workflows', 'ci.yml'), encoding='utf-8') as f:
+            return f.read()
+
+    def test_unittest_directories_of_the_scripts_job_equal_those_of_ci_local(self):
+        in_ci = set(re.findall(r"unittest discover -s (\S+) -p 'test_\*\.py'", self.ci_yml()))
+        # профильные тесты (profile1c, import1c) идут в отдельном задании pytools и в ci_local отдельным шагом pyxlsx
+        in_ci -= {'backend/tools/profile1c', 'backend/tools/import1c'}
+        with open(SCRIPT, encoding='utf-8') as f:
+            m = re.search(r'for d in (scripts [^;]+); do', f.read())
+        self.assertIsNotNone(m)
+        in_local = set(m.group(1).split())
+        self.assertIn('scripts', in_ci, 'CI не запускает тесты scripts/')
+        self.assertEqual(in_ci, in_local)
+
+    def test_changes_in_scripts_start_the_macos_job(self):
+        m = re.search(r"pattern='([^']+)'", self.ci_yml())
+        self.assertIsNotNone(m)
+        self.assertRegex('scripts/prepush', m.group(1))
+        self.assertRegex('app/ios/Runner/AppDelegate.swift', m.group(1))
+        self.assertNotRegex('backend/main.go', m.group(1))
+
+    def test_bash_n_of_scripts_is_in_ci(self):
+        text = self.ci_yml()
+        self.assertIn('bash -n для scripts/', text)
+        self.assertIn('for f in scripts/*', text)
 
 
 if __name__ == '__main__':
