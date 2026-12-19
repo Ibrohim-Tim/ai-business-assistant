@@ -1,0 +1,641 @@
+# -*- coding: utf-8 -*-
+"""Тесты единого раннера мутаций (mutate.py) на выдуманных проектах во временных каталогах: ни Go-модуль, ни Flutter-приложение
+репозитория не трогаются. Запуск: python3 -m unittest discover -s backend/tools/mutation/lib -p 'test_*.py'"""
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MUT = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, MUT)
+sys.path.insert(0, HERE)
+import mutate  # noqa: E402
+import export_spec  # noqa: E402
+
+# Окружение, которое не должно утекать из внешнего запуска в проверяемые команды.
+CLEAN_ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GO", "TEST_DATABASE", "CI_LOCAL"))}
+
+
+def slurp(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def spit(path, body):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(body)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+def make_repo(files, ignore=""):
+    root = tempfile.mkdtemp(prefix="mutate-test-repo-")
+    git(root, "init", "-q")
+    if ignore:
+        files = dict(files, **{".gitignore": ignore})
+    for rel, body in files.items():
+        path = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def spec_of(root, **kw):
+    spec = {"name": "demo", "title": "Демо", "lang": "python", "cwd": ".", "test": "python3 test_calc.py", "mutants": []}
+    spec.update(kw)
+    path = os.path.join(root, "spec.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, ensure_ascii=False)
+    return path
+
+
+def edit(old, new, count=1):
+    return {"old": old, "new": new, "count": count}
+
+
+def mutant(mid, file, old, new, **kw):
+    m = {"id": mid, "title": "мутант " + mid, "file": file, "edits": [edit(old, new)]}
+    m.update(kw)
+    return m
+
+
+PY_FILES = {
+    "calc.py": "def add(a, b):\n    return a + b\n\n\ndef twice(a):\n    return add(a, a)\n",
+    "test_calc.py": "from calc import add, twice\nassert add(2, 3) == 5\nassert twice(4) == 8\n",
+}
+
+
+class Collect:
+    def __init__(self):
+        self.lines = []
+
+    def __call__(self, msg=""):
+        self.lines.append(msg)
+
+    @property
+    def text(self):
+        return "\n".join(self.lines)
+
+
+def run(root, spec_path, only=None, **kw):
+    spec = mutate.load_spec(spec_path)
+    log = Collect()
+    code, results = mutate.run_group(spec, root, only, log=log, **kw)
+    return code, results, log
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="mutate-test-tmp-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repos = []
+
+    def repo(self, files, **kw):
+        root = make_repo(files, **kw)
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        return root
+
+    def leftovers(self):
+        return [d for d in os.listdir(self.tmp) if d.startswith("mutate-")]
+
+
+class SpecValidation(unittest.TestCase):
+    def good(self):
+        return {"name": "g", "lang": "go", "test": "go test ./...", "mutants": [
+            {"id": "A1", "file": "x.go", "edits": [{"old": "a", "new": "b"}]}]}
+
+    def fails(self, mutate_fn, text):
+        raw = self.good()
+        mutate_fn(raw)
+        with self.assertRaises(mutate.SpecError) as cm:
+            mutate.normalize_spec(raw)
+        self.assertIn(text, str(cm.exception))
+
+    def test_good_spec_gets_go_defaults(self):
+        spec = mutate.normalize_spec(self.good())
+        self.assertEqual(spec["build"], "go vet ./...")
+        self.assertEqual(spec["kill"], "go")
+        self.assertEqual(spec["mutants"][0]["edits"][0]["count"], 1)
+
+    def test_presets_per_language(self):
+        for lang, build, kill in (("dart", "dart analyze --no-fatal-warnings {file}", "exit"), ("bash", "bash -n {file}", "exit"),
+                                  ("python", None, "exit"), ("generic", None, "exit")):
+            raw = self.good()
+            raw["lang"] = lang
+            spec = mutate.normalize_spec(raw)
+            self.assertEqual(spec["kill"], kill)
+            if build:
+                self.assertEqual(spec["build"], build)
+        raw = self.good()
+        raw["lang"] = "python"
+        self.assertIn("ast.parse", mutate.normalize_spec(raw)["build"])
+
+    def test_presets_say_what_is_copied_beyond_git(self):
+        go = mutate.normalize_spec(self.good())
+        self.assertEqual((go["link"], go["extra"]), (["backend/.env"], []))
+        raw = self.good()
+        raw["lang"] = "dart"
+        dart = mutate.normalize_spec(raw)
+        self.assertEqual(dart["link"], [])
+        self.assertIn("app/.dart_tool/package_config.json", dart["extra"])
+        self.assertNotIn("app/.dart_tool", dart["extra"])  # каталог целиком весит гигабайты
+        raw["extra"], raw["link"] = ["x"], []
+        own = mutate.normalize_spec(raw)
+        self.assertEqual((own["extra"], own["link"]), (["x"], []))
+
+    def test_rejections(self):
+        self.fails(lambda r: r.update(lang="rust"), "неизвестный язык")
+        self.fails(lambda r: r.pop("name"), "нет имени")
+        self.fails(lambda r: r.update(test=" "), "нет команды тестов")
+        self.fails(lambda r: r.update(mutants=[]), "нет мутантов")
+        self.fails(lambda r: r.update(cwd="../x"), "cwd")
+        self.fails(lambda r: r.update(cwd="/abs"), "cwd")
+        self.fails(lambda r: r.update(kill="maybe"), "kill")
+        self.fails(lambda r: r["mutants"][0].update(id="a b"), "id")
+        self.fails(lambda r: r["mutants"][0].update(id=""), "id")
+        self.fails(lambda r: r["mutants"].append(dict(r["mutants"][0])), "дважды")
+        self.fails(lambda r: r["mutants"][0].update(file="../x.go"), "file")
+        self.fails(lambda r: r["mutants"][0].update(file="/etc/x"), "file")
+        self.fails(lambda r: r["mutants"][0].update(edits=[]), "нет правок")
+        self.fails(lambda r: r["mutants"][0].update(edits=[{"old": "", "new": "b"}]), "old")
+        self.fails(lambda r: r["mutants"][0].update(edits=[{"old": "a", "new": "a"}]), "ничего не меняет")
+        self.fails(lambda r: r["mutants"][0].update(edits=[{"old": "a", "new": "b", "count": 0}]), "count")
+        self.fails(lambda r: r["mutants"][0].update(equivalent="  "), "equivalent")
+
+    def test_unreadable_file_is_a_spec_error(self):
+        with self.assertRaises(mutate.SpecError):
+            mutate.load_spec("/nonexistent/spec.json")
+
+
+class Templates(unittest.TestCase):
+    def test_count_is_checked_after_previous_edits(self):
+        edits = [edit("a", "b"), edit("b", "c", 2)]
+        self.assertEqual(mutate.apply_edits("a b", edits), "c c")
+        with self.assertRaises(mutate.SpecError):
+            mutate.apply_edits("a x", edits)  # после первой правки «b» один, а не два
+
+    def test_wrong_count_is_reported_with_both_numbers(self):
+        with self.assertRaises(mutate.SpecError) as cm:
+            mutate.apply_edits("aa", [edit("a", "b")], "M1")
+        self.assertIn("найден 2 раз, ожидалось 1", str(cm.exception))
+        self.assertIn("M1", str(cm.exception))
+
+    def test_all_occurrences_are_replaced_when_count_is_more_than_one(self):
+        self.assertEqual(mutate.apply_edits("x x x", [edit("x", "y", 3)]), "y y y")
+
+
+class RunPython(TempCase):
+    def project(self):
+        root = self.repo(PY_FILES)
+        self.root = root
+        return root
+
+    def test_killed_survived_equivalent_and_invalid(self):
+        root = self.project()
+        path = spec_of(root, mutants=[
+            mutant("K1", "calc.py", "a + b", "a - b"),
+            mutant("E1", "calc.py", "a + b", "b + a", equivalent="сложение коммутативно"),
+            mutant("S1", "calc.py", "return add(a, a)", "return add(a, a) + 0 * a"),
+            mutant("I1", "calc.py", "a + b", "a +"),
+        ])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        final = {r["id"]: r["final"] for r in results}
+        self.assertEqual(final, {"K1": "убит", "E1": "эквивалент", "S1": "выжил", "I1": "не компилируется"})
+        self.assertEqual(code, 1)  # S1 выжил без объяснения
+        self.assertIn("ВЫЖИЛ — РАЗОБРАТЬ", log.text)
+        self.assertIn("сложение коммутативно", log.text)
+
+    def test_exit_zero_when_everything_is_killed_or_explained(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"),
+                                      mutant("E1", "calc.py", "a + b", "b + a", equivalent="коммутативность")])
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(code, 0)
+        self.assertEqual([r["final"] for r in results], ["убит", "эквивалент"])
+
+    def test_invalid_mutants_do_not_fail_the_run(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("I1", "calc.py", "a + b", "a +")])
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual((code, results[0]["final"]), (0, "не компилируется"))
+
+    def test_working_tree_is_never_touched_and_copy_is_removed(self):
+        root = self.project()
+        before = slurp(os.path.join(root, "calc.py"))
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        run(root, path, tmp_base=self.tmp)
+        self.assertEqual(slurp(os.path.join(root, "calc.py")), before)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(subprocess.run(["git", "status", "--short"], cwd=root, capture_output=True, text=True).stdout.strip(),
+                         "?? spec.json")
+
+    def test_signal_handlers_are_restored_after_the_run(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        before = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
+        run(root, path, tmp_base=self.tmp)
+        self.assertEqual((signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)), before)
+
+    def test_templates_of_mutants_outside_only_are_not_checked(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"), mutant("K2", "calc.py", "нет такого", "x")])
+        mutate.check_templates(mutate.load_spec(path), root, {"K1"})
+        with self.assertRaises(mutate.SpecError):
+            mutate.check_templates(mutate.load_spec(path), root, None)
+
+    def test_keep_leaves_the_copy(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        run(root, path, tmp_base=self.tmp, keep=True)
+        self.assertEqual(len(self.leftovers()), 1)
+
+    def test_each_mutant_starts_from_the_original_text(self):
+        root = self.project()
+        # второй мутант опирается на исходный текст: если бы первый остался в файле, «a + b» не нашлось бы
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"), mutant("K2", "calc.py", "a + b", "a * b")])
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual([r["final"] for r in results], ["убит", "убит"])
+
+    def test_baseline_red_stops_before_any_mutant(self):
+        root = self.repo(dict(PY_FILES, **{"test_calc.py": "raise SystemExit(1)\n"}))
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertEqual((code, results), (1, []))
+        self.assertIn("базовые тесты красные", log.text)
+
+    def test_declared_equivalent_that_gets_killed_is_stale(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("E1", "calc.py", "a + b", "a - b", equivalent="ошибочная запись")])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(code, 1)
+        self.assertTrue(results[0]["stale"])
+        self.assertIn("ПЕРЕСМОТРЕТЬ", log.text)
+
+    def test_a_mutated_file_is_restored_before_the_next_mutant_of_another_file(self):
+        # K1 убит и оставил бы calc.py испорченным; U1 живёт в файле, который тесты не читают, и обязан выжить
+        root = self.repo(dict(PY_FILES, **{"unused.py": "X = 1\n"}))
+        self.root = root
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"), mutant("U1", "unused.py", "X = 1", "X = 2")])
+        _, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual({r["id"]: r["final"] for r in results}, {"K1": "убит", "U1": "выжил"})
+
+    def test_commands_run_without_python_bytecode(self):
+        # мутант той же длины в ту же секунду иначе подхватил бы прежний .pyc: переменная обязана стоять у каждой команды
+        root = self.project()
+        path = spec_of(root, test='test "$PYTHONDONTWRITEBYTECODE" = 1 && python3 test_calc.py',
+                       mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)  # переменную обязан поставить сам раннер, а не унаследовать
+            code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(code, 0, log.text)
+        self.assertEqual([r["final"] for r in results], ["убит"])
+
+    def test_a_command_that_writes_into_the_real_tree_is_an_error(self):
+        # команда знает абсолютный путь и пишет мимо копии: рабочее дерево не должно измениться, иначе код 1 и сообщение
+        root = self.project()
+        cmd = "if grep -q 'a - b' calc.py; then echo '# written' >> %s/calc.py; exit 1; fi; python3 test_calc.py" % root
+        path = spec_of(root, test=cmd, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(code, 1)
+        self.assertIn("файлы рабочего дерева изменились", log.text)
+        self.assertEqual([r["final"] for r in results], ["убит"], 'мутант убит, но прогон всё равно ошибочный')
+
+    def test_per_mutant_test_overrides_the_group_command(self):
+        root = self.project()
+        path = spec_of(root, test="true", mutants=[mutant("K1", "calc.py", "a + b", "a - b", test="python3 test_calc.py"),
+                                                   mutant("S1", "calc.py", "a + b", "a - b")])
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual({r["id"]: r["final"] for r in results}, {"K1": "убит", "S1": "выжил"})
+
+    def test_only_runs_the_chosen_mutants(self):
+        root = self.project()
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"), mutant("K2", "calc.py", "a + b", "a * b")])
+        _, results, _ = run(root, path, only={"K2"}, tmp_base=self.tmp)
+        self.assertEqual([r["id"] for r in results], ["K2"])
+
+    def test_timeout_is_not_counted_as_killed(self):
+        root = self.repo({"slow.py": "SLOW = False\n", "t.sh": "grep -q 'SLOW = True' slow.py && sleep 30; exit 0\n"})
+        path = spec_of(root, test="bash t.sh", timeout=1, mutants=[mutant("T1", "slow.py", "SLOW = False", "SLOW = True")])
+        t0 = time.time()
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertLess(time.time() - t0, 20)
+        self.assertEqual((code, results[0]["final"]), (1, "таймаут"))
+
+    def test_the_command_runs_in_cwd_of_the_spec(self):
+        root = self.repo({"sub/calc.py": PY_FILES["calc.py"], "sub/test_calc.py": PY_FILES["test_calc.py"]})
+        path = spec_of(root, cwd="sub", mutants=[mutant("K1", "sub/calc.py", "a + b", "a - b")])
+        _, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(results[0]["final"], "убит")
+
+
+class Criteria(TempCase):
+    def generic(self, test, kill):
+        root = self.repo({"f.txt": "one\n"})
+        path = spec_of(root, lang="generic", kill=kill, test="grep -q one f.txt || (%s)" % test,
+                       mutants=[mutant("M1", "f.txt", "one", "two")])
+        return run(root, path, tmp_base=self.tmp)
+
+    def test_go_criterion_needs_a_fail_line(self):
+        _, results, _ = self.generic("echo '--- FAIL: TestX (0.00s)'; exit 1", "go")
+        self.assertEqual(results[0]["final"], "убит")
+        self.assertEqual(results[0]["detail"], "--- FAIL: TestX (0.00s)")
+
+    def test_go_criterion_accepts_a_panic_line(self):
+        _, results, _ = self.generic("echo 'panic: boom'; exit 2", "go")
+        self.assertEqual(results[0]["final"], "убит")
+
+    def test_go_criterion_ignores_a_bare_nonzero_exit(self):
+        _, results, _ = self.generic("echo 'build failed'; exit 1", "go")
+        self.assertEqual(results[0]["final"], "выжил")
+
+    def test_go_criterion_ignores_a_fail_line_with_exit_zero(self):
+        _, results, _ = self.generic("echo '--- FAIL: TestX'; exit 0", "go")
+        self.assertEqual(results[0]["final"], "выжил")
+
+    def test_go_criterion_ignores_an_indented_fail_line(self):
+        _, results, _ = self.generic("echo '    --- FAIL: TestX/sub'; exit 1", "go")
+        self.assertEqual(results[0]["final"], "выжил")
+
+    def test_exit_criterion_reports_the_first_failure_line_not_the_last(self):
+        _, results, _ = self.generic("echo 'шум'; echo '❌ file.dart: проверка'; echo '... and 4 more'; exit 1", "exit")
+        self.assertEqual(results[0]["detail"], "❌ file.dart: проверка")
+
+    def test_exit_criterion_takes_any_nonzero_exit(self):
+        _, results, _ = self.generic("echo 'bad'; exit 3", "exit")
+        self.assertEqual((results[0]["final"], results[0]["detail"]), ("убит", "bad"))
+
+
+class CopyLayout(TempCase):
+    def test_untracked_files_are_copied_and_ignored_ones_are_not(self):
+        root = self.repo({"a.txt": "a\n"}, ignore="secret.txt\nbuild/\n")
+        for rel, body in (("new.txt", "n\n"), ("secret.txt", "s\n"), ("build/x.o", "o\n")):
+            os.makedirs(os.path.dirname(os.path.join(root, rel)) or root, exist_ok=True)
+            spit(os.path.join(root, rel), body)
+        path = spec_of(root, lang="generic", test="test -f new.txt && test ! -e secret.txt && test ! -e build/x.o",
+                       mutants=[mutant("M1", "a.txt", "a", "b")])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertNotIn("базовые тесты красные", log.text)
+        self.assertEqual(results[0]["final"], "выжил")
+
+    def test_link_and_extra(self):
+        root = self.repo({"a.txt": "a\n"}, ignore="backend/.env\napp/.dart_tool/\n")
+        os.makedirs(os.path.join(root, "backend"))
+        spit(os.path.join(root, "backend", ".env"), "K=v\n")
+        os.makedirs(os.path.join(root, "app", ".dart_tool"))
+        spit(os.path.join(root, "app", ".dart_tool", "package_config.json"), "{}\n")
+        spit(os.path.join(root, "app", ".dart_tool", "big.bin"), "x" * 10)
+        path = spec_of(root, lang="generic", link=["backend/.env"], extra=["app/.dart_tool/package_config.json"],
+                       test="test -L backend/.env && test -f app/.dart_tool/package_config.json && test ! -e app/.dart_tool/big.bin",
+                       mutants=[mutant("M1", "a.txt", "a", "b")])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertNotIn("базовые тесты красные", log.text)
+
+    def test_missing_link_source_is_skipped(self):
+        root = self.repo({"a.txt": "a\n"})
+        path = spec_of(root, lang="generic", link=["backend/.env"], test="true", mutants=[mutant("M1", "a.txt", "a", "b")])
+        code, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual(results[0]["final"], "выжил")
+
+
+class RunBash(TempCase):
+    FILES = {"greet.sh": "#!/bin/bash\nname=\"$1\"\necho \"hello, $name\"\n",
+             "test_greet.sh": "#!/bin/bash\n[ \"$(bash greet.sh bob)\" = 'hello, bob' ] || exit 1\n"}
+
+    def test_bash_killed_and_syntax_error(self):
+        root = self.repo(self.FILES)
+        path = spec_of(root, lang="bash", test="bash test_greet.sh", mutants=[
+            mutant("K1", "greet.sh", "hello, ", "bye, "),
+            mutant("I1", "greet.sh", 'echo "hello, $name"', 'echo "hello, $name'),
+        ])
+        _, results, _ = run(root, path, tmp_base=self.tmp)
+        self.assertEqual([r["final"] for r in results], ["убит", "не компилируется"])
+
+
+@unittest.skipUnless(shutil.which("go"), "нет go")
+class RunGo(TempCase):
+    FILES = {
+        "go.mod": "module demo\n\ngo 1.21\n",
+        "calc.go": "package demo\n\nfunc Add(a, b int) int { return a + b }\n",
+        "calc_test.go": "package demo\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 3) != 5 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
+    }
+
+    def test_go_group(self):
+        root = self.repo(self.FILES)
+        path = spec_of(root, lang="go", test="go test ./... -count=1", mutants=[
+            mutant("K1", "calc.go", "a + b", "a - b"),
+            mutant("I1", "calc.go", "a + b", "a +"),
+            mutant("E1", "calc.go", "a + b", "b + a", equivalent="коммутативность"),
+        ])
+        env = dict(os.environ)
+        os.environ.update({"GOFLAGS": "-mod=mod", "GOPROXY": "off", "GOWORK": "off"})
+        try:
+            code, results, log = run(root, path, tmp_base=self.tmp)
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+        self.assertEqual([r["final"] for r in results], ["убит", "не компилируется", "эквивалент"], log.text)
+        self.assertEqual(code, 0)
+        self.assertIn("--- FAIL: TestAdd", log.text)
+
+
+@unittest.skipUnless(shutil.which("dart"), "нет dart")
+class RunDart(TempCase):
+    FILES = {
+        "lib/calc.dart": "int add(int a, int b) => a + b;\n",
+        "test_calc.dart": "import 'lib/calc.dart';\n\nvoid main() {\n  assert(add(2, 3) == 5);\n}\n",
+    }
+
+    def test_dart_group(self):
+        root = self.repo(self.FILES)
+        path = spec_of(root, lang="dart", cwd=".", extra=[], test="dart --enable-asserts test_calc.dart", mutants=[
+            mutant("K1", "lib/calc.dart", "a + b", "a - b"),
+            mutant("I1", "lib/calc.dart", "a + b;", "a + ;"),
+            mutant("E1", "lib/calc.dart", "a + b", "b + a", equivalent="коммутативность"),
+        ])
+        code, results, log = run(root, path, tmp_base=self.tmp)
+        self.assertEqual([r["final"] for r in results], ["убит", "не компилируется", "эквивалент"], log.text)
+        self.assertEqual(code, 0)
+
+
+class RecordJournal(TempCase):
+    def journal(self, text="# Журнал\n\nстарая запись.\n"):
+        root = self.repo({"backend/tools/mutation/equivalents.md": text})
+        return root
+
+    def results(self, *finals):
+        out = []
+        for i, f in enumerate(finals):
+            out.append({"id": "M%d" % (i + 1), "title": "т", "file": "f.go", "final": f, "equivalent": "причина %d" % (i + 1), "detail": ""})
+        return out
+
+    def spec(self):
+        return mutate.normalize_spec({"name": "grp", "title": "Группа", "lang": "go", "test": "t", "mutants": [
+            {"id": "M1", "file": "f.go", "edits": [{"old": "a", "new": "b"}]}]})
+
+    def test_appends_a_section_with_counts_and_equivalent_reasons(self):
+        root = self.journal()
+        path = mutate.record(self.spec(), self.results("убит", "эквивалент", "не компилируется"), root, "2026-12-19")
+        text = slurp(path)
+        self.assertTrue(text.startswith("# Журнал\n\nстарая запись.\n"))
+        self.assertIn("<!-- mutate:grp 2026-12-19 -->", text)
+        self.assertIn("Go 3 (убито 1, не компилируются 1, эквивалентов 1)", text)
+        self.assertIn("Эквиваленты (1): **M2** `f.go`: причина 2.", text)
+        self.assertNotIn("Не разобраны", text)
+
+    def test_unexplained_survivors_are_listed_and_never_called_equivalents(self):
+        root = self.journal()
+        results = self.results("убит", "выжил")
+        results[1]["equivalent"] = None
+        path = mutate.record(self.spec(), results, root, "2026-12-19")
+        text = slurp(path)
+        self.assertIn("выжило без объяснения 1", text)
+        self.assertIn("Не разобраны (1): **M2**", text)
+        self.assertNotIn("Эквиваленты (", text)
+
+    def test_the_same_day_replaces_the_block_and_another_day_appends(self):
+        root = self.journal()
+        mutate.record(self.spec(), self.results("убит"), root, "2026-12-19")
+        mutate.record(self.spec(), self.results("убит", "убит"), root, "2026-12-19")
+        text = slurp(os.path.join(root, mutate.EQUIVALENTS_REL))
+        self.assertEqual(text.count("<!-- mutate:grp 2026-12-19 -->"), 1)
+        self.assertIn("Go 2 (убито 2)", text)
+        self.assertNotIn("Go 1 (убито 1)", text)
+        mutate.record(self.spec(), self.results("убит"), root, "2026-12-20")
+        text = slurp(os.path.join(root, mutate.EQUIVALENTS_REL))
+        self.assertEqual(text.count("<!-- mutate:grp"), 2)
+        self.assertTrue(text.startswith("# Журнал\n\nстарая запись.\n"))
+
+    def test_replacing_a_block_keeps_what_follows(self):
+        root = self.journal()
+        mutate.record(self.spec(), self.results("убит"), root, "2026-12-19")
+        path = os.path.join(root, mutate.EQUIVALENTS_REL)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\nпозднейшая запись.\n")
+        mutate.record(self.spec(), self.results("убит", "убит"), root, "2026-12-19")
+        text = slurp(path)
+        self.assertIn("позднейшая запись.", text)
+        self.assertIn("Go 2 (убито 2)", text)
+
+    def test_missing_journal_is_a_spec_error(self):
+        root = self.repo({"x": "x\n"})
+        with self.assertRaises(mutate.SpecError):
+            mutate.record(self.spec(), self.results("убит"), root, "2026-12-19")
+
+
+class CommandLine(TempCase):
+    def cli(self, *args, env=None):
+        full = dict(CLEAN_ENV, TMPDIR=self.tmp)
+        full.update(env or {})
+        return subprocess.run([sys.executable, os.path.join(MUT, "mutate.py"), *args], capture_output=True, text=True, env=full,
+                              timeout=120)
+
+    def project(self, mutants):
+        root = self.repo(PY_FILES)
+        return root, spec_of(root, mutants=mutants)
+
+    def test_dry_run_checks_templates_and_runs_nothing(self):
+        root, path = self.project([mutant("K1", "calc.py", "a + b", "a - b")])
+        out = self.cli(path, "--dry")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("шаблоны найдены: 1", out.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_missing_template_is_exit_2_before_anything_runs(self):
+        root, path = self.project([mutant("K1", "calc.py", "a + b", "a - b"), mutant("K2", "calc.py", "нет такого", "x")])
+        out = self.cli(path)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("K2", out.stderr)
+        self.assertEqual(self.leftovers(), [])
+        self.assertNotIn("копия рабочего дерева", out.stdout)
+
+    def test_missing_file_is_exit_2(self):
+        root, path = self.project([mutant("K1", "nope.py", "a", "b")])
+        self.assertEqual(self.cli(path).returncode, 2)
+
+    def test_unknown_only_id_is_exit_2(self):
+        root, path = self.project([mutant("K1", "calc.py", "a + b", "a - b")])
+        out = self.cli(path, "--only", "K9")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("K9", out.stderr)
+
+    def test_list_prints_ids(self):
+        root, path = self.project([mutant("K1", "calc.py", "a + b", "a - b")])
+        out = self.cli(path, "--list")
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "K1 мутант K1"))
+
+    def test_record_writes_the_journal_only_for_a_full_run(self):
+        root = self.repo(dict(PY_FILES, **{"backend/tools/mutation/equivalents.md": "# Журнал\n"}))
+        path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b"), mutant("K2", "calc.py", "a + b", "a * b")])
+        out = self.cli(path, "--only", "K1", "--record")
+        self.assertIn("журнал не дописан", out.stdout)
+        self.assertEqual(slurp(os.path.join(root, mutate.EQUIVALENTS_REL)), "# Журнал\n")
+        out = self.cli(path, "--record")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("<!-- mutate:demo ", slurp(os.path.join(root, mutate.EQUIVALENTS_REL)))
+
+    def test_ctrl_c_leaves_the_tree_clean_and_removes_the_copy(self):
+        root = self.repo({"slow.py": "SLOW = False\n", "t.sh": "grep -q 'SLOW = True' slow.py && sleep 60; exit 0\n"})
+        path = spec_of(root, test="bash t.sh", mutants=[mutant("T1", "slow.py", "SLOW = False", "SLOW = True")])
+        env = dict(CLEAN_ENV, TMPDIR=self.tmp)
+        proc = subprocess.Popen([sys.executable, os.path.join(MUT, "mutate.py"), path], stdout=subprocess.PIPE, text=True, env=env)
+        deadline = time.time() + 30
+        started = False
+        while time.time() < deadline:
+            if proc.stdout.readline().startswith("копия рабочего дерева"):
+                started = True
+                break
+        self.assertTrue(started)
+        time.sleep(2)  # мутант уже идёт: тест спит
+        proc.send_signal(signal.SIGINT)
+        out, _ = proc.communicate(timeout=30)
+        self.assertEqual(proc.returncode, 130)
+        self.assertIn("рабочее дерево не менялось", out)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(slurp(os.path.join(root, "slow.py")), "SLOW = False\n")
+
+
+class GroupsAreInSync(unittest.TestCase):
+    """Файл описания и группа-источник не расходятся: перенос не теряет и не меняет мутантов."""
+
+    def exported(self, name, **kw):
+        repo_root = os.path.abspath(os.path.join(MUT, "..", "..", ".."))
+        ns = export_spec.load_group(name)
+        return export_spec.build(ns, repo_root, kw.get("file"))
+
+    def committed(self, name):
+        with open(os.path.join(MUT, "specs", "%s.json" % name), encoding="utf-8") as fh:
+            return json.load(fh)["mutants"]
+
+    def test_listen_spec_equals_the_group(self):
+        self.assertEqual(self.exported("listen"), self.committed("listen"))
+
+    def test_tplonly_spec_equals_the_group(self):
+        self.assertEqual(self.exported("tplonly", file="backend/internal/insights/text.go"), self.committed("tplonly"))
+
+    def test_templates_of_committed_specs_are_found_in_the_tree(self):
+        root = os.path.abspath(os.path.join(MUT, "..", "..", ".."))
+        for name in ("listen", "tplonly"):
+            mutate.check_templates(mutate.load_spec(os.path.join(MUT, "specs", "%s.json" % name)), root)
+
+    def test_exporter_rejects_a_three_string_record_without_file(self):
+        ns = {"M": [("T1 имя", "а", "б")]}
+        with self.assertRaises(SystemExit):
+            export_spec.build(ns, "/", None)
+
+
+if __name__ == "__main__":
+    unittest.main()

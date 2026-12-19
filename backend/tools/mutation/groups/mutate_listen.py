@@ -23,7 +23,7 @@ M = [
  (C, "L11 адрес возвращается как введён, не в каноничной записи", [('return ip.String(), nil', 'return raw, nil')]),
  (C, "L12 читается другая переменная окружения", [('os.Getenv("LISTEN_HOST")', 'os.Getenv("LISTEN_ADDR")')]),
  (C, "L13 ошибка разбора LISTEN_HOST проглатывается", [(LOAD_ERR, 'listenHost, err := parseListenHost(os.Getenv("LISTEN_HOST"))\n\t_ = err')]),
- (C, "L14 ListenHost в конфигурации всегда по умолчанию", [('\t\tListenHost:     listenHost,\n', '\t\tListenHost:     DefaultListenHost + listenHost[:0],\n')]),
+ (C, "L14 ListenHost в конфигурации всегда по умолчанию", [('\t\tListenHost:          listenHost,\n', '\t\tListenHost:          DefaultListenHost + listenHost[:0],\n')]),
  (C, "L15 порт по умолчанию другой", [('port = "8080"', 'port = "8081"')]),
  (MAIN, "L16 сервер снова слушает все интерфейсы", [('net.Listen("tcp", cfg.Addr())', 'net.Listen("tcp", ":" + cfg.Port)')]),
 ]

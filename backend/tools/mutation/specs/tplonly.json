@@ -1,0 +1,69 @@
+{
+ "name": "tplonly",
+ "title": "Группа tplonly: TemplateOnly у фраз",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/insights ./internal/handlers ./internal/router -race -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "T1",
+   "title": "«прибыль падает»: флаг снят",
+   "file": "backend/internal/insights/text.go",
+   "edits": [
+    {
+     "old": "повторяет шаблон.\n\t\tTemplateOnly: true,",
+     "new": "повторяет шаблон.\n\t\tTemplateOnly: false,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T2",
+   "title": "«сезонный спад»: флаг снят у обоих вариантов",
+   "file": "backend/internal/insights/text.go",
+   "edits": [
+    {
+     "old": "Выгоды от модели нет.\n\t\tTemplateOnly: true,",
+     "new": "Выгоды от модели нет.\n\t\tTemplateOnly: false,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T3",
+   "title": "«сезонный спад»: флаг только у одного года (как было)",
+   "file": "backend/internal/insights/text.go",
+   "edits": [
+    {
+     "old": "Выгоды от модели нет.\n\t\tTemplateOnly: true,",
+     "new": "Выгоды от модели нет.\n\t\tTemplateOnly: len(facts.Years) <= 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T4",
+   "title": "«сезонный спад»: флаг только у двух лет",
+   "file": "backend/internal/insights/text.go",
+   "edits": [
+    {
+     "old": "Выгоды от модели нет.\n\t\tTemplateOnly: true,",
+     "new": "Выгоды от модели нет.\n\t\tTemplateOnly: len(facts.Years) > 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T5",
+   "title": "«прибыль падает»: флаг зависит от длины серии",
+   "file": "backend/internal/insights/text.go",
+   "edits": [
+    {
+     "old": "повторяет шаблон.\n\t\tTemplateOnly: true,",
+     "new": "повторяет шаблон.\n\t\tTemplateOnly: facts.Declines > 3,",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

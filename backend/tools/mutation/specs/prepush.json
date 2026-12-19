@@ -1,0 +1,225 @@
+{
+ "name": "prepush",
+ "title": "scripts/prepush",
+ "lang": "bash",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_prepush.py'",
+ "mutants": [
+  {
+   "id": "P1",
+   "title": "нет базы не отвергается",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "fail \"нет ссылки $BASE: сравнивать не с чем\"",
+     "new": "echo \"нет ссылки\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "пуш при разрешении",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "else echo \"МОЖНО ПУШИТЬ",
+     "new": "else git push -q origin HEAD:main; echo \"МОЖНО ПУШИТЬ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "предок перевёрнут",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "if git merge-base --is-ancestor \"$BASE\" HEAD; then",
+     "new": "if ! git merge-base --is-ancestor \"$BASE\" HEAD; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "код secretscan игнорируется",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "[ \"$scan_rc\" = \"0\" ] || fail \"secretscan: код",
+     "new": "true || fail \"secretscan: код",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "secretscan без диапазона",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "scan_out=\"$(python3 \"$SCAN\" \"$RANGE\" 2>&1)\"",
+     "new": "scan_out=\"$(python3 \"$SCAN\" 2>&1)\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P6",
+   "title": "diff-filter только добавленные",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "--diff-filter=ACMRT",
+     "new": "--diff-filter=A",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P7",
+   "title": "запрещённый файл не считается",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "[ \"$hit\" = \"1\" ] && bad_files=",
+     "new": "[ \"$hit\" = \"9\" ] && bad_files=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P8",
+   "title": "список deny пуст",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "grep -E '^deny[[:space:]]+' \"$CONF\"",
+     "new": "grep -E '^denyX[[:space:]]+' \"$CONF\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P9",
+   "title": "атрибуция без Generated with",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "ATTRIBUTION='Co-Authored-By|Claude-Session|Generated with'",
+     "new": "ATTRIBUTION='Co-Authored-By|Claude-Session'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P10",
+   "title": "атрибуция с учётом регистра",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "grep -Eiq -- \"$ATTRIBUTION\"",
+     "new": "grep -Eq -- \"$ATTRIBUTION\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P11",
+   "title": "атрибуция только в последнем коммите",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "for c in $(git rev-list \"$RANGE\"); do",
+     "new": "for c in $(git rev-list -1 \"$RANGE\"); do",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P12",
+   "title": "сбой fetch не причина",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "else fail \"git fetch не удался (нет сети или доступа)",
+     "new": "else echo \"git fetch не удался (нет сети или доступа)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P13",
+   "title": "отказ с кодом 0",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "echo \"НЕЛЬЗЯ ПУШИТЬ. Причины:\"\nprintf '%s' \"$REASONS\"\nexit 1",
+     "new": "echo \"НЕЛЬЗЯ ПУШИТЬ. Причины:\"\nprintf '%s' \"$REASONS\"\nexit 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P14",
+   "title": "пустой диапазон как непустой",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "if [ \"$n\" = \"0\" ]; then echo \"НЕЧЕГО ПУШИТЬ",
+     "new": "if false; then echo \"НЕЧЕГО ПУШИТЬ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P15",
+   "title": "fetch всегда",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "if [ \"$DO_FETCH\" = \"1\" ]; then",
+     "new": "if true; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P16",
+   "title": "неизвестный аргумент принимается",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "*) echo \"неизвестный аргумент: $1 (см. --help)\"; exit 2 ;;",
+     "new": "*) ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P17",
+   "title": "нет настроек не отвергается",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "[ -r \"$CONF\" ] || { echo \"нет файла настроек: $CONF\"; exit 2; }",
+     "new": "true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P18",
+   "title": "нет secretscan не причина",
+   "file": "scripts/prepush",
+   "edits": [
+    {
+     "old": "fail \"нет secretscan: $SCAN\"",
+     "new": "echo \"нет secretscan: $SCAN\"",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

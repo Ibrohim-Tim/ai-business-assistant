@@ -1,0 +1,117 @@
+{
+ "name": "pin_rules",
+ "title": "Dart: правила своего кода входа (pin_rules.dart)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/auth/domain/pin_rules_test.dart",
+ "mutants": [
+  {
+   "id": "D1",
+   "title": "цифра 0 не считается цифрой",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "unit < 0x30",
+     "new": "unit <= 0x30",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "цифра 9 не считается цифрой",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "unit > 0x39",
+     "new": "unit >= 0x39",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "длина «не больше», а не «ровно»",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "if (pin.length != pinLength) return false;",
+     "new": "if (pin.length > pinLength) return false;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "одинаковые цифры: сравнение перевёрнуто",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "if (pin.codeUnitAt(i) != pin.codeUnitAt(0)) return false;",
+     "new": "if (pin.codeUnitAt(i) == pin.codeUnitAt(0)) return false;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "убывающая последовательность не считается",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "if (step != 1 && step != -1) return false;",
+     "new": "if (step != 1) return false;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "последовательность не проверяется с третьей цифры",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "for (var i = 2; i < pin.length; i++) {\n    if (pin.codeUnitAt(i) - pin.codeUnitAt(i - 1) != step)",
+     "new": "for (var i = 3; i < pin.length; i++) {\n    if (pin.codeUnitAt(i) - pin.codeUnitAt(i - 1) != step)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "слишком простой код: «и» вместо «или»",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "if (isRepeatedPin(pin) || isSequentialPin(pin))",
+     "new": "if (isRepeatedPin(pin) && isSequentialPin(pin))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "title": "пауза включается после шести неверных вводов",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "const int pinPauseAfterFailures = 5;",
+     "new": "const int pinPauseAfterFailures = 6;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "title": "не компилируется: return без значения",
+   "file": "app/lib/features/auth/domain/pin_rules.dart",
+   "edits": [
+    {
+     "old": "if (pin.length != pinLength) return false;",
+     "new": "if (pin.length != pinLength) return;",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

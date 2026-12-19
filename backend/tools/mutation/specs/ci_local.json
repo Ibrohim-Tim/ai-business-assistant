@@ -1,0 +1,394 @@
+{
+ "name": "ci_local",
+ "title": "scripts/ci_local",
+ "lang": "bash",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_ci_local.py'",
+ "mutants": [
+  {
+   "id": "C1",
+   "title": "fast ignores diff (always touched)",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "touched() { # touched ERE: есть ли среди изменённых файлов подходящий (в полном режиме всегда да)\n  [ \"$FAST\" = \"1\" ] || return 0",
+     "new": "touched() { return 0\n  [ \"$FAST\" = \"1\" ] || return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "fast never touched",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "  printf '%s\\n' \"$CHANGED\" | grep -Eq -- \"$1\"\n}",
+     "new": "  false\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "staged not in changed",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "git diff --name-only --cached; git ls-files",
+     "new": "true; git ls-files",
+     "count": 1
+    }
+   ],
+   "equivalent": "git diff <ref> сравнивает рабочее дерево с ref и сам включает проиндексированные файлы (и новые, и изменённые), поэтому отдельный git diff --cached ничего не добавляет; тест test_staged_file_counts закрепляет, что проиндексированный файл учитывается"
+  },
+  {
+   "id": "C4",
+   "title": "untracked not in changed",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "git ls-files --others --exclude-standard;",
+     "new": "true;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "goproxy not off",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "if [ \"$ONLINE\" = \"0\" ]; then export GOPROXY=off; fi",
+     "new": ":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "pub get online",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "run_step flpub app flutter pub get --offline",
+     "new": "run_step flpub app flutter pub get",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "failure exit 0",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "echo \"ЕСТЬ ПАДЕНИЯ: пушить нельзя. Журналы шагов: $LOGS\"\n  exit 1",
+     "new": "echo \"ЕСТЬ ПАДЕНИЯ: пушить нельзя. Журналы шагов: $LOGS\"\n  exit 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "skipped exit 0",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "  [ \"$KEEP\" = \"1\" ] || rm -rf \"$LOGS\"\n  exit 1",
+     "new": "  [ \"$KEEP\" = \"1\" ] || rm -rf \"$LOGS\"\n  exit 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "title": "fail flag not set",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "add_result \"$id\" \"УПАЛ\" \"$(( $(now) - t0 ))\" \"код $rc, журнал $LOGS/$id.log\"; FAILED=1",
+     "new": "add_result \"$id\" \"УПАЛ\" \"$(( $(now) - t0 ))\" \"код $rc, журнал $LOGS/$id.log\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "title": "skip flag not set",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "add_result \"$1\" \"ПРОПУЩЕН\" \"0\" \"$2\"; SKIPPED=1",
+     "new": "add_result \"$1\" \"ПРОПУЩЕН\" \"0\" \"$2\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C11",
+   "title": "db url printed",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "run_step gotest backend env TEST_DATABASE_URL=\"$DBURL\" go test $PKGS -count=1 -timeout 20m",
+     "new": "echo \"$DBURL\"; run_step gotest backend env TEST_DATABASE_URL=\"$DBURL\" go test $PKGS -count=1 -timeout 20m",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "title": "db url not read from env file",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "if [ -z \"$DBURL\" ] && [ -f backend/.env ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C13",
+   "title": "db url exported to all steps",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "DBURL=\"${TEST_DATABASE_URL:-}\"",
+     "new": "DBURL=\"${TEST_DATABASE_URL:-}\"; export TEST_DATABASE_URL=\"$DBURL\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C14",
+   "title": "gotest runs without db",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "if [ -z \"$DBURL\" ]; then skip_step gotest",
+     "new": "if false; then skip_step gotest",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C15",
+   "title": "gofmt always passes",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "[ -z \"$out\" ] || { echo \"не отформатированы:\"; echo \"$out\"; exit 1; }",
+     "new": "true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C16",
+   "title": "pkgs always all",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "if [ \"$FAST\" != \"1\" ]; then echo \"./...\"; return; fi",
+     "new": "echo \"./...\"; return",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C17",
+   "title": "gomod not full",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "grep -Eq '^backend/(go\\.mod|go\\.sum)$' || [ -z \"$out\" ]",
+     "new": "false || [ -z \"$out\" ]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C18",
+   "title": "mirror test not added",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "sed -E 's#^app/lib/#test/#; s#\\.dart$#_test.dart#'",
+     "new": "sed -E 's#^app/lib/#nothing/#; s#\\.dart$#_test.dart#'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C19",
+   "title": "changed test not added",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "grep -E '^app/test/.*_test\\.dart$'",
+     "new": "grep -E '^app/test/NOPE$'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C20",
+   "title": "flutter analyze with pub",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "run_step flanalyze app flutter analyze --no-pub",
+     "new": "run_step flanalyze app flutter analyze",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C21",
+   "title": "secretscan range dropped",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "\"$PY\" \"$HERE/../backend/tools/secretscan/scan.py\" \"$BASE..HEAD\" || rc=1",
+     "new": "\"$PY\" \"$HERE/../backend/tools/secretscan/scan.py\" \"$BASE..HEAD\" || true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C22",
+   "title": "secretscan index dropped",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "\"$PY\" \"$HERE/../backend/tools/secretscan/scan.py\" || rc=1\n  return $rc",
+     "new": "return $rc",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C23",
+   "title": "extra files regex weakened",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "\\.(log|zip|orig|bak|dump|pem|p12)$",
+     "new": "\\.(zip|orig|bak|dump|pem|p12)$",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C24",
+   "title": "extra env example not excluded",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "grep -vE '(^|/)\\.env\\.example$|(^|/)demo_client\\.env\\.example$' || true",
+     "new": "cat || true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C25",
+   "title": "python failure ignored",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "\"$PY\" -m unittest discover -s \"$d\" -p 'test_*.py' || rc=1",
+     "new": "\"$PY\" -m unittest discover -s \"$d\" -p 'test_*.py' || true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C26",
+   "title": "openpyxl check dropped",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "if \"$PY\" -c 'import openpyxl' >/dev/null 2>&1; then",
+     "new": "if true; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C27",
+   "title": "bash -n failure ignored",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "/bin/bash -n \"$f\" || { echo \"bash -n: $f\"; rc=1; }",
+     "new": "/bin/bash -n \"$f\" || { echo \"bash -n: $f\"; }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C28",
+   "title": "swift skipped silently ok",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "else skip_step swiftparse \"нет swiftc (нужен Xcode)\"; fi",
+     "new": "else add_result swiftparse \"ok\" 0 \"\"; fi",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C29",
+   "title": "golint missing not skipped",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "else skip_step golint \"golangci-lint не установлен (CI его запускает)\"; fi",
+     "new": "else add_result golint \"ok\" 0 \"\"; fi",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C30",
+   "title": "logs always removed on fail",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "echo \"ЕСТЬ ПАДЕНИЯ: пушить нельзя. Журналы шагов: $LOGS\"",
+     "new": "rm -rf \"$LOGS\"; echo \"ЕСТЬ ПАДЕНИЯ: пушить нельзя. Журналы шагов: $LOGS\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C31",
+   "title": "tail not shown",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "tail -n 15 \"$LOGS/$id.log\" | sed 's/^/        | /'",
+     "new": ":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C32",
+   "title": "fetch added",
+   "file": "scripts/ci_local",
+   "edits": [
+    {
+     "old": "cd \"$REPO\" || { echo \"нет каталога репозитория: $REPO\"; exit 2; }",
+     "new": "cd \"$REPO\" || { echo \"нет каталога репозитория: $REPO\"; exit 2; }; git fetch --quiet",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

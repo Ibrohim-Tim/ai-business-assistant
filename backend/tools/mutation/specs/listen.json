@@ -1,0 +1,201 @@
+{
+ "name": "listen",
+ "title": "Группа listen: привязка сервера к 127.0.0.1",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/config -race -count=1 -timeout 240s",
+ "mutants": [
+  {
+   "id": "L1",
+   "title": "адрес по умолчанию — все интерфейсы",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "const DefaultListenHost = \"127.0.0.1\"",
+     "new": "const DefaultListenHost = \"0.0.0.0\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "пустой ListenHost не заменяется на loopback",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "if c.ListenHost == \"\" {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "адрес склеен без квадратных скобок IPv6",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return net.JoinHostPort(c.host(), c.Port)",
+     "new": "return c.host() + \":\" + c.Port",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "Addr игнорирует ListenHost",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return net.JoinHostPort(c.host(), c.Port)",
+     "new": "return net.JoinHostPort(DefaultListenHost, c.Port)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "признак «шире loopback» перевёрнут",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return ip == nil || !ip.IsLoopback()",
+     "new": "return ip == nil || ip.IsLoopback()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "нераспознанный адрес не считается широким",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return ip == nil || !ip.IsLoopback()",
+     "new": "return ip != nil && !ip.IsLoopback()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "«шире loopback» только для неуказанного адреса",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return ip == nil || !ip.IsLoopback()",
+     "new": "return ip == nil || !ip.IsUnspecified()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "пробелы вокруг LISTEN_HOST не убираются",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "raw = strings.TrimSpace(raw)",
+     "new": "_ = strings.TrimSpace(raw)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L9",
+   "title": "пустой LISTEN_HOST — ошибка, а не умолчание",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "if raw == \"\" {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "не-IP значение не отвергается",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "if ip == nil {\n\t\treturn \"\", fmt.Errorf(\"LISTEN_HOST",
+     "new": "if false {\n\t\treturn \"\", fmt.Errorf(\"LISTEN_HOST",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L11",
+   "title": "адрес возвращается как введён, не в каноничной записи",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "return ip.String(), nil",
+     "new": "return raw, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "title": "читается другая переменная окружения",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "os.Getenv(\"LISTEN_HOST\")",
+     "new": "os.Getenv(\"LISTEN_ADDR\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "title": "ошибка разбора LISTEN_HOST проглатывается",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "listenHost, err := parseListenHost(os.Getenv(\"LISTEN_HOST\"))\n\tif err != nil {\n\t\treturn Config{}, err\n\t}",
+     "new": "listenHost, err := parseListenHost(os.Getenv(\"LISTEN_HOST\"))\n\t_ = err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L14",
+   "title": "ListenHost в конфигурации всегда по умолчанию",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "\t\tListenHost:          listenHost,\n",
+     "new": "\t\tListenHost:          DefaultListenHost + listenHost[:0],\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L15",
+   "title": "порт по умолчанию другой",
+   "file": "backend/internal/config/config.go",
+   "edits": [
+    {
+     "old": "port = \"8080\"",
+     "new": "port = \"8081\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L16",
+   "title": "сервер снова слушает все интерфейсы",
+   "file": "backend/main.go",
+   "edits": [
+    {
+     "old": "net.Listen(\"tcp\", cfg.Addr())",
+     "new": "net.Listen(\"tcp\", \":\" + cfg.Port)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

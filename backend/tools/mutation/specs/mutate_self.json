@@ -1,0 +1,393 @@
+{
+ "name": "mutate_self",
+ "title": "Единый раннер мутаций (mutate.py)",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s backend/tools/mutation/lib -p test_mutate.py",
+ "mutants": [
+  {
+   "id": "S1",
+   "title": "go: достаточно ненулевого кода",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return (code != 0 and bool(first)), first",
+     "new": "return code != 0, first",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "go: строка panic не считается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "l.startswith(\"--- FAIL\") or l.startswith(\"panic\")",
+     "new": "l.startswith(\"--- FAIL\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "go: строка FAIL без кода выхода считается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return (code != 0 and bool(first)), first",
+     "new": "return bool(first), first",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "title": "exit: только код 1",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return code != 0, first or next",
+     "new": "return code == 1, first or next",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "title": "выживший с причиной не эквивалент",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if res[\"status\"] == SURVIVED and res[\"equivalent\"]:",
+     "new": "if res[\"status\"] == SURVIVED:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "title": "выживший без причины становится эквивалентом",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if res[\"status\"] == SURVIVED and res[\"equivalent\"]:",
+     "new": "if res[\"status\"] == SURVIVED or res[\"equivalent\"]:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "title": "устаревший эквивалент не замечается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if res[\"final\"] == KILLED and m[\"equivalent\"]:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S8",
+   "title": "таймаут не ломает код выхода",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if r[\"final\"] in (SURVIVED, TIMEOUT) or r.get(\"stale\"):",
+     "new": "if r[\"final\"] in (SURVIVED,) or r.get(\"stale\"):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S9",
+   "title": "устаревший эквивалент не ломает код выхода",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if r[\"final\"] in (SURVIVED, TIMEOUT) or r.get(\"stale\"):",
+     "new": "if r[\"final\"] in (SURVIVED, TIMEOUT):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "title": "красная база не останавливает",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return code == 0 and not timed_out, out",
+     "new": "return True, out",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "title": "копия не удаляется",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if not keep:\n            shutil.rmtree(work, ignore_errors=True)",
+     "new": "if False:\n            shutil.rmtree(work, ignore_errors=True)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "title": "хэши рабочего дерева не сверяются",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if before != after:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "title": "байт-код не отключён",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "env = dict(os.environ, PYTHONDONTWRITEBYTECODE=\"1\")",
+     "new": "env = dict(os.environ)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "title": "число вхождений не проверяется",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if found != e[\"count\"]:",
+     "new": "if found == 0:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S15",
+   "title": "при count > 1 заменяется только первое",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "text = text.replace(e[\"old\"], e[\"new\"])",
+     "new": "text = text.replace(e[\"old\"], e[\"new\"], 1)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S16",
+   "title": "--only проверяет шаблоны всех мутантов",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if only is not None and m[\"id\"] not in only:\n            continue",
+     "new": "if False:\n            continue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S17",
+   "title": "сборка всегда падает",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if code == 0:\n            return None\n        why",
+     "new": "if False:\n            return None\n        why",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S18",
+   "title": "таймаут принимается за обычный выход",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return 124, out or \"\", True",
+     "new": "return 124, out or \"\", False",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S19",
+   "title": "группа процессов не убивается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "os.killpg(proc.pid, signal.SIGKILL)",
+     "new": "pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S20",
+   "title": "запись в журнал не заменяет блок",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if marker in text:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S21",
+   "title": "--record пишет и при --only",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if args.record and results and code in (0, 1) and only is None:",
+     "new": "if args.record and results and code in (0, 1):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S22",
+   "title": "неизвестный id в --only не отвергается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if unknown:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S23",
+   "title": "--dry запускает прогон",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if args.dry:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S24",
+   "title": "код выхода по Ctrl-C",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "return 130, results",
+     "new": "return 1, results",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S25",
+   "title": "правка без изменений допускается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if e[\"old\"] == e[\"new\"]:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S26",
+   "title": "kill=maybe допускается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if kill not in (\"go\", \"exit\"):",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S27",
+   "title": "игнорируемые файлы копируются",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "\"ls-files\", \"-co\", \"--exclude-standard\", \"-z\"",
+     "new": "\"ls-files\", \"-co\", \"-z\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S28",
+   "title": "не отслеживаемые файлы не копируются",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "\"ls-files\", \"-co\", \"--exclude-standard\", \"-z\"",
+     "new": "\"ls-files\", \"-c\", \"--exclude-standard\", \"-z\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S29",
+   "title": "ссылка на .env не ставится",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "\"link\": [\"backend/.env\"]},\n    \"dart\"",
+     "new": "\"link\": []},\n    \"dart\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S30",
+   "title": "обработчики сигналов не возвращаются",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "for sig, handler in old_handlers.items():\n            signal.signal(sig, handler)",
+     "new": "for sig, handler in old_handlers.items():\n            pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S31",
+   "title": "мутант не возвращается в исходный текст",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "with open(path, \"w\", encoding=\"utf-8\") as fh:\n                fh.write(original)",
+     "new": "pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S32",
+   "title": "запись журнала не по дню",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "marker = \"<!-- mutate:%s %s -->\" % (spec[\"name\"], today)",
+     "new": "marker = \"<!-- mutate:%s -->\" % (spec[\"name\"],)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
