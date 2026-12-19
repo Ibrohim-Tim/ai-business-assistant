@@ -3,8 +3,10 @@
 // шаг 3). Пишет в базу из DATABASE_URL, а не в тестовую.
 //
 // Без --reset команда не трогает клиента, у которого уже есть данные, и
-// явно отказывается. С --reset данные демо-клиента пересоздаются; коды
-// активации и токены при этом не сбрасываются. Код активации выдаётся отдельно:
+// явно отказывается. С --reset данные демо-клиента пересоздаются (вместе с разбивкой по магазинам); коды
+// активации и токены при этом не сбрасываются. С --enrich у существующего демо-клиента добавляется недостающее (налоговый профиль,
+// магазины с долями продаж и расходов), ничего не удаляется и не дублируется, повторный запуск ничего не меняет (internal/demoenrich).
+// После первой записи и после --reset разбивка добавляется сразу. Код активации выдаётся отдельно:
 // issuecode --client <uuid> --label директор --code-fd 3 (клиента по имени issuecode не выбирает и сам не создаёт).
 package main
 
@@ -12,18 +14,24 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/db"
 	"assistant-backend/internal/demodata"
+	"assistant-backend/internal/demoenrich"
 )
 
 func main() {
 	reset := flag.Bool("reset", false, "пересоздать данные демо-клиента, если они уже есть")
+	enrich := flag.Bool("enrich", false, "добавить у существующего демо-клиента недостающее (налоговый профиль, магазины), ничего не удаляя")
 	allowRemote := flag.Bool("allow-remote", false, "разрешить запись в базу на нелокальном хосте")
 	flag.Parse()
+	if *enrich && *reset {
+		log.Fatal("--enrich и --reset вместе не используются: --reset сам пересоздаёт данные вместе с разбивкой")
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -44,10 +52,19 @@ func main() {
 		log.Fatalf("не удалось выполнить миграции: %v", err)
 	}
 
+	if *enrich {
+		rep, err := demoenrich.Enrich(gormDB)
+		if err != nil {
+			log.Fatalf("дополнение демо-клиента: %v", err)
+		}
+		printEnrich(os.Stdout, rep)
+		return
+	}
+
 	counts, err := demodata.Seed(gormDB, demodata.Generate(), *reset)
 	if errors.Is(err, demodata.ErrDataExists) {
 		fmt.Fprintf(os.Stderr,
-			"У демо-клиента %q уже есть данные (%s).\nНичего не изменено. Чтобы пересоздать датасет, запустите с --reset.\n",
+			"У демо-клиента %q уже есть данные (%s).\nНичего не изменено. Чтобы пересоздать датасет, запустите с --reset; чтобы только добавить недостающее — с --enrich.\n",
 			demodata.ClientName, counts)
 		os.Exit(1)
 	}
@@ -57,6 +74,22 @@ func main() {
 
 	fmt.Printf("Демо-датасет записан для клиента %q.\n", demodata.ClientName)
 	fmt.Printf("Строк: %s\n", counts)
+	rep, err := demoenrich.Enrich(gormDB)
+	if err != nil {
+		log.Fatalf("дополнение демо-клиента (данные записаны, повторить: seeddemo --enrich): %v", err)
+	}
+	printEnrich(os.Stdout, rep)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
 	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
+}
+
+func printEnrich(w io.Writer, rep demoenrich.Report) {
+	tax, split := "уже был", "уже есть"
+	if rep.TaxProfileAdded {
+		tax = "добавлен"
+	}
+	if rep.SplitAdded {
+		split = "построена"
+	}
+	_, _ = fmt.Fprintf(w, "Налоговый профиль: %s. Разбивка по магазинам: %s (магазинов: %d).\n", tax, split, rep.Stores)
 }

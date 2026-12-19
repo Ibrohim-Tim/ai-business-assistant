@@ -1,0 +1,95 @@
+// Package demoenrich дополняет демо-клиента тем, чего нет у старой записи: налоговым профилем (экраны «Налоги») и разбивкой по магазинам
+// (экраны «Магазины», плашка выбора). Ничего не удаляет и не меняет в данных клиента: доходы, расходы и остальное остаются теми же, а разбивка
+// только делит настоящие строки на доли (внутренняя проверка Check в stores.Rebuild требует, чтобы доли сходились до копейки).
+//
+// Повторный запуск ничего не делает: разбивка строится только у клиента, у которого магазинов ещё нет. Иначе Rebuild пересоздавал бы магазины с
+// новыми идентификаторами, а телефон хранит выбор плашки по идентификаторам (settings_store_filter_v1).
+package demoenrich
+
+import (
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"assistant-backend/internal/demodata"
+	"assistant-backend/internal/dimensions"
+	"assistant-backend/internal/models"
+	"assistant-backend/internal/stores"
+)
+
+// ErrNoDemo — демо-клиента или его данных нет: дополнять нечего (сначала seeddemo без флагов).
+var ErrNoDemo = errors.New("у демо-клиента нет данных: сначала запустите seeddemo без флагов")
+
+// Config — разбивка демо-клиента: четыре магазина, открытых всё окно данных. Число магазинов задаёт только MinStores (последние MinStores
+// магазинов не закрываются); пороги выручки недостижимы, поэтому число магазинов не зависит от кривой выручки демо. Сид и средняя зарплата
+// записаны здесь, а не берутся из ~/ClientData/work/stores.json: у демо ничего настоящего нет, и результат одинаков на любой машине.
+var Config = dimensions.Config{Seed: 20261219, MinStores: 4, Thresholds: [3]int64{math.MaxInt64, math.MaxInt64, math.MaxInt64}, AvgSalary: 3_900_000}
+
+// Report — что сделано при запуске.
+type Report struct {
+	// TaxProfileAdded — профиль добавлен (false: уже был).
+	TaxProfileAdded bool
+	// SplitAdded — разбивка построена (false: уже была, магазины и их идентификаторы не тронуты).
+	SplitAdded bool
+	// Stores — число магазинов у клиента после запуска.
+	Stores int
+}
+
+// Enrich дополняет демо-клиента одной транзакцией: любая ошибка откатывает всё.
+func Enrich(db *gorm.DB) (Report, error) {
+	var rep Report
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var found []models.Client
+		if err := tx.Where("name = ?", demodata.ClientName).Limit(1).Find(&found).Error; err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNoDemo
+		}
+		clientID := found[0].ID
+		var rows int64
+		for _, m := range []any{&models.Income{}, &models.Expense{}} {
+			var n int64
+			if err := tx.Model(m).Where("client_id = ?", clientID).Count(&n).Error; err != nil {
+				return err
+			}
+			rows += n
+		}
+		if rows == 0 {
+			return ErrNoDemo
+		}
+
+		added, err := addTaxProfile(tx, clientID)
+		if err != nil {
+			return fmt.Errorf("налоговый профиль: %w", err)
+		}
+		rep.TaxProfileAdded = added
+
+		var have int64
+		if err := tx.Model(&models.Store{}).Where("client_id = ?", clientID).Count(&have).Error; err != nil {
+			return err
+		}
+		if have == 0 {
+			res, err := stores.Rebuild(tx, clientID, Config)
+			if err != nil {
+				return fmt.Errorf("разбивка по магазинам: %w", err)
+			}
+			rep.SplitAdded = true
+			have = int64(len(res.Stores))
+		}
+		rep.Stores = int(have)
+		return nil
+	})
+	return rep, err
+}
+
+// addTaxProfile пишет профиль УСН «доходы минус расходы» по умолчанию, если строки у клиента нет; готовую не трогает.
+func addTaxProfile(tx *gorm.DB, clientID uuid.UUID) (bool, error) {
+	row := models.TaxProfile{ClientID: clientID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	return res.RowsAffected == 1, res.Error
+}

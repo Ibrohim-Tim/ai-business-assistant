@@ -155,6 +155,13 @@ func countRows(tx *gorm.DB, clientID uuid.UUID) (Counts, error) {
 }
 
 func deleteRows(tx *gorm.DB, clientID uuid.UUID) error {
+	// Разбивка по магазинам (demoenrich) стоит на строках доходов и расходов: доли уходят вместе с ними каскадом, а сами магазины, отделы и
+	// сотрудники остались бы без долей. Поэтому она убирается целиком, до самих строк; после сброса её снова строит seeddemo.
+	for _, m := range []any{&models.ExpenseAllocation{}, &models.IncomeAllocation{}, &models.Employee{}, &models.Department{}, &models.Store{}} {
+		if err := tx.Where("client_id = ?", clientID).Delete(m).Error; err != nil {
+			return err
+		}
+	}
 	var c Counts
 	for _, t := range dataTables(&c) {
 		if err := tx.Where("client_id = ?", clientID).Delete(t.model).Error; err != nil {

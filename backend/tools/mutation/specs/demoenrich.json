@@ -1,0 +1,305 @@
+{
+ "name": "demoenrich",
+ "title": "Демо-клиент: налоговый профиль и магазины (demoenrich, сброс демо, отчёт seeddemo)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/demoenrich ./internal/demodata ./cmd/seeddemo -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "E1",
+   "title": "число магазинов 3 вместо 4",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "MinStores: 4",
+     "new": "MinStores: 3",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "title": "другой сид",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "Seed: 20261219",
+     "new": "Seed: 20261220",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E3",
+   "title": "другая средняя зарплата",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "AvgSalary: 3_900_000",
+     "new": "AvgSalary: 4_900_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E4",
+   "title": "разбивка пересобирается при каждом запуске",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "if have == 0 {",
+     "new": "if have >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E5",
+   "title": "клиент без строк не отвергается",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "if rows == 0 {",
+     "new": "if rows < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E6",
+   "title": "нет клиента не отвергается",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "if len(found) == 0 {",
+     "new": "if len(found) < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E7",
+   "title": "строки расходов не считаются",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "[]any{&models.Income{}, &models.Expense{}}",
+     "new": "[]any{&models.Income{}}",
+     "count": 1
+    }
+   ],
+   "equivalent": "у демо-клиента всегда есть и доходы, и расходы; расходы без доходов в проверке «есть ли что делить» недостижимы, а пустой клиент отвергается тем же условием"
+  },
+  {
+   "id": "E8",
+   "title": "готовый профиль перезаписывается",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "clause.OnConflict{DoNothing: true}",
+     "new": "clause.OnConflict{UpdateAll: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E9",
+   "title": "профиль всегда «добавлен»",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "return res.RowsAffected == 1, res.Error",
+     "new": "return true, res.Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E10",
+   "title": "разбивка не помечена построенной",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "rep.SplitAdded = true",
+     "new": "rep.SplitAdded = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E11",
+   "title": "число магазинов в отчёте нуль",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "rep.Stores = int(have)",
+     "new": "rep.Stores = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E12",
+   "title": "ставка профиля — минимальный налог",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "RateBps: models.DefaultTaxRateBps",
+     "new": "RateBps: models.DefaultMinTaxBps",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E13",
+   "title": "режим профиля пуст",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "Regime: models.TaxRegimeUSNIncomeExpense",
+     "new": "Regime: \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E14",
+   "title": "после построения число магазинов нуль",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "have = int64(len(res.Stores))",
+     "new": "have = int64(len(res.Stores)) - 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E15",
+   "title": "ищется не демо-клиент",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "Where(\"name = ?\", demodata.ClientName)",
+     "new": "Where(\"name <> ?\", demodata.ClientName)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S1",
+   "title": "сброс не убирает разбивку",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "[]any{&models.ExpenseAllocation{}, &models.IncomeAllocation{}, &models.Employee{}, &models.Department{}, &models.Store{}}",
+     "new": "[]any{}",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s"
+  },
+  {
+   "id": "S2",
+   "title": "сброс оставляет магазины",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "&models.Department{}, &models.Store{}}",
+     "new": "&models.Department{}}",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s"
+  },
+  {
+   "id": "S3",
+   "title": "сброс оставляет сотрудников",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "&models.IncomeAllocation{}, &models.Employee{}, &models.Department{}",
+     "new": "&models.IncomeAllocation{}, &models.Department{}",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s"
+  },
+  {
+   "id": "S4",
+   "title": "сброс оставляет отделы",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "&models.Employee{}, &models.Department{}, &models.Store{}}",
+     "new": "&models.Employee{}, &models.Store{}}",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s"
+  },
+  {
+   "id": "S5",
+   "title": "сброс убирает разбивку всех клиентов",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ?\", clientID).Delete(m).Error",
+     "new": "tx.Where(\"1 = 1\").Delete(m).Error",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s"
+  },
+  {
+   "id": "S6",
+   "title": "доли не удаляются явно",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "&models.ExpenseAllocation{}, &models.IncomeAllocation{}, &models.Employee{}",
+     "new": "&models.Employee{}",
+     "count": 1
+    }
+   ],
+   "test": "go test ./internal/demoenrich ./internal/demodata -count=1 -timeout 300s",
+   "equivalent": "доли уходят каскадом при удалении строк доходов и расходов (внешние ключи income_id и expense_id с ON DELETE CASCADE); явное удаление ничего не добавляет к результату"
+  },
+  {
+   "id": "C1",
+   "title": "отчёт: профиль перевёрнут",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if rep.TaxProfileAdded {",
+     "new": "if !rep.TaxProfileAdded {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "отчёт: разбивка перевёрнута",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if rep.SplitAdded {",
+     "new": "if !rep.SplitAdded {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "отчёт: число магазинов на один больше",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "split, rep.Stores)",
+     "new": "split, rep.Stores+1)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

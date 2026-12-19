@@ -1,0 +1,30 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"assistant-backend/internal/demoenrich"
+)
+
+func TestPrintEnrich(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rep  demoenrich.Report
+		want string
+	}{
+		"всё добавлено":   {demoenrich.Report{TaxProfileAdded: true, SplitAdded: true, Stores: 4}, "Налоговый профиль: добавлен. Разбивка по магазинам: построена (магазинов: 4).\n"},
+		"всё уже было":    {demoenrich.Report{Stores: 4}, "Налоговый профиль: уже был. Разбивка по магазинам: уже есть (магазинов: 4).\n"},
+		"только профиль":  {demoenrich.Report{TaxProfileAdded: true, Stores: 3}, "Налоговый профиль: добавлен. Разбивка по магазинам: уже есть (магазинов: 3).\n"},
+		"только разбивка": {demoenrich.Report{SplitAdded: true, Stores: 4}, "Налоговый профиль: уже был. Разбивка по магазинам: построена (магазинов: 4).\n"},
+	} {
+		var b bytes.Buffer
+		printEnrich(&b, tc.rep)
+		if b.String() != tc.want {
+			t.Errorf("%s: %q, ожидалось %q", name, b.String(), tc.want)
+		}
+		if strings.Contains(b.String(), "ООО") {
+			t.Errorf("%s: в строке название клиента", name)
+		}
+	}
+}
