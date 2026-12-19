@@ -125,7 +125,7 @@ sh backend/tools/mutation/with_gocache.sh python3 backend/tools/mutation/mutate.
 Перенос прежней группы: `python3 lib/export_spec.py <группа> --lang go --cwd backend --test '<команда>' [--file <путь для записей (имя, было, стало)>]`
 печатает описание в stdout; тест `lib/test_mutate.py` сверяет `specs/listen.json` и `specs/tplonly.json` с файлами групп. Описаны:
 `listen` (перенос, 16; результат совпал с прежним раннером мутант в мутант) и `tplonly` (перенос, 5), `prepush` и `ci_local` (bash, 18 и 32
-мутанта скриптов `scripts/`), `pin_rules` (Dart, 9), `mutate_self` (Python, 32: сам раннер), `demoenrich` (Go, 24: обогащение демо). При переносе `dryrun.py` и новый раннер нашли одно и то же: шаблон L14 группы `listen` устарел после
+мутанта скриптов `scripts/`), `pin_rules` (Dart, 9), `mutate_self` (Python, 32: сам раннер), `demoenrich` (Go, 24: обогащение демо), `flutter_shards` и `ci_flutter` (Python и ci.yml, 19 и 15: разбиение тестов Flutter), `check_claude_md` (Python, 9: охрана сокращённого CLAUDE.md). При переносе `dryrun.py` и новый раннер нашли одно и то же: шаблон L14 группы `listen` устарел после
 `gofmt` (выравнивание полей) и исправлен в файле группы.
 
 ## Временный GOCACHE
