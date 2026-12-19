@@ -1,0 +1,117 @@
+{
+ "name": "check_claude_md",
+ "title": "scripts/check_claude_md.py (охрана сокращённого CLAUDE.md)",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_check_claude_md.py'",
+ "mutants": [
+  {
+   "id": "M1",
+   "title": "строки docs/dev не учитываются",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "        haystack |= set(text.split(\"\\n\"))",
+     "new": "        pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M2",
+   "title": "потерянные строки не ищутся",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "    lost = [(i + 1, s[:80]) for i, s in enumerate(old_lines) if s.strip() and s not in haystack]",
+     "new": "    lost = []",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M3",
+   "title": "обязательная строка может уйти из CLAUDE.md",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "old_lines[n - 1] not in own]",
+     "new": "old_lines[n - 1] in own]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M4",
+   "title": "неупомянутый файл не ищется",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "\"docs/dev/%s\" % name not in new_text)",
+     "new": "False)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M5",
+   "title": "README тоже должен быть упомянут",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "if name != \"README.md\" and \"docs/dev",
+     "new": "if \"docs/dev",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M6",
+   "title": "потеря строки даёт код 0",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "    if lost or unmentioned or moved:\n        return 1",
+     "new": "    if lost or unmentioned or moved:\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M7",
+   "title": "ошибка запуска даёт код 1",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "        print(\"ОШИБКА: %s\" % exc, file=sys.stderr)\n        return 2",
+     "new": "        print(\"ОШИБКА: %s\" % exc, file=sys.stderr)\n        return 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M8",
+   "title": "нет ревизии не замечается",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "    if out.returncode != 0:\n        raise SystemExit_",
+     "new": "    if False:\n        raise SystemExit_",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M10",
+   "title": "потерянные строки не печатаются",
+   "file": "scripts/check_claude_md.py",
+   "edits": [
+    {
+     "old": "        print(\"ПОТЕРЯНА строка %d прежнего файла: %s…\" % (n, start), file=sys.stderr)",
+     "new": "        pass",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
