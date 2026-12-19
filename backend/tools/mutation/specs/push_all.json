@@ -1,0 +1,369 @@
+{
+ "name": "push_all",
+ "title": "scripts/push_all",
+ "lang": "bash",
+ "cwd": ".",
+ "test": "python3 -m unittest -f scripts/test_push_all.py",
+ "mutants": [
+  {
+   "id": "PU1",
+   "title": "порядок адресов: gitlab раньше origin",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "REMOTES=\"${PUSH_ALL_REMOTES:-origin gitlab}\"",
+     "new": "REMOTES=\"${PUSH_ALL_REMOTES:-gitlab origin}\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU2",
+   "title": "база prepush одна для всех адресов",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "PREPUSH_BASE=\"$R/$BRANCH\"",
+     "new": "PREPUSH_BASE=\"origin/$BRANCH\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU3",
+   "title": "нечего пушить не определяется",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$n\" = \"0\" ]; then",
+     "new": "if [ \"$n\" = \"9\" ]; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU4",
+   "title": "отказ prepush игнорируется",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$rc\" != \"0\" ]; then err \"prepush не пропустил",
+     "new": "if false; then err \"prepush не пропустил",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU5",
+   "title": "ошибки не останавливают отправку",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ -n \"$ERRORS\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU6",
+   "title": "запасной адрес недоступен = ошибка",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$1\" = \"$PRIMARY\" ]; then err \"$1 недоступен",
+     "new": "if true; then err \"$1 недоступен",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU7",
+   "title": "основной адрес недоступен = предупреждение",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$1\" = \"$PRIMARY\" ]; then err \"$1 недоступен",
+     "new": "if false; then err \"$1 недоступен",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU8",
+   "title": "итоговое предупреждение не печатается",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ -n \"$UNAVAIL\" ]; then\n  printf '\\n!!! ПРЕДУПРЕЖДЕНИЕ",
+     "new": "if false; then\n  printf '\\n!!! ПРЕДУПРЕЖДЕНИЕ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU9",
+   "title": "пуш с force",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "git push \"$R\" \"$BRANCH\" 2>&1",
+     "new": "git push --force \"$R\" \"$BRANCH\" 2>&1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU10",
+   "title": "сверка main после пуша снята",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$ok\" = \"1\" ] && ! verify \"$R\"; then ok=0; fi",
+     "new": ": # сверка снята",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU11",
+   "title": "теги уходят и в обычном режиме",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$ok\" = \"1\" ] && [ \"$FULL\" = \"1\" ] && [ -n \"$(git tag)\" ]; then",
+     "new": "if [ \"$ok\" = \"1\" ] && [ -n \"$(git tag)\" ]; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU12",
+   "title": "--only игнорируется",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "SELECTED=\"$ONLY\" ;;",
+     "new": "SELECTED=\"$REMOTES\" ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU13",
+   "title": "--full-history без --only разрешён",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$FULL\" = \"1\" ] && [ -z \"$ONLY\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU14",
+   "title": "непустой адрес принимается в режиме полной истории",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ -n \"$heads\" ]; then err",
+     "new": "if false; then err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU15",
+   "title": "отказ проверки истории игнорируется",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$rc\" != \"0\" ]; then err \"проверка истории",
+     "new": "if false; then err \"проверка истории",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU16",
+   "title": "исключения не передаются",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "--exceptions \"$EXC\"",
+     "new": "--exceptions /dev/null",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU17",
+   "title": "устаревшая ссылка не отличается от пустого адреса",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ -z \"$at_remote\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU18",
+   "title": "сверка ссылки с адресом после fetch снята",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$at_remote\" != \"$at_local\" ]; then err",
+     "new": "if false; then err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU19",
+   "title": "не main принимается",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$(git rev-parse --abbrev-ref HEAD)\" != \"$BRANCH\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU20",
+   "title": "все адреса недоступны: не отказ",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "all_unavail=1",
+     "new": "all_unavail=0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU21",
+   "title": "сбой основного адреса не останавливает",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "elif [ \"$R\" = \"$PRIMARY\" ]; then\n    echo \"    ОТКАЗ: пуш",
+     "new": "elif false; then\n    echo \"    ОТКАЗ: пуш",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU22",
+   "title": "--check отправляет",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$CHECK_ONLY\" = \"1\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU23",
+   "title": "fetch не делается",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$DO_FETCH\" = \"1\" ]; then\n    if ! git fetch --quiet",
+     "new": "if false; then\n    if ! git fetch --quiet",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU24",
+   "title": "стоп-листы по умолчанию не ищутся",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "\"$HOME\"/ClientData/work/*/stoplist_exact.txt \"$HOME\"/ClientData/work/*/stoplist_noms.txt",
+     "new": "/нет/stoplist_exact.txt /нет/stoplist_noms.txt",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU25",
+   "title": "информационный список по умолчанию не ищется",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "for f in \"$HOME\"/ClientData/work/*/stoplist_tokens.txt;",
+     "new": "for f in \"$HOME\"/ClientData/work/*/stoplist_tokensX.txt;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU26",
+   "title": "теги не входят в проверку истории",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "--ref \"$BRANCH\" --tags",
+     "new": "--ref \"$BRANCH\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU27",
+   "title": "отказ без отправки выходит с 0",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "echo \"Ничего не отправлено.\"\n  exit 1",
+     "new": "echo \"Ничего не отправлено.\"\n  exit 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU28",
+   "title": "лишний аргумент принимается",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "*) echo \"неизвестный аргумент: $1 (см. --help)\"; exit 2 ;;",
+     "new": "*) ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU29",
+   "title": "нет remote основного: не отказ",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "if [ \"$R\" = \"$PRIMARY\" ]; then err \"нет remote $R\"",
+     "new": "if false; then err \"нет remote $R\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "PU30",
+   "title": "пустой адрес без main принимается как есть",
+   "file": "scripts/push_all",
+   "edits": [
+    {
+     "old": "err \"на $R нет $BRANCH (пустой адрес?): первая отправка только так: bash scripts/push_all --full-history --only $R\"\n      return",
+     "new": "echo \"нет main\"",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

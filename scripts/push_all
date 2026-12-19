@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Отправка main в оба адреса: сначала origin (GitHub, основной), затем gitlab (резервная копия).
+#
+#   bash scripts/push_all                        проверки по каждому адресу отдельно, затем пуш origin и gitlab
+#   bash scripts/push_all --check                только проверки, ничего не отправлять
+#   bash scripts/push_all --no-fetch             без git fetch (нет сети; базы могут быть устаревшими)
+#   bash scripts/push_all --only gitlab          только один адрес
+#   bash scripts/push_all --full-history --only gitlab
+#                                                первая отправка в ПУСТОЙ адрес: вся история (main и теги) проверяется
+#                                                scripts/history_check.py (secretscan, стоп-листы клиента, запрещённые
+#                                                файлы, атрибуция по ВСЕМ коммитам; известные находки только по списку
+#                                                scripts/history_exceptions.conf). Требует --only; непустой адрес отвергается
+#
+# Правила:
+#   1. Диапазон проверяется для КАЖДОГО адреса отдельно (origin/main..HEAD для origin, gitlab/main..HEAD для gitlab) через
+#      scripts/prepush: отставание одного адреса не прячется за пустым диапазоном другого.
+#   2. Сначала проверки по всем адресам, потом пуши. Находка по любому адресу: ничего не отправляется.
+#   3. gitlab недоступен или не настроен: ПРЕДУПРЕЖДЕНИЕ (GitHub остаётся основным), об этом сказано в выводе дважды. Остальные
+#      отказы, включая отказ origin, ошибка. С --only единственный адрес недоступен: код 1, ничего не сделано.
+#   4. Без принудительной отправки (в скрипте нет force-опций). Теги уходят только в режиме --full-history; в обычном режиме тегов нет в проверяемом диапазоне.
+#   5. Работает только с веткой main.
+#
+# Переменные для тестов: PUSH_ALL_REPO, PUSH_ALL_REMOTES (по умолчанию «origin gitlab», порядок отправки), PUSH_ALL_PRIMARY
+# (по умолчанию origin: его сбой ошибка), PUSH_ALL_PREPUSH, PUSH_ALL_HISTORY_CHECK, PUSH_ALL_EXCEPTIONS, PUSH_ALL_ENV (по умолчанию
+# backend/.env), PUSH_ALL_STOPLISTS и PUSH_ALL_STOPLISTS_INFO (файлы стоп-листов через пробел; по умолчанию
+# ~/ClientData/work/*/stoplist_exact.txt и stoplist_noms.txt блокирующие, stoplist_tokens.txt информационный), PREPUSH_CONF.
+# Код выхода: 0 всё сделано (возможно с предупреждением), 1 отказ, 2 неверный вызов. Совместимо с bash 3.2.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="${PUSH_ALL_REPO:-$(cd "$HERE/.." && pwd)}"
+REMOTES="${PUSH_ALL_REMOTES:-origin gitlab}"
+PRIMARY="${PUSH_ALL_PRIMARY:-origin}"
+PREPUSH="${PUSH_ALL_PREPUSH:-$HERE/prepush}"
+HISTCHECK="${PUSH_ALL_HISTORY_CHECK:-$HERE/history_check.py}"
+EXC="${PUSH_ALL_EXCEPTIONS:-$HERE/history_exceptions.conf}"
+ENVF="${PUSH_ALL_ENV:-$REPO/backend/.env}"
+CONF="${PREPUSH_CONF:-$HERE/prepush.conf}"
+BRANCH=main
+
+CHECK_ONLY=0; DO_FETCH=1; FULL=0; ONLY=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) CHECK_ONLY=1 ;;
+    --no-fetch) DO_FETCH=0 ;;
+    --full-history) FULL=1 ;;
+    --only) shift; ONLY="${1:-}"; [ -n "$ONLY" ] || { echo "--only требует имя адреса"; exit 2; } ;;
+    -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
+  esac
+  shift
+done
+if [ "$FULL" = "1" ] && [ -z "$ONLY" ]; then
+  echo "--full-history требует --only <адрес>: первая отправка идёт в один пустой адрес, не в оба"
+  exit 2
+fi
+
+cd "$REPO" || { echo "нет каталога репозитория: $REPO"; exit 2; }
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "не git-репозиторий: $REPO"; exit 2; }
+
+SELECTED="$REMOTES"
+if [ -n "$ONLY" ]; then
+  case " $REMOTES " in *" $ONLY "*) SELECTED="$ONLY" ;; *) echo "адрес $ONLY не из списка ($REMOTES)"; exit 2 ;; esac
+fi
+
+ERRORS=""; WARNINGS=""; TO_PUSH=""; UNAVAIL=""; STATUS=""
+err() { ERRORS="${ERRORS}  - $1
+"; echo "    ОТКАЗ: $1"; }
+warn() { WARNINGS="${WARNINGS}  - $1
+"; echo "    ПРЕДУПРЕЖДЕНИЕ: $1"; }
+indent() { sed 's/^/    | /'; }
+
+echo "push_all: $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD), адреса: $SELECTED$([ "$FULL" = "1" ] && echo ', режим --full-history')"
+if [ "$(git rev-parse --abbrev-ref HEAD)" != "$BRANCH" ]; then
+  echo "НЕЛЬЗЯ: текущая ветка не $BRANCH"; exit 1
+fi
+
+unavailable() { # адрес недоступен: предупреждение для запасного, отказ для основного
+  if [ "$1" = "$PRIMARY" ]; then err "$1 недоступен ($2): основной адрес, дальше не иду"
+  else warn "$1 недоступен ($2): $1 НЕ будет обновлён, GitHub остаётся основным"; UNAVAIL="$UNAVAIL $1"; STATUS="${STATUS}  $1: НЕДОСТУПЕН, не обновлён
+"; fi
+}
+
+preflight() { # проверки одного адреса
+  local R="$1"
+  printf '\n== %s\n' "$R"
+  if ! git remote get-url "$R" >/dev/null 2>&1; then
+    if [ "$R" = "$PRIMARY" ]; then err "нет remote $R"; else warn "remote $R не настроен: $R НЕ будет обновлён"; UNAVAIL="$UNAVAIL $R"; STATUS="${STATUS}  $R: НЕ НАСТРОЕН, не обновлён
+"; fi
+    return
+  fi
+  if [ "$FULL" = "1" ]; then
+    local heads
+    if ! heads="$(git ls-remote --heads "$R" 2>/dev/null)"; then unavailable "$R" "git ls-remote не удался"; return; fi
+    if [ -n "$heads" ]; then err "$R не пуст: режим --full-history только для пустого адреса, обычный режим без флага"; return; fi
+    echo "    адрес пуст, проверяю всю историю (main и теги)"
+    local args=(--repo "$REPO" --ref "$BRANCH" --tags --conf "$CONF" --exceptions "$EXC" --env "$ENVF")
+    local blk="${PUSH_ALL_STOPLISTS:-}" inf="${PUSH_ALL_STOPLISTS_INFO:-}" f
+    if [ -z "$blk" ]; then
+      for f in "$HOME"/ClientData/work/*/stoplist_exact.txt "$HOME"/ClientData/work/*/stoplist_noms.txt; do [ -f "$f" ] && blk="$blk $f"; done
+    fi
+    if [ -z "$inf" ]; then
+      for f in "$HOME"/ClientData/work/*/stoplist_tokens.txt; do [ -f "$f" ] && inf="$inf $f"; done
+    fi
+    for f in $blk; do args+=(--stoplist "$f"); done
+    for f in $inf; do args+=(--stoplist-info "$f"); done
+    local out rc
+    out="$(python3 "$HISTCHECK" "${args[@]}" 2>&1)"; rc=$?
+    printf '%s\n' "$out" | indent
+    if [ "$rc" != "0" ]; then err "проверка истории для $R: код $rc"; return; fi
+    TO_PUSH="$TO_PUSH $R"
+    return
+  fi
+  if [ "$DO_FETCH" = "1" ]; then
+    if ! git fetch --quiet "$R" 2>/dev/null; then unavailable "$R" "git fetch не удался"; return; fi
+    # fetch не стирает устаревшую ссылку $R/$BRANCH, если ветку на адресе удалили или адрес пересоздали: сверяем с самим адресом
+    local at_remote at_local
+    at_remote="$(git ls-remote "$R" "refs/heads/$BRANCH" 2>/dev/null | awk '{print $1}')"
+    at_local="$(git rev-parse --verify --quiet "$R/$BRANCH^{commit}")"
+    if [ -z "$at_remote" ]; then
+      err "на $R нет $BRANCH (пустой адрес?): первая отправка только так: bash scripts/push_all --full-history --only $R"
+      return
+    fi
+    if [ "$at_remote" != "$at_local" ]; then err "$R/$BRANCH после fetch не совпал с адресом (кто-то пушил между проверками): повторите"; return; fi
+  fi
+  if ! git rev-parse --verify --quiet "$R/$BRANCH^{commit}" >/dev/null; then
+    err "нет $R/$BRANCH (пустой адрес?): первая отправка только так: bash scripts/push_all --full-history --only $R"
+    return
+  fi
+  local n out rc
+  n="$(git rev-list --count "$R/$BRANCH..HEAD")"
+  out="$(PREPUSH_REPO="$REPO" PREPUSH_BASE="$R/$BRANCH" PREPUSH_CONF="$CONF" bash "$PREPUSH" --no-fetch 2>&1)"; rc=$?
+  printf '%s\n' "$out" | tail -n 25 | indent
+  if [ "$rc" != "0" ]; then err "prepush не пропустил диапазон $R/$BRANCH..HEAD"; return; fi
+  if [ "$n" = "0" ]; then
+    echo "    нечего пушить: $R уже на HEAD"
+    STATUS="${STATUS}  $R: уже на HEAD
+"
+    return
+  fi
+  TO_PUSH="$TO_PUSH $R"
+}
+
+for R in $SELECTED; do preflight "$R"; done
+
+if [ -n "$ERRORS" ]; then
+  printf '\nНЕЛЬЗЯ ПУШИТЬ. Причины:\n%s' "$ERRORS"
+  [ -n "$WARNINGS" ] && printf 'Предупреждения:\n%s' "$WARNINGS"
+  echo "Ничего не отправлено."
+  exit 1
+fi
+
+# каждый выбранный адрес недоступен: сделать нечего
+all_unavail=1
+for R in $SELECTED; do case " $UNAVAIL " in *" $R "*) ;; *) all_unavail=0 ;; esac; done
+if [ "$all_unavail" = "1" ]; then
+  printf '\nНЕЛЬЗЯ: все выбранные адреса недоступны, ничего не сделано.\n%s' "$WARNINGS"
+  exit 1
+fi
+
+if [ "$CHECK_ONLY" = "1" ]; then
+  printf '\nПроверки прошли (--check): ничего не отправлялось. К отправке:%s\n' "${TO_PUSH:- ничего}"
+  [ -n "$WARNINGS" ] && printf 'Предупреждения:\n%s' "$WARNINGS"
+  exit 0
+fi
+
+HEADSHA="$(git rev-parse "$BRANCH")"
+verify() { # после пуша адрес показывает тот же main
+  local got
+  got="$(git ls-remote "$1" "refs/heads/$BRANCH" 2>/dev/null | awk '{print $1}')"
+  [ "$got" = "$HEADSHA" ]
+}
+for R in $TO_PUSH; do
+  printf '\n== пуш %s\n' "$R"
+  ok=1
+  git push "$R" "$BRANCH" 2>&1 | indent
+  [ "${PIPESTATUS[0]}" = "0" ] || ok=0
+  if [ "$ok" = "1" ] && [ "$FULL" = "1" ] && [ -n "$(git tag)" ]; then
+    git push "$R" --tags 2>&1 | indent
+    [ "${PIPESTATUS[0]}" = "0" ] || ok=0
+  fi
+  if [ "$ok" = "1" ] && ! verify "$R"; then ok=0; fi
+  if [ "$ok" = "1" ]; then
+    echo "    $R: main = $(git rev-parse --short "$BRANCH")"
+    STATUS="${STATUS}  $R: отправлен, main = $(git rev-parse --short "$BRANCH")
+"
+  elif [ "$R" = "$PRIMARY" ]; then
+    echo "    ОТКАЗ: пуш в $R не удался: основной адрес, в остальные не иду"
+    printf '\n%s' "$STATUS"
+    exit 1
+  else
+    warn "пуш в $R не удался: $R НЕ обновлён, GitHub остаётся основным"
+    UNAVAIL="$UNAVAIL $R"
+    STATUS="${STATUS}  $R: ПУШ НЕ УДАЛСЯ, не обновлён
+"
+  fi
+done
+
+printf '\nИтог:\n%s' "$STATUS"
+if [ -n "$UNAVAIL" ]; then
+  printf '\n!!! ПРЕДУПРЕЖДЕНИЕ: не обновлены:%s. Резервная копия отстаёт; GitHub (основной) обновлён.\n' "$UNAVAIL"
+  printf '%s' "$WARNINGS"
+fi
+exit 0

@@ -1,0 +1,381 @@
+{
+ "name": "history_check",
+ "title": "scripts/history_check.py",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest -f scripts/test_history_check.py scripts/test_push_all.py",
+ "mutants": [
+  {
+   "id": "HC1",
+   "title": "слияния не просматриваются по путям",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "git(repo, 'log', '-m', '--name-only'",
+     "new": "git(repo, 'log', '--name-only'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC2",
+   "title": "слияния не просматриваются по строкам",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "git(repo, 'log', '-m', '-p'",
+     "new": "git(repo, 'log', '-p'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC3",
+   "title": "diff-filter только добавленные",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "'--diff-filter=ACMRT'",
+     "new": "'--diff-filter=A'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC4",
+   "title": "теги не входят",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "(['--tags'] if args.tags else [])",
+     "new": "[]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC5",
+   "title": "исключение по пути без коммита",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "(h, p) not in exc_files]",
+     "new": "p not in {x for _, x in exc_files}]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC6",
+   "title": "исключение атрибуции не гасит",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "if h not in exc_attr]",
+     "new": "if True]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC7",
+   "title": "исключение атрибуции гасит всё",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "if h not in exc_attr]",
+     "new": "if False]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC8",
+   "title": "атрибуция без Claude-Session",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "Co-Authored-By|Claude-Session|Generated with', re.I)",
+     "new": "Co-Authored-By|Generated with', re.I)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC9",
+   "title": "атрибуция с учётом регистра",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "Co-Authored-By|Claude-Session|Generated with', re.I)",
+     "new": "Co-Authored-By|Claude-Session|Generated with')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC10",
+   "title": "секреты не ищутся",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "            if value in text:\n                secret_hits",
+     "new": "            if False:\n                secret_hits",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC11",
+   "title": "секреты только в последнем коммите",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    for h in order:\n        text = '\\n'.join(added[h])",
+     "new": "    for h in order[:1]:\n        text = '\\n'.join(added[h])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC12",
+   "title": "пустой .env допускается",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if not env:\n        raise Usage('нет значений .env",
+     "new": "    if False:\n        raise Usage('нет значений .env",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC13",
+   "title": "короткая запись ищется подстрокой",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "SHORT_WORD = 6",
+     "new": "SHORT_WORD = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC14",
+   "title": "длинная запись ищется целым словом",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "SHORT_WORD = 6",
+     "new": "SHORT_WORD = 40",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC15",
+   "title": "короткая запись как подстрока",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "            if e in words:",
+     "new": "            if e in text:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC16",
+   "title": "сообщения не входят в стоп-лист",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "+ '\\n' + messages[h] + '\\n' +",
+     "new": "+ '\\n' +",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC17",
+   "title": "пути не входят в стоп-лист",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "'\\n'.join(paths[h])).lower() for h in order}",
+     "new": "'').lower() for h in order}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC18",
+   "title": "блокирующие попадания не блокируют",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if total_block:",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC19",
+   "title": "информационный список блокирует",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "(не блокирует: в списке обычные слова)' % (name, len(entries), len(hit)))",
+     "new": "(не блокирует: в списке обычные слова)' % (name, len(entries), len(hit)))\n        if hit:\n            bad.append('информационный список')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC20",
+   "title": "нет блокирующих списков допускается",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if not block_lists:",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC21",
+   "title": "пустой список допускается",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if not entries:",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC22",
+   "title": "самопроверка списка снята",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if entry_hits([probe], 'до ' + probe + ' после') != [0]:",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC23",
+   "title": "строка file с любым хэшем",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "parts[0] == 'file' and len(parts) == 3 and HEX40.match(parts[1])",
+     "new": "parts[0] == 'file' and len(parts) == 3",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC24",
+   "title": "строка file без пути",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "parts[0] == 'file' and len(parts) == 3",
+     "new": "parts[0] == 'file' and len(parts) >= 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC25",
+   "title": "значение в отчёте не гасит вывод",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if any(v and v in text for v in secrets):",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC26",
+   "title": "конфиг без deny допускается",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    if not deny:",
+     "new": "    if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC27",
+   "title": "код выхода при находках 0",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "    return 1 if bad else 0",
+     "new": "    return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC28",
+   "title": "пути с кавычками",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "'-c', 'core.quotepath=off', ",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC29",
+   "title": "allow не действует",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "and not any(r.search(p) for r in allow)",
+     "new": "and True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC30",
+   "title": "стоп-лист в нижнем регистре не приводится",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "entries = [l.strip().lower() for l in f if l.strip()]",
+     "new": "entries = [l.strip() for l in f if l.strip()]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HC31",
+   "title": "исключения отсутствуют без ошибки",
+   "file": "scripts/history_check.py",
+   "edits": [
+    {
+     "old": "        raise Usage('нет файла исключений: %s' % path)",
+     "new": "        return files, attrs",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
