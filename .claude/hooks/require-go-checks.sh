@@ -2,7 +2,9 @@
 # PreToolUse-хук для инструмента Bash (см. .claude/settings.json: matcher "Bash",
 # без поля "if"). Блокирует git commit, пока из backend/ не проходят
 #   gofmt -l .   (вывод должен быть пустым), go build ./..., go vet ./...,
-#   go test ./... -count=1.
+#   go test ./... -count=1 -p 1 (пакеты по одному: все пакеты с базой делят одну тестовую базу и очередь на advisory-локе, при
+#   параллельном запуске время ожидания лока входит в таймер каждого пакета: 178 с у пакета, которому нужно 5 с, и падение по
+#   таймауту при нагрузке).
 # Перед ними блокирует коммит, если в staged diff найдены секреты из backend/.env
 # (backend/tools/secretscan/scan.py: в отказе только имена ключей и счётчики, значения никогда).
 # Любые другие команды (git status/diff/log/add/push и т. д.) пропускает молча.
@@ -195,7 +197,7 @@ fi
 
 run_step "go build ./..." 90 go build ./...
 run_step "go vet ./..." 90 go vet ./...
-run_step "go test ./... -count=1" 600 go test ./... -count=1
+run_step "go test ./... -count=1 -p 1" 600 go test ./... -count=1 -p 1
 
 finished=yes
 exit 0

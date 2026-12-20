@@ -100,6 +100,23 @@ class HookScanTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertIn('не найден', r.stderr)
 
+    def test_go_test_runs_packages_one_at_a_time(self):
+        """Хук запускает `go test ./... -count=1 -p 1`: пакеты с базой делят одну тестовую базу и очередь на advisory-локе, при
+        параллельном запуске ожидание лока входит в таймер каждого пакета. Подменный `go` пишет аргументы вызовов."""
+        fake = tempfile.mkdtemp(prefix='fakego_')
+        self.addCleanup(shutil.rmtree, fake, True)
+        calls = os.path.join(fake, 'calls.txt')
+        put(fake, 'go', '#!/bin/bash\necho "$*" >> %s\nexit 0\n' % calls)
+        os.chmod(os.path.join(fake, 'go'), 0o755)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, PATH=fake + os.pathsep + os.environ['PATH'])
+        r = subprocess.run(['bash', HOOK], input=json.dumps({'tool_input': {'command': 'git commit -m x'}}), cwd=self.root,
+                           env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ''), r.stderr)
+        with io.open(calls, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        self.assertIn('test ./... -count=1 -p 1', lines)
+        self.assertEqual([l for l in lines if l.startswith('test ')], ['test ./... -count=1 -p 1'])
+
 
 if __name__ == '__main__':
     unittest.main()
