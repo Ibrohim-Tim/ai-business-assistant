@@ -34,6 +34,7 @@
 | `python3 scripts/check_claude_md.py` | охрана полноты сокращённого `CLAUDE.md` (ни одна строка прежнего файла не потеряна) | после правок `CLAUDE.md` и `docs/dev` |
 | `python3 -m unittest discover -s scripts -p 'test_*.py'` | тесты скриптов потока | после правок в `scripts/` |
 | `python3 backend/tools/secretscan/scan.py` | скан индекса на значения из `backend/.env` (`… origin/main..HEAD` для диапазона) | автоматически перед коммитом (хук) |
+| `ls -t ~/.cache/ai-assistant/hook-failures/` | полный журнал упавшего шага хука коммита (вне репозитория, каталог 700, файлы 600, последние 5; каталог меняет `HOOK_FAIL_LOG_DIR`); путь к свежему журналу есть в сообщении об отказе | после отказа хука |
 | `cd backend && go test ./... -count=1 -p 1` | Go-тесты (нужен `TEST_DATABASE_URL`, база `*_test`; штатно `-p 1`: так же запускает хук коммита) | перед коммитом `.go` |
 | `cd app && flutter test --no-pub`, `flutter analyze` | тесты и анализ приложения | перед коммитом `app/` |
 | `python3 backend/tools/mutation/mutate.py backend/tools/mutation/specs/<группа>.json` | единый раннер мутаций на копии вне репозитория (Go, Dart, bash, Python); `--only ID,ID`, `--dry`, `--list`, `--record` (итог в `equivalents.md`) | при правках логики, см. `backend/tools/mutation/README.md` |

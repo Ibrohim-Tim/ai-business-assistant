@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -38,12 +39,15 @@ class HookScanTest(unittest.TestCase):
         put(self.root, 'backend/.env', 'POSTGRES_PASSWORD=%s\n' % PW)
         sh(self.root, 'git', 'add', 'backend/go.mod', 'backend/main.go')
         sh(self.root, 'git', 'commit', '-q', '-m', 'base')
+        # Журналы упавших шагов хука идут во временный каталог, а не в ~/.cache настоящей машины.
+        self.logdir = os.path.join(tempfile.mkdtemp(prefix='hooklogs_'), 'failures')
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.logdir), True)
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def run_hook(self, command):
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOOK_FAIL_LOG_DIR=self.logdir)
         r = subprocess.run(['bash', HOOK], input=json.dumps({'tool_input': {'command': command}}), cwd=self.root,
                            env=env, capture_output=True, text=True, timeout=300)
         self.assertNotIn(PW, r.stdout + r.stderr, 'значение попало в вывод хука')
@@ -84,7 +88,7 @@ class HookScanTest(unittest.TestCase):
         return os.path.join(base, '.claude', 'hooks', 'require-go-checks.sh')
 
     def run_copy(self, hook):
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOOK_FAIL_LOG_DIR=self.logdir)
         return subprocess.run(['bash', hook], input=json.dumps({'tool_input': {'command': 'git commit -m x'}}), cwd=self.root,
                               env=env, capture_output=True, text=True, timeout=300)
 
@@ -108,7 +112,7 @@ class HookScanTest(unittest.TestCase):
         calls = os.path.join(fake, 'calls.txt')
         put(fake, 'go', '#!/bin/bash\necho "$*" >> %s\nexit 0\n' % calls)
         os.chmod(os.path.join(fake, 'go'), 0o755)
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, PATH=fake + os.pathsep + os.environ['PATH'])
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOOK_FAIL_LOG_DIR=self.logdir, PATH=fake + os.pathsep + os.environ['PATH'])
         r = subprocess.run(['bash', HOOK], input=json.dumps({'tool_input': {'command': 'git commit -m x'}}), cwd=self.root,
                            env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, ''), r.stderr)
@@ -116,6 +120,114 @@ class HookScanTest(unittest.TestCase):
             lines = f.read().splitlines()
         self.assertIn('test ./... -count=1 -p 1', lines)
         self.assertEqual([l for l in lines if l.startswith('test ')], ['test ./... -count=1 -p 1'])
+
+
+    # ---- журнал упавшего шага --------------------------------------------------------------------------------------
+    def run_with_fake_go(self, script, extra_env=None):
+        """Хук с подменным `go`: script — тело bash-скрипта (аргументы go пишутся в $@)."""
+        fake = tempfile.mkdtemp(prefix='fakego_')
+        self.addCleanup(shutil.rmtree, fake, True)
+        put(fake, 'go', '#!/bin/bash\n' + script)
+        os.chmod(os.path.join(fake, 'go'), 0o755)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOOK_FAIL_LOG_DIR=self.logdir,
+                   PATH=fake + os.pathsep + os.environ['PATH'])
+        env.update(extra_env or {})
+        return subprocess.run(['bash', HOOK], input=json.dumps({'tool_input': {'command': 'git commit -m x'}}), cwd=self.root,
+                              env=env, capture_output=True, text=True, timeout=300)
+
+    FAILING_TEST_STEP = 'if [ "$1" = test ]; then for i in $(seq 1 100); do echo "строка-журнала-$i"; done; exit 1; fi\nexit 0\n'
+
+    def saved_logs(self):
+        if not os.path.isdir(self.logdir):
+            return []
+        return sorted(f for f in os.listdir(self.logdir) if f.endswith('.log'))
+
+    def test_failed_step_saves_the_full_log_outside_the_repo(self):
+        r = self.run_with_fake_go(self.FAILING_TEST_STEP)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)['hookSpecificOutput']
+        self.assertEqual(d['permissionDecision'], 'deny')
+        logs = self.saved_logs()
+        self.assertEqual(len(logs), 1, logs)
+        path = os.path.join(self.logdir, logs[0])
+        self.assertIn(path, d['permissionDecisionReason'])
+        with io.open(path, encoding='utf-8') as f:
+            text = f.read()
+        self.assertEqual(text.splitlines(), ['строка-журнала-%d' % i for i in range(1, 101)])
+        self.assertFalse(os.path.realpath(path).startswith(os.path.realpath(self.root)))
+
+    def test_saved_log_and_dir_are_private(self):
+        self.run_with_fake_go(self.FAILING_TEST_STEP)
+        self.assertEqual(stat.S_IMODE(os.stat(self.logdir).st_mode), 0o700)
+        path = os.path.join(self.logdir, self.saved_logs()[0])
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_hook_output_does_not_carry_the_saved_log(self):
+        """В вывод хука идёт прежний хвост (последние 60 строк) и путь; начало журнала (строки 1–40) там не появляется."""
+        r = self.run_with_fake_go(self.FAILING_TEST_STEP)
+        out = r.stdout + r.stderr
+        self.assertIn('строка-журнала-100', out)
+        self.assertNotIn('строка-журнала-1\\n', out)
+        self.assertNotIn('строка-журнала-39', out)
+
+    def test_only_the_last_five_logs_are_kept(self):
+        os.makedirs(self.logdir, mode=0o700)
+        old = []
+        for i in range(7):
+            name = '2000010%d-000000-1.log' % (i + 1)
+            path = os.path.join(self.logdir, name)
+            put(self.logdir, name, 'старый %d\n' % i)
+            os.utime(path, (1000 + i, 1000 + i))
+            old.append(name)
+        other = os.path.join(self.logdir, 'notes.txt')
+        put(self.logdir, 'notes.txt', 'чужой файл\n')
+        os.utime(other, (1, 1))
+        self.run_with_fake_go(self.FAILING_TEST_STEP)
+        logs = self.saved_logs()
+        self.assertEqual(len(logs), 5, logs)
+        self.assertEqual([n for n in logs if n in old], old[-4:])
+        self.assertEqual([n for n in logs if n not in old and n.endswith('.log')].__len__(), 1)
+        self.assertTrue(os.path.exists(other), 'чужие файлы каталога не трогаем')
+
+    def test_a_pass_saves_nothing(self):
+        r = self.run_with_fake_go('exit 0\n')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ''), r.stderr)
+        self.assertEqual(self.saved_logs(), [])
+        self.assertFalse(os.path.exists(self.logdir))
+
+    def test_unwritable_log_dir_does_not_break_the_denial(self):
+        blocker = os.path.join(os.path.dirname(self.logdir), 'file')
+        put(os.path.dirname(self.logdir), 'file', 'не каталог\n')
+        r = self.run_with_fake_go(self.FAILING_TEST_STEP, {'HOOK_FAIL_LOG_DIR': os.path.join(blocker, 'sub')})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)['hookSpecificOutput']
+        self.assertEqual(d['permissionDecision'], 'deny')
+        self.assertNotIn('Полный журнал', d['permissionDecisionReason'])
+
+    def test_default_dir_is_under_home_when_not_overridden(self):
+        home = tempfile.mkdtemp(prefix='hookhome_')
+        self.addCleanup(shutil.rmtree, home, True)
+        env = {'HOME': home}
+        fake = tempfile.mkdtemp(prefix='fakego_')
+        self.addCleanup(shutil.rmtree, fake, True)
+        put(fake, 'go', '#!/bin/bash\n' + self.FAILING_TEST_STEP)
+        os.chmod(os.path.join(fake, 'go'), 0o755)
+        full = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOME=home, PATH=fake + os.pathsep + os.environ['PATH'])
+        full.pop('HOOK_FAIL_LOG_DIR', None)
+        r = subprocess.run(['bash', HOOK], input=json.dumps({'tool_input': {'command': 'git commit -m x'}}), cwd=self.root,
+                           env=full, capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        default = os.path.join(home, '.cache', 'ai-assistant', 'hook-failures')
+        self.assertEqual(len([f for f in os.listdir(default) if f.endswith('.log')]), 1)
+        self.assertEqual(stat.S_IMODE(os.stat(default).st_mode), 0o700)
+
+    def test_failed_scan_step_is_saved_too(self):
+        r = self.run_copy(self.hook_copy('import sys\nprint("scan-marker")\nsys.exit(2)\n'))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        logs = self.saved_logs()
+        self.assertEqual(len(logs), 1, logs)
+        with io.open(os.path.join(self.logdir, logs[0]), encoding='utf-8') as f:
+            self.assertIn('scan-marker', f.read())
 
 
 if __name__ == '__main__':

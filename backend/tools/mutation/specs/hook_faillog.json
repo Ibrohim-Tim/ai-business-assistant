@@ -1,0 +1,230 @@
+{
+ "name": "hook_faillog",
+ "title": ".claude/hooks/require-go-checks.sh: журнал упавшего шага",
+ "lang": "bash",
+ "cwd": ".",
+ "test": "python3 -m unittest -f backend/tools/secretscan/test_hook.py",
+ "mutants": [
+  {
+   "id": "HL1",
+   "title": "журнал не сохраняется",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  saved=$(save_failure_log)\n",
+     "new": "  saved=\"\"\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL2",
+   "title": "файл журнала 644",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  chmod 600 \"${file}\" 2>/dev/null\n",
+     "new": "  chmod 644 \"${file}\" 2>/dev/null\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL3",
+   "title": "файл журнала без chmod и с umask 022",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  ( umask 077; cat \"${log}\" >\"${file}\" ) 2>/dev/null || return 0\n  chmod 600 \"${file}\" 2>/dev/null\n",
+     "new": "  ( umask 022; cat \"${log}\" >\"${file}\" ) 2>/dev/null || return 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL4",
+   "title": "каталог 755",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  chmod 700 \"${dir}\" 2>/dev/null || return 0\n",
+     "new": "  chmod 755 \"${dir}\" 2>/dev/null || return 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL5",
+   "title": "каталог без chmod и с umask 022",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  ( umask 077; mkdir -p \"${dir}\" ) 2>/dev/null || return 0\n  chmod 700 \"${dir}\" 2>/dev/null || return 0\n",
+     "new": "  ( umask 022; mkdir -p \"${dir}\" ) 2>/dev/null || return 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL6",
+   "title": "хранится 6",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "local dir=\"${HOOK_FAIL_LOG_DIR:-}\" keep=5 file old",
+     "new": "local dir=\"${HOOK_FAIL_LOG_DIR:-}\" keep=6 file old",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL7",
+   "title": "хранится 4",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "local dir=\"${HOOK_FAIL_LOG_DIR:-}\" keep=5 file old",
+     "new": "local dir=\"${HOOK_FAIL_LOG_DIR:-}\" keep=4 file old",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL8",
+   "title": "ротации нет",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  ls -1t \"${dir}\" 2>/dev/null | grep '\\.log$' | tail -n +$((keep + 1)) | while IFS= read -r old; do\n    rm -f \"${dir}/${old}\"\n  done\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL9",
+   "title": "удаляются новейшие, а не старейшие",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "ls -1t \"${dir}\" 2>/dev/null | grep",
+     "new": "ls -1tr \"${dir}\" 2>/dev/null | grep",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL10",
+   "title": "ротация трогает любые файлы каталога",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "| grep '\\.log$' | tail",
+     "new": "| tail",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL11",
+   "title": "в журнал только последние 60 строк",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "cat \"${log}\" >\"${file}\"",
+     "new": "tail -n 60 \"${log}\" >\"${file}\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL12",
+   "title": "журнал сохраняется и при успехе",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "finished=yes\nexit 0\n",
+     "new": "save_failure_log >/dev/null\nfinished=yes\nexit 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL13",
+   "title": "сбой каталога роняет отказ",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "  saved=$(save_failure_log)\n",
+     "new": "  saved=$(save_failure_log) || fail_closed \"нет журнала\"\n",
+     "count": 1
+    },
+    {
+     "old": "  ( umask 077; mkdir -p \"${dir}\" ) 2>/dev/null || return 0\n",
+     "new": "  ( umask 077; mkdir -p \"${dir}\" ) 2>/dev/null || return 1\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL14",
+   "title": "путь не добавлен в причину отказа",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "    reason += \"\\n\\nПолный журнал шага сохранён: \" + saved\n",
+     "new": "    pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL15",
+   "title": "в причине отказа весь журнал, а не хвост",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "tail = \"\\n\".join(lines[-60:])",
+     "new": "tail = \"\\n\".join(lines)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL16",
+   "title": "каталог по умолчанию вне ~/.cache",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "dir=\"${HOME}/.cache/ai-assistant/hook-failures\"",
+     "new": "dir=\"${HOME}/hook-failures\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL17",
+   "title": "переопределение каталога игнорируется",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "local dir=\"${HOOK_FAIL_LOG_DIR:-}\" keep=5 file old",
+     "new": "local dir=\"\" keep=5 file old",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "HL18",
+   "title": "журнал кладётся в репозиторий",
+   "file": ".claude/hooks/require-go-checks.sh",
+   "edits": [
+    {
+     "old": "dir=\"${HOME}/.cache/ai-assistant/hook-failures\"",
+     "new": "dir=\"${proj}/.hook-failures\"",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -8,6 +8,7 @@
 # Перед ними блокирует коммит, если в staged diff найдены секреты из backend/.env
 # (backend/tools/secretscan/scan.py: в отказе только имена ключей и счётчики, значения никогда).
 # Любые другие команды (git status/diff/log/add/push и т. д.) пропускает молча.
+# При отказе полный журнал упавшего шага сохраняется вне репозитория (save_failure_log): каталог 700, файл 600, последние 5.
 #
 # Решения, важные для безопасности:
 #  * поля "if" в settings.json нет намеренно: сквозная проверка показала, что
@@ -138,16 +139,41 @@ cd "${backend}" || fail_closed "не удалось перейти в ${backend}
 log=$(mktemp "${TMPDIR:-/tmp}/go-checks.XXXXXX") || fail_closed "не удалось создать временный файл"
 
 # ---- 3. Отказ: JSON с причиной (решение — в JSON, код выхода 0) ---------------
+# save_failure_log: кладёт ПОЛНЫЙ журнал упавшего шага вне репозитория (каталог 700, файл 600, остаются последние 5) и печатает
+# только путь к файлу. Каталог: HOOK_FAIL_LOG_DIR или ~/.cache/ai-assistant/hook-failures. Содержимое журнала в вывод хука не
+# добавляется (там по-прежнему только хвост из deny). Любой сбой сохранения молчаливый: отказ коммита важнее журнала.
+save_failure_log() {
+  local dir="${HOOK_FAIL_LOG_DIR:-}" keep=5 file old
+  if [ -z "${dir}" ]; then
+    [ -n "${HOME:-}" ] || return 0
+    dir="${HOME}/.cache/ai-assistant/hook-failures"
+  fi
+  ( umask 077; mkdir -p "${dir}" ) 2>/dev/null || return 0
+  chmod 700 "${dir}" 2>/dev/null || return 0
+  file="${dir}/$(date +%Y%m%d-%H%M%S)-$$.log"
+  ( umask 077; cat "${log}" >"${file}" ) 2>/dev/null || return 0
+  chmod 600 "${file}" 2>/dev/null
+  ls -1t "${dir}" 2>/dev/null | grep '\.log$' | tail -n +$((keep + 1)) | while IFS= read -r old; do
+    rm -f "${dir}/${old}"
+  done
+  printf '%s' "${file}"
+}
+
 deny() {
-  python3 - "${1}" "${log}" <<'PY' || fail_closed "не удалось сформировать причину отказа"
+  local saved
+  saved=$(save_failure_log)
+  python3 - "${1}" "${log}" "${saved}" <<'PY' || fail_closed "не удалось сформировать причину отказа"
 import json, sys
 
-title, log = sys.argv[1], sys.argv[2]
+title, log, saved = sys.argv[1], sys.argv[2], sys.argv[3]
 lines = open(log, encoding="utf-8", errors="replace").read().rstrip().splitlines()
 tail = "\n".join(lines[-60:])
 if len(tail) > 4000:
     tail = "…" + tail[-4000:]
-reason = title + "\n\n" + tail + "\n\nИсправьте и повторите коммит."
+reason = title + "\n\n" + tail
+if saved:
+    reason += "\n\nПолный журнал шага сохранён: " + saved
+reason += "\n\nИсправьте и повторите коммит."
 print(json.dumps({"hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
