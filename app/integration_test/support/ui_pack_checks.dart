@@ -345,6 +345,9 @@ class UiPackDriver extends MoneySettingsDriver {
 
   /// Плашка выбора магазинов на «Обзоре». У клиента без разбивки по магазинам (демо) её нет: проверяется отсутствие. С разбивкой:
   /// открыть, снять один магазин, «Готово», подпись изменилась; снова открыть, отметить «Все магазины», «Готово», вернулись к исходному.
+  /// Сколько раз [walkStorePlate] меняет набор магазинов (снять один, вернуть «Все магазины»).
+  static const storePlateFilterChanges = 2;
+
   Future<void> walkStorePlate({required bool expectPresent}) async {
     final plate = key('store-plate');
     if (!expectPresent) {
@@ -371,6 +374,8 @@ class UiPackDriver extends MoneySettingsDriver {
     await tap(key(rows.first));
     await tap(key('store-done'));
     expect(key('store-done'), findsNothing, reason: 'плашка закрылась');
+    // после закрытия содержимое короче и список может сдвинуться: плашка вне экрана не построена, подводим её обратно
+    await show(plate, name: 'плашка магазинов после «Готово»');
     expect(
       textOf('store-filter-label'),
       isNot(labelBefore),
@@ -379,6 +384,7 @@ class UiPackDriver extends MoneySettingsDriver {
     await tap(key('store-filter'));
     await tap(key('store-row-all'));
     await tap(key('store-done'));
+    await show(plate, name: 'плашка магазинов после «Готово»');
     expect(
       textOf('store-filter-label'),
       labelBefore,

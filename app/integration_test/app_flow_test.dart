@@ -67,6 +67,7 @@ import 'support/chart_checks.dart'
 import 'support/chat_e2e.dart';
 import 'support/debts_checks.dart';
 import 'support/money_settings_checks.dart';
+import 'support/stores_tax_checks.dart';
 import 'support/ui_pack_checks.dart';
 import 'support/e2e_support.dart';
 
@@ -1822,6 +1823,9 @@ void main() {
           overviewOpened = true;
         }
 
+        // ответы API демо-клиента с разбивкой по магазинам (после seeddemo --enrich): запускатель собирает их до слоя и сверяет связи до копейки
+        final demoFacts = await DemoFacts.load(e.host.call);
+
         var chatAsked = false; // чат за текущий вход уже спрашивали (переписка живёт, пока открыта оболочка)
 
         Future<void> walkTabs(String label) async {
@@ -2119,7 +2123,7 @@ void main() {
           await e.scrollMoreTop();
 
           // ---- пакет правок интерфейса 2026-12-15: налоговый календарь (у демо есть налоговый профиль), строки «Ещё N» и «вверх» в «Долгах»,
-          // закреплённая «назад»; плашки магазинов у демо нет (нет разбивки). Те же шаги без симулятора: test/integration_support/ui_pack_driver_test.dart
+          // закреплённая «назад»; плашка магазинов у демо есть (разбивка после seeddemo --enrich). Те же шаги без симулятора: test/integration_support/ui_pack_driver_test.dart
           // по решению владельца новые экраны проверяются только на масштабе 1.0 (крупный шрифт для них не делается)
           final uiPack = UiPackDriver(tester, e.settle, width: width);
           final normalScale = currentScale() < 1.05;
@@ -2128,6 +2132,23 @@ void main() {
             await e.scrollMoreTop();
             await shot('04e_tax_calendar_$label');
             await uiPack.walkDebtsMore();
+            await e.scrollMoreTop();
+
+            // ---- «Магазины», плашка на «Магазинах», карточка магазина, «Сотрудники», «Налоги» (у демо есть разбивка по магазинам после
+            // seeddemo --enrich): подписи и суммы сверены с ответами API; те же шаги без симулятора: test/integration_support/stores_tax_driver_test.dart
+            final storesTax = StoresTaxDriver(tester, e.settle, width: width);
+            await storesTax.walkStores(demoFacts);
+            await shot('04f_stores_$label');
+            await storesTax.walkStoresFilter(demoFacts);
+            await storesTax.walkStoreCard(demoFacts);
+            await e.scrollMoreTop();
+            await storesTax.walkEmployees(demoFacts);
+            await e.scrollMoreTop();
+            await shot('04g_employees_$label');
+            await storesTax.walkTax(demoFacts);
+            await e.scrollMoreTop();
+            await shot('04h_tax_$label');
+            await storesTax.walkTaxIgnoresStoreSelection(demoFacts);
             await e.scrollMoreTop();
           }
 
@@ -2141,14 +2162,19 @@ void main() {
             main,
             'главный текст после возврата на «Обзор»',
           );
-          // у демо-клиента нет разбивки по магазинам: плашки выбора на «Обзоре» нет
-          await uiPack.walkStorePlate(expectPresent: false);
+          // у демо-клиента есть разбивка по магазинам (seeddemo --enrich): плашка выбора на «Обзоре» обязательна
+          await uiPack.walkStorePlate(expectPresent: true);
           // 3) после ухода с «Графиков» новых запросов нет: сравнение со снимком ПОСЛЕ обхода деталей (в нём уже есть «прошлый месяц»)
+          // исключение по замыслу: смена набора магазинов перезагружает «Деньги по месяцам» (1 запрос) и расходы (2: этот и прошлый месяц) даже при
+          // закрытых «Графиках» (`_reloadForStore`); смен набора в этом обходе столько, сколько сделали шаги выше, лишних запросов быть не должно
+          final filterChanges =
+              UiPackDriver.storePlateFilterChanges +
+              (normalScale ? StoresTaxDriver.filterChanges : 0);
           expectChartCounts(
             detailCounts,
             await chartCounts(),
-            const {},
-            'после ухода с «Графиков» новых запросов графиков нет',
+            {'cashflow': filterChanges, 'expenses': 2 * filterChanges},
+            'после ухода с «Графиков» новых запросов графиков нет, кроме перезагрузки на каждую смену набора магазинов ($filterChanges)',
           );
         }
 
