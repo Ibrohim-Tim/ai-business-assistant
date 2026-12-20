@@ -453,3 +453,9 @@
 
 <!-- mutate:push_all 2026-12-20 -->
 **scripts/push_all (2026-12-20), единый раннер `mutate.py`, копия вне репозитория:** bash 30 (убито 30).
+
+<!-- mutate:demo_facts 2026-12-20 -->
+**app/integration_test/tools/demo_facts.py (2026-12-20), единый раннер `mutate.py`, копия вне репозитория:** Python 31 (убито 31).
+
+<!-- mutate:hook_gotest 2026-12-20 -->
+**.claude/hooks/require-go-checks.sh: шаг go test (2026-12-20), единый раннер `mutate.py`, копия вне репозитория:** bash 5 (убито 5).
