@@ -459,3 +459,6 @@
 
 <!-- mutate:hook_gotest 2026-12-20 -->
 **.claude/hooks/require-go-checks.sh: шаг go test (2026-12-20), единый раннер `mutate.py`, копия вне репозитория:** bash 5 (убито 5).
+
+<!-- mutate:hook_faillog 2026-12-20 -->
+**.claude/hooks/require-go-checks.sh: журнал упавшего шага (2026-12-20), единый раннер `mutate.py`, копия вне репозитория:** bash 18 (убито 18).
