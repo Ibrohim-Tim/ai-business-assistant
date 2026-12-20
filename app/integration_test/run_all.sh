@@ -424,6 +424,29 @@ fetch_reference_to() {
   for b in current overdue_1_30 overdue_31_60 overdue_60_plus no_due_date unknown; do
     c11="$c11 $(curl -s -m 15 -o "$T/chart_debtors_$b.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/charts/series?metric=receivables_debtors&bucket=$b")"
   done
+  # Магазины, сотрудники и налоги демо (после seeddemo --enrich): сырые ответы API для шагов слоя 1 (команда хоста facts); связи между
+  # ними сверяет tools/demo_facts.py до копейки. Без разбивки по магазинам слой 1 не пройдёт (плашка обязательна): здесь это видно сразу.
+  local fk1 fk2 fk3 fk4 fk5 fk6 fsid ffirst fpart
+  fk1="$(curl -s -m 15 -o "$T/facts_dimensions.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/dimensions")"
+  fsid="$(python3 -I - "$T/facts_dimensions.json" <<'PY'
+import json, sys
+try:
+    ids = [s["id"] for s in json.load(open(sys.argv[1], encoding="utf-8"))["stores"]]
+    print(ids[0], ",".join(ids[:-1]))
+except Exception:
+    print("")
+PY
+)"
+  if [ -z "$fsid" ] || [ "$fk1" != "200" ]; then rm -f "$T/hdr"; echo "    у демо-клиента нет справочника магазинов (код $fk1): слой 1 ждёт разбивку по магазинам, выполните cd backend && go run ./cmd/seeddemo --enrich"; return 1; fi
+  ffirst="${fsid%% *}"; fpart="${fsid#* }"
+  fk2="$(curl -s -m 15 -o "$T/facts_stores_overview.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/stores/overview?range=year")"
+  fk3="$(curl -s -m 15 -o "$T/facts_stores_part.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/stores/overview?range=year&store_ids=$fpart")"
+  fk4="$(curl -s -m 15 -o "$T/facts_store_first.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/stores/store?id=$ffirst&range=year")"
+  fk5="$(curl -s -m 15 -o "$T/facts_employees.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/stores/employees?sort=name")"
+  fk6="$(curl -s -m 15 -o "$T/facts_tax_overview.json" -w '%{http_code}' -H @"$T/hdr" "$BASE/v1/tax/overview")"
+  echo "    магазины и налоги демо: коды ответов API: справочник $fk1, обзор $fk2, набор магазинов $fk3, карточка $fk4, сотрудники $fk5, налоги $fk6"
+  if [ "$fk2$fk3$fk4$fk5$fk6" != "200200200200200" ]; then rm -f "$T/hdr"; echo "    ответы «Магазинов», «Сотрудников» или «Налогов» не 200"; return 1; fi
+  python3 -I "$HERE/tools/demo_facts.py" "$T" || { rm -f "$T/hdr"; return 1; }
   # Закрытие по подписке на живом сервере: при «оплачено до» вчера отчёт отвечает 403 subscription_inactive, а /v1/me 200 со
   # статусом expired (клиент видит экран оплаты). Меняется только демо-клиент; подписка сразу возвращается и проверяется.
   local PAST; PAST="$(msk_date -1d)"
@@ -738,6 +761,14 @@ agent_exec() {
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       echo "ok $(grep -cF "\"$pat\"" "$SERVER_LOG" | tr -d ' ')" ;;     # только число запросов, содержимое журнала не передаётся
+    facts)
+      # Готовые ответы API демо-клиента (собраны до слоя, значений в журнал запускателя они не попадают): только имена из списка
+      case "$a1" in
+        dimensions|stores_overview|stores_part|store_first|employees|tax_overview) ;;
+        *) echo "fail: недопустимое имя"; return 0 ;;
+      esac
+      [ -s "$T/facts_$a1.json" ] || { echo "fail: фактов нет"; return 0; }
+      echo "ok $(tr -d '\n' < "$T/facts_$a1.json")" ;;
     debt_requests)
       # Только классификация запросов, без строк журнала, поисковых строк и названий.
       local debt_signatures
