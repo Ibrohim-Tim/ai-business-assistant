@@ -2143,6 +2143,10 @@ void main() {
             await storesTax.walkStoreCard(demoFacts);
             await e.scrollMoreTop();
             await storesTax.walkEmployees(demoFacts);
+            for (final n in storesTax.notes) {
+              progress('OK Сотрудники, $label: $n');
+            }
+            storesTax.notes.clear();
             await e.scrollMoreTop();
             await shot('04g_employees_$label');
             await storesTax.walkTax(demoFacts);
@@ -2243,12 +2247,25 @@ void main() {
             findsNothing,
             reason: 'после «Отмены» экрана кода нет',
           );
+          // «Ещё» длинный (на максимальном шрифте название компании и «Выйти» вместе не строятся): каждое проверяется на своём
+          // краю списка, обе проверки обязательны
+          await e.scrollMoreTop();
           expect(
             find.byKey(const Key('company-name')),
             findsOneWidget,
-            reason: 'экран «Ещё» остаётся',
+            reason: 'экран «Ещё» остаётся: название компании вверху',
           );
-          expect(find.byKey(const Key('logout')), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('logout')),
+            120,
+            scrollable: e.moreScrollable,
+          );
+          await e.settle();
+          expect(
+            find.byKey(const Key('logout')),
+            findsOneWidget,
+            reason: 'экран «Ещё» остаётся: «Выйти» внизу',
+          );
 
           // тап вне диалога равен «Отмене»
           await tester.tap(find.byKey(const Key('logout')));

@@ -3,6 +3,7 @@
 Запуск: python3 -m unittest discover -s app/integration_test/tools -p 'test_*.py'
 """
 import os
+import pathlib
 import re
 import unittest
 from pathlib import Path
@@ -272,8 +273,34 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertIn("(m == 'balance' || m == 'cashflow' ? chartSwitchesPerLogin : 0)", flat)
         self.assertIn("for (final m in [ 'balance' 'cashflow' 'expenses' 'receivables' 'payments' ])", flat)
         # balance и cashflow ждут «периодические» числа, остальные — «постоянные»
-        self.assertIn("balance|cashflow) want=$LAYER1_CHARTS_PERIODIC", text)
+        self.assertIn("balance) want=$LAYER1_CHARTS_PERIODIC", text)
+        self.assertIn("cashflow) want=$LAYER1_CHARTS_CASHFLOW", text)
         self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
+
+    def test_store_filter_changes_add_cashflow_and_expenses_requests_and_follow_the_steps(self):
+        text = code_lines(script_text())
+        num = lambda name: int(re.search(r"^%s=(\d+)" % name, text, re.M).group(1))
+        plate_walks, plate_changes = num("LAYER1_PLATE_WALKS"), num("LAYER1_PLATE_CHANGES")
+        tax_walks, tax_changes = num("LAYER1_STORES_TAX_WALKS"), num("LAYER1_STORES_TAX_CHANGES")
+        self.assertIn("LAYER1_FILTER_CHANGES=$((LAYER1_PLATE_WALKS * LAYER1_PLATE_CHANGES + LAYER1_STORES_TAX_WALKS * LAYER1_STORES_TAX_CHANGES))", text)
+        self.assertIn("LAYER1_CHARTS_CASHFLOW=$((LAYER1_CHARTS_PERIODIC + LAYER1_FILTER_CHANGES))", text)
+        self.assertIn("LAYER1_CHARTS_EXPENSES_FILTERED=$((LAYER1_CHARTS_EXPENSES + 2 * LAYER1_FILTER_CHANGES))", text)
+        self.assertEqual(plate_walks * plate_changes + tax_walks * tax_changes, 10)
+        # числа сверяются с самими шагами: смены набора на обход
+        flow = self.flow_text()
+        plate = pathlib.Path(HERE, "..", "support", "ui_pack_checks.dart").read_text(encoding="utf-8")
+        tax = pathlib.Path(HERE, "..", "support", "stores_tax_checks.dart").read_text(encoding="utf-8")
+        self.assertIn("static const storePlateFilterChanges = %d;" % plate_changes, plate)
+        self.assertIn("static const filterChanges = %d;" % tax_changes, tax)
+        # обход плашки в walkTabs один и идёт на каждом масштабе: масштабов прогона A два, прогона B один
+        self.assertEqual(flow.count("uiPack.walkStorePlate(expectPresent: true)"), 1)
+        self.assertEqual(flow.count("storesTax.walkStoresFilter(demoFacts)"), tax_walks)
+        self.assertEqual(flow.count("storesTax.walkTaxIgnoresStoreSelection(demoFacts)"), tax_walks)
+        self.assertRegex(flow, r"normalScale\s*\?\s*StoresTaxDriver\.filterChanges")
+        flat = re.sub(r"[\s,]+", " ", flow)
+        self.assertIn("[(1.0 'a1.0') (2.0 'b2.0')]", flat)   # прогон A: два масштаба
+        self.assertIn("[(null 'cmax')]", flat)                # прогон B: один
+        self.assertEqual(plate_walks, 2 + 1)
 
     def test_chart_details_add_exactly_one_request_per_login_and_the_numbers_agree_with_the_flow_test(self):
         text = code_lines(script_text())
@@ -282,7 +309,7 @@ class ChartsTabInLayer1(unittest.TestCase):
         self.assertEqual(detail, 1)    # «прошлый месяц» в детали «Расходы по статьям», остальные детали запросов не дают
         self.assertIn("LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))", text)
         self.assertEqual(logins * (1 + detail), 4)    # expenses_by_category: открытие вкладки + прошлый месяц на каждый из двух входов
-        self.assertIn("expenses_by_category) want=$LAYER1_CHARTS_EXPENSES", text)
+        self.assertIn("expenses_by_category) want=$LAYER1_CHARTS_EXPENSES_FILTERED", text)
         # метрики receivables_aging и payments_30d остаются «постоянными» (только открытие вкладки)
         self.assertIn("*) want=$LAYER1_CHARTS_STATIC", text)
         flow = self.flow_text()

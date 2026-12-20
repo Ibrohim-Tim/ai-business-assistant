@@ -89,6 +89,9 @@ class StoresTaxDriver extends UiPackDriver {
   /// Сколько раз шаги этого помощника меняют набор магазинов: [walkStoresFilter] и [walkTaxIgnoresStoreSelection] по два (снять, вернуть).
   static const filterChanges = 4;
 
+  /// Строки для журнала слоя (без имён и сумм): что шаги действительно выполнили.
+  final List<String> notes = [];
+
   StoresTaxDriver(super.tester, super.settle, {super.width, this.facts});
 
   final DemoFacts? facts;
@@ -347,6 +350,9 @@ class StoresTaxDriver extends UiPackDriver {
       final hay = '${emp.name} ${emp.position}'.toLowerCase();
       expect(hay, contains(query.toLowerCase()), reason: 'в выдаче «$query»');
     }
+    notes.add(
+      'поиск сотрудников набран через typeSearch (${query.length} знаков): в выдаче ${shown.length} из ${e.employees.length}, поле очищено и список полный',
+    );
     await typeSearch('');
     expect(
       key('employee-${e.employees.first.id}'),

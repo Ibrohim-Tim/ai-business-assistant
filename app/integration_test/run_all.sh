@@ -100,6 +100,17 @@ LAYER1_CHARTS_STATIC=$((LAYER1_LOGINS))           # receivables_aging, payments_
 # метрикой expenses_by_category (путь с параметрами), поэтому у неё открытие вкладки плюс этот запрос.
 LAYER1_CHART_DETAIL_REQUESTS=1                    # запросов за обход деталей на вход (первый обход; повторные обходы на других масштабах — 0)
 LAYER1_CHARTS_EXPENSES=$((LAYER1_LOGINS * (1 + LAYER1_CHART_DETAIL_REQUESTS)))   # expenses_by_category: открытие вкладки + прошлый месяц детали
+# Смена набора магазинов (плашка на «Обзоре», «Магазинах») перезагружает «Графики» и при закрытой вкладке (`_reloadForStore`): «Деньги по
+# месяцам» (cashflow) один запрос, расходы (expenses_by_category) два (этот и прошлый месяц). Смен набора за слой: `walkStorePlate` меняет набор
+# дважды и идёт на каждом масштабе (прогон A: два масштаба, прогон B: один), шаги `StoresTaxDriver` (по четыре смены) только на обычном масштабе
+# прогона A. Охрана чисел: tools/test_run_all_subscription.py (сверка с app_flow_test.dart, ui_pack_checks.dart, stores_tax_checks.dart).
+LAYER1_PLATE_WALKS=3                              # обходов плашки на «Обзоре» за слой: масштабы 1.0 и 2.0 прогона A и прогон B
+LAYER1_PLATE_CHANGES=2                            # смен набора на один обход: снять магазин, вернуть «Все магазины»
+LAYER1_STORES_TAX_WALKS=1                         # обходов «Магазинов» и «Налогов» за слой: только масштаб 1.0 прогона A
+LAYER1_STORES_TAX_CHANGES=4                       # смен набора на такой обход: фильтр на «Магазинах» (2) и «Налоги» с выбором набора (2)
+LAYER1_FILTER_CHANGES=$((LAYER1_PLATE_WALKS * LAYER1_PLATE_CHANGES + LAYER1_STORES_TAX_WALKS * LAYER1_STORES_TAX_CHANGES))
+LAYER1_CHARTS_CASHFLOW=$((LAYER1_CHARTS_PERIODIC + LAYER1_FILTER_CHANGES))
+LAYER1_CHARTS_EXPENSES_FILTERED=$((LAYER1_CHARTS_EXPENSES + 2 * LAYER1_FILTER_CHANGES))
 # Бюджет вопросов к чату «ИИ». Лимит сервера: 60 вопросов в час на клиента, отдельная корзина `/v1/assistant/chat`, чипы и отклонённые
 # запросы считаются, счёт в памяти процесса и сбрасывается его перезапуском. Демо-клиент у всех слоёв один, поэтому вопросы всех слоёв
 # складываются, как если бы сервер не перезапускался: эта сумма не должна превышать CHAT_BUDGET_MAX (запас до лимита). На деле
@@ -1175,7 +1186,7 @@ if [ "$RUN1" = "1" ]; then
   for m in $CH_METRICS; do
     eval "c0=\$CH0_$m"
     got=$(( $(count_chart_metric "$m") - c0 ))
-    case "$m" in balance|cashflow) want=$LAYER1_CHARTS_PERIODIC ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES ;; receivables_debtors) want=0 ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
+    case "$m" in balance) want=$LAYER1_CHARTS_PERIODIC ;; cashflow) want=$LAYER1_CHARTS_CASHFLOW ;; expenses_by_category) want=$LAYER1_CHARTS_EXPENSES_FILTERED ;; receivables_debtors) want=0 ;; *) want=$LAYER1_CHARTS_STATIC ;; esac
     CH_GOT="$CH_GOT $m=$got/$want"
     [ "$got" = "$want" ] || CH_BAD="$CH_BAD $m"
   done
@@ -1210,7 +1221,7 @@ if [ "$RUN1" = "1" ]; then
     L1_PASS=1
     echo "    запросов за оба прогона: карточка $d_ins, баланс $d_bal (ожидается ровно $LAYER1_EXPECTED и $LAYER1_EXPECTED: три входа и два обновления); «Сроки» $d_dl (ожидается $LAYER1_DEADLINES: по одному на вход)"
     echo "    вопросов к чату за оба прогона: $d_chat, с ответом 200: $d_chat_ok (ожидается ровно $LAYER1_CHAT: чип и вопрос набором при 1.0, вопрос набором при 2.0, чип и вопрос набором при максимуме)"
-    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), receivables_debtors 0 (контракт отдельно проверен при получении эталона); остальные детали запросов не дают"
+    echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), cashflow ещё по одному и expenses_by_category по два на каждую из $LAYER1_FILTER_CHANGES смен набора магазинов, receivables_debtors 0 (контракт отдельно проверен при получении эталона); остальные детали запросов не дают"
   fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then

@@ -71,6 +71,7 @@ class Check(unittest.TestCase):
             (lambda d: d['stores_overview']['total'].update(profit_kopecks=1), 'прибыль итога'),
             (lambda d: d['stores_overview']['stores'][0].update(profit_kopecks=1), 'прибыль магазина'),
             (lambda d: d['stores_overview'].update(filtered=True), 'filtered'),
+            (lambda d: d['stores_overview'].update(has_split=False), 'filtered'),
             (lambda d: d['stores_part'].update(filtered=False), 'filtered'),
             (lambda d: d['stores_part']['stores'].pop(), 'не те магазины'),
             (lambda d: d['stores_part'].update(shared_expenses_kopecks=1), 'склада и офиса'),
@@ -78,11 +79,16 @@ class Check(unittest.TestCase):
             (lambda d: d['stores_part']['total'].update(revenue_kopecks=1), 'сумма набора'),
             (lambda d: d['store_first']['store'].update(id='other'), 'не первого'),
             (lambda d: d['store_first'].update(revenue_kopecks=1), 'расходятся'),
+            (lambda d: d['store_first'].update(employees=99), 'расходятся (employees)'),
             (lambda d: d['store_first']['categories'].pop(), 'статьи расходов'),
+            (lambda d: d['store_first']['categories'].append({'category': 'c', 'amount_kopecks': 5}), 'статьи расходов'),
             (lambda d: d['employees'].update(has_split=False), 'has_split'),
             (lambda d: d['employees']['departments'][0].update(count=5), 'числу сотрудников'),
+            (lambda d: d['employees']['departments'][0].update(count=0), 'числу сотрудников'),
             (lambda d: d['employees']['departments'][0].update(payroll_kopecks=1), 'ФОТ отделов'),
+            (lambda d: d['employees']['departments'][0].update(payroll_kopecks=999), 'ФОТ отделов'),
             (lambda d: d['employees']['employees'][0].update(payroll_kopecks=1), 'ФОТ сотрудников'),
+            (lambda d: d['employees']['employees'][0].update(payroll_kopecks=999), 'ФОТ сотрудников'),
             (lambda d: d['tax_overview'].update(as_of=None), 'нет даты данных'),
             (lambda d: d['tax_overview'].update(quarters=[]), 'нет периодов'),
             (lambda d: d['tax_overview']['quarters'][0].update(status='future'), 'все периоды в будущем'),
@@ -91,13 +97,25 @@ class Check(unittest.TestCase):
             with self.subTest(text=text):
                 self.expect_mismatch(mutate, text)
 
-    def test_part_total_not_less_than_all_is_found(self):
+    def test_part_total_equal_to_the_company_total_is_found(self):
+        # у снятого магазина нет выручки: набор «без последнего» равен «всем магазинам», выбор ничего не менял (сумма строк и итогов сходится)
         d = base()
-        d['stores_part']['stores'] = d['stores_overview']['stores'][:2]
-        d['stores_part']['total']['revenue_kopecks'] = d['stores_overview']['total']['revenue_kopecks']
-        d['stores_part']['stores'][0]['revenue_kopecks'] = d['stores_overview']['stores'][0]['revenue_kopecks']
-        with self.assertRaises(F.Mismatch):
+        last = d['stores_overview']['stores'][2]
+        last.update(revenue_kopecks=0, expenses_kopecks=0, profit_kopecks=0)
+        tot = d['stores_overview']['total']
+        tot.update(revenue_kopecks=3000, expenses_kopecks=2050, profit_kopecks=950)
+        with self.assertRaises(F.Mismatch) as cm:
             F.check(d)
+        self.assertIn('не меньше', str(cm.exception))
+
+    def test_overview_without_a_dimensions_store_is_found_even_when_the_sums_agree(self):
+        d = base()
+        ov = d['stores_overview']
+        ov['stores'].pop()                   # в обзоре нет третьего магазина справочника, суммы пересчитаны
+        ov['total'] = {'revenue_kopecks': 3000, 'expenses_kopecks': 1800 + 250, 'profit_kopecks': 3000 - 2050}
+        with self.assertRaises(F.Mismatch) as cm:
+            F.check(d)
+        self.assertIn('не все магазины', str(cm.exception))
 
 
 class Cli(unittest.TestCase):
@@ -129,6 +147,8 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn('не сходятся', r.stdout)
         self.assertNotIn('123456789', r.stdout)
+        self.assertNotIn('Магазин-', r.stdout)
+        self.assertNotIn('Магазин-', r.stderr)
 
     def test_missing_file_is_exit_2(self):
         self.write(base())

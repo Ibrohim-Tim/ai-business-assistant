@@ -1,0 +1,381 @@
+{
+ "name": "demo_facts",
+ "title": "app/integration_test/tools/demo_facts.py",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest -f app/integration_test/tools/test_demo_facts.py",
+ "mutants": [
+  {
+   "id": "DF1",
+   "title": "has_split у справочника не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(dims.get('has_split') is True,",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF2",
+   "title": "хватает одного магазина",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(len(stores) >= 2,",
+     "new": "need(len(stores) >= 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF3",
+   "title": "повтор магазина допускается",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(len(set(ids)) == len(ids),",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF4",
+   "title": "у обзора filtered не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "ov.get('has_split') is True and ov.get('filtered') is False",
+     "new": "ov.get('has_split') is True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF5",
+   "title": "у обзора has_split не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "ov.get('has_split') is True and ov.get('filtered') is False",
+     "new": "ov.get('filtered') is False",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF6",
+   "title": "состав магазинов обзора не сверяется со справочником",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "[r['id'] for r in rows] == ids or sorted(r['id'] for r in rows) == sorted(ids)",
+     "new": "True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF7",
+   "title": "сумма выручки магазинов не равна итогу",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(sum(r['revenue_kopecks'] for r in rows) == tot['revenue_kopecks']",
+     "new": "need(True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF8",
+   "title": "склад и офис не входят в расходы итога",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "+ ov['shared_expenses_kopecks'] == tot['expenses_kopecks']",
+     "new": "== tot['expenses_kopecks']",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF9",
+   "title": "прибыль итога плюс вместо минуса",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "tot['revenue_kopecks'] - tot['expenses_kopecks'], 'прибыль итога",
+     "new": "tot['revenue_kopecks'] + tot['expenses_kopecks'], 'прибыль итога",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF10",
+   "title": "прибыль магазина плюс вместо минуса",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "r['profit_kopecks'] == r['revenue_kopecks'] - r['expenses_kopecks']",
+     "new": "r['profit_kopecks'] == r['revenue_kopecks'] + r['expenses_kopecks']",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF11",
+   "title": "у набора filtered не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(part.get('filtered') is True,",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF12",
+   "title": "набор без последнего магазина не сверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "sorted(part_ids) == sorted(ids[:-1])",
+     "new": "sorted(part_ids) == sorted(ids)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF13",
+   "title": "у набора допускается склад и офис",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(part['shared_expenses_kopecks'] == 0,",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF14",
+   "title": "итог набора не равен сумме его строк",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "sum(r['revenue_kopecks'] for r in part['stores']) == part['total']['revenue_kopecks']",
+     "new": "True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF15",
+   "title": "число сотрудников строки набора не сверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "for k in ('revenue_kopecks', 'expenses_kopecks', 'profit_kopecks', 'employees')),\n            'строка",
+     "new": "for k in ('revenue_kopecks', 'expenses_kopecks', 'profit_kopecks')),\n            'строка",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF16",
+   "title": "итог набора не меньше итога компании",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "part['total']['revenue_kopecks'] < tot['revenue_kopecks']",
+     "new": "part['total']['revenue_kopecks'] <= tot['revenue_kopecks'] * 10",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF17",
+   "title": "карточка не первого магазина допускается",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "card['store']['id'] == ids[0]",
+     "new": "True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF18",
+   "title": "число сотрудников карточки не сверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "'profit_kopecks', 'employees'):",
+     "new": "'profit_kopecks'):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF19",
+   "title": "статьи расходов могут давать меньше расходов",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "== card['expenses_kopecks'], 'статьи",
+     "new": ">= card['expenses_kopecks'], 'статьи",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF20",
+   "title": "у сотрудников has_split не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(emp.get('has_split') is True,",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF21",
+   "title": "сумма отделов не равна числу сотрудников",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "== len(emp['employees']), 'сумма отделов",
+     "new": "<= len(emp['employees']), 'сумма отделов",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF22",
+   "title": "ФОТ отделов не сверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "== emp['payroll_kopecks'], 'сумма ФОТ отделов",
+     "new": ">= emp['payroll_kopecks'], 'сумма ФОТ отделов",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF23",
+   "title": "ФОТ сотрудников не сверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "== emp['payroll_kopecks'], 'сумма ФОТ сотрудников",
+     "new": ">= emp['payroll_kopecks'], 'сумма ФОТ сотрудников",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF24",
+   "title": "дата данных налогов не проверяется",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(tax.get('as_of'),",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF25",
+   "title": "пустой список периодов допускается",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(len(tax['quarters']) >= 1,",
+     "new": "need(len(tax['quarters']) >= 0,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF26",
+   "title": "все периоды в будущем допускаются",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "need(any(q['status'] != 'future' for q in tax['quarters']),",
+     "new": "need(True,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF27",
+   "title": "расхождение даёт код 0",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "print('    факты демо не сходятся: %s' % e)\n        return 1",
+     "new": "print('    факты демо не сходятся: %s' % e)\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF28",
+   "title": "нет файла даёт код 1",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "(%s)' % type(e).__name__, file=sys.stderr)\n        return 2",
+     "new": "(%s)' % type(e).__name__, file=sys.stderr)\n        return 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF29",
+   "title": "без аргумента работа продолжается",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "if len(argv) != 2:",
+     "new": "if len(argv) < 1:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF30",
+   "title": "неожиданная форма даёт код 0",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "неожиданная форма ответа (%s)' % type(e).__name__)\n        return 1",
+     "new": "неожиданная форма ответа (%s)' % type(e).__name__)\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DF31",
+   "title": "в сообщении о расхождении печатается значение",
+   "file": "app/integration_test/tools/demo_facts.py",
+   "edits": [
+    {
+     "old": "print('    факты демо не сходятся: %s' % e)",
+     "new": "print('    факты демо не сходятся: %s %s' % (e, json.dumps(data, ensure_ascii=False)[:800]))",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
