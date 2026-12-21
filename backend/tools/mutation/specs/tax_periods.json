@@ -1,0 +1,550 @@
+{
+ "name": "tax_periods",
+ "title": "Налоговый профиль с историей «с даты»: отрезки, УСН «доходы», гейт режима, команда периодов",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/tax ./internal/clientprofile ./cmd/clientprofile -count=1 -timeout 300s && go test ./internal/reports -run 'Tax|Period|Unsupported|Calendar|VATQuestion' -count=1 -timeout 300s && go test ./internal/router -run 'TaxProfileHistory|TaxUnsupported|ClientProfile|TestMe' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "TP1",
+   "title": "At: начало периода не включительно",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if p.From.After(d) {",
+     "new": "if !p.From.Before(d) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP2",
+   "title": "NewTimeline не сортирует",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "return out[i].From.Before(out[j].From)",
+     "new": "return false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP3",
+   "title": "NewTimeline пропускает повтор даты",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if out[i].From.Equal(out[i-1].From) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP4",
+   "title": "NewTimeline пропускает пустой список",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if len(ps) == 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP5",
+   "title": "Segments: пустое окно даёт отрезки",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if to.Before(from) {\n\t\treturn nil",
+     "new": "if false {\n\t\treturn nil",
+     "count": 1
+    }
+   ],
+   "equivalent": "для окна без дней (to раньше from) цикл по периодам всё равно отбрасывает каждый отрезок проверкой start.After(end): start не раньше from, end не позже to, значит start позже end; свойство держит TP8 вместе с тестом TestSegmentsCutTheWindow, а ранний выход оставлен как явное условие"
+  },
+  {
+   "id": "TP6",
+   "title": "Segments: периоды перекрываются на день",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "AddDate(0, 0, -1); dayBefore",
+     "new": "AddDate(0, 0, 0); dayBefore",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP7",
+   "title": "Segments: первый период не действует до своей даты",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if i == 0 || start.Before(from) {",
+     "new": "if start.Before(from) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP8",
+   "title": "Segments: пустые отрезки не отбрасываются",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if start.After(end) {\n\t\t\tcontinue",
+     "new": "if false {\n\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP9",
+   "title": "UnsupportedIn: перевёрнуто",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if !Supports(s.Regime) {\n\t\t\treturn true",
+     "new": "if Supports(s.Regime) {\n\t\t\treturn true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP10",
+   "title": "Supports: «доходы» не поддерживается",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome",
+     "new": "return regime == models.TaxRegimeUSNIncomeExpense",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TP11",
+   "title": "Supports: osno поддерживается",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome",
+     "new": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome || regime == models.TaxRegimeOSNO",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU1",
+   "title": "Compute: режим «доходы» вычитает расходы",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "income0 := seg.Regime == models.TaxRegimeUSNIncome",
+     "new": "income0 := false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU2",
+   "title": "Compute: у «доходов» есть минимальный налог",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !income0 {\n\t\t\tminTax",
+     "new": "if true {\n\t\t\tminTax",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU3",
+   "title": "Compute: ставка из профиля клиента, не из отрезка",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "tax := roundHalf(base, seg.RateBps)",
+     "new": "tax := roundHalf(base, b.Profile.RateBps)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU4",
+   "title": "Compute: ставка 1% в коде",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "tax := roundHalf(base, seg.RateBps)",
+     "new": "tax := roundHalf(base, 100)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU5",
+   "title": "Compute: налог не суммируется по отрезкам",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.Tax += tax",
+     "new": "c.Tax = tax",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU6",
+   "title": "Compute: доход не суммируется по отрезкам",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.Income += income",
+     "new": "c.Income = income",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU7",
+   "title": "Compute: к уплате не суммируется по отрезкам",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.ToPay += max(tax, minTax)",
+     "new": "c.ToPay = max(tax, minTax)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU8",
+   "title": "Compute: начало отрезка не включительно",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
+     "new": "if in.Date.After(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU9",
+   "title": "Compute: конец отрезка не включительно",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
+     "new": "if !in.Date.Before(seg.From) && in.Date.Before(seg.To) {\n\t\t\t\tincome += in.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU10",
+   "title": "Compute: неподдерживаемый отрезок не помечается",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.Unsupported = true\n\t\t\tcontinue",
+     "new": "continue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU11",
+   "title": "Compute: неподдерживаемый отрезок считается",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.Unsupported = true\n\t\t\tcontinue",
+     "new": "c.Unsupported = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TU12",
+   "title": "Estimate: оценка (аванс и год) при неподдерживаемом отрезке",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "return q.Increment, !q.Unsupported",
+     "new": "return q.Increment, true",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "TU13",
+   "title": "Compute: НДС статуса берётся не из отрезка",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "seg.VATPayer != nil && *seg.VATPayer",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC1",
+   "title": "TaxTimeline: НДС начального периода не берётся из профиля клиента",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "first.VATPayer = cp[0].VATPayer",
+     "new": "first.VATPayer = nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC2",
+   "title": "TaxTimeline: НДС периода «с даты» теряется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "RateBps: int64(r.RateBps), MinTaxBps: int64(r.MinTaxBps), VATPayer: r.VATPayer}",
+     "new": "RateBps: int64(r.RateBps), MinTaxBps: int64(r.MinTaxBps)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC3",
+   "title": "TaxTimeline: ставка периода теряется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "RateBps: int64(r.RateBps), MinTaxBps: int64(r.MinTaxBps), VATPayer: r.VATPayer}",
+     "new": "RateBps: int64(base[0].RateBps), MinTaxBps: int64(r.MinTaxBps), VATPayer: r.VATPayer}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC4",
+   "title": "GetAt: профиль не на дату, а последний период",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "cur := tl.At(date)",
+     "new": "cur := tl[len(tl)-1]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC5",
+   "title": "Validate: дата начала не проверяется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if c.From.Before(earliestPeriodStart) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC6",
+   "title": "Validate: режим не проверяется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if !slices.Contains(models.TaxRegimes, c.Regime) {",
+     "new": "if false && !slices.Contains(models.TaxRegimes, c.Regime) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC7",
+   "title": "Validate: верхняя граница ставки",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if c.RateBps < 0 || c.RateBps > maxBps {",
+     "new": "if c.RateBps < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC8",
+   "title": "Validate: минимальный налог у «доходов»",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if c.Regime != models.TaxRegimeUSNIncomeExpense && c.MinTaxBps != 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC9",
+   "title": "Validate: ставка у неподдерживаемого",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if !SupportedTaxRegime(c.Regime) && c.RateBps != 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC10",
+   "title": "SetPeriod: без базового профиля пишется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if n == 0 {\n\t\t\treturn ErrNoBaseProfile\n\t\t}",
+     "new": "if false {\n\t\t\treturn ErrNoBaseProfile\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC11",
+   "title": "SetPeriod: НДС «неизвестно» пишется как «не плательщик»",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if c.VAT != nil && !c.VAT.Unknown {",
+     "new": "if c.VAT != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC12",
+   "title": "SetPeriod: повтор даты не заменяет период",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "DoUpdates: clause.AssignmentColumns([]string{\"regime\", \"rate_bps\", \"min_tax_bps\", \"vat_payer\", \"updated_at\"})",
+     "new": "DoNothing: true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC13",
+   "title": "RemovePeriod: отсутствие периода не ошибка",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if res.RowsAffected == 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC14",
+   "title": "EffectiveDate: без снимков берёт нулевую дату",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "if !latest.Valid {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC15",
+   "title": "EffectiveDate: берётся время сервера вместо даты данных",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "t := latest.Time\n\treturn time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), nil",
+     "new": "return time.Date(fallback.Year(), fallback.Month(), fallback.Day(), 0, 0, 0, 0, time.UTC), nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TC16",
+   "title": "Ставка по умолчанию из кода вместо ErrRateRequired для «доходов»",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "case regime == models.TaxRegimeUSNIncomeExpense && !prevSupported:",
+     "new": "case !prevSupported:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TR1",
+   "title": "Налоги: режим берётся последним периодом, не на дату данных",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "cur = tl.At(asOf)",
+     "new": "cur = tl[len(tl)-1]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TR2",
+   "title": "Налоги: обзор без проверки неподдерживаемого отрезка",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "if q.Unsupported {\n\t\t\t\treturn TaxOverviewReport{}, ErrTaxRegimeUnsupported",
+     "new": "if false {\n\t\t\t\treturn TaxOverviewReport{}, ErrTaxRegimeUnsupported",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TR3",
+   "title": "Налоги: расчёт без проверки неподдерживаемого отрезка",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "if c.Unsupported {\n\t\t\treturn TaxUsnReport{}, ErrTaxRegimeUnsupported",
+     "new": "if false {\n\t\t\treturn TaxUsnReport{}, ErrTaxRegimeUnsupported",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TR4",
+   "title": "Налоги: вопросы без проверки неподдерживаемого отрезка",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "if c.Unsupported {\n\t\t\treturn nil, ErrTaxRegimeUnsupported",
+     "new": "if false {\n\t\t\treturn nil, ErrTaxRegimeUnsupported",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ME5",
+   "title": "/me: налоговый профиль на последнем периоде, не на дату данных",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "if cur := tl.At(date);",
+     "new": "if cur := tl[len(tl)-1];",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -24,6 +24,11 @@ const (
 	QPreviousLosses  = "previous_losses"
 	QAdvances        = "advances"
 	QNothingToVerify = "none"
+	// Lines of the regime «доходы» and of the changing profile.
+	QRateBasisIncome = "rate_basis_income"
+	QContributions   = "contributions"
+	QVATIncluded     = "vat_included"
+	QProfileChanged  = "profile_changed"
 )
 
 // Categories whose presence in the period's expenses switches a question on (the loader's own names).
@@ -60,7 +65,13 @@ type Question struct {
 
 // QuestionFacts is everything the list reads: the client's profile and what the period's data contains.
 type QuestionFacts struct {
+	// Regime is the regime of the end of the period; empty means УСН «доходы минус расходы» (the first regime of the package).
+	Regime             string
 	RateBps, MinTaxBps int64
+	// VATPayer: the client is a VAT payer at the end of the period (the status is known and positive).
+	VATPayer bool
+	// ProfileChanged: the terms of the profile changed inside the period and the tax is calculated by parts.
+	ProfileChanged bool
 	// ReviewKopecks is the sum of payments without a category («Требует проверки»), GoodsKopecks and DuesKopecks the sums of the
 	// categories CategoryGoods and CategoryDues in the period.
 	ReviewKopecks, GoodsKopecks, DuesKopecks int64
@@ -78,6 +89,10 @@ var questionTemplates = map[string]string{
 	QPreviousLosses:  "Убытки прошлых лет и перенос убытка не учтены.",
 	QAdvances:        "Авансы по УСН в учёте не выделены: аванс за квартал считается как разница налога нарастающим итогом, при условии что прежние авансы уплачены.",
 	QNothingToVerify: "Допущений для проверки не выявлено.",
+	QRateBasisIncome: "Ставка {rate} взята из профиля клиента: региональная ставка и срок её действия не проверялись.",
+	QContributions:   "Уменьшение налога на уплаченные страховые взносы не учтено: в учёте взносы не отделены от других налогов.",
+	QVATIncluded:     "Суммы взяты из учёта вместе с НДС, а налоговая база УСН у плательщика НДС считается без него: оценка может быть завышена.",
+	QProfileChanged:  "В периоде менялись условия профиля (режим, ставка или НДС): налог посчитан по частям, каждая по своим условиям, убытки между частями не переносятся.",
 }
 
 // QuestionTemplates returns a copy of the templates (for the registry guard test and the documents).
@@ -105,6 +120,19 @@ func Questions(f QuestionFacts) []Question {
 	add := func(id, text, importance string, amount int64) {
 		out = append(out, Question{ID: id, Text: text, Importance: importance, Amount: amount, Order: len(out)})
 	}
+	if f.Regime == models.TaxRegimeUSNIncome {
+		// «Доходы»: расходы налог не уменьшают, поэтому строк про расходы, платежи без категории и убытки нет.
+		add(QRateBasisIncome, fill(QRateBasisIncome, "rate", format.Rate(int(f.RateBps))), ImportanceInfo, 0)
+		add(QContributions, fill(QContributions), ImportanceInfo, 0)
+		if f.VATPayer {
+			add(QVATIncluded, fill(QVATIncluded), ImportanceInfo, 0)
+		}
+		if f.ProfileChanged {
+			add(QProfileChanged, fill(QProfileChanged), ImportanceInfo, 0)
+		}
+		add(QAdvances, fill(QAdvances), ImportanceInfo, 0)
+		return out
+	}
 	add(QRateBasis, fill(QRateBasis, "rate", format.Rate(int(f.RateBps)), "min_rate", format.Rate(int(f.MinTaxBps))), ImportanceInfo, 0)
 	if f.ReviewKopecks > 0 {
 		add(QReviewPayments, fill(QReviewPayments, "amount", format.Rubles(f.ReviewKopecks)), ImportanceAttention, f.ReviewKopecks)
@@ -122,6 +150,12 @@ func Questions(f QuestionFacts) []Question {
 		add(QOtherMovements, fill(QOtherMovements, "what", otherMovementsWhat), ImportanceInfo, 0)
 	case f.OwnerPayouts:
 		add(QOtherMovements, fill(QOtherMovements, "what", "Выплаты собственнику"), ImportanceInfo, 0)
+	}
+	if f.VATPayer {
+		add(QVATIncluded, fill(QVATIncluded), ImportanceInfo, 0)
+	}
+	if f.ProfileChanged {
+		add(QProfileChanged, fill(QProfileChanged), ImportanceInfo, 0)
 	}
 	add(QPreviousLosses, fill(QPreviousLosses), ImportanceInfo, 0)
 	add(QAdvances, fill(QAdvances), ImportanceInfo, 0)
@@ -148,7 +182,10 @@ func QuestionsOrNone(f QuestionFacts) []Question {
 // QuestionFacts reads the facts of the calculation c (one period of the year) from the book: the sums of the categories of the
 // period and the movements that are not expenses between 1 January and the end of the period (not later than the data date).
 func (b Book) QuestionFacts(c Calc) QuestionFacts {
-	f := QuestionFacts{RateBps: b.Profile.RateBps, MinTaxBps: b.Profile.MinTaxBps}
+	f := QuestionFacts{Regime: c.Regime, RateBps: c.RateBps, MinTaxBps: c.MinTaxBps, VATPayer: c.VATPayer, ProfileChanged: c.Segments > 1}
+	if c.Segments == 0 {
+		f.RateBps, f.MinTaxBps = b.Profile.RateBps, b.Profile.MinTaxBps
+	}
 	for _, l := range append(append([]Line{}, c.Included...), c.Excluded...) {
 		switch l.Category {
 		case ReviewCategory:

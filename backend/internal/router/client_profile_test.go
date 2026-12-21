@@ -66,7 +66,7 @@ func TestUnsupportedTaxRegimeHidesTaxes(t *testing.T) {
 	client, token := seedDemo(t, db)
 	r := subRouter(db, newClock(noon).now, nil)
 
-	for _, regime := range []string{"usn_income", "osno", "patent", "npd"} {
+	for _, regime := range []string{"osno", "patent", "npd"} {
 		if _, err := clientprofile.Set(db, client.ID, clientprofile.Change{TaxRegime: ptrStr(regime)}); err != nil {
 			t.Fatal(err)
 		}

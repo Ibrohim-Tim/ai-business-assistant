@@ -325,7 +325,7 @@ func TestTaxUnsupportedRegimeGivesNoNumbers(t *testing.T) {
 	if _, err := svc.TaxOverview(ctx, c.ID); err != nil {
 		t.Fatalf("поддерживаемый режим: %v", err)
 	}
-	for _, regime := range []string{"usn_income", "osno", "patent", "npd", "", "что-то новое"} {
+	for _, regime := range []string{"osno", "patent", "npd", "", "что-то новое"} {
 		if err := db.Model(&models.TaxProfile{}).Where("client_id = ?", c.ID).Update("regime", regime).Error; err != nil {
 			t.Fatal(err)
 		}

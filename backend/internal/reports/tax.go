@@ -80,7 +80,9 @@ type TaxLine struct {
 
 // TaxUsnReport — «Расчёт УСН» по шагам.
 type TaxUsnReport struct {
-	AsOf             *Date     `json:"as_of"`
+	AsOf *Date `json:"as_of"`
+	// Regime — режим на конец периода расчёта; ставки ниже тоже на конец периода (внутри периода условия могли меняться).
+	Regime           string    `json:"regime"`
 	Period           string    `json:"period"`
 	Label            string    `json:"label"`
 	Year             int       `json:"year"`
@@ -127,28 +129,34 @@ type TaxCalendarReport struct {
 
 const paidNote = "Авансы по УСН в учёте не выделены: платёж идёт единым налоговым платежом. Аванс за период — оценка: налог нарастающим итогом минус налог прошлого периода, при условии что прежние авансы уплачены."
 
-// taxBook собирает книгу для расчёта: профиль клиента, доходы и принимаемые по категориям расходы за прошлый и текущий год до даты данных.
+// taxBook собирает книгу для расчёта: историю налогового профиля клиента, доходы и принимаемые по категориям расходы за прошлый и
+// текущий год до даты данных. Режим, действующий на дату данных (без данных — последний заданный), должен поддерживаться расчётом, иначе
+// ErrTaxRegimeUnsupported: блок «Налоги» клиенту не показывается. Периоды расчёта, захватывающие неподдерживаемый режим прошлого,
+// проверяют сами отчёты по признаку Calc.Unsupported.
 func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfileView, bool, error) {
-	var profs []models.TaxProfile
-	if err := s.DB.WithContext(ctx).Where("client_id = ?", id).Limit(1).Find(&profs).Error; err != nil {
+	tl, hasProfile, err := clientprofile.TaxTimeline(s.DB.WithContext(ctx), id)
+	if err != nil {
 		return tax.Book{}, TaxProfileView{}, false, err
 	}
-	if len(profs) == 0 {
+	if !hasProfile {
 		return tax.Book{}, TaxProfileView{}, false, ErrNoTaxProfile
 	}
-	prof := profs[0]
-	if !clientprofile.SupportedTaxRegime(prof.Regime) {
-		return tax.Book{}, TaxProfileView{}, false, ErrTaxRegimeUnsupported
-	}
-	view := TaxProfileView{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
 	asOf, ok, err := s.AsOf(ctx, id)
 	if err != nil {
-		return tax.Book{}, view, false, err
+		return tax.Book{}, TaxProfileView{}, false, err
 	}
+	cur := tl[len(tl)-1]
+	if ok {
+		cur = tl.At(asOf)
+	}
+	if !tax.Supports(cur.Regime) {
+		return tax.Book{}, TaxProfileView{}, false, ErrTaxRegimeUnsupported
+	}
+	view := TaxProfileView{Regime: cur.Regime, RateBps: int(cur.RateBps), MinTaxBps: int(cur.MinTaxBps)}
 	if !ok {
 		return tax.Book{}, view, false, nil
 	}
-	b := tax.Book{Profile: tax.Profile{RateBps: int64(prof.RateBps), MinTaxBps: int64(prof.MinTaxBps)}, AsOf: asOf}
+	b := tax.Book{Periods: tl, AsOf: asOf}
 	from := time.Date(asOf.Year()-1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	var incomes []models.Income
 	if err := s.DB.WithContext(ctx).Where("client_id = ? AND date BETWEEN ? AND ?", id, from, asOf).Find(&incomes).Error; err != nil {
@@ -199,6 +207,9 @@ func (s *Service) TaxOverview(ctx context.Context, id uuid.UUID) (TaxOverviewRep
 		}
 		r.AsOf, r.Year = datePtr(b.AsOf), b.AsOf.Year()
 		for _, q := range b.Year(r.Year) {
+			if q.Unsupported {
+				return TaxOverviewReport{}, ErrTaxRegimeUnsupported
+			}
 			r.Quarters = append(r.Quarters, toQuarter(q))
 			if q.Key == tax.PeriodYear {
 				r.YearEstimateKopecks, r.YearMinTaxApplies, r.YearExtraKopecks = q.ToPay, q.MinApplies, q.Increment
@@ -225,7 +236,7 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 	return readSnapshot(ctx, s, func(tx *Service) (TaxUsnReport, error) {
 		b, view, ok, err := tx.taxBook(ctx, id)
 		r := TaxUsnReport{Period: period, Disclaimer: tax.Disclaimer, PaidNote: paidNote, Included: []TaxLine{}, Excluded: []TaxLine{},
-			RateBps: view.RateBps, MinTaxBps: view.MinTaxBps}
+			Regime: view.Regime, RateBps: view.RateBps, MinTaxBps: view.MinTaxBps}
 		if err != nil {
 			return r, err
 		}
@@ -240,6 +251,9 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 			return r, ErrInvalidTaxYear
 		}
 		c := b.Compute(year, period)
+		if c.Unsupported {
+			return TaxUsnReport{}, ErrTaxRegimeUnsupported
+		}
 		var inc int64
 		for _, q := range b.Year(year) {
 			if q.Key == period {
@@ -247,6 +261,7 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 			}
 		}
 		r.AsOf, r.Label, r.Year, r.From, r.To, r.Partial = datePtr(b.AsOf), c.Label, year, newDate(c.From), newDate(c.To), c.Partial
+		r.Regime, r.RateBps, r.MinTaxBps = c.Regime, int(c.RateBps), int(c.MinTaxBps)
 		r.IncomeKopecks, r.ExpensesKopecks, r.AcceptedKopecks = c.Income, c.ExpensesTotal, c.Accepted
 		r.BaseKopecks, r.TaxKopecks, r.MinTaxKopecks, r.ToPayKopecks, r.MinApplies, r.IncrementKopecks = c.Base, c.Tax, c.MinTax, c.ToPay, c.MinApplies, inc
 		for _, l := range c.Included {
@@ -353,7 +368,11 @@ func (s *Service) TaxQuestions(ctx context.Context, id uuid.UUID, period string,
 		if year != b.AsOf.Year() && year != b.AsOf.Year()-1 {
 			return nil, ErrInvalidTaxYear
 		}
-		return tax.QuestionsOrNone(b.QuestionFacts(b.Compute(year, period))), nil
+		c := b.Compute(year, period)
+		if c.Unsupported {
+			return nil, ErrTaxRegimeUnsupported
+		}
+		return tax.QuestionsOrNone(b.QuestionFacts(c)), nil
 	})
 	return qs, err
 }

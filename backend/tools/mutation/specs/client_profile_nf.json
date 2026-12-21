@@ -55,24 +55,24 @@
   },
   {
    "id": "NF5",
-   "title": "/me: налоговый профиль через First",
-   "file": "backend/internal/handlers/me.go",
+   "title": "TaxTimeline: налоговый профиль через First",
+   "file": "backend/internal/clientprofile/taxperiods.go",
    "edits": [
     {
-     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&profs).Error",
-     "new": "Where(\"client_id = ?\", clientID).First(&profs).Error",
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&base).Error",
+     "new": "Where(\"client_id = ?\", clientID).First(&base).Error",
      "count": 1
     }
    ]
   },
   {
    "id": "NF6",
-   "title": "taxBook через First",
-   "file": "backend/internal/reports/tax.go",
+   "title": "TaxTimeline: флаг НДС профиля клиента через First",
+   "file": "backend/internal/clientprofile/taxperiods.go",
    "edits": [
     {
-     "old": "Where(\"client_id = ?\", id).Limit(1).Find(&profs).Error",
-     "new": "Where(\"client_id = ?\", id).First(&profs).Error",
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&cp).Error",
+     "new": "Where(\"client_id = ?\", clientID).First(&cp).Error",
      "count": 1
     }
    ]
@@ -91,12 +91,12 @@
   },
   {
    "id": "NF8",
-   "title": "/me: пустой налоговый профиль читается как есть (len == 1 → len >= 0, паника)",
-   "file": "backend/internal/handlers/me.go",
+   "title": "TaxTimeline: пустой профиль клиента читается как есть (len == 1 → len >= 0, паника)",
+   "file": "backend/internal/clientprofile/taxperiods.go",
    "edits": [
     {
-     "old": "if len(profs) == 1 && clientprofile",
-     "new": "if len(profs) >= 0 && clientprofile",
+     "old": "if len(cp) == 1 {",
+     "new": "if len(cp) >= 0 {",
      "count": 1
     }
    ]

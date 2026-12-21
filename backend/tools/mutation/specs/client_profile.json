@@ -3,16 +3,16 @@
  "title": "Профиль клиента: режим налогов, магазины по виду бизнеса, /me, команда, посев",
  "lang": "go",
  "cwd": "backend",
- "test": "go test ./internal/clientprofile ./internal/stores ./internal/demoenrich ./cmd/clientprofile ./cmd/seeddemo -count=1 -timeout 300s && go test ./internal/router -run 'ClientProfile|UnsupportedTaxRegime|StoresFollow|Tax' -count=1 -timeout 300s && go test ./internal/reports -run 'TaxUnsupported|StoreLookups|TaxNoProfile' -count=1 -timeout 300s && go test ./internal/import1c -run 'ClientProfile|TaxProfile' -count=1 -timeout 300s",
+ "test": "go test ./internal/tax ./internal/clientprofile ./internal/stores ./internal/demoenrich ./cmd/clientprofile ./cmd/seeddemo -count=1 -timeout 300s && go test ./internal/router -run 'ClientProfile|UnsupportedTaxRegime|StoresFollow|Tax' -count=1 -timeout 300s && go test ./internal/reports -run 'TaxUnsupported|StoreLookups|TaxNoProfile' -count=1 -timeout 300s && go test ./internal/import1c -run 'ClientProfile|TaxProfile' -count=1 -timeout 300s",
  "mutants": [
   {
    "id": "CP1",
-   "title": "УСН «доходы» тоже поддерживается",
-   "file": "backend/internal/clientprofile/clientprofile.go",
+   "title": "УСН «доходы» не поддерживается (Supports только «доходы минус расходы»)",
+   "file": "backend/internal/tax/periods.go",
    "edits": [
     {
-     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
-     "new": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome }",
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome",
+     "new": "return regime == models.TaxRegimeUSNIncomeExpense",
      "count": 1
     }
    ]
@@ -20,11 +20,11 @@
   {
    "id": "CP2",
    "title": "любой режим поддерживается",
-   "file": "backend/internal/clientprofile/clientprofile.go",
+   "file": "backend/internal/tax/periods.go",
    "edits": [
     {
-     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
-     "new": "return true }",
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome",
+     "new": "return true || regime == models.TaxRegimeUSNIncomeExpense",
      "count": 1
     }
    ]
@@ -32,11 +32,11 @@
   {
    "id": "CP3",
    "title": "никакой режим не поддерживается",
-   "file": "backend/internal/clientprofile/clientprofile.go",
+   "file": "backend/internal/tax/periods.go",
    "edits": [
     {
-     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
-     "new": "return false }",
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome",
+     "new": "return false && regime == models.TaxRegimeUSNIncomeExpense",
      "count": 1
     }
    ]
@@ -83,8 +83,8 @@
    "file": "backend/internal/clientprofile/clientprofile.go",
    "edits": [
     {
-     "old": "case errors.Is(err, gorm.ErrRecordNotFound):\n\t\treturn true, nil",
-     "new": "case errors.Is(err, gorm.ErrRecordNotFound):\n\t\treturn false, nil",
+     "old": "if len(rows) == 0 {\n\t\treturn true, nil\n\t}\n\treturn StoresApplicable",
+     "new": "if len(rows) == 0 {\n\t\treturn false, nil\n\t}\n\treturn StoresApplicable",
      "count": 1
     }
    ]
@@ -187,36 +187,36 @@
   },
   {
    "id": "CP16",
-   "title": "неподдерживаемый режим оставляет ставки",
+   "title": "неподдерживаемый режим получает ставки по умолчанию",
    "file": "backend/internal/clientprofile/clientprofile.go",
    "edits": [
     {
-     "old": "rate, minTax = 0, 0\n\t\t} else if",
-     "new": "} else if",
+     "old": "return 0, 0, nil\n\t}\n\tsame :=",
+     "new": "return models.DefaultTaxRateBps, models.DefaultMinTaxBps, nil\n\t}\n\tsame :=",
      "count": 1
     }
    ]
   },
   {
    "id": "CP17",
-   "title": "возврат на поддерживаемый режим без ставок по умолчанию",
+   "title": "возврат на «доходы минус расходы» без ставок по умолчанию",
    "file": "backend/internal/clientprofile/clientprofile.go",
    "edits": [
     {
-     "old": "} else if !SupportedTaxRegime(tp.Regime) {",
-     "new": "} else if false {",
+     "old": "case regime == models.TaxRegimeUSNIncomeExpense && !prevSupported:",
+     "new": "case false:",
      "count": 1
     }
    ]
   },
   {
    "id": "CP18",
-   "title": "новый неподдерживаемый режим со ставками по умолчанию",
+   "title": "«доходы» получает ставку по умолчанию из кода",
    "file": "backend/internal/clientprofile/clientprofile.go",
    "edits": [
     {
-     "old": "if SupportedTaxRegime(regime) {\n\t\t\trate, minTax = models.DefaultTaxRateBps",
-     "new": "if !SupportedTaxRegime(regime) {\n\t\t\trate, minTax = models.DefaultTaxRateBps",
+     "old": "case regime == models.TaxRegimeUSNIncomeExpense && !prevSupported:",
+     "new": "case !prevSupported:",
      "count": 1
     }
    ]
@@ -239,8 +239,8 @@
    "file": "backend/internal/clientprofile/clientprofile.go",
    "edits": [
     {
-     "old": "out.TaxRegime = tp.Regime",
-     "new": "_ = tp",
+     "old": "out.TaxRegime = tps[0].Regime",
+     "new": "_ = tps",
      "count": 1
     }
    ]
@@ -275,8 +275,8 @@
    "file": "backend/internal/reports/tax.go",
    "edits": [
     {
-     "old": "if !clientprofile.SupportedTaxRegime(prof.Regime) {",
-     "new": "if !clientprofile.SupportedTaxRegime(prof.Regime) && false {",
+     "old": "if !tax.Supports(cur.Regime) {",
+     "new": "if !tax.Supports(cur.Regime) && false {",
      "count": 1
     }
    ]
@@ -371,8 +371,8 @@
    "file": "backend/internal/handlers/me.go",
    "edits": [
     {
-     "old": "if clientprofile.SupportedTaxRegime(prof.Regime) {",
-     "new": "if true {",
+     "old": "if cur := tl.At(date); clientprofile.SupportedTaxRegime(cur.Regime) {",
+     "new": "if cur := tl.At(date); true {",
      "count": 1
     }
    ]
@@ -479,8 +479,8 @@
    "file": "backend/cmd/clientprofile/main.go",
    "edits": [
     {
-     "old": "case \"not_payer\":\n\t\t\t\tcmd.change.VAT = &clientprofile.VATChange{}",
-     "new": "case \"not_payer\":\n\t\t\t\tcmd.change.VAT = &clientprofile.VATChange{Payer: true}",
+     "old": "case \"not_payer\":\n\t\t\treturn &clientprofile.VATChange{}, nil",
+     "new": "case \"not_payer\":\n\t\t\treturn &clientprofile.VATChange{Payer: true}, nil",
      "count": 1
     }
    ]
@@ -491,8 +491,8 @@
    "file": "backend/cmd/clientprofile/main.go",
    "edits": [
     {
-     "old": "cmd.change.VAT = &clientprofile.VATChange{Unknown: true}",
-     "new": "cmd.change.VAT = &clientprofile.VATChange{}",
+     "old": "return &clientprofile.VATChange{Unknown: true}, nil",
+     "new": "return &clientprofile.VATChange{}, nil",
      "count": 1
     }
    ]

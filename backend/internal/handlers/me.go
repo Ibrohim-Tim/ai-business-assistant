@@ -98,18 +98,27 @@ func (h *MeHandler) Me(c *gin.Context) {
 		s := info.PaidUntil.String()
 		paidUntil = &s
 	}
+	// Налоговые условия на дату данных клиента (ту же, что «сегодня» отчётов): профиль с историей «с даты», режим без расчёта скрывает блок.
+	date, err := clientprofile.EffectiveDate(h.DB, clientID, now())
+	if err != nil {
+		log.Printf("me: load data date: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
+		return
+	}
 	var taxProfile *meTaxProfile
-	var profs []models.TaxProfile
-	if err := h.DB.Where("client_id = ?", clientID).Limit(1).Find(&profs).Error; err != nil {
+	tl, hasTax, err := clientprofile.TaxTimeline(h.DB, clientID)
+	if err != nil {
 		log.Printf("me: load tax profile: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
 		return
 	}
-	if len(profs) == 1 && clientprofile.SupportedTaxRegime(profs[0].Regime) {
-		taxProfile = &meTaxProfile{Regime: profs[0].Regime, RateBps: profs[0].RateBps, MinTaxBps: profs[0].MinTaxBps}
+	if hasTax {
+		if cur := tl.At(date); clientprofile.SupportedTaxRegime(cur.Regime) {
+			taxProfile = &meTaxProfile{Regime: cur.Regime, RateBps: int(cur.RateBps), MinTaxBps: int(cur.MinTaxBps)}
+		}
 	}
 	var clientProf *meClientProfile
-	cp, err := clientprofile.Get(h.DB, clientID)
+	cp, err := clientprofile.GetAt(h.DB, clientID, date)
 	if err != nil {
 		log.Printf("me: load client profile: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})

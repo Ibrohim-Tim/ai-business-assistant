@@ -20,7 +20,7 @@ func str(s string) *string { return &s }
 func TestSupportedTaxRegime(t *testing.T) {
 	cases := map[string]bool{
 		"usn_income_expense": true,
-		"usn_income":         false,
+		"usn_income":         true, // с блока 3a «доходы» считаются по ставке из профиля
 		"osno":               false,
 		"patent":             false,
 		"npd":                false,

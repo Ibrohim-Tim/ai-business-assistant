@@ -2,10 +2,14 @@
 // только наша сторона, пользователь в приложении его не меняет; приложение читает его из GET /v1/me.
 //
 //	clientprofile show --client <uuid>
-//	clientprofile set  --client <uuid> [--kind K] [--tax-regime R] [--vat payer|not_payer|unknown] [--accounting cash|accrual]
+//	clientprofile set  --client <uuid> [--kind K] [--tax-regime R] [--rate-bps N] [--min-tax-bps N] [--vat payer|not_payer|unknown] [--accounting cash|accrual]
+//	clientprofile period-set --client <uuid> --from YYYY-MM-DD --tax-regime R [--rate-bps N] [--min-tax-bps N] [--vat payer|not_payer|unknown]
+//	clientprofile period-remove --client <uuid> --from YYYY-MM-DD
 //
-// Вид бизнеса: retail, wholesale, services, catering, marketplace, mixed. Налоговый режим: usn_income_expense (считается приложением),
-// usn_income, osno, patent, npd (расчёта нет: блок «Налоги» клиенту не показывается). У видов services и marketplace магазинов нет: экраны
+// Вид бизнеса: retail, wholesale, services, catering, marketplace, mixed. Налоговый режим: usn_income_expense и usn_income (считаются
+// приложением; у «доходов» ставку задают явно, умолчания нет), osno, patent, npd (расчёта нет: блок «Налоги» клиенту не показывается).
+// Ставки в базисных пунктах (600 = 6%). set задаёт условия «с начала учёта», period-set — изменение «с даты» (режим, ставка, НДС:
+// период заменяет условия целиком с этой даты, период с той же датой перезаписывается). У видов services и marketplace магазинов нет: экраны
 // «Магазины» и фильтр магазина клиенту не показываются. set меняет только названные поля. Коды возврата: 0 — выполнено, 1 — ошибка или
 // отказ (нет клиента, сбой базы), 2 — неверное использование. Схему базы команда не мигрирует (как subscription): таблица появляется при
 // старте сервера или запуске issuecode. Пишет в базу из DATABASE_URL, поэтому запускается владельцем, не автоматически. Не печатает
@@ -37,10 +41,15 @@ const usage = `Использование: clientprofile <команда> --clie
 
   show --client <uuid>                      показать профиль клиента
   set  --client <uuid> [параметры]          задать названные поля (остальные не меняются)
+  period-set    --client <uuid> --from ДАТА --tax-regime R [--rate-bps N] [--min-tax-bps N] [--vat V]
+                                            изменение налоговых условий «с даты» (ГГГГ-ММ-ДД); режим «доходы» требует --rate-bps
+  period-remove --client <uuid> --from ДАТА убрать период «с даты»
 
 Параметры set (нужен хотя бы один):
   --kind K         вид бизнеса: retail, wholesale, services, catering, marketplace, mixed
   --tax-regime R   налоговый режим: usn_income_expense, usn_income, osno, patent, npd
+  --rate-bps N     ставка налога в базисных пунктах (600 = 6%); у режима «доходы» обязательна при смене режима
+  --min-tax-bps N  минимальный налог в базисных пунктах (только «доходы минус расходы»)
   --vat V          плательщик НДС: payer, not_payer, unknown
   --accounting M   метод учёта: cash, accrual
 
@@ -82,6 +91,9 @@ type command struct {
 	name   string
 	client uuid.UUID
 	change clientprofile.Change
+	// period — изменение «с даты» (period-set); periodFrom — дата периода (period-set, period-remove).
+	period     clientprofile.PeriodChange
+	periodFrom time.Time
 }
 
 type usageError string
@@ -96,7 +108,8 @@ func parseArgs(args []string) (command, error) {
 	cmd := command{name: args[0]}
 	fs := flag.NewFlagSet(cmd.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var client, kind, regime, vat, accounting string
+	var client, kind, regime, vat, accounting, from string
+	var rateBps, minTaxBps int
 	switch cmd.name {
 	case "show":
 		fs.StringVar(&client, "client", "", "")
@@ -106,6 +119,18 @@ func parseArgs(args []string) (command, error) {
 		fs.StringVar(&regime, "tax-regime", "", "")
 		fs.StringVar(&vat, "vat", "", "")
 		fs.StringVar(&accounting, "accounting", "", "")
+		fs.IntVar(&rateBps, "rate-bps", 0, "")
+		fs.IntVar(&minTaxBps, "min-tax-bps", 0, "")
+	case "period-set":
+		fs.StringVar(&client, "client", "", "")
+		fs.StringVar(&from, "from", "", "")
+		fs.StringVar(&regime, "tax-regime", "", "")
+		fs.StringVar(&vat, "vat", "", "")
+		fs.IntVar(&rateBps, "rate-bps", 0, "")
+		fs.IntVar(&minTaxBps, "min-tax-bps", 0, "")
+	case "period-remove":
+		fs.StringVar(&client, "client", "", "")
+		fs.StringVar(&from, "from", "", "")
 	case "-h", "--help", "help":
 		return command{}, flag.ErrHelp
 	default:
@@ -128,9 +153,54 @@ func parseArgs(args []string) (command, error) {
 		return command{}, usageError("--client должен быть UUID клиента")
 	}
 	cmd.client = id
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	parseVAT := func() (*clientprofile.VATChange, error) {
+		switch vat {
+		case "payer":
+			return &clientprofile.VATChange{Payer: true}, nil
+		case "not_payer":
+			return &clientprofile.VATChange{}, nil
+		case "unknown":
+			return &clientprofile.VATChange{Unknown: true}, nil
+		}
+		return nil, usageError("--vat: payer, not_payer или unknown")
+	}
+	if cmd.name == "period-set" || cmd.name == "period-remove" {
+		if !given["from"] {
+			return command{}, usageError("--from обязателен")
+		}
+		d, err := time.Parse("2006-01-02", from)
+		if err != nil {
+			return command{}, usageError("--from: дата вида ГГГГ-ММ-ДД")
+		}
+		cmd.periodFrom = d
+	}
+	if cmd.name == "period-set" {
+		if !given["tax-regime"] {
+			return command{}, usageError("--tax-regime обязателен")
+		}
+		p := clientprofile.PeriodChange{From: cmd.periodFrom, Regime: regime, RateBps: rateBps, MinTaxBps: minTaxBps}
+		// Явность ставки: у поддерживаемого режима её нужно назвать, умолчаний нет.
+		if clientprofile.SupportedTaxRegime(regime) && !given["rate-bps"] {
+			return command{}, usageError("--rate-bps обязателен для этого режима: умолчания нет")
+		}
+		if regime == models.TaxRegimeUSNIncomeExpense && !given["min-tax-bps"] {
+			return command{}, usageError("--min-tax-bps обязателен для «доходы минус расходы»")
+		}
+		if given["vat"] {
+			v, err := parseVAT()
+			if err != nil {
+				return command{}, err
+			}
+			p.VAT = v
+		}
+		if err := p.Validate(); err != nil {
+			return command{}, usageError(err.Error())
+		}
+		cmd.period = p
+	}
 	if cmd.name == "set" {
-		given := map[string]bool{}
-		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 		if given["kind"] {
 			cmd.change.BusinessKind = &kind
 		}
@@ -140,17 +210,18 @@ func parseArgs(args []string) (command, error) {
 		if given["accounting"] {
 			cmd.change.AccountingMethod = &accounting
 		}
+		if given["rate-bps"] {
+			cmd.change.RateBps = &rateBps
+		}
+		if given["min-tax-bps"] {
+			cmd.change.MinTaxBps = &minTaxBps
+		}
 		if given["vat"] {
-			switch vat {
-			case "payer":
-				cmd.change.VAT = &clientprofile.VATChange{Payer: true}
-			case "not_payer":
-				cmd.change.VAT = &clientprofile.VATChange{}
-			case "unknown":
-				cmd.change.VAT = &clientprofile.VATChange{Unknown: true}
-			default:
-				return command{}, usageError("--vat: payer, not_payer или unknown")
+			v, err := parseVAT()
+			if err != nil {
+				return command{}, err
 			}
+			cmd.change.VAT = v
 		}
 		if cmd.change == (clientprofile.Change{}) {
 			return command{}, usageError("set: укажите хотя бы одно поле")
@@ -217,9 +288,26 @@ func execute(gdb *gorm.DB, cmd command, out, errOut io.Writer) (int, error) {
 		prof, err = clientprofile.Get(gdb, cmd.client)
 	case "set":
 		prof, err = clientprofile.Set(gdb, cmd.client, cmd.change)
+	case "period-set":
+		if err = clientprofile.SetPeriod(gdb, cmd.client, cmd.period); err == nil {
+			prof, err = clientprofile.Get(gdb, cmd.client)
+		}
+	case "period-remove":
+		if err = clientprofile.RemovePeriod(gdb, cmd.client, cmd.periodFrom); err == nil {
+			prof, err = clientprofile.Get(gdb, cmd.client)
+		}
 	}
 	if errors.Is(err, clientprofile.ErrClientNotFound) {
 		_, _ = fmt.Fprintln(errOut, "Клиент с таким id не найден. Ничего не изменено.")
+		return 1, nil
+	}
+	if errors.Is(err, clientprofile.ErrRateRequired) || errors.Is(err, clientprofile.ErrNoBaseProfile) || errors.Is(err, clientprofile.ErrPeriodNotFound) {
+		_, _ = fmt.Fprintf(errOut, "Отказ: %v. Ничего не изменено.\n", err)
+		return 1, nil
+	}
+	var invalid clientprofile.ErrInvalid
+	if errors.As(err, &invalid) {
+		_, _ = fmt.Fprintf(errOut, "Отказ: %v. Ничего не изменено.\n", err)
 		return 1, nil
 	}
 	if err != nil {
@@ -227,6 +315,11 @@ func execute(gdb *gorm.DB, cmd command, out, errOut io.Writer) (int, error) {
 	}
 	_, _ = fmt.Fprintf(out, "Клиент: %s (%s)\n", accounts.Sanitize(name), cmd.client)
 	printProfile(out, prof)
+	periods, err := clientprofile.ListPeriods(gdb, cmd.client)
+	if err != nil {
+		return 0, err
+	}
+	printPeriods(out, periods)
 	return 0, nil
 }
 
@@ -251,6 +344,18 @@ func printProfile(out io.Writer, p clientprofile.Profile) {
 	}
 	if !clientprofile.StoresApplicable(p.BusinessKind) {
 		_, _ = fmt.Fprintln(out, "У этого вида бизнеса магазинов нет: экраны «Магазины» и фильтр магазина клиенту не показываются.")
+	}
+}
+
+// printPeriods печатает изменения налоговых условий «с даты»: ставки в базисных пунктах, как их задавали.
+func printPeriods(out io.Writer, periods []models.TaxProfilePeriod) {
+	for _, p := range periods {
+		vat := "неизвестно"
+		if p.VATPayer != nil {
+			vat = map[bool]string{true: "плательщик", false: "не плательщик"}[*p.VATPayer]
+		}
+		_, _ = fmt.Fprintf(out, "С %s: режим %s, ставка %d б.п., минимальный налог %d б.п., НДС: %s\n",
+			p.ValidFrom.Format("2006-01-02"), p.Regime, p.RateBps, p.MinTaxBps, vat)
 	}
 }
 

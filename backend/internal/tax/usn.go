@@ -1,4 +1,4 @@
-// Package tax estimates the simplified tax (УСН «доходы минус расходы») from accounting data. The package is deterministic and pure: no
+// Package tax estimates the simplified tax (УСН «доходы минус расходы» and УСН «доходы») from accounting data. The package is deterministic and pure: no
 // database, no network, no clock. Everything here is an estimate; the accountant confirms rates and deductible expenses.
 package tax
 
@@ -87,11 +87,24 @@ type Calc struct {
 	MinTax        int64
 	ToPay         int64
 	MinApplies    bool
+	// Terms of the last segment of the window (the profile in force at the end of the calculated days): regime, rates, VAT status.
+	Regime    string
+	RateBps   int64
+	MinTaxBps int64
+	VATPayer  bool
+	// Segments is the number of profile periods the window was cut into; more than one means the terms changed inside the period.
+	Segments int
+	// Unsupported: some segment has a regime the package does not calculate; its tax is not in the figures and the caller must not
+	// show them.
+	Unsupported bool
 }
 
 // Book is everything the estimate reads.
 type Book struct {
-	Profile  Profile
+	// Profile is the terms for the whole history when Periods is empty (УСН «доходы минус расходы»).
+	Profile Profile
+	// Periods is the history of the profile «from a date»; when set, it replaces Profile and the calculation is cut by its dates.
+	Periods  Timeline
 	AsOf     time.Time
 	Incomes  []Income
 	Expenses []Expense
@@ -130,8 +143,22 @@ func PeriodEnd(year int, key string) time.Time {
 // roundHalf returns value*bps/10000 rounded half up (value is not negative).
 func roundHalf(value, bps int64) int64 { return (value*bps + 5000) / 10000 }
 
+// segments cuts the window [from, last] by the dates of profile changes; without Periods it is one segment of Profile.
+func (b Book) segments(from, last time.Time) []Segment {
+	if len(b.Periods) == 0 {
+		if last.Before(from) {
+			return nil
+		}
+		return []Segment{{From: from, To: last, ProfilePeriod: ProfilePeriod{
+			Regime: models.TaxRegimeUSNIncomeExpense, RateBps: b.Profile.RateBps, MinTaxBps: b.Profile.MinTaxBps}}}
+	}
+	return b.Periods.Segments(from, last)
+}
+
 // Compute calculates the cumulative tax of the period of the year. Income and expenses are counted from 1 January up to the end of
 // the period and not later than AsOf; the tax of the period is calculated from the cumulative figures, not as a sum of quarters.
+// When the profile changes inside the window, every part is calculated under its own regime and rates and the parts are added up
+// (losses are not carried between parts); with one part the result is exactly the single-profile calculation.
 func (b Book) Compute(year int, key string) Calc {
 	end := PeriodEnd(year, key)
 	from := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -139,39 +166,66 @@ func (b Book) Compute(year int, key string) Calc {
 	if b.AsOf.Before(last) {
 		last = b.AsOf
 	}
-	c := Calc{Key: key, Label: periodLabels[key], Year: year, From: from, To: end, Partial: b.AsOf.Before(end)}
+	c := Calc{Key: key, Label: periodLabels[key], Year: year, From: from, To: end, Partial: b.AsOf.Before(end),
+		Regime: models.TaxRegimeUSNIncomeExpense, RateBps: b.Profile.RateBps, MinTaxBps: b.Profile.MinTaxBps}
 	ded := b.deductible()
-	for _, in := range b.Incomes {
-		if !in.Date.Before(from) && !in.Date.After(last) {
-			c.Income += in.Amount
+	included, excluded := map[string]int64{}, map[string]int64{}
+	segs := b.segments(from, last)
+	c.Segments = len(segs)
+	for _, seg := range segs {
+		c.Regime, c.RateBps, c.MinTaxBps, c.VATPayer = seg.Regime, seg.RateBps, seg.MinTaxBps, seg.VATPayer != nil && *seg.VATPayer
+		if !Supports(seg.Regime) {
+			c.Unsupported = true
+			continue
 		}
-	}
-	byCat := map[string]int64{}
-	for _, e := range b.Expenses {
-		if !e.Date.Before(from) && !e.Date.After(last) {
-			c.ExpensesTotal += e.Amount
-			cat := e.Category
-			if cat == "" {
-				cat = ReviewCategory // платёж без статьи — то же, что «Требует проверки»
+		var income, accepted int64
+		for _, in := range b.Incomes {
+			if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {
+				income += in.Amount
 			}
-			byCat[cat] += e.Amount
 		}
+		byCat := map[string]int64{}
+		for _, e := range b.Expenses {
+			if !e.Date.Before(seg.From) && !e.Date.After(seg.To) {
+				c.ExpensesTotal += e.Amount
+				cat := e.Category
+				if cat == "" {
+					cat = ReviewCategory // платёж без статьи — то же, что «Требует проверки»
+				}
+				byCat[cat] += e.Amount
+			}
+		}
+		income0 := seg.Regime == models.TaxRegimeUSNIncome
+		for cat, amount := range byCat {
+			if !income0 && ded[cat] && cat != ReviewCategory {
+				accepted += amount
+				included[cat] += amount
+			} else {
+				excluded[cat] += amount
+			}
+		}
+		base := max(0, income-accepted)
+		tax := roundHalf(base, seg.RateBps)
+		var minTax int64
+		if !income0 {
+			minTax = roundHalf(max(0, income), seg.MinTaxBps)
+		}
+		c.Income += income
+		c.Accepted += accepted
+		c.Base += base
+		c.Tax += tax
+		c.MinTax += minTax
+		c.ToPay += max(tax, minTax)
+		c.MinApplies = c.MinApplies || minTax > tax
 	}
-	for cat, amount := range byCat {
-		if ded[cat] && cat != ReviewCategory {
-			c.Accepted += amount
-			c.Included = append(c.Included, Line{Category: cat, Amount: amount})
-		} else {
-			c.Excluded = append(c.Excluded, Line{Category: cat, Amount: amount})
-		}
+	for cat, amount := range included {
+		c.Included = append(c.Included, Line{Category: cat, Amount: amount})
+	}
+	for cat, amount := range excluded {
+		c.Excluded = append(c.Excluded, Line{Category: cat, Amount: amount})
 	}
 	sortLines(c.Included)
 	sortLines(c.Excluded)
-	c.Base = max(0, c.Income-c.Accepted)
-	c.Tax = roundHalf(c.Base, b.Profile.RateBps)
-	c.MinTax = roundHalf(max(0, c.Income), b.Profile.MinTaxBps)
-	c.ToPay = max(c.Tax, c.MinTax)
-	c.MinApplies = c.MinTax > c.Tax
 	return c
 }
 
@@ -249,7 +303,7 @@ func (b Book) Estimate(title string, due time.Time) (amount int64, ok bool) {
 		}
 		for _, q := range b.Year(due.Year()) {
 			if q.Key == key {
-				return q.Increment, true
+				return q.Increment, !q.Unsupported
 			}
 		}
 	case TitleYear:
@@ -259,7 +313,7 @@ func (b Book) Estimate(title string, due time.Time) (amount int64, ok bool) {
 		}
 		for _, q := range b.Year(year) {
 			if q.Key == PeriodYear {
-				return q.Increment, true
+				return q.Increment, !q.Unsupported
 			}
 		}
 	}

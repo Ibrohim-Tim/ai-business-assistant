@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/tax"
 )
 
 // ErrClientNotFound — клиента с таким id нет.
@@ -26,8 +27,9 @@ func (e ErrInvalid) Error() string {
 	return fmt.Sprintf("недопустимое значение %s: %q", e.Field, e.Value)
 }
 
-// SupportedTaxRegime — режимы, по которым считается налоговый блок. Остальные известные режимы скрывают блок «Налоги».
-func SupportedTaxRegime(regime string) bool { return regime == models.TaxRegimeUSNIncomeExpense }
+// SupportedTaxRegime — режимы, по которым считается налоговый блок (список ведёт пакет tax): УСН «доходы минус расходы» и УСН «доходы».
+// Остальные известные режимы скрывают блок «Налоги».
+func SupportedTaxRegime(regime string) bool { return tax.Supports(regime) }
 
 // StoresApplicable — применимы ли клиенту магазины и точки. Не задан вид бизнеса: применимы (прежнее поведение).
 func StoresApplicable(kind string) bool {
@@ -88,6 +90,9 @@ type Change struct {
 	TaxRegime        *string
 	VAT              *VATChange
 	AccountingMethod *string
+	// RateBps и MinTaxBps — ставка и минимальный налог налогового профиля «с начала учёта» в базисных пунктах; nil — не задавать.
+	// Без явной ставки режим «доходы» не принимается: умолчания для него в коде нет (региональная ставка своя у каждого клиента).
+	RateBps, MinTaxBps *int
 }
 
 // VATChange — новое значение флага НДС.
@@ -107,8 +112,17 @@ func (c Change) Validate() error {
 	if c.AccountingMethod != nil && !slices.Contains(models.AccountingMethods, *c.AccountingMethod) {
 		return ErrInvalid{"метод учёта", *c.AccountingMethod}
 	}
+	if c.RateBps != nil && (*c.RateBps < 0 || *c.RateBps > maxBps) {
+		return ErrInvalid{"ставка (базисные пункты)", fmt.Sprint(*c.RateBps)}
+	}
+	if c.MinTaxBps != nil && (*c.MinTaxBps < 0 || *c.MinTaxBps > maxBps) {
+		return ErrInvalid{"минимальный налог (базисные пункты)", fmt.Sprint(*c.MinTaxBps)}
+	}
 	return nil
 }
+
+// maxBps — предел ставки: 100% в базисных пунктах.
+const maxBps = 10000
 
 // Set применяет изменения в одной транзакции: строку профиля создаёт при необходимости; налоговый режим пишет в налоговый профиль (ставки:
 // у поддерживаемого режима прежние или по умолчанию, у остальных нули; ранее заданные ставки поддерживаемого режима не трогает).
@@ -147,8 +161,8 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 				return err
 			}
 		}
-		if c.TaxRegime != nil {
-			return setRegime(tx, clientID, *c.TaxRegime)
+		if c.TaxRegime != nil || c.RateBps != nil || c.MinTaxBps != nil {
+			return setRegime(tx, clientID, c.TaxRegime, c.RateBps, c.MinTaxBps)
 		}
 		return nil
 	})
@@ -158,27 +172,79 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 	return Get(db, clientID)
 }
 
-func setRegime(tx *gorm.DB, clientID uuid.UUID, regime string) error {
+// ErrRateRequired — ставку нужно задать явно: для этого режима умолчания нет.
+var ErrRateRequired = errors.New("clientprofile: для этого режима ставку нужно задать явно")
+
+// ErrNoBaseProfile — у клиента нет налогового профиля «с начала учёта»: сначала задаётся он, потом периоды «с даты».
+var ErrNoBaseProfile = errors.New("clientprofile: у клиента нет налогового профиля; сначала задайте режим")
+
+// resolveRates определяет ставки профиля для режима regime по правилу: явные значения главнее; без них прежние ставки того же режима
+// остаются; для «доходы минус расходы» после неподдерживаемого режима (или без профиля) берутся умолчания 5% и 1% (прежнее правило);
+// в остальных случаях ставку нужно задать явно. Режим «доходы» минимального налога не имеет; неподдерживаемый режим ставок не имеет.
+func resolveRates(regime string, prev *models.TaxProfile, rate, minTax *int) (int, int, error) {
+	if !SupportedTaxRegime(regime) {
+		if (rate != nil && *rate != 0) || (minTax != nil && *minTax != 0) {
+			return 0, 0, ErrInvalid{"ставка", "у режима без расчёта ставок нет"}
+		}
+		return 0, 0, nil
+	}
+	same := prev != nil && prev.Regime == regime
+	prevSupported := prev != nil && SupportedTaxRegime(prev.Regime)
+	r, m := 0, 0
+	switch {
+	case rate != nil:
+		r = *rate
+	case same:
+		r = prev.RateBps
+	case regime == models.TaxRegimeUSNIncomeExpense && !prevSupported:
+		r = models.DefaultTaxRateBps
+	default:
+		return 0, 0, ErrRateRequired
+	}
+	switch {
+	case regime == models.TaxRegimeUSNIncome:
+		if minTax != nil && *minTax != 0 {
+			return 0, 0, ErrInvalid{"минимальный налог", "у режима «доходы» его нет"}
+		}
+	case minTax != nil:
+		m = *minTax
+	case same:
+		m = prev.MinTaxBps
+	case !prevSupported:
+		m = models.DefaultMinTaxBps
+	default:
+		return 0, 0, ErrRateRequired
+	}
+	return r, m, nil
+}
+
+func setRegime(tx *gorm.DB, clientID uuid.UUID, regime *string, rate, minTax *int) error {
 	var tps []models.TaxProfile
 	if err := tx.Where("client_id = ?", clientID).Limit(1).Find(&tps).Error; err != nil {
 		return err
 	}
+	var prev *models.TaxProfile
 	if len(tps) == 1 {
-		tp := tps[0]
-		rate, minTax := tp.RateBps, tp.MinTaxBps
-		if !SupportedTaxRegime(regime) {
-			rate, minTax = 0, 0
-		} else if !SupportedTaxRegime(tp.Regime) {
-			rate, minTax = models.DefaultTaxRateBps, models.DefaultMinTaxBps
-		}
+		prev = &tps[0]
+	}
+	target := ""
+	switch {
+	case regime != nil:
+		target = *regime
+	case prev != nil:
+		target = prev.Regime // только ставки: режим остаётся прежним
+	default:
+		return ErrNoBaseProfile
+	}
+	r, m, err := resolveRates(target, prev, rate, minTax)
+	if err != nil {
+		return err
+	}
+	if prev != nil {
 		return tx.Model(&models.TaxProfile{}).Where("client_id = ?", clientID).
-			Updates(map[string]any{"regime": regime, "rate_bps": rate, "min_tax_bps": minTax}).Error
+			Updates(map[string]any{"regime": target, "rate_bps": r, "min_tax_bps": m}).Error
 	}
-	rate, minTax := 0, 0
-	if SupportedTaxRegime(regime) {
-		rate, minTax = models.DefaultTaxRateBps, models.DefaultMinTaxBps
-	}
-	return tx.Create(&models.TaxProfile{ClientID: clientID, Regime: regime, RateBps: rate, MinTaxBps: minTax}).Error
+	return tx.Create(&models.TaxProfile{ClientID: clientID, Regime: target, RateBps: r, MinTaxBps: m}).Error
 }
 
 // Seed записывает профиль клиента, только если строки ещё нет; готовый профиль не трогает (ничего не затирает, повтор безвреден).
