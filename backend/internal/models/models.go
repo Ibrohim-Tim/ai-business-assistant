@@ -29,5 +29,7 @@ func AllModels() []interface{} {
 		&Employee{},
 		&IncomeAllocation{},
 		&ExpenseAllocation{},
+		&DBIdentity{},
+		&LoadRun{},
 	}
 }

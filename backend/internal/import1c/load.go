@@ -30,6 +30,9 @@ const (
 	batchSize      = 500
 )
 
+// ErrNotPilotClient — клиент с именем пилота помечен настоящим (kind real): загрузчик пилота его не трогает.
+var ErrNotPilotClient = errors.New("клиент с таким именем помечен как настоящий: загрузчик пилота его не меняет")
+
 var ErrControlFailed = errors.New("контроль после загрузки нашёл расхождения: данные не записаны")
 
 // CheckTarget проверяет строку подключения пилота: база только assistant_pilot, хост локальный (если не разрешён удалённый). Текст ошибки не содержит DSN.
@@ -124,6 +127,14 @@ func findOrCreateClient(tx *gorm.DB, paidUntil time.Time) (models.Client, error)
 	}
 	if len(found) == 1 {
 		c := found[0]
+		if c.Kind == models.ClientKindReal {
+			return models.Client{}, ErrNotPilotClient
+		}
+		if c.Kind != models.ClientKindPilot {
+			if err := tx.Model(&c).Update("kind", models.ClientKindPilot).Error; err != nil {
+				return models.Client{}, err
+			}
+		}
 		if c.PaidUntil == nil || c.PaidUntil.Before(paidUntil) {
 			if err := tx.Model(&c).Update("paid_until", paidUntil).Error; err != nil {
 				return models.Client{}, err
@@ -131,7 +142,7 @@ func findOrCreateClient(tx *gorm.DB, paidUntil time.Time) (models.Client, error)
 		}
 		return c, nil
 	}
-	c := models.Client{Name: ClientName, Industry: ClientIndustry, PaidUntil: &paidUntil}
+	c := models.Client{Name: ClientName, Industry: ClientIndustry, PaidUntil: &paidUntil, Kind: models.ClientKindPilot}
 	if err := tx.Create(&c).Error; err != nil {
 		return models.Client{}, err
 	}

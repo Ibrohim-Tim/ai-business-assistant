@@ -1,0 +1,19 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// LoadRun — журнал успешной загрузки данных настоящего клиента: какая книга (sha256), до какой даты и что записано. Строку пишет загрузчик в
+// той же транзакции, что и данные, поэтому неудачная загрузка следа не оставляет. Названий, имён и сумм в строке нет, только отпечаток и
+// счётчики.
+type LoadRun struct {
+	BaseModel
+	ClientID  uuid.UUID `gorm:"type:uuid;not null;index:idx_load_runs_client_time,priority:1" json:"-"`
+	Client    Client    `gorm:"foreignKey:ClientID;constraint:OnDelete:CASCADE" json:"-"`
+	LedgerSHA string    `gorm:"type:varchar(64);not null;check:chk_load_runs_sha,length(ledger_sha) = 64" json:"-"`
+	Cutoff    time.Time `gorm:"type:date;not null" json:"-"`
+	Summary   string    `gorm:"type:varchar(500);not null" json:"-"`
+}

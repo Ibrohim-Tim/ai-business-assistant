@@ -62,6 +62,9 @@ func Enrich(db *gorm.DB) (Report, error) {
 		if len(found) == 0 {
 			return ErrNoDemo
 		}
+		if found[0].Kind == models.ClientKindReal {
+			return demodata.ErrNotDemoClient
+		}
 		clientID := found[0].ID
 		var rows int64
 		for _, m := range []any{&models.Income{}, &models.Expense{}} {

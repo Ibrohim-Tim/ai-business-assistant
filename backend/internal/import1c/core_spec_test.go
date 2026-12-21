@@ -1,6 +1,7 @@
 package import1c
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"gorm.io/gorm"
 
 	"assistant-backend/internal/models"
 )
@@ -340,5 +342,49 @@ func TestEngineNeverEmitsZeroAmounts(t *testing.T) {
 				t.Errorf("нулевое исключение: %+v", x)
 			}
 		}
+	}
+}
+
+func clientKind(t *testing.T, db *gorm.DB) string {
+	t.Helper()
+	var c models.Client
+	if err := db.Where("name = ?", ClientName).First(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	return c.Kind
+}
+
+func TestReplaceMarksThePilotClientAndRefusesARealOne(t *testing.T) {
+	db := schemaDB(t)
+	_, _, _, rows := newWorld(t)
+	if _, _, err := Replace(db, rows, paid, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := clientKind(t, db); got != models.ClientKindPilot {
+		t.Errorf("новый клиент пилота: вид %q", got)
+	}
+	// клиент, созданный прежней версией, получает вид «демо» по умолчанию: загрузка исправляет его на pilot
+	if err := db.Model(&models.Client{}).Where("name = ?", ClientName).Update("kind", models.ClientKindDemo).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Replace(db, rows, paid, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := clientKind(t, db); got != models.ClientKindPilot {
+		t.Errorf("после повторной загрузки вид %q", got)
+	}
+	// настоящий клиент с этим именем не загружается и не меняется
+	if err := db.Model(&models.Client{}).Where("name = ?", ClientName).Update("kind", models.ClientKindReal).Error; err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	db.Model(&models.Income{}).Count(&before)
+	if _, _, err := Replace(db, rows, paid, nil); !errors.Is(err, ErrNotPilotClient) {
+		t.Errorf("настоящий клиент: %v", err)
+	}
+	var after int64
+	db.Model(&models.Income{}).Count(&after)
+	if after != before || clientKind(t, db) != models.ClientKindReal {
+		t.Errorf("загрузка пилота изменила настоящего клиента: строк %d→%d, вид %q", before, after, clientKind(t, db))
 	}
 }

@@ -1,0 +1,562 @@
+{
+ "name": "real_client_identity",
+ "title": "Блок 2, шаг 1: вид клиента, роль базы, журнал загрузок и защита от записи в настоящего клиента",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/dbidentity ./cmd/dbidentity ./internal/models -count=1 -timeout 600s && go test ./internal/import1c ./internal/demodata ./internal/demoenrich -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "I1",
+   "title": "Read: пустая база не даёт ErrNoIdentity",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "case 0:\n\t\treturn \"\", ErrNoIdentity",
+     "new": "case 0:\n\t\treturn \"\", nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I2",
+   "title": "Read: две строки не отвергаются",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "return \"\", errors.New(\"dbidentity: в базе больше одной строки роли\")",
+     "new": "return rows[0].Role, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I3",
+   "title": "Read: читается без Limit",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "db.Limit(2).Find(&rows)",
+     "new": "db.Find(&rows)",
+     "count": 1
+    }
+   ],
+   "equivalent": "Limit(2) только ограничивает число читаемых строк: при двух и более строках результат тот же (len(rows) >= 2 даёт ту же ошибку), при нуле и одной строке разницы нет; схема допускает не больше одной строки (PK и CHECK id = 1), так что «больше двух» недостижимо; свойство «две строки отвергаются» держит TestReadRefusesMoreThanOneRow"
+  },
+  {
+   "id": "I4",
+   "title": "Init: неизвестная роль принимается",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if !slices.Contains(models.DBRoles, role) {\n\t\treturn false, fmt.Errorf(\"%w: %q\", ErrBadRole, role)\n\t}",
+     "new": "if false {\n\t\treturn false, fmt.Errorf(\"%w: %q\", ErrBadRole, role)\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I5",
+   "title": "Init: повтор не определяет, что строка уже была",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if res.RowsAffected == 1 {",
+     "new": "if res.RowsAffected >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I6",
+   "title": "Init: другая роль поверх записанной не отвергается",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if have != role {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrRoleConflict, have)\n\t\t}",
+     "new": "if false {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrRoleConflict, have)\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I7",
+   "title": "Init: роль перезаписывается (Update вместо DoNothing)",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "clause.OnConflict{DoNothing: true}",
+     "new": "clause.OnConflict{UpdateAll: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I8",
+   "title": "Init: строка пишется с id 2",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "&models.DBIdentity{ID: 1, Role: role}",
+     "new": "&models.DBIdentity{ID: 2, Role: role}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I9",
+   "title": "Require: несовпадение роли не отвергается",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if have != expected {",
+     "new": "if have == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I10",
+   "title": "Require: пустое ожидание означает «любая»",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if !slices.Contains(models.DBRoles, expected) {\n\t\treturn fmt.Errorf(\"%w: %q\", ErrBadRole, expected)\n\t}",
+     "new": "if expected != \"\" && !slices.Contains(models.DBRoles, expected) {\n\t\treturn fmt.Errorf(\"%w: %q\", ErrBadRole, expected)\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I11",
+   "title": "Require: роль не читается (ожидание всегда выполнено)",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "have, err := Read(db)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif have != expected {",
+     "new": "have, err := expected, error(nil)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif have != expected {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "I12",
+   "title": "Require: пустая база пропускается",
+   "file": "backend/internal/dbidentity/dbidentity.go",
+   "edits": [
+    {
+     "old": "if err != nil {\n\t\treturn err\n\t}\n\tif have != expected {",
+     "new": "if err != nil && !errors.Is(err, ErrNoIdentity) {\n\t\treturn err\n\t}\n\tif err == nil && have != expected {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "title": "dbidentity: запись без подтверждения имени базы",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "if confirm != database {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "dbidentity: подтверждение без учёта точного совпадения",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "if confirm != database {",
+     "new": "if len(confirm) != len(database) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "dbidentity: отказ по роли даёт код 0",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "case errors.Is(err, dbidentity.ErrBadRole):\n\t\tsay(errOut, \"отказ: роль из списка %v. Ничего не изменено.\\n\", models.DBRoles)\n\t\treturn 1",
+     "new": "case errors.Is(err, dbidentity.ErrBadRole):\n\t\tsay(errOut, \"отказ: роль из списка %v. Ничего не изменено.\\n\", models.DBRoles)\n\t\treturn 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "dbidentity: конфликт ролей даёт код 0",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "case errors.Is(err, dbidentity.ErrRoleConflict):\n\t\tsay(errOut, \"отказ: %v. Ничего не изменено.\\n\", err)\n\t\treturn 1",
+     "new": "case errors.Is(err, dbidentity.ErrRoleConflict):\n\t\tsay(errOut, \"отказ: %v. Ничего не изменено.\\n\", err)\n\t\treturn 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "dbidentity: show пишет роль, не читая её",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "say(out, \"Роль базы: %s\\n\", have)",
+     "new": "say(out, \"Роль базы: %s\\n\", have[:0]+models.DBRoleProd)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "dbidentity: show не различает пустую базу",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "if errors.Is(err, dbidentity.ErrNoIdentity) {\n\t\t\tsay(out, \"Роль базы: не записана\\n\")\n\t\t\treturn 0\n\t\t}",
+     "new": "if false {\n\t\t\treturn 0\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "dbidentity: повтор той же роли сообщает «записана»",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "if created {",
+     "new": "if created || true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "dbidentity: любая команда кроме show пишет",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "if len(args) == 0 || (args[0] != \"show\" && args[0] != \"init\") {",
+     "new": "if len(args) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "title": "dbidentity: неверное использование даёт код 1",
+   "file": "backend/cmd/dbidentity/main.go",
+   "edits": [
+    {
+     "old": "say(errOut, \"использование: dbidentity show | dbidentity init --role ROLE --confirm-db ИМЯ_БАЗЫ\\n\")\n\t\treturn 2",
+     "new": "say(errOut, \"использование: dbidentity show | dbidentity init --role ROLE --confirm-db ИМЯ_БАЗЫ\\n\")\n\t\treturn 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K1",
+   "title": "Client.Kind: по умолчанию real",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": "default:demo;check:chk_clients_kind",
+     "new": "default:real;check:chk_clients_kind",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K2",
+   "title": "Client.Kind: нет проверки значений",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": ";check:chk_clients_kind,kind IN ('real','demo','pilot')",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K3",
+   "title": "Client.Kind: в проверке нет pilot",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": "kind IN ('real','demo','pilot')",
+     "new": "kind IN ('real','demo')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K4",
+   "title": "Client.Kind: в проверке лишнее значение",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": "kind IN ('real','demo','pilot')",
+     "new": "kind IN ('real','demo','pilot','test')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K5",
+   "title": "Client.Kind: отдаётся в JSON",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": "`gorm:\"type:varchar(16);not null;default:demo;check:chk_clients_kind,kind IN ('real','demo','pilot')\" json:\"-\"`",
+     "new": "`gorm:\"type:varchar(16);not null;default:demo;check:chk_clients_kind,kind IN ('real','demo','pilot')\" json:\"kind\"`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K6",
+   "title": "Client.Kind: колонка допускает пусто",
+   "file": "backend/internal/models/client.go",
+   "edits": [
+    {
+     "old": "type:varchar(16);not null;default:demo",
+     "new": "type:varchar(16);default:demo",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D1",
+   "title": "DBIdentity: нет ограничения «одна строка»",
+   "file": "backend/internal/models/db_identity.go",
+   "edits": [
+    {
+     "old": ";check:chk_db_identity_single,id = 1",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "DBIdentity: нет проверки роли",
+   "file": "backend/internal/models/db_identity.go",
+   "edits": [
+    {
+     "old": ";check:chk_db_identity_role,role IN ('dev','pilot','rehearsal','prod')",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "DBIdentity: в проверке нет rehearsal",
+   "file": "backend/internal/models/db_identity.go",
+   "edits": [
+    {
+     "old": "role IN ('dev','pilot','rehearsal','prod')",
+     "new": "role IN ('dev','pilot','prod')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "DBRoles: нет prod",
+   "file": "backend/internal/models/db_identity.go",
+   "edits": [
+    {
+     "old": "var DBRoles = []string{DBRoleDev, DBRolePilot, DBRoleRehearsal, DBRoleProd}",
+     "new": "var DBRoles = []string{DBRoleDev, DBRolePilot, DBRoleRehearsal}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "DBIdentity: id с автонумерацией",
+   "file": "backend/internal/models/db_identity.go",
+   "edits": [
+    {
+     "old": "primaryKey;autoIncrement:false",
+     "new": "primaryKey;autoIncrement:true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "title": "LoadRun: нет проверки длины отпечатка",
+   "file": "backend/internal/models/load_run.go",
+   "edits": [
+    {
+     "old": ";check:chk_load_runs_sha,length(ledger_sha) = 64",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "LoadRun: нет каскада при удалении клиента",
+   "file": "backend/internal/models/load_run.go",
+   "edits": [
+    {
+     "old": ";constraint:OnDelete:CASCADE",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "LoadRun: отпечаток шире 64 символов",
+   "file": "backend/internal/models/load_run.go",
+   "edits": [
+    {
+     "old": "type:varchar(64);not null;check",
+     "new": "type:varchar(80);not null;check",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P1",
+   "title": "Загрузчик пилота: настоящий клиент с тем же именем меняется",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if c.Kind == models.ClientKindReal {\n\t\t\treturn models.Client{}, ErrNotPilotClient\n\t\t}",
+     "new": "if false {\n\t\t\treturn models.Client{}, ErrNotPilotClient\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "Загрузчик пилота: вид клиента не исправляется на pilot",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if c.Kind != models.ClientKindPilot {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "Загрузчик пилота: новый клиент получает вид real",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "PaidUntil: &paidUntil, Kind: models.ClientKindPilot}",
+     "new": "PaidUntil: &paidUntil, Kind: models.ClientKindReal}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "Загрузчик пилота: новый клиент без вида (по умолчанию demo)",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "PaidUntil: &paidUntil, Kind: models.ClientKindPilot}",
+     "new": "PaidUntil: &paidUntil}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "Загрузчик пилота: настоящему клиенту вид не проверяется по значению",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if c.Kind == models.ClientKindReal {",
+     "new": "if c.Kind == models.ClientKindDemo {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S1",
+   "title": "Посев демо: настоящий клиент с именем демо не отвергается",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {\n\t\t\treturn models.Client{}, ErrNotDemoClient\n\t\t}",
+     "new": "if false {\n\t\t\treturn models.Client{}, ErrNotDemoClient\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "Посев демо: новый клиент получает вид real",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "Industry: ClientIndustry, Kind: models.ClientKindDemo}",
+     "new": "Industry: ClientIndustry, Kind: models.ClientKindReal}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "Посев демо: новый клиент без вида",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "Industry: ClientIndustry, Kind: models.ClientKindDemo}",
+     "new": "Industry: ClientIndustry}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "title": "Посев демо: отказ по виду pilot вместо real",
+   "file": "backend/internal/demodata/seed.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {\n\t\t\treturn models.Client{}, ErrNotDemoClient",
+     "new": "if found[0].Kind == models.ClientKindPilot {\n\t\t\treturn models.Client{}, ErrNotDemoClient",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E1",
+   "title": "Обогащение: настоящий клиент с именем демо не отвергается",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {\n\t\t\treturn demodata.ErrNotDemoClient\n\t\t}",
+     "new": "if false {\n\t\t\treturn demodata.ErrNotDemoClient\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "title": "Обогащение: отказ по виду demo вместо real",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {\n\t\t\treturn demodata.ErrNotDemoClient",
+     "new": "if found[0].Kind == models.ClientKindDemo {\n\t\t\treturn demodata.ErrNotDemoClient",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

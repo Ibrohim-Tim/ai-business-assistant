@@ -472,3 +472,21 @@ func TestEnrichBreakdownClampsTransitToTheBalance(t *testing.T) {
 		t.Errorf("отрицательный остаток: в пути %d, на счёте %d, ожидалось 0 и -500", *s.TransitBalanceKopecks, *s.AccountBalanceKopecks)
 	}
 }
+
+func TestEnrichRefusesARealClientWithTheDemoName(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := seedDemo(t, db)
+	if err := db.Model(&models.Client{}).Where("id = ?", c.ID).Update("kind", models.ClientKindReal).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("client_id = ?", c.ID).Delete(&models.TaxProfile{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	stores := count(t, db, &models.Store{}, c.ID)
+	if _, err := demoenrich.Enrich(db); !errors.Is(err, demodata.ErrNotDemoClient) {
+		t.Fatalf("настоящий клиент с именем демо: %v", err)
+	}
+	if count(t, db, &models.Store{}, c.ID) != stores || count(t, db, &models.TaxProfile{}, c.ID) != 0 {
+		t.Error("обогащение изменило настоящего клиента: появился налоговый профиль или изменились магазины")
+	}
+}

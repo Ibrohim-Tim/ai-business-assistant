@@ -19,6 +19,9 @@ const batchSize = 500
 // Seed в этом случае ничего не меняет.
 var ErrDataExists = errors.New("у демо-клиента уже есть данные")
 
+// ErrNotDemoClient — клиент с именем демо помечен настоящим (kind real): посев демо его не трогает.
+var ErrNotDemoClient = errors.New("клиент с таким именем помечен как настоящий: посев демо его не меняет")
+
 // Counts — количество строк демо-клиента по восьми таблицам.
 type Counts struct {
 	BalanceSnapshots int
@@ -111,10 +114,13 @@ func findOrCreateClient(tx *gorm.DB) (models.Client, error) {
 		return models.Client{}, err
 	}
 	if len(found) == 1 {
+		if found[0].Kind == models.ClientKindReal {
+			return models.Client{}, ErrNotDemoClient
+		}
 		return found[0], nil
 	}
 
-	client := models.Client{Name: ClientName, Industry: ClientIndustry}
+	client := models.Client{Name: ClientName, Industry: ClientIndustry, Kind: models.ClientKindDemo}
 	if err := tx.Create(&client).Error; err != nil {
 		return models.Client{}, err
 	}

@@ -383,6 +383,10 @@ func TestCheckConstraintDefinitions(t *testing.T) {
 	want := map[string]string{
 		"activation_codes.chk_activation_codes_label": "CHECK (((label)::text ~ '[^[:space:]]'::text))",
 		"auth_tokens.chk_auth_tokens_expiry":          "CHECK ((expires_at <= absolute_expires_at))",
+		"clients.chk_clients_kind":                    "CHECK (((kind)::text = ANY ((ARRAY['real'::character varying, 'demo'::character varying, 'pilot'::character varying])::text[])))",
+		"db_identity.chk_db_identity_single":          "CHECK ((id = 1))",
+		"db_identity.chk_db_identity_role":            "CHECK (((role)::text = ANY ((ARRAY['dev'::character varying, 'pilot'::character varying, 'rehearsal'::character varying, 'prod'::character varying])::text[])))",
+		"load_runs.chk_load_runs_sha":                 "CHECK ((length((ledger_sha)::text) = 64))",
 	}
 	var rows []struct{ Tbl, Name, Def string }
 	err := db.Raw(`SELECT c.conrelid::regclass::text AS tbl, c.conname AS name, pg_get_constraintdef(c.oid) AS def
