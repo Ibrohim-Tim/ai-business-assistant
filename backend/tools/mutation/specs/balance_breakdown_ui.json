@@ -1,0 +1,129 @@
+{
+ "name": "balance_breakdown_ui",
+ "title": "Dart: карточка «Состав денег» на экране «Деньги на счёте»",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/charts/ui/chart_details_test.dart",
+ "mutants": [
+  {
+   "id": "BU1",
+   "title": "состав не читается из ответа",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "breakdown: MoneyBreakdown.tryParse(json['breakdown']),",
+     "new": "breakdown: null,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU2",
+   "title": "пустой состав показывается карточкой",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "return b.isEmpty ? null : b;",
+     "new": "return b;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU3",
+   "title": "состав не-объект читается",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "tryParse(Object? raw) {\n    if (raw is! Map) return null;",
+     "new": "tryParse(Object? raw) {\n    if (raw is! Map) return const MoneyBreakdown(account: 0);",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU4",
+   "title": "дробное значение читается целым",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "return v is int ? v : null;",
+     "new": "return v is num ? v.toInt() : null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU5",
+   "title": "касса берётся из поля «в пути»",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "cash: part('cash_kopecks'),",
+     "new": "cash: part('transit_kopecks'),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU6",
+   "title": "«вместе с кассами» берётся из кассы",
+   "file": "app/lib/features/charts/data/charts_models.dart",
+   "edits": [
+    {
+     "old": "withCash: part('with_cash_kopecks'),",
+     "new": "withCash: part('cash_kopecks'),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU7",
+   "title": "карточка состава не показывается",
+   "file": "app/lib/features/charts/ui/chart_details.dart",
+   "edits": [
+    {
+     "old": "if (chart.breakdown case final b?) ...[",
+     "new": "if (chart.breakdown case final b? when false) ...[",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU8",
+   "title": "строка «в пути» показывает счёт",
+   "file": "app/lib/features/charts/ui/chart_details.dart",
+   "edits": [
+    {
+     "old": "value: formatKopecks(b.transit!),",
+     "new": "value: formatKopecks(b.account!),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU9",
+   "title": "строка кассы показывает «вместе с кассами»",
+   "file": "app/lib/features/charts/ui/chart_details.dart",
+   "edits": [
+    {
+     "old": "value: formatKopecks(b.cash!),",
+     "new": "value: formatKopecks(b.withCash!),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BU10",
+   "title": "строки счёта и «в пути» показываются без данных",
+   "file": "app/lib/features/charts/ui/chart_details.dart",
+   "edits": [
+    {
+     "old": "if (b.account != null)\n          DetailValueRow(",
+     "new": "if (true)\n          DetailValueRow(",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

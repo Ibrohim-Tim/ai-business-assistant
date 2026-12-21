@@ -47,6 +47,42 @@ class BalancePoint extends Equatable {
   List<Object?> get props => [key, label, partial, date, valueKopecks];
 }
 
+/// Состав остатка (`breakdown` ответа «Деньги на счёте»): расчётный счёт и деньги в пути (в сумме дают остаток), касса отдельно (в остаток не
+/// входит) и сумма вместе с кассой. Каждая часть может отсутствовать; приложение ничего не пересчитывает и не достраивает.
+class MoneyBreakdown extends Equatable {
+  const MoneyBreakdown({this.account, this.transit, this.cash, this.withCash});
+
+  final int? account;
+  final int? transit;
+  final int? cash;
+  final int? withCash;
+
+  /// Есть что показывать: хотя бы одна часть пришла.
+  bool get isEmpty =>
+      account == null && transit == null && cash == null && withCash == null;
+
+  @override
+  List<Object?> get props => [account, transit, cash, withCash];
+
+  /// Терпимый разбор: нет ключа, не объект или пустой объект дают `null` (карточка не показывается, остальное не ломается), поле не из
+  /// целого читается как «нет».
+  static MoneyBreakdown? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    int? part(String key) {
+      final v = raw[key];
+      return v is int ? v : null;
+    }
+
+    final b = MoneyBreakdown(
+      account: part('account_kopecks'),
+      transit: part('transit_kopecks'),
+      cash: part('cash_kopecks'),
+      withCash: part('with_cash_kopecks'),
+    );
+    return b.isEmpty ? null : b;
+  }
+}
+
 class BalanceChart extends Equatable {
   const BalanceChart({
     required this.asOf,
@@ -57,10 +93,14 @@ class BalanceChart extends Equatable {
     required this.summaryText,
     required this.speechText,
     this.withdrawalsNote,
+    this.breakdown,
   });
 
   final CalendarDate? asOf;
   final ChartPeriod? period;
+
+  /// Состав остатка и касса (`breakdown`); `null`, пока показывать нечего.
+  final MoneyBreakdown? breakdown;
 
   /// Изъятия из кассы за месяцы ряда и пояснение (`withdrawals_note`); `null`, пока сумма равна нулю.
   final String? withdrawalsNote;
@@ -85,6 +125,7 @@ class BalanceChart extends Equatable {
     summaryText,
     speechText,
     withdrawalsNote,
+    breakdown,
   ];
 
   factory BalanceChart.fromJson(Map<String, dynamic> json) {
@@ -98,6 +139,7 @@ class BalanceChart extends Equatable {
       summaryText: _text(json, 'summary_text'),
       speechText: _text(json, 'speech_text'),
       withdrawalsNote: _withdrawalsNote(json),
+      breakdown: MoneyBreakdown.tryParse(json['breakdown']),
     );
   }
 

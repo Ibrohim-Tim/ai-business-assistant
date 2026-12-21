@@ -364,3 +364,111 @@ func TestEnrichSeedsTheClientProfileOnceAndKeepsChanges(t *testing.T) {
 		t.Errorf("готовый профиль затёрт или продублирован: %+v", cp)
 	}
 }
+
+// Состав остатка демо: счёт и деньги в пути в сумме дают остаток каждого снимка до копейки, главная цифра, касса и поступления не тронуты;
+// деньги в пути равны поступлениям двух дней, но не больше остатка; повтор ничего не меняет.
+func TestEnrichAddsBalanceBreakdown(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := seedDemo(t, db)
+	var before []models.BalanceSnapshot
+	if err := db.Where("client_id = ?", c.ID).Order("date").Find(&before).Error; err != nil || len(before) == 0 {
+		t.Fatalf("снимки: %d %v", len(before), err)
+	}
+	for _, b := range before {
+		if b.AccountBalanceKopecks != nil || b.TransitBalanceKopecks != nil {
+			t.Fatal("у свежего демо состав уже есть: тест ничего не проверяет")
+		}
+	}
+	rep, err := demoenrich.Enrich(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.BreakdownRows != len(before) {
+		t.Errorf("добавлено %d снимков из %d", rep.BreakdownRows, len(before))
+	}
+	var after []models.BalanceSnapshot
+	if err := db.Where("client_id = ?", c.ID).Order("date").Find(&after).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("число снимков: %d, было %d", len(after), len(before))
+	}
+	nonZero := 0
+	for i, a := range after {
+		b := before[i]
+		if a.BalanceKopecks != b.BalanceKopecks || *a.CashBalanceKopecks != *b.CashBalanceKopecks || *a.AccountReceiptsKopecks != *b.AccountReceiptsKopecks || *a.AccountPaymentsKopecks != *b.AccountPaymentsKopecks {
+			t.Fatalf("%s: прежние поля изменены", a.Date.Format("2006-01-02"))
+		}
+		if a.AccountBalanceKopecks == nil || a.TransitBalanceKopecks == nil {
+			t.Fatalf("%s: состава нет", a.Date.Format("2006-01-02"))
+		}
+		if *a.AccountBalanceKopecks+*a.TransitBalanceKopecks != a.BalanceKopecks {
+			t.Fatalf("%s: счёт %d + в пути %d != остаток %d", a.Date.Format("2006-01-02"), *a.AccountBalanceKopecks, *a.TransitBalanceKopecks, a.BalanceKopecks)
+		}
+		want := *a.AccountReceiptsKopecks
+		if i > 0 {
+			want += *after[i-1].AccountReceiptsKopecks
+		}
+		want = min(max(a.BalanceKopecks, 0), want)
+		if *a.TransitBalanceKopecks != want {
+			t.Fatalf("%s: в пути %d, ожидалось %d", a.Date.Format("2006-01-02"), *a.TransitBalanceKopecks, want)
+		}
+		if *a.TransitBalanceKopecks != 0 {
+			nonZero++
+		}
+	}
+	if nonZero == 0 {
+		t.Error("деньги в пути нулевые во всех снимках: на экране показывать нечего")
+	}
+
+	rep2, err := demoenrich.Enrich(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep2.BreakdownRows != 0 {
+		t.Errorf("повтор изменил %d снимков", rep2.BreakdownRows)
+	}
+	var again []models.BalanceSnapshot
+	_ = db.Where("client_id = ?", c.ID).Order("date").Find(&again).Error
+	for i := range again {
+		if *again[i].TransitBalanceKopecks != *after[i].TransitBalanceKopecks || *again[i].AccountBalanceKopecks != *after[i].AccountBalanceKopecks {
+			t.Fatal("повтор перезаписал состав")
+		}
+	}
+}
+
+// Крайние случаи состава: деньги в пути не больше остатка, а при отрицательном остатке равны нулю (весь остаток на счёте).
+func TestEnrichBreakdownClampsTransitToTheBalance(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := seedDemo(t, db)
+	var days []models.BalanceSnapshot
+	if err := db.Where("client_id = ?", c.ID).Order("date").Limit(10).Find(&days).Error; err != nil || len(days) < 10 {
+		t.Fatalf("снимки: %d %v", len(days), err)
+	}
+	small, negative := days[5], days[8]
+	// поступления дня и предыдущего больше остатка: «в пути» упирается в остаток
+	if err := db.Model(&models.BalanceSnapshot{}).Where("id = ?", small.ID).
+		Updates(map[string]any{"balance_kopecks": 1000, "account_receipts_kopecks": 5000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&models.BalanceSnapshot{}).Where("id = ?", negative.ID).
+		Updates(map[string]any{"balance_kopecks": -500, "account_receipts_kopecks": 5000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := demoenrich.Enrich(db); err != nil {
+		t.Fatal(err)
+	}
+	get := func(id any) models.BalanceSnapshot {
+		var s models.BalanceSnapshot
+		if err := db.Where("id = ?", id).First(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := get(small.ID); *s.TransitBalanceKopecks != 1000 || *s.AccountBalanceKopecks != 0 {
+		t.Errorf("остаток меньше поступлений: в пути %d, на счёте %d, ожидалось 1000 и 0", *s.TransitBalanceKopecks, *s.AccountBalanceKopecks)
+	}
+	if s := get(negative.ID); *s.TransitBalanceKopecks != 0 || *s.AccountBalanceKopecks != -500 {
+		t.Errorf("отрицательный остаток: в пути %d, на счёте %d, ожидалось 0 и -500", *s.TransitBalanceKopecks, *s.AccountBalanceKopecks)
+	}
+}

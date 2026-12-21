@@ -30,6 +30,7 @@ BalanceChart sampleBalance({
   bool partialLast = true,
   int? balance = 152948200,
   String? withdrawalsNote,
+  MoneyBreakdown? breakdown,
 }) {
   final v =
       values ??
@@ -52,6 +53,7 @@ BalanceChart sampleBalance({
         ),
     ],
     withdrawalsNote: withdrawalsNote,
+    breakdown: breakdown,
     summaryText: 'Остаток на 29\u00A0сентября 2026\u00A0года: 1 529 482 ₽.',
     speechText: 'Деньги на счёте. Остаток на конец месяца: апрель 2026 — 2 400 000 ₽; сентябрь 2026, на 29 сентября — 1 529 482 ₽.',
   );

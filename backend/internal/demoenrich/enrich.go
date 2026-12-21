@@ -47,6 +47,8 @@ type Report struct {
 	SplitAdded bool
 	// Stores — число магазинов у клиента после запуска.
 	Stores int
+	// BreakdownRows — число снимков остатка, которым добавлен состав (расчётный счёт и деньги в пути); 0: состав уже был у всех.
+	BreakdownRows int
 }
 
 // Enrich дополняет демо-клиента одной транзакцией: любая ошибка откатывает всё.
@@ -98,9 +100,32 @@ func Enrich(db *gorm.DB) (Report, error) {
 			have = int64(len(res.Stores))
 		}
 		rep.Stores = int(have)
+
+		n, err := addBalanceBreakdown(tx, clientID)
+		if err != nil {
+			return fmt.Errorf("состав остатка: %w", err)
+		}
+		rep.BreakdownRows = n
 		return nil
 	})
 	return rep, err
+}
+
+// addBalanceBreakdown дописывает составу остатка демо-клиента: деньги в пути (счёт 57) за день равны поступлениям этого и предыдущего дня (но не
+// больше остатка), остальное на расчётном счёте. Берутся только уже записанные числа снимков, новых случайных значений нет; главная цифра остатка
+// и касса не меняются. Трогает только снимки, у которых состава ещё нет, поэтому повтор ничего не делает.
+func addBalanceBreakdown(tx *gorm.DB, clientID uuid.UUID) (int, error) {
+	res := tx.Exec(`
+		WITH calc AS (
+			SELECT id, LEAST(GREATEST(balance_kopecks, 0),
+				COALESCE(account_receipts_kopecks, 0) + COALESCE(LAG(account_receipts_kopecks) OVER (ORDER BY date), 0)) AS transit
+			FROM balance_snapshots WHERE client_id = ?
+		)
+		UPDATE balance_snapshots b
+		SET transit_balance_kopecks = c.transit, account_balance_kopecks = b.balance_kopecks - c.transit
+		FROM calc c
+		WHERE b.id = c.id AND b.account_balance_kopecks IS NULL AND b.transit_balance_kopecks IS NULL`, clientID)
+	return int(res.RowsAffected), res.Error
 }
 
 // addTaxProfile пишет профиль УСН «доходы минус расходы» по умолчанию, если строки у клиента нет; готовую не трогает.

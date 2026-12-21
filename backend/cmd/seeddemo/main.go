@@ -59,6 +59,7 @@ func main() {
 		}
 		printEnrich(os.Stdout, rep)
 		printProfile(os.Stdout, rep)
+		printBreakdown(os.Stdout, rep)
 		return
 	}
 
@@ -81,6 +82,7 @@ func main() {
 	}
 	printEnrich(os.Stdout, rep)
 	printProfile(os.Stdout, rep)
+	printBreakdown(os.Stdout, rep)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
 	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
 }
@@ -103,4 +105,13 @@ func printEnrich(w io.Writer, rep demoenrich.Report) {
 		split = "построена"
 	}
 	_, _ = fmt.Fprintf(w, "Налоговый профиль: %s. Разбивка по магазинам: %s (магазинов: %d).\n", tax, split, rep.Stores)
+}
+
+// printBreakdown — отдельная строка про состав остатка (строку про налоговый профиль и разбивку не меняет).
+func printBreakdown(w io.Writer, rep demoenrich.Report) {
+	if rep.BreakdownRows > 0 {
+		_, _ = fmt.Fprintf(w, "Состав остатка (счёт и деньги в пути): добавлен у %d дней.\n", rep.BreakdownRows)
+	} else {
+		_, _ = fmt.Fprintln(w, "Состав остатка (счёт и деньги в пути): уже есть.")
+	}
 }

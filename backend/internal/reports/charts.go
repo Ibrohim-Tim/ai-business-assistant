@@ -101,6 +101,36 @@ type BalanceChart struct {
 	SpeechText     string              `json:"speech_text"`
 	// WithdrawalsNote — изъятия из кассы за месяцы ряда и пояснение, почему прибыль и остаток различаются; ключа нет при нулевой сумме.
 	WithdrawalsNote *WithdrawalsNote `json:"withdrawals_note,omitempty"`
+	// Breakdown — состав остатка и касса отдельно; ключа нет, пока показывать нечего (состава нет и в кассах пусто).
+	Breakdown *MoneyBreakdown `json:"breakdown,omitempty"`
+}
+
+// MoneyBreakdown — остаток на as_of по составу. Главная цифра остатка (счета 51 и 57) от него не меняется. Расчётный счёт и деньги в пути
+// даются только вместе и только когда их сумма равна остатку (иначе состав недостоверен и не показывается); касса (счёт 50) в остаток не
+// входит и отдаётся отдельно вместе с суммой «с кассами». Нулевые части не отдаются: «в пути ноль» и «в кассах ноль» ничего не сообщают.
+type MoneyBreakdown struct {
+	AccountKopecks *int64 `json:"account_kopecks,omitempty"`
+	TransitKopecks *int64 `json:"transit_kopecks,omitempty"`
+	CashKopecks    *int64 `json:"cash_kopecks,omitempty"`
+	// WithCashKopecks — остаток вместе с кассой (51 + 57 + 50); есть только при ненулевой кассе.
+	WithCashKopecks *int64 `json:"with_cash_kopecks,omitempty"`
+}
+
+// breakdownOf собирает состав остатка последнего снимка; nil — показывать нечего.
+func breakdownOf(balance int64, account, transit, cash *int64) *MoneyBreakdown {
+	var b MoneyBreakdown
+	if account != nil && transit != nil && *account+*transit == balance && *transit != 0 {
+		a, t := *account, *transit
+		b.AccountKopecks, b.TransitKopecks = &a, &t
+	}
+	if cash != nil && *cash != 0 {
+		c, w := *cash, balance+*cash
+		b.CashKopecks, b.WithCashKopecks = &c, &w
+	}
+	if b == (MoneyBreakdown{}) {
+		return nil
+	}
+	return &b
 }
 
 // ChartBalanceSeries считает ряд остатка на конец каждого из months месяцев, заканчивающийся на period (как у отчётов:
@@ -161,13 +191,20 @@ func (s *Service) chartBalance(ctx context.Context, clientID uuid.UUID, rawPerio
 
 	// Остаток на as_of — последний снимок клиента (as_of по определению его дата): явный порядок вместо `date = as_of`,
 	// чтобы результат не зависел от порядка строк, который выбирает планировщик.
-	var current int64
+	var last struct {
+		BalanceKopecks        int64
+		AccountBalanceKopecks *int64
+		TransitBalanceKopecks *int64
+		CashBalanceKopecks    *int64
+	}
 	err = s.DB.WithContext(ctx).Raw(
-		`SELECT balance_kopecks FROM balance_snapshots WHERE client_id = ? ORDER BY date DESC LIMIT 1`, clientID,
-	).Scan(&current).Error
+		`SELECT balance_kopecks, account_balance_kopecks, transit_balance_kopecks, cash_balance_kopecks
+		 FROM balance_snapshots WHERE client_id = ? ORDER BY date DESC LIMIT 1`, clientID,
+	).Scan(&last).Error
 	if err != nil {
 		return BalanceChart{}, err
 	}
+	current := last.BalanceKopecks
 
 	for _, m := range months {
 		point := BalanceChartPoint{Key: m.Key, Label: chartMonthLabel(m.From), Partial: m.Partial, Kind: ChartKindFact}
@@ -183,6 +220,7 @@ func (s *Service) chartBalance(ctx context.Context, clientID uuid.UUID, rawPerio
 	chart.AsOf = datePtr(asOf)
 	chart.Period = &view
 	chart.BalanceKopecks = &current
+	chart.Breakdown = breakdownOf(current, last.AccountBalanceKopecks, last.TransitBalanceKopecks, last.CashBalanceKopecks)
 	if hasDataFrom {
 		chart.DataFrom = datePtr(dataFrom)
 	}

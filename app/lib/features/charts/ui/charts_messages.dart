@@ -120,6 +120,18 @@ const String balanceChartTitle = 'Остаток на конец месяца';
 
 /// Заголовок карточки с изъятиями из кассы на экране «Остаток» (показывается, только если сервер прислал `withdrawals_note`).
 const String withdrawalsCardTitle = 'Изъято из кассы';
+
+/// Карточка состава денег на экране «Остаток» (показывается, только если сервер прислал `breakdown`). Подписи объясняют, что значит строка;
+/// суммы приходят с сервера.
+const String breakdownCardTitle = 'Состав денег';
+const String breakdownAccountLabel = 'На расчётном счёте';
+const String breakdownTransitLabel = 'Деньги в пути';
+const String breakdownTransitNote =
+    'Выручка, которая ещё не поступила на расчётный счёт: платежи по картам и инкассация наличных. Входит в остаток выше.';
+const String breakdownCashLabel = 'В кассах';
+const String breakdownCashNote =
+    'Наличные в кассах магазинов. В остаток выше не входят: это деньги в учёте, не на счёте.';
+const String breakdownWithCashLabel = 'Вместе с кассами';
 const String profitChartTitle = 'Прибыль по месяцам';
 const String valuesByMonthTitle = 'Значения по месяцам';
 

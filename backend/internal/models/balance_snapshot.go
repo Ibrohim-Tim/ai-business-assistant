@@ -19,4 +19,8 @@ type BalanceSnapshot struct {
 	AccountReceiptsKopecks *int64 `json:"-"`
 	AccountPaymentsKopecks *int64 `json:"-"`
 	CashBalanceKopecks     *int64 `json:"-"`
+	// AccountBalanceKopecks и TransitBalanceKopecks — состав остатка 51+57: расчётный счёт и деньги в пути (счёт 57). Оба nil — состава нет
+	// (загрузчик пока его не пишет). Когда оба заданы, их сумма равна BalanceKopecks.
+	AccountBalanceKopecks *int64 `json:"-"`
+	TransitBalanceKopecks *int64 `json:"-"`
 }

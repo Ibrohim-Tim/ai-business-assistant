@@ -1,0 +1,237 @@
+{
+ "name": "balance_breakdown",
+ "title": "Состав остатка: счёт, деньги в пути, касса",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/demoenrich ./cmd/seeddemo -count=1 -timeout 300s && go test ./internal/reports -run 'Breakdown|Chart' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "BD1",
+   "title": "Состав: счёт и в пути не сверяются с остатком",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "*account+*transit == balance && *transit != 0",
+     "new": "*transit != 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD2",
+   "title": "Состав: сверка с остатком по другому знаку",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "*account+*transit == balance",
+     "new": "*account-*transit == balance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD3",
+   "title": "Состав: нулевое «в пути» показывается",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "*account+*transit == balance && *transit != 0",
+     "new": "*account+*transit == balance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD4",
+   "title": "Состав: достаточно одного счёта без «в пути»",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "account != nil && transit != nil &&",
+     "new": "account != nil &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD5",
+   "title": "Состав: нулевая касса показывается",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "if cash != nil && *cash != 0 {",
+     "new": "if cash != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD6",
+   "title": "Состав: «вместе с кассами» вычитает кассу",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "c, w := *cash, balance+*cash",
+     "new": "c, w := *cash, balance-*cash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD7",
+   "title": "Состав: «вместе с кассами» равно остатку",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "c, w := *cash, balance+*cash",
+     "new": "c, w := *cash, balance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD8",
+   "title": "Состав: пустой состав отдаётся пустым объектом",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "if b == (MoneyBreakdown{}) {\n\t\treturn nil",
+     "new": "if false {\n\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD9",
+   "title": "Состав: берётся первый снимок, не последний",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "FROM balance_snapshots WHERE client_id = ? ORDER BY date DESC LIMIT 1`, clientID,\n\t).Scan(&last)",
+     "new": "FROM balance_snapshots WHERE client_id = ? ORDER BY date ASC LIMIT 1`, clientID,\n\t).Scan(&last)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD10",
+   "title": "Состав: касса берётся из счёта",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "breakdownOf(current, last.AccountBalanceKopecks, last.TransitBalanceKopecks, last.CashBalanceKopecks)",
+     "new": "breakdownOf(current, last.AccountBalanceKopecks, last.TransitBalanceKopecks, last.AccountBalanceKopecks)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD11",
+   "title": "Состав: остаток не из снимка",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "current := last.BalanceKopecks",
+     "new": "current := last.BalanceKopecks + 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BD12",
+   "title": "Состав не отдаётся в ответ",
+   "file": "backend/internal/reports/charts.go",
+   "edits": [
+    {
+     "old": "chart.Breakdown = breakdownOf(",
+     "new": "_ = breakdownOf(",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE1",
+   "title": "Демо: в пути больше остатка",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "LEAST(GREATEST(balance_kopecks, 0),",
+     "new": "LEAST(GREATEST(balance_kopecks, 0) * 2,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE2",
+   "title": "Демо: отрицательный остаток даёт отрицательное «в пути»",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "LEAST(GREATEST(balance_kopecks, 0),",
+     "new": "LEAST(balance_kopecks,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE3",
+   "title": "Демо: в пути без предыдущего дня",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "COALESCE(account_receipts_kopecks, 0) + COALESCE(LAG(account_receipts_kopecks) OVER (ORDER BY date), 0)",
+     "new": "COALESCE(account_receipts_kopecks, 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE4",
+   "title": "Демо: счёт не вычитает «в пути»",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "account_balance_kopecks = b.balance_kopecks - c.transit",
+     "new": "account_balance_kopecks = b.balance_kopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE5",
+   "title": "Демо: повтор перезаписывает состав",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "AND b.account_balance_kopecks IS NULL AND b.transit_balance_kopecks IS NULL",
+     "new": "AND true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE6",
+   "title": "Демо: окно по всем клиентам",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "FROM balance_snapshots WHERE client_id = ?\n\t\t)",
+     "new": "FROM balance_snapshots WHERE ? IS NOT NULL\n\t\t)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BE7",
+   "title": "Демо: состав не пишется",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "n, err := addBalanceBreakdown(tx, clientID)",
+     "new": "n, err := 0, error(nil)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

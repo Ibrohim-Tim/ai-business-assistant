@@ -253,6 +253,113 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('состав денег: без breakdown карточки нет', (tester) async {
+      await pumpDetail(tester, const BalanceDetailScreen(), ChartsFixture());
+      expect(find.byKey(const Key('money-breakdown')), findsNothing);
+      expect(find.text('Состав денег'), findsNothing);
+    });
+
+    testWidgets('состав денег: счёт, в пути, кассы и сумма вместе с кассами', (
+      tester,
+    ) async {
+      final f = ChartsFixture()
+        ..returnsBalance(
+          sampleBalance(
+            breakdown: const MoneyBreakdown(
+              account: 100000000,
+              transit: 52948200,
+              cash: 25000000,
+              withCash: 177948200,
+            ),
+          ),
+        );
+      await pumpDetail(tester, const BalanceDetailScreen(), f);
+      expect(find.byKey(const Key('money-breakdown')), findsOneWidget);
+      expect(find.text('Состав денег'), findsOneWidget);
+      for (final (key, label, value) in [
+        ('breakdown-account', 'На расчётном счёте', 100000000),
+        ('breakdown-transit', 'Деньги в пути', 52948200),
+        ('breakdown-cash', 'В кассах', 25000000),
+        ('breakdown-with-cash', 'Вместе с кассами', 177948200),
+      ]) {
+        final row = find.byKey(Key(key));
+        expect(row, findsOneWidget, reason: key);
+        expect(
+          find.descendant(of: row, matching: find.text(label)),
+          findsOneWidget,
+          reason: key,
+        );
+        expect(
+          find.descendant(of: row, matching: find.text(formatKopecks(value))),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+      expect(
+        find.textContaining('ещё не поступила на расчётный счёт'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('В остаток выше не входят'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('состав денег: только кассы — строк про счёт и пути нет', (
+      tester,
+    ) async {
+      final f = ChartsFixture()
+        ..returnsBalance(
+          sampleBalance(
+            breakdown: const MoneyBreakdown(
+              cash: 25000000,
+              withCash: 177948200,
+            ),
+          ),
+        );
+      await pumpDetail(tester, const BalanceDetailScreen(), f);
+      expect(find.byKey(const Key('breakdown-cash')), findsOneWidget);
+      expect(find.byKey(const Key('breakdown-with-cash')), findsOneWidget);
+      expect(find.byKey(const Key('breakdown-account')), findsNothing);
+      expect(find.byKey(const Key('breakdown-transit')), findsNothing);
+    });
+
+    test(
+      'разбор breakdown: части, нет ключа, пустой объект, не объект, не целое',
+      () {
+        Map<String, dynamic> body(Object? b) => {
+          ...balanceJson(),
+          'breakdown': ?b,
+        };
+        final full = BalanceChart.fromJson(
+          body({
+            'account_kopecks': 1,
+            'transit_kopecks': 2,
+            'cash_kopecks': 3,
+            'with_cash_kopecks': 4,
+          }),
+        ).breakdown;
+        expect(
+          full,
+          const MoneyBreakdown(account: 1, transit: 2, cash: 3, withCash: 4),
+        );
+        expect(BalanceChart.fromJson(body(null)).breakdown, isNull);
+        expect(
+          BalanceChart.fromJson(body(<String, Object?>{})).breakdown,
+          isNull,
+        );
+        expect(BalanceChart.fromJson(body('x')).breakdown, isNull);
+        expect(
+          BalanceChart.fromJson(
+            body({'cash_kopecks': '5', 'transit_kopecks': 7}),
+          ).breakdown,
+          const MoneyBreakdown(transit: 7),
+        );
+        expect(
+          BalanceChart.fromJson(body({'cash_kopecks': 1.5})).breakdown,
+          isNull,
+        );
+      },
+    );
+
     test(
       'разбор withdrawals_note: текст, нет ключа, пустой текст, не объект',
       () {

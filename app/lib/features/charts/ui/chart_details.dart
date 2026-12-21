@@ -86,6 +86,51 @@ class BalanceDetailScreen extends StatelessWidget {
   );
 }
 
+/// Состав денег: расчётный счёт и деньги в пути отдельно, касса отдельной строкой («в остаток не входит»), сумма вместе с кассой. Суммы только
+/// из ответа сервера.
+class _BreakdownCard extends StatelessWidget {
+  const _BreakdownCard({required this.breakdown});
+
+  final MoneyBreakdown breakdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = breakdown;
+    return DetailCard(
+      key: const Key('money-breakdown'),
+      title: breakdownCardTitle,
+      children: [
+        if (b.account != null)
+          DetailValueRow(
+            key: const Key('breakdown-account'),
+            label: breakdownAccountLabel,
+            value: formatKopecks(b.account!),
+          ),
+        if (b.transit != null)
+          DetailValueRow(
+            key: const Key('breakdown-transit'),
+            label: breakdownTransitLabel,
+            value: formatKopecks(b.transit!),
+            notes: const [breakdownTransitNote],
+          ),
+        if (b.cash != null)
+          DetailValueRow(
+            key: const Key('breakdown-cash'),
+            label: breakdownCashLabel,
+            value: formatKopecks(b.cash!),
+            notes: const [breakdownCashNote],
+          ),
+        if (b.withCash != null)
+          DetailValueRow(
+            key: const Key('breakdown-with-cash'),
+            label: breakdownWithCashLabel,
+            value: formatKopecks(b.withCash!),
+          ),
+      ],
+    );
+  }
+}
+
 String? _asOfSubtitle(CalendarDate? asOf) =>
     asOf == null ? null : chartsAsOfText(asOf);
 
@@ -123,6 +168,10 @@ class _BalanceDetailBody extends StatelessWidget {
             ]),
           ],
         ),
+        if (chart.breakdown case final b?) ...[
+          _gap,
+          _BreakdownCard(breakdown: b),
+        ],
         if (chart.withdrawalsNote case final note?) ...[
           _gap,
           DetailCard(

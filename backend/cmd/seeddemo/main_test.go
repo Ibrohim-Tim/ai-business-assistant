@@ -44,3 +44,16 @@ func TestPrintProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintBreakdown(t *testing.T) {
+	var b strings.Builder
+	printBreakdown(&b, demoenrich.Report{BreakdownRows: 365})
+	if got := b.String(); got != "Состав остатка (счёт и деньги в пути): добавлен у 365 дней.\n" {
+		t.Errorf("добавлено: %q", got)
+	}
+	b.Reset()
+	printBreakdown(&b, demoenrich.Report{})
+	if got := b.String(); got != "Состав остатка (счёт и деньги в пути): уже есть.\n" {
+		t.Errorf("уже есть: %q", got)
+	}
+}
