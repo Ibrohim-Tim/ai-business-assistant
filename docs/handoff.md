@@ -41,9 +41,10 @@
 | `bash app/integration_test/run_all.sh --check` | проверки перед слоями симулятора (ничего не запускает) | перед слоями |
 | `bash app/integration_test/run_all.sh [--layers 1,2 \| --only 1,2,3] [--overnight]` | слои 1–5 на симуляторе «Niysa layers (iPhone 16 Pro)»; пишут в dev-базу | **только по слову владельца** |
 | `bash app/integration_test/run_on_phone.sh [--profile] [--pilot] [--check]` | сборка на настоящий iPhone против локального сервера (демо; `--pilot` пилотная база, profile) | **только по слову владельца** |
-| `cd backend && go run ./cmd/seeddemo [--reset \| --enrich]` | запись демо-клиента; `--enrich` добавляет магазины и налоговый профиль к уже записанному демо без `--reset` | `--reset` и `--enrich` на рабочей базе только по слову владельца |
+| `cd backend && go run ./cmd/seeddemo [--reset \| --enrich]` | запись демо-клиента; `--enrich` добавляет магазины, налоговый профиль и профиль клиента к уже записанному демо без `--reset` | `--reset` и `--enrich` на рабочей базе только по слову владельца |
+| `cd backend && go run ./cmd/clientprofile show\|set --client <uuid> [--kind K --tax-regime R --vat payer\|not_payer\|unknown --accounting cash\|accrual]` | профиль клиента на нашей стороне (вид бизнеса, режим, НДС, метод учёта); от него зависят «Налоги» и экраны магазинов (`docs/dev/features.md`, «Профиль клиента»); пишет в базу из `DATABASE_URL` | только по слову владельца для dev-базы |
 
-Рабочая (dev) база `assistant` принадлежит владельцу: команды, которые в неё пишут (`seeddemo`, `issuecode`, `cmd/subscription`, слои), без его
+Рабочая (dev) база `assistant` принадлежит владельцу: команды, которые в неё пишут (`seeddemo`, `issuecode`, `cmd/subscription`, `cmd/clientprofile`, слои), без его
 слова не запускать; проверять на тестовой базе или на временной базе, которую вы создали и удалили сами.
 
 ## 3. Что запрещено
