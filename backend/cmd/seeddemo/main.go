@@ -58,6 +58,7 @@ func main() {
 			log.Fatalf("дополнение демо-клиента: %v", err)
 		}
 		printEnrich(os.Stdout, rep)
+		printProfile(os.Stdout, rep)
 		return
 	}
 
@@ -79,8 +80,18 @@ func main() {
 		log.Fatalf("дополнение демо-клиента (данные записаны, повторить: seeddemo --enrich): %v", err)
 	}
 	printEnrich(os.Stdout, rep)
+	printProfile(os.Stdout, rep)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
 	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
+}
+
+// printProfile — отдельная строка про профиль клиента (строку про налоговый профиль и разбивку не меняет).
+func printProfile(w io.Writer, rep demoenrich.Report) {
+	state := "уже был"
+	if rep.ClientProfileAdded {
+		state = "добавлен"
+	}
+	_, _ = fmt.Fprintf(w, "Профиль клиента: %s.\n", state)
 }
 
 func printEnrich(w io.Writer, rep demoenrich.Report) {

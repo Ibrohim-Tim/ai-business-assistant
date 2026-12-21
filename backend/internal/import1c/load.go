@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/debts"
 	"assistant-backend/internal/models"
 )
@@ -160,6 +161,10 @@ func Replace(db *gorm.DB, rows Rows, paidUntil time.Time, verify func(tx *gorm.D
 		profile := models.TaxProfile{ClientID: c.ID, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&profile).Error; err != nil {
 			return fmt.Errorf("tax_profiles: %w", err)
+		}
+		// профиль клиента пилота: розница, учёт по оплате (НДС не известен); готовый не затирается
+		if _, err := clientprofile.Seed(tx, c.ID, models.BusinessRetail, nil, models.AccountingCash); err != nil {
+			return fmt.Errorf("client_profiles: %w", err)
 		}
 		stored, err := ReadRows(tx, c.ID)
 		if err != nil {

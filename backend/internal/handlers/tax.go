@@ -12,7 +12,7 @@ import (
 	"assistant-backend/internal/reports"
 )
 
-// TaxHandler — «Налоги»: обзор, расчёт УСН и налоговый календарь. Клиент только из токена; нет профиля — 404 no_tax_profile.
+// TaxHandler — «Налоги»: обзор, расчёт УСН и налоговый календарь. Клиент только из токена; нет профиля — 404 no_tax_profile, режим не поддерживается — 422 tax_regime_unsupported.
 type TaxHandler struct{ Service *reports.Service }
 
 // taxError переводит ошибки отчёта в ответы запроса.
@@ -20,6 +20,8 @@ func taxError(err error) error {
 	switch {
 	case errors.Is(err, reports.ErrNoTaxProfile):
 		return &requestError{status: http.StatusNotFound, code: "no_tax_profile"}
+	case errors.Is(err, reports.ErrTaxRegimeUnsupported):
+		return &requestError{status: http.StatusUnprocessableEntity, code: "tax_regime_unsupported"}
 	case errors.Is(err, reports.ErrInvalidPeriod):
 		return badRequest("invalid_period")
 	case errors.Is(err, reports.ErrInvalidTaxYear):

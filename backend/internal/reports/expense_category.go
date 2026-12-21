@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
 )
 
@@ -110,6 +111,9 @@ func effectiveSQL(ctx context.Context) string {
 
 // StoreExists сообщает, есть ли у клиента такой магазин.
 func (s *Service) StoreExists(ctx context.Context, clientID, storeID uuid.UUID) (bool, error) {
+	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil || !on {
+		return false, err
+	}
 	var n int64
 	err := s.DB.WithContext(ctx).Model(&models.Store{}).Where("client_id = ? AND id = ?", clientID, storeID).Count(&n).Error
 	return n > 0, err
@@ -118,6 +122,9 @@ func (s *Service) StoreExists(ctx context.Context, clientID, storeID uuid.UUID) 
 // ClientStoreIDs возвращает идентификаторы всех магазинов клиента (проверка набора и распознавание полного набора).
 func (s *Service) ClientStoreIDs(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
+	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil || !on {
+		return ids, err
+	}
 	err := s.DB.WithContext(ctx).Model(&models.Store{}).Where("client_id = ?", clientID).Pluck("id", &ids).Error
 	return ids, err
 }

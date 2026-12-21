@@ -32,3 +32,27 @@ func TestReplaceWritesTaxProfileAndKeepsChangedOne(t *testing.T) {
 		t.Fatalf("после перезагрузки строк %d, ставка %d: изменённый профиль должен остаться", n, q.RateBps)
 	}
 }
+
+// Загрузка пилота пишет профиль клиента (розница, учёт по оплате, НДС неизвестен), а перезагрузка не затирает изменённый.
+func TestReplaceWritesClientProfileAndKeepsChangedOne(t *testing.T) {
+	db := testutil.NewDB(t)
+	id := loadReview(t, db)
+	var p models.ClientProfile
+	if err := db.Where("client_id = ?", id).First(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if p.BusinessKind != models.BusinessRetail || p.AccountingMethod != models.AccountingCash || p.VATPayer != nil {
+		t.Fatalf("профиль пилота: %+v", p)
+	}
+	if err := db.Model(&models.ClientProfile{}).Where("client_id = ?", id).Update("business_kind", models.BusinessMixed).Error; err != nil {
+		t.Fatal(err)
+	}
+	loadReview(t, db)
+	var n int64
+	var q models.ClientProfile
+	db.Model(&models.ClientProfile{}).Where("client_id = ?", id).Count(&n)
+	db.Where("client_id = ?", id).First(&q)
+	if n != 1 || q.BusinessKind != models.BusinessMixed {
+		t.Fatalf("после перезагрузки строк %d, вид %q: изменённый профиль должен остаться", n, q.BusinessKind)
+	}
+}

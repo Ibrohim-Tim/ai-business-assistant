@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/dimensions"
 	"assistant-backend/internal/models"
@@ -29,10 +30,19 @@ var ErrNoDemo = errors.New("у демо-клиента нет данных: сн
 // записаны здесь, а не берутся из ~/ClientData/work/stores.json: у демо ничего настоящего нет, и результат одинаков на любой машине.
 var Config = dimensions.Config{Seed: 20261219, MinStores: 4, Thresholds: [3]int64{math.MaxInt64, math.MaxInt64, math.MaxInt64}, AvgSalary: 3_900_000}
 
+// DemoBusinessKind — вид бизнеса демо-клиента: «смешанный», чтобы магазины, сотрудники и налоги демо работали (у видов «услуги» и «онлайн» магазинов
+// нет, а демо показывает разбивку).
+const DemoBusinessKind = models.BusinessMixed
+
+// demoVATPayer — демо-клиент на УСН, НДС не платит.
+var demoVATPayer = false
+
 // Report — что сделано при запуске.
 type Report struct {
 	// TaxProfileAdded — профиль добавлен (false: уже был).
 	TaxProfileAdded bool
+	// ClientProfileAdded — профиль клиента (вид бизнеса, НДС, метод учёта) добавлен (false: уже был).
+	ClientProfileAdded bool
 	// SplitAdded — разбивка построена (false: уже была, магазины и их идентификаторы не тронуты).
 	SplitAdded bool
 	// Stores — число магазинов у клиента после запуска.
@@ -68,6 +78,12 @@ func Enrich(db *gorm.DB) (Report, error) {
 			return fmt.Errorf("налоговый профиль: %w", err)
 		}
 		rep.TaxProfileAdded = added
+
+		profAdded, err := clientprofile.Seed(tx, clientID, DemoBusinessKind, &demoVATPayer, models.AccountingCash)
+		if err != nil {
+			return fmt.Errorf("профиль клиента: %w", err)
+		}
+		rep.ClientProfileAdded = profAdded
 
 		var have int64
 		if err := tx.Model(&models.Store{}).Where("client_id = ?", clientID).Count(&have).Error; err != nil {

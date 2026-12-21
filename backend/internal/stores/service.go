@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 )
@@ -98,6 +99,10 @@ func storeViewOf(s models.Store) StoreView {
 
 func (s *Service) loadStores(ctx context.Context, clientID uuid.UUID) ([]models.Store, error) {
 	var rows []models.Store
+	// Вид бизнеса без магазинов (услуги, онлайн): разбивки для клиента нет, как у клиента без неё.
+	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil || !on {
+		return rows, err
+	}
 	err := s.DB.WithContext(ctx).Where("client_id = ?", clientID).Order("code").Find(&rows).Error
 	// S10 после S9: порядок по номеру, а не по строке
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -369,6 +374,11 @@ type StoreReport struct {
 // Store — карточка магазина за период; категории те же эффективные, что на экране «Расходы» (с решениями пользователя).
 func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, period string) (StoreReport, error) {
 	out := StoreReport{Categories: []CategoryLine{}, Origin: originTest}
+	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil {
+		return out, err
+	} else if !on {
+		return out, ErrUnknownStore
+	}
 	var st models.Store
 	if err := s.DB.WithContext(ctx).Where("client_id = ? AND id = ?", clientID, storeID).First(&st).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

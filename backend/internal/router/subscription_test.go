@@ -435,7 +435,7 @@ func TestMe_SubscriptionAndPaymentFields(t *testing.T) {
 	t.Run("active, все реквизиты", func(t *testing.T) {
 		testutil.SetPaidUntil(t, db, client.ID, date("2026-12-05"))
 		got := meJSON(t, withPayment(full), token)
-		if k := strings.Join(keysOf(got), ","); k != "industry,name,payment,settings,subscription,tax_profile" {
+		if k := strings.Join(keysOf(got), ","); k != "client_profile,industry,name,payment,settings,subscription,tax_profile" {
 			t.Errorf("поля /me: %s", k)
 		}
 		if got["name"] != "ООО Ромашка" || got["industry"] != "Розничная торговля" {

@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/middleware"
 	"assistant-backend/internal/models"
@@ -29,8 +30,20 @@ type meResponse struct {
 	Subscription meSubscription `json:"subscription"`
 	Payment      mePayment      `json:"payment"`
 	Settings     ClientSettings `json:"settings"`
-	// TaxProfile — налоговый профиль клиента; null, если его нет (тогда приложение не показывает блок «Налоги»).
+	// TaxProfile — налоговый профиль клиента; null, если его нет или режим не поддерживается расчётом (тогда приложение не показывает блок
+	// «Налоги»: правило видимости одно, решает сервер).
 	TaxProfile *meTaxProfile `json:"tax_profile"`
+	// ClientProfile — профиль клиента на нашей стороне (вид бизнеса, налоговый режим, плательщик НДС, метод учёта); null, если профиль не
+	// задан. Пользователь его не меняет.
+	ClientProfile *meClientProfile `json:"client_profile"`
+}
+
+// meClientProfile — профиль клиента: пустая строка означает «не задано», vat_payer null — «неизвестно».
+type meClientProfile struct {
+	BusinessKind     string `json:"business_kind"`
+	TaxRegime        string `json:"tax_regime"`
+	VATPayer         *bool  `json:"vat_payer"`
+	AccountingMethod string `json:"accounting_method"`
 }
 
 type meTaxProfile struct {
@@ -89,18 +102,31 @@ func (h *MeHandler) Me(c *gin.Context) {
 	var prof models.TaxProfile
 	switch err := h.DB.Where("client_id = ?", clientID).First(&prof).Error; {
 	case err == nil:
-		taxProfile = &meTaxProfile{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
+		if clientprofile.SupportedTaxRegime(prof.Regime) {
+			taxProfile = &meTaxProfile{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
+		}
 	case !errors.Is(err, gorm.ErrRecordNotFound):
 		log.Printf("me: load tax profile: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
 		return
 	}
+	var clientProf *meClientProfile
+	cp, err := clientprofile.Get(h.DB, clientID)
+	if err != nil {
+		log.Printf("me: load client profile: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
+		return
+	}
+	if cp.HasRow || cp.TaxRegime != "" {
+		clientProf = &meClientProfile{BusinessKind: cp.BusinessKind, TaxRegime: cp.TaxRegime, VATPayer: cp.VATPayer, AccountingMethod: cp.AccountingMethod}
+	}
 	c.JSON(http.StatusOK, meResponse{
-		TaxProfile:   taxProfile,
-		Name:         client.Name,
-		Industry:     client.Industry,
-		Subscription: meSubscription{Status: info.Status, PaidUntil: paidUntil},
-		Settings:     settingsOf(client),
+		TaxProfile:    taxProfile,
+		ClientProfile: clientProf,
+		Name:          client.Name,
+		Industry:      client.Industry,
+		Subscription:  meSubscription{Status: info.Status, PaidUntil: paidUntil},
+		Settings:      settingsOf(client),
 		Payment: mePayment{
 			SBPPhone:       h.Payment.SBPPhone,
 			AmountRub:      h.Payment.AmountRub,

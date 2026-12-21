@@ -314,3 +314,69 @@ func TestTaxQuestionsFollowTheClientsData(t *testing.T) {
 		t.Errorf("без профиля: %v", err)
 	}
 }
+
+// Неподдерживаемый режим: все четыре расчёта отвечают ErrTaxRegimeUnsupported (а не цифрами по правилам «доходов минус расходов»),
+// «нет профиля» остаётся отдельной ошибкой.
+func TestTaxUnsupportedRegimeGivesNoNumbers(t *testing.T) {
+	db := testutil.NewDB(t)
+	svc := &reports.Service{DB: db}
+	ctx := context.Background()
+	c := taxClient(t, db, "Клиент 1")
+	if _, err := svc.TaxOverview(ctx, c.ID); err != nil {
+		t.Fatalf("поддерживаемый режим: %v", err)
+	}
+	for _, regime := range []string{"usn_income", "osno", "patent", "npd", "", "что-то новое"} {
+		if err := db.Model(&models.TaxProfile{}).Where("client_id = ?", c.ID).Update("regime", regime).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.TaxOverview(ctx, c.ID); !errors.Is(err, reports.ErrTaxRegimeUnsupported) {
+			t.Errorf("%q: обзор: %v", regime, err)
+		}
+		if _, err := svc.TaxUsn(ctx, c.ID, "year", 0); !errors.Is(err, reports.ErrTaxRegimeUnsupported) {
+			t.Errorf("%q: расчёт: %v", regime, err)
+		}
+		if _, err := svc.TaxCalendar(ctx, c.ID, "all"); !errors.Is(err, reports.ErrTaxRegimeUnsupported) {
+			t.Errorf("%q: календарь: %v", regime, err)
+		}
+		if _, err := svc.TaxQuestions(ctx, c.ID, "year", 0); !errors.Is(err, reports.ErrTaxRegimeUnsupported) {
+			t.Errorf("%q: вопросы: %v", regime, err)
+		}
+	}
+	if errors.Is(reports.ErrTaxRegimeUnsupported, reports.ErrNoTaxProfile) {
+		t.Error("ошибки «нет профиля» и «режим не поддерживается» должны различаться")
+	}
+}
+
+// Вид бизнеса без магазинов: клиент не знает ни одного магазина, даже если строки в базе остались.
+func TestStoreLookupsFollowTheBusinessKind(t *testing.T) {
+	db := testutil.NewDB(t)
+	svc := &reports.Service{DB: db}
+	ctx := context.Background()
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	st := models.Store{ClientID: c.ID, Code: "S1", Name: "Магазин А", OpenedOn: dayOf(2026, 1, 1), Origin: "invented"}
+	if err := db.Create(&st).Error; err != nil {
+		t.Fatal(err)
+	}
+	ids, err := svc.ClientStoreIDs(ctx, c.ID)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("без профиля: %v %v", ids, err)
+	}
+	if ok, err := svc.StoreExists(ctx, c.ID, st.ID); err != nil || !ok {
+		t.Fatalf("без профиля: StoreExists %v %v", ok, err)
+	}
+	if err := db.Create(&models.ClientProfile{ClientID: c.ID, BusinessKind: models.BusinessServices}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := svc.ClientStoreIDs(ctx, c.ID); err != nil || len(ids) != 0 {
+		t.Errorf("услуги: ClientStoreIDs %v %v", ids, err)
+	}
+	if ok, err := svc.StoreExists(ctx, c.ID, st.ID); err != nil || ok {
+		t.Errorf("услуги: StoreExists %v %v", ok, err)
+	}
+	if err := db.Model(&models.ClientProfile{}).Where("client_id = ?", c.ID).Update("business_kind", models.BusinessRetail).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := svc.ClientStoreIDs(ctx, c.ID); len(ids) != 1 {
+		t.Errorf("розница: ClientStoreIDs %v", ids)
+	}
+}

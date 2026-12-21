@@ -28,3 +28,19 @@ func TestPrintEnrich(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintProfile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rep  demoenrich.Report
+		want string
+	}{
+		"добавлен": {demoenrich.Report{ClientProfileAdded: true}, "Профиль клиента: добавлен.\n"},
+		"уже был":  {demoenrich.Report{}, "Профиль клиента: уже был.\n"},
+	} {
+		var b bytes.Buffer
+		printProfile(&b, tc.rep)
+		if b.String() != tc.want {
+			t.Errorf("%s: %q, ожидалось %q", name, b.String(), tc.want)
+		}
+	}
+}

@@ -8,12 +8,17 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/tax"
 )
 
 // ErrNoTaxProfile — у клиента нет налогового профиля: блок «Налоги» ему не показывается.
 var ErrNoTaxProfile = errors.New("reports: у клиента нет налогового профиля")
+
+// ErrTaxRegimeUnsupported — режим налогового профиля клиента не поддерживается расчётом (поддерживается только УСН «доходы минус расходы»):
+// ответа с цифрами нет вовсе, блок «Налоги» клиенту не показывается.
+var ErrTaxRegimeUnsupported = errors.New("reports: налоговый режим клиента не поддерживается")
 
 // ErrInvalidTaxYear — год расчёта вне окна «текущий и прошлый».
 var ErrInvalidTaxYear = errors.New("reports: год расчёта УСН вне окна")
@@ -131,6 +136,9 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 			return tax.Book{}, TaxProfileView{}, false, ErrNoTaxProfile
 		}
 		return tax.Book{}, TaxProfileView{}, false, err
+	}
+	if !clientprofile.SupportedTaxRegime(prof.Regime) {
+		return tax.Book{}, TaxProfileView{}, false, ErrTaxRegimeUnsupported
 	}
 	view := TaxProfileView{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
 	asOf, ok, err := s.AsOf(ctx, id)

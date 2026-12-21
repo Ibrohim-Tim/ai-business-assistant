@@ -22,6 +22,7 @@ func AllModels() []interface{} {
 		&DebtTerm{},
 		&DebtHistory{},
 		&TaxProfile{},
+		&ClientProfile{},
 		&Store{},
 		&Department{},
 		&Employee{},

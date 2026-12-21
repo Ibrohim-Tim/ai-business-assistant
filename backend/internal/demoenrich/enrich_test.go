@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/demoenrich"
 	"assistant-backend/internal/models"
@@ -329,5 +330,37 @@ func TestSplitFingerprintIsPinned(t *testing.T) {
 	}
 	if got := count(t, db, &models.ExpenseAllocation{}, c.ID); got != 2554 {
 		t.Errorf("долей расходов %d, ожидалось 2554", got)
+	}
+}
+
+// Профиль клиента демо (смешанный вид, учёт по оплате, не плательщик НДС) добавляется один раз; изменённый нашей стороной профиль повторный
+// запуск не затирает. «Смешанный» нужен демо: у видов «услуги» и «онлайн» магазинов нет, а демо показывает разбивку.
+func TestEnrichSeedsTheClientProfileOnceAndKeepsChanges(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := seedDemo(t, db)
+	rep, err := demoenrich.Enrich(db)
+	if err != nil || !rep.ClientProfileAdded {
+		t.Fatalf("профиль клиента не добавлен: %+v %v", rep, err)
+	}
+	var cp models.ClientProfile
+	if err := db.Where("client_id = ?", c.ID).First(&cp).Error; err != nil {
+		t.Fatal(err)
+	}
+	if cp.BusinessKind != models.BusinessMixed || cp.AccountingMethod != models.AccountingCash || cp.VATPayer == nil || *cp.VATPayer {
+		t.Fatalf("профиль демо: %+v", cp)
+	}
+	if !clientprofile.StoresApplicable(demoenrich.DemoBusinessKind) {
+		t.Fatal("у вида демо магазинов нет: плашка и экраны демо не появятся")
+	}
+	if err := db.Model(&models.ClientProfile{}).Where("client_id = ?", c.ID).Update("business_kind", models.BusinessRetail).Error; err != nil {
+		t.Fatal(err)
+	}
+	rep, err = demoenrich.Enrich(db)
+	if err != nil || rep.ClientProfileAdded {
+		t.Fatalf("второй запуск: %+v %v", rep, err)
+	}
+	db.Where("client_id = ?", c.ID).First(&cp)
+	if cp.BusinessKind != models.BusinessRetail || count(t, db, &models.ClientProfile{}, c.ID) != 1 {
+		t.Errorf("готовый профиль затёрт или продублирован: %+v", cp)
 	}
 }
