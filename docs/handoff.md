@@ -43,6 +43,7 @@
 | `bash app/integration_test/run_on_phone.sh [--profile] [--pilot] [--check]` | сборка на настоящий iPhone против локального сервера (демо; `--pilot` пилотная база, profile) | **только по слову владельца** |
 | `cd backend && go run ./cmd/seeddemo [--reset \| --enrich]` | запись демо-клиента; `--enrich` добавляет магазины, налоговый профиль и профиль клиента к уже записанному демо без `--reset` | `--reset` и `--enrich` на рабочей базе только по слову владельца |
 | `cd backend && go run ./cmd/clientprofile show\|set --client <uuid> [--kind K --tax-regime R --vat payer\|not_payer\|unknown --accounting cash\|accrual]` | профиль клиента на нашей стороне (вид бизнеса, режим, НДС, метод учёта); от него зависят «Налоги» и экраны магазинов (`docs/dev/features.md`, «Профиль клиента»); пишет в базу из `DATABASE_URL` | только по слову владельца для dev-базы |
+| `cd backend && go run ./cmd/clientprofile period-set --client <uuid> --from ГГГГ-ММ-ДД --tax-regime R --rate-bps N [--min-tax-bps N --vat payer\|not_payer\|unknown]`, `period-remove --client <uuid> --from ГГГГ-ММ-ДД` | история налоговых условий «с даты» (режим, ставка, НДС); нужен налоговый профиль; ставки задаются явно, в коде их нет (`docs/dev/features.md`, «История налоговых условий») | только по слову владельца для dev-базы |
 
 Рабочая (dev) база `assistant` принадлежит владельцу: команды, которые в неё пишут (`seeddemo`, `issuecode`, `cmd/subscription`, `cmd/clientprofile`, слои), без его
 слова не запускать; проверять на тестовой базе или на временной базе, которую вы создали и удалили сами.
