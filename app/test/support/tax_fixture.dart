@@ -70,9 +70,11 @@ Map<String, Object?> taxOverviewJson({
   bool future = false,
   bool minApplies = false,
   bool noExtra = false,
+  bool income = false,
 }) {
   final json = _overviewBase(empty: empty);
   if (empty) return json;
+  if (income) _toIncomeRegime(json);
   final quarters = (json['quarters']! as List<Object?>)
       .cast<Map<String, Object?>>();
   if (future) {
@@ -84,6 +86,27 @@ Map<String, Object?> taxOverviewJson({
   if (minApplies) quarters[1]['min_applies'] = true;
   if (noExtra) json['year_extra_kopecks'] = 0;
   return json;
+}
+
+/// Режим «доходы» с ставкой 1%: расходы налог не уменьшают, минимального налога нет; налог 1% от доходов нарастающим итогом.
+void _toIncomeRegime(Map<String, Object?> json) {
+  json['profile'] = {'regime': 'usn_income', 'rate_bps': 100, 'min_tax_bps': 0};
+  var prev = 0;
+  for (final q
+      in (json['quarters']! as List<Object?>).cast<Map<String, Object?>>()) {
+    final tax = (q['income_kopecks']! as int) ~/ 100;
+    q['accepted_kopecks'] = 0;
+    q['base_kopecks'] = q['income_kopecks'];
+    q['tax_kopecks'] = tax;
+    q['min_tax_kopecks'] = 0;
+    q['to_pay_kopecks'] = tax;
+    q['increment_kopecks'] = tax - prev;
+    q['min_applies'] = false;
+    prev = tax;
+  }
+  json['year_estimate_kopecks'] = prev;
+  json['year_min_tax_applies'] = false;
+  json['year_extra_kopecks'] = prev - 4500000;
 }
 
 Map<String, Object?> _overviewBase({bool empty = false}) => empty
@@ -173,12 +196,15 @@ Map<String, Object?> taxUsnJson(
   bool minApplies = false,
   bool noExcluded = false,
   bool noReview = false,
+  bool income = false,
+  int? toPay,
 }) {
-  final q = (taxOverviewJson()['quarters']! as List<Object?>)
+  final q = (taxOverviewJson(income: income)['quarters']! as List<Object?>)
       .cast<Map<String, Object?>>()
       .firstWhere((m) => m['key'] == period);
   return {
     'as_of': '2026-12-14',
+    'regime': income ? 'usn_income' : 'usn_income_expense',
     'period': period,
     'label': q['label'],
     'year': 2026,
@@ -191,22 +217,26 @@ Map<String, Object?> taxUsnJson(
     }[period],
     'partial': q['status'] == 'partial',
     'income_kopecks': q['income_kopecks'],
-    'expenses_kopecks': (q['accepted_kopecks']! as int) + 12000000,
+    'expenses_kopecks': income
+        ? 160000000
+        : (q['accepted_kopecks']! as int) + 12000000,
     'accepted_kopecks': q['accepted_kopecks'],
     'base_kopecks': q['base_kopecks'],
     'tax_kopecks': q['tax_kopecks'],
     'min_tax_kopecks': q['min_tax_kopecks'],
-    'to_pay_kopecks': q['to_pay_kopecks'],
+    'to_pay_kopecks': toPay ?? q['to_pay_kopecks'],
     'min_applies': minApplies,
     'increment_kopecks': q['increment_kopecks'],
     'paid_note': taxPaidNote,
-    'included': [
-      {
-        'category': 'Закупка товара',
-        'amount_kopecks': (q['accepted_kopecks']! as int) - 30000000,
-      },
-      {'category': 'Аренда', 'amount_kopecks': 30000000},
-    ],
+    'included': income
+        ? <Object?>[]
+        : [
+            {
+              'category': 'Закупка товара',
+              'amount_kopecks': (q['accepted_kopecks']! as int) - 30000000,
+            },
+            {'category': 'Аренда', 'amount_kopecks': 30000000},
+          ],
     'excluded': noExcluded
         ? <Object?>[]
         : [
@@ -214,8 +244,8 @@ Map<String, Object?> taxUsnJson(
             if (!noReview)
               {'category': 'Требует проверки', 'amount_kopecks': 5000000},
           ],
-    'rate_bps': 500,
-    'min_tax_bps': 100,
+    'rate_bps': income ? 100 : 500,
+    'min_tax_bps': income ? 0 : 100,
     'disclaimer': taxDisclaimer,
   };
 }
@@ -288,6 +318,8 @@ class TaxFixture {
     bool noExtra = false,
     bool noExcluded = false,
     bool noReview = false,
+    bool income = false,
+    int? toPay,
   }) {
     when(() => api.overview()).thenAnswer((_) async {
       overviewCalls++;
@@ -297,6 +329,7 @@ class TaxFixture {
           future: future,
           minApplies: minApplies,
           noExtra: noExtra,
+          income: income,
         ),
       );
     });
@@ -309,6 +342,8 @@ class TaxFixture {
           minApplies: minApplies,
           noExcluded: noExcluded,
           noReview: noReview,
+          income: income,
+          toPay: toPay,
         ),
       );
     });

@@ -78,6 +78,34 @@ void main() {
     });
   });
 
+  group('режим расчёта', () {
+    test('«доходы» читается как режим без расходов, остальное как «доходы минус расходы»', () {
+      final income = TaxOverview.fromJson(_copy(taxOverviewJson(income: true)));
+      expect(income.regime, taxRegimeIncome);
+      expect(income.incomeOnly, isTrue);
+      expect(income.rateBps, 100);
+      expect(income.minTaxBps, 0);
+      final plain = TaxOverview.fromJson(_copy(taxOverviewJson()));
+      expect(plain.regime, taxRegimeIncomeExpense);
+      expect(plain.incomeOnly, isFalse);
+      final json = _copy(taxOverviewJson());
+      (json['profile'] as Map).remove('regime');
+      expect(TaxOverview.fromJson(json).incomeOnly, isFalse);
+      (json['profile'] as Map)['regime'] = 'что-то новое';
+      expect(TaxOverview.fromJson(json).incomeOnly, isFalse);
+    });
+
+    test('расчёт: режим из ответа; без поля прежний вид', () {
+      expect(
+        TaxUsn.fromJson(_copy(taxUsnJson(_period, income: true))).incomeOnly,
+        isTrue,
+      );
+      expect(TaxUsn.fromJson(_copy(taxUsnJson(_period))).incomeOnly, isFalse);
+      final json = _copy(taxUsnJson(_period, income: true))..remove('regime');
+      expect(TaxUsn.fromJson(json).incomeOnly, isFalse);
+    });
+  });
+
   group('расчёт УСН', () {
     test('нет обязательного числа: ответ повреждён', () {
       for (final key in [

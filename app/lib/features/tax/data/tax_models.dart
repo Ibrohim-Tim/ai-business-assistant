@@ -1,6 +1,11 @@
 import '../../../core/format/calendar_date.dart';
 import '../../../core/network/json_read.dart';
 
+/// Налоговые режимы, которые считает сервер: «доходы минус расходы» и «доходы». Режим без расчёта сервер не присылает (блок «Налоги» скрыт),
+/// а незнакомое значение читается как «доходы минус расходы»: прежний вид экрана.
+const taxRegimeIncome = 'usn_income';
+const taxRegimeIncomeExpense = 'usn_income_expense';
+
 /// Метки суммы строки календаря: известна из учёта, оценка расчёта, суммы нет. Незнакомая метка читается как «суммы нет».
 enum TaxAmountTag {
   known,
@@ -71,6 +76,9 @@ class TaxOverview {
   TaxOverview.fromJson(Map<String, dynamic> json)
     : asOf = _date(json['as_of']),
       year = json['year'] as int,
+      regime =
+          (json['profile'] as Map<String, dynamic>)['regime'] as String? ??
+          taxRegimeIncomeExpense,
       rateBps = (json['profile'] as Map<String, dynamic>)['rate_bps'] as int,
       minTaxBps =
           (json['profile'] as Map<String, dynamic>)['min_tax_bps'] as int,
@@ -88,6 +96,7 @@ class TaxOverview {
 
   final CalendarDate? asOf;
   final int year;
+  final String regime;
   final int rateBps;
   final int minTaxBps;
   final TaxPayment? nextPayment;
@@ -99,6 +108,11 @@ class TaxOverview {
   final String paidNote;
   final String disclaimer;
   final String? message;
+}
+
+extension TaxOverviewRegime on TaxOverview {
+  /// «Доходы»: расходы налог не уменьшают, минимального налога нет.
+  bool get incomeOnly => regime == taxRegimeIncome;
 }
 
 class TaxLine {
@@ -113,6 +127,7 @@ class TaxLine {
 class TaxUsn {
   TaxUsn.fromJson(Map<String, dynamic> json)
     : asOf = _date(json['as_of']),
+      regime = json['regime'] as String? ?? taxRegimeIncomeExpense,
       period = json['period'] as String,
       label = json['label'] as String? ?? '',
       year = json['year'] as int? ?? 0,
@@ -137,6 +152,7 @@ class TaxUsn {
       message = json['message'] as String?;
 
   final CalendarDate? asOf;
+  final String regime;
   final String period;
   final String label;
   final int year;
@@ -159,6 +175,11 @@ class TaxUsn {
   final int minTaxBps;
   final String disclaimer;
   final String? message;
+}
+
+extension TaxUsnRegime on TaxUsn {
+  /// «Доходы»: расходы налог не уменьшают, минимального налога нет.
+  bool get incomeOnly => regime == taxRegimeIncome;
 }
 
 class TaxCalendarItem {

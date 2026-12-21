@@ -35,6 +35,8 @@ Future<TaxFixture> openTax(
   bool noExtra = false,
   bool noExcluded = false,
   bool noReview = false,
+  bool income = false,
+  int? toPay,
 }) async {
   final fixture = TaxFixture(
     empty: empty,
@@ -43,6 +45,8 @@ Future<TaxFixture> openTax(
     noExtra: noExtra,
     noExcluded: noExcluded,
     noReview: noReview,
+    income: income,
+    toPay: toPay,
   );
   await pumpShell(
     t,
@@ -305,6 +309,77 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Всё учтено.'), findsNothing);
+    });
+  });
+
+  // Режим «доходы» (блок 3a): ставка из профиля, расходы налог не уменьшают, минимального налога нет; числа приходят с сервера.
+  group('«Налоги»: режим «доходы»', () {
+    testWidgets(
+      'обзор: ставка от доходов без слов про расходы и минимальный налог',
+      (t) async {
+        await openTax(t, income: true);
+        expect(
+          find.text('Нарастающим итогом с 1 января. Ставка 1% от доходов.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('минус принимаемые расходы'), findsNothing);
+        expect(find.textContaining('минимальный налог 0%'), findsNothing);
+        expect(find.textContaining('от доходов минус'), findsNothing);
+        expect(row(t, 'Год').value, '50${nb}000$nb₽');
+        expect(row(t, 'Полугодие').value, '30${nb}000$nb₽');
+      },
+    );
+
+    testWidgets('расчёт: четыре шага, карточек про расходы нет', (t) async {
+      await openTax(t, income: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-h1')));
+      expect(row(t, '1. Доходы').value, '3${nb}000${nb}000$nb₽');
+      expect(row(t, '2. Налог 1% от доходов').value, '30${nb}000$nb₽');
+      expect(
+        t.widget<DetailValueRow>(find.byKey(const Key('tax-usn-topay'))).value,
+        '30${nb}000$nb₽',
+      );
+      expect(row(t, '4. Аванс за период (оценка)').value, '20${nb}000$nb₽');
+      for (final gone in [
+        '2. Расходы по учёту',
+        '3. Из них принимаются',
+        '4. База (1 − 3, не меньше нуля)',
+        '6. Минимальный налог 0% от доходов',
+        '8. Аванс за период (оценка)',
+      ]) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      expect(find.text('Что вошло в расходы'), findsNothing);
+      expect(find.text('Не учтено'), findsNothing);
+    });
+
+    testWidgets('расчёт: «к уплате» берётся из ответа, а не из налога', (
+      t,
+    ) async {
+      await openTax(t, income: true, toPay: 3100000);
+      await tapVisible(t, find.byKey(const Key('tax-period-h1')));
+      expect(row(t, '2. Налог 1% от доходов').value, '30${nb}000$nb₽');
+      expect(
+        t.widget<DetailValueRow>(find.byKey(const Key('tax-usn-topay'))).value,
+        '31${nb}000$nb₽',
+      );
+    });
+
+    testWidgets('расчёт за год: доплата по итогам года', (t) async {
+      await openTax(t, income: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-year')));
+      expect(
+        row(t, '4. Доплата по итогам года (оценка)').value,
+        '5${nb}000$nb₽',
+      );
+    });
+
+    testWidgets('«доходы минус расходы» остаётся как раньше', (t) async {
+      await openTax(t);
+      expect(find.textContaining('минус принимаемые расходы'), findsOneWidget);
+      await tapVisible(t, find.byKey(const Key('tax-period-h1')));
+      expect(find.text('Что вошло в расходы'), findsOneWidget);
+      expect(find.text('2. Налог 1% от доходов'), findsNothing);
     });
   });
 

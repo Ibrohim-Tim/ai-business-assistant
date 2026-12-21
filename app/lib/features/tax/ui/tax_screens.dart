@@ -107,7 +107,9 @@ class _TaxBody extends StatelessWidget {
           title: 'УСН за ${data.year} год',
           children: [
             Text(
-              'Нарастающим итогом с 1 января. Ставка ${formatRate(data.rateBps)} от доходов минус принимаемые расходы, минимальный налог ${formatRate(data.minTaxBps)} от доходов.',
+              data.incomeOnly
+                  ? 'Нарастающим итогом с 1 января. Ставка ${formatRate(data.rateBps)} от доходов.'
+                  : 'Нарастающим итогом с 1 января. Ставка ${formatRate(data.rateBps)} от доходов минус принимаемые расходы, минимальный налог ${formatRate(data.minTaxBps)} от доходов.',
               style: muted,
             ),
             const SizedBox(height: 8),
@@ -235,78 +237,102 @@ class _UsnBody extends StatelessWidget {
               label: '1. Доходы',
               value: context.maskedRubles(data.income),
             ),
-            DetailValueRow(
-              label: '2. Расходы по учёту',
-              value: context.maskedRubles(data.expenses),
-            ),
-            DetailValueRow(
-              label: '3. Из них принимаются',
-              value: context.maskedRubles(data.accepted),
-            ),
-            DetailValueRow(
-              label: '4. База (1 − 3, не меньше нуля)',
-              value: context.maskedRubles(data.base),
-            ),
-            DetailValueRow(
-              label: '5. Налог ${formatRate(data.rateBps)} от базы',
-              value: context.maskedRubles(data.tax),
-            ),
-            DetailValueRow(
-              label:
-                  '6. Минимальный налог ${formatRate(data.minTaxBps)} от доходов',
-              value: context.maskedRubles(data.minTax),
-            ),
-            DetailValueRow(
-              key: const Key('tax-usn-topay'),
-              label: '7. К уплате за период (большее из 5 и 6)',
-              value: context.maskedRubles(data.toPay),
-              notes: [
-                if (data.minApplies) 'Минимальный налог больше расчётного',
-              ],
-            ),
-            DetailValueRow(
-              label: data.period == 'year'
-                  ? '8. Доплата по итогам года (оценка)'
-                  : '8. Аванс за период (оценка)',
-              value: context.maskedRubles(data.increment),
-              notes: const ['Разница с налогом прошлого периода'],
-            ),
+            if (data.incomeOnly) ...[
+              // «Доходы»: расходы налог не уменьшают, шагов про расходы и минимальный налог нет
+              DetailValueRow(
+                label: '2. Налог ${formatRate(data.rateBps)} от доходов',
+                value: context.maskedRubles(data.tax),
+              ),
+              DetailValueRow(
+                key: const Key('tax-usn-topay'),
+                label: '3. К уплате за период',
+                value: context.maskedRubles(data.toPay),
+              ),
+              DetailValueRow(
+                label: data.period == 'year'
+                    ? '4. Доплата по итогам года (оценка)'
+                    : '4. Аванс за период (оценка)',
+                value: context.maskedRubles(data.increment),
+                notes: const ['Разница с налогом прошлого периода'],
+              ),
+            ] else ...[
+              DetailValueRow(
+                label: '2. Расходы по учёту',
+                value: context.maskedRubles(data.expenses),
+              ),
+              DetailValueRow(
+                label: '3. Из них принимаются',
+                value: context.maskedRubles(data.accepted),
+              ),
+              DetailValueRow(
+                label: '4. База (1 − 3, не меньше нуля)',
+                value: context.maskedRubles(data.base),
+              ),
+              DetailValueRow(
+                label: '5. Налог ${formatRate(data.rateBps)} от базы',
+                value: context.maskedRubles(data.tax),
+              ),
+              DetailValueRow(
+                label:
+                    '6. Минимальный налог ${formatRate(data.minTaxBps)} от доходов',
+                value: context.maskedRubles(data.minTax),
+              ),
+              DetailValueRow(
+                key: const Key('tax-usn-topay'),
+                label: '7. К уплате за период (большее из 5 и 6)',
+                value: context.maskedRubles(data.toPay),
+                notes: [
+                  if (data.minApplies) 'Минимальный налог больше расчётного',
+                ],
+              ),
+              DetailValueRow(
+                label: data.period == 'year'
+                    ? '8. Доплата по итогам года (оценка)'
+                    : '8. Аванс за период (оценка)',
+                value: context.maskedRubles(data.increment),
+                notes: const ['Разница с налогом прошлого периода'],
+              ),
+            ],
             const SizedBox(height: 8),
             Text(data.paidNote, style: muted),
           ],
         ),
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Что вошло в расходы',
-          children: [
-            if (data.included.isEmpty) const Text('Принимаемых расходов нет.'),
-            for (final l in data.included)
-              DetailValueRow(
-                label: context.masked(l.category),
-                value: context.maskedRubles(l.amount),
-              ),
-          ],
-        ),
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Не учтено',
-          children: [
-            if (data.excluded.isEmpty) const Text('Всё учтено.'),
-            for (final l in data.excluded)
-              DetailValueRow(
-                label: context.masked(l.category),
-                value: context.maskedRubles(l.amount),
-              ),
-            // подсказка про «Расходы» только когда такие платежи есть в списке «Не учтено»
-            if (data.excluded.any((l) => l.category == reviewTitle)) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Платежи без категории проверьте в «Расходах»: после выбора категории расчёт обновится.',
-                style: muted,
-              ),
+        // «Доходы»: расходы налог не уменьшают, карточек про расходы нет
+        if (!data.incomeOnly) ...[
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Что вошло в расходы',
+            children: [
+              if (data.included.isEmpty)
+                const Text('Принимаемых расходов нет.'),
+              for (final l in data.included)
+                DetailValueRow(
+                  label: context.masked(l.category),
+                  value: context.maskedRubles(l.amount),
+                ),
             ],
-          ],
-        ),
+          ),
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Не учтено',
+            children: [
+              if (data.excluded.isEmpty) const Text('Всё учтено.'),
+              for (final l in data.excluded)
+                DetailValueRow(
+                  label: context.masked(l.category),
+                  value: context.maskedRubles(l.amount),
+                ),
+              // подсказка про «Расходы» только когда такие платежи есть в списке «Не учтено»
+              if (data.excluded.any((l) => l.category == reviewTitle)) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Платежи без категории проверьте в «Расходах»: после выбора категории расчёт обновится.',
+                  style: muted,
+                ),
+              ],
+            ],
+          ),
+        ],
         const SizedBox(height: cardGap),
         const ScreenMessagesCard(title: 'К проверке у бухгалтера'),
         const SizedBox(height: cardGap),

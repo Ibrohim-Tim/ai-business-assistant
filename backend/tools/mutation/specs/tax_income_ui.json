@@ -1,0 +1,153 @@
+{
+ "name": "tax_income_ui",
+ "title": "Dart: экраны «Налоги» при режиме «доходы»",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/tax",
+ "mutants": [
+  {
+   "id": "DT1",
+   "title": "«доходы» не распознаётся",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "bool get incomeOnly => regime == taxRegimeIncome;",
+     "new": "bool get incomeOnly => false;",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "DT2",
+   "title": "любой режим считается «доходами»",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "bool get incomeOnly => regime == taxRegimeIncome;",
+     "new": "bool get incomeOnly => true;",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "DT3",
+   "title": "режим расчёта по умолчанию «доходы»",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "?? taxRegimeIncomeExpense,",
+     "new": "?? taxRegimeIncome,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT4",
+   "title": "режим расчёта не читается",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "regime = json['regime'] as String? ?? taxRegimeIncomeExpense,",
+     "new": "regime = taxRegimeIncomeExpense,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT5",
+   "title": "режим обзора не читается",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "(json['profile'] as Map<String, dynamic>)['regime'] as String? ??\n          taxRegimeIncomeExpense,",
+     "new": "taxRegimeIncomeExpense,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT6",
+   "title": "подпись «доходов» с расходами",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "data.incomeOnly\n                  ? 'Нарастающим итогом с 1 января. Ставка ${formatRate(data.rateBps)} от доходов.'",
+     "new": "!data.incomeOnly\n                  ? 'Нарастающим итогом с 1 января. Ставка ${formatRate(data.rateBps)} от доходов.'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT7",
+   "title": "шаги «доходов» не показываются",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.incomeOnly) ...[\n              // «Доходы»",
+     "new": "if (false) ...[\n              // «Доходы»",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT8",
+   "title": "у «доходов» ставка берётся из минимального налога",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "label: '2. Налог ${formatRate(data.rateBps)} от доходов',",
+     "new": "label: '2. Налог ${formatRate(data.minTaxBps)} от доходов',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT9",
+   "title": "у «доходов» показывается налог вместо «к уплате»",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "label: '3. К уплате за период',\n                value: context.maskedRubles(data.toPay),",
+     "new": "label: '3. К уплате за период',\n                value: context.maskedRubles(data.tax),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT10",
+   "title": "у «доходов» остаются карточки про расходы",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (!data.incomeOnly) ...[",
+     "new": "if (true) ...[",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT11",
+   "title": "у «доходов» нет доплаты по итогам года",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "? '4. Доплата по итогам года (оценка)'\n                    : '4. Аванс за период (оценка)',",
+     "new": "? '4. Аванс за период (оценка)'\n                    : '4. Доплата по итогам года (оценка)',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DT12",
+   "title": "у «доходов» суммы не прячутся",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "label: '2. Налог ${formatRate(data.rateBps)} от доходов',\n                value: context.maskedRubles(data.tax),",
+     "new": "label: '2. Налог ${formatRate(data.rateBps)} от доходов',\n                value: '${data.tax}',",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
