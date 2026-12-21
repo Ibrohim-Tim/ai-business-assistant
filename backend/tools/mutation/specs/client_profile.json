@@ -1,0 +1,561 @@
+{
+ "name": "client_profile",
+ "title": "Профиль клиента: режим налогов, магазины по виду бизнеса, /me, команда, посев",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/clientprofile ./internal/stores ./internal/demoenrich ./cmd/clientprofile ./cmd/seeddemo -count=1 -timeout 300s && go test ./internal/router -run 'ClientProfile|UnsupportedTaxRegime|StoresFollow|Tax' -count=1 -timeout 300s && go test ./internal/reports -run 'TaxUnsupported|StoreLookups|TaxNoProfile' -count=1 -timeout 300s && go test ./internal/import1c -run 'ClientProfile|TaxProfile' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "CP1",
+   "title": "УСН «доходы» тоже поддерживается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
+     "new": "return regime == models.TaxRegimeUSNIncomeExpense || regime == models.TaxRegimeUSNIncome }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP2",
+   "title": "любой режим поддерживается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
+     "new": "return true }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP3",
+   "title": "никакой режим не поддерживается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "return regime == models.TaxRegimeUSNIncomeExpense }",
+     "new": "return false }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP4",
+   "title": "у онлайна магазины есть",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "case models.BusinessServices, models.BusinessMarketplace:",
+     "new": "case models.BusinessServices:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP5",
+   "title": "у общепита магазинов нет",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "case models.BusinessServices, models.BusinessMarketplace:",
+     "new": "case models.BusinessServices, models.BusinessMarketplace, models.BusinessCatering:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP6",
+   "title": "вид не задан: магазинов нет",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "\t}\n\treturn true\n}\n\n// Profile",
+     "new": "\t}\n\treturn false\n}\n\n// Profile",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP7",
+   "title": "без строки профиля магазинов нет",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "case errors.Is(err, gorm.ErrRecordNotFound):\n\t\treturn true, nil",
+     "new": "case errors.Is(err, gorm.ErrRecordNotFound):\n\t\treturn false, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP8",
+   "title": "вид бизнеса не проверяется",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "c.BusinessKind != nil && !slices.Contains(models.BusinessKinds, *c.BusinessKind)",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP9",
+   "title": "налоговый режим не проверяется",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "c.TaxRegime != nil && !slices.Contains(models.TaxRegimes, *c.TaxRegime)",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP10",
+   "title": "метод учёта не проверяется",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "c.AccountingMethod != nil && !slices.Contains(models.AccountingMethods, *c.AccountingMethod)",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP11",
+   "title": "неизвестный клиент принимается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "\t\tif n == 0 {\n\t\t\treturn ErrClientNotFound\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP12",
+   "title": "вид бизнеса не записывается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"business_kind\"] = *c.BusinessKind",
+     "new": "upd[\"business_kind\"] = \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP13",
+   "title": "метод учёта не записывается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"accounting_method\"] = *c.AccountingMethod",
+     "new": "upd[\"accounting_method\"] = \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP14",
+   "title": "НДС «неизвестно» пишет «не плательщик»",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"vat_payer\"] = nil",
+     "new": "upd[\"vat_payer\"] = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP15",
+   "title": "флаг НДС инвертирован",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"vat_payer\"] = c.VAT.Payer",
+     "new": "upd[\"vat_payer\"] = !c.VAT.Payer",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP16",
+   "title": "неподдерживаемый режим оставляет ставки",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "rate, minTax = 0, 0\n\t\t} else if",
+     "new": "} else if",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP17",
+   "title": "возврат на поддерживаемый режим без ставок по умолчанию",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "} else if !SupportedTaxRegime(tp.Regime) {",
+     "new": "} else if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP18",
+   "title": "новый неподдерживаемый режим со ставками по умолчанию",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "if SupportedTaxRegime(regime) {\n\t\t\trate, minTax = models.DefaultTaxRateBps",
+     "new": "if !SupportedTaxRegime(regime) {\n\t\t\trate, minTax = models.DefaultTaxRateBps",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP19",
+   "title": "Seed затирает готовый профиль",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: \"client_id\"}}, DoNothing: true}).Create(&row)",
+     "new": "res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: \"client_id\"}}, UpdateAll: true}).Create(&row)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP20",
+   "title": "Get не читает налоговый режим",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "out.TaxRegime = tp.Regime",
+     "new": "_ = tp",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP21",
+   "title": "Seed не проверяет значения",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "\tc := Change{BusinessKind: &kind, AccountingMethod: &method}\n\tif err := c.Validate(); err != nil {\n\t\treturn false, err\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CP22",
+   "title": "Set без изменения вида не обновляет строку",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "if c.BusinessKind != nil || c.VAT != nil || c.AccountingMethod != nil {",
+     "new": "if c.BusinessKind != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX1",
+   "title": "расчёт не проверяет режим",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "if !clientprofile.SupportedTaxRegime(prof.Regime) {",
+     "new": "if !clientprofile.SupportedTaxRegime(prof.Regime) && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX2",
+   "title": "ошибка режима отдаёт «нет профиля»",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "return tax.Book{}, TaxProfileView{}, false, ErrTaxRegimeUnsupported",
+     "new": "return tax.Book{}, TaxProfileView{}, false, ErrNoTaxProfile",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ST1",
+   "title": "StoreExists не смотрит вид бизнеса",
+   "file": "backend/internal/reports/expense_category.go",
+   "edits": [
+    {
+     "old": "err != nil || !on {\n\t\treturn false, err",
+     "new": "err != nil || (!on && false) {\n\t\treturn false, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ST2",
+   "title": "ClientStoreIDs не смотрит вид бизнеса",
+   "file": "backend/internal/reports/expense_category.go",
+   "edits": [
+    {
+     "old": "err != nil || !on {\n\t\treturn ids, err",
+     "new": "err != nil || (!on && false) {\n\t\treturn ids, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ST3",
+   "title": "loadStores не смотрит вид бизнеса",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "err != nil || !on {\n\t\treturn rows, err",
+     "new": "err != nil || (!on && false) {\n\t\treturn rows, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ST4",
+   "title": "карточка магазина не смотрит вид бизнеса",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "} else if !on {\n\t\treturn out, ErrUnknownStore",
+     "new": "} else if !on && false {\n\t\treturn out, ErrUnknownStore",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H1",
+   "title": "режим не поддержан: 404 вместо 422",
+   "file": "backend/internal/handlers/tax.go",
+   "edits": [
+    {
+     "old": "http.StatusUnprocessableEntity",
+     "new": "http.StatusNotFound",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "title": "код ответа режима другой",
+   "file": "backend/internal/handlers/tax.go",
+   "edits": [
+    {
+     "old": "code: \"tax_regime_unsupported\"",
+     "new": "code: \"no_tax_profile\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ME1",
+   "title": "/me отдаёт tax_profile и при чужом режиме",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "if clientprofile.SupportedTaxRegime(prof.Regime) {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ME2",
+   "title": "/me не отдаёт профиль клиента",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "if cp.HasRow || cp.TaxRegime != \"\" {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ME3",
+   "title": "/me: профиль только при строке профиля",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "if cp.HasRow || cp.TaxRegime != \"\" {",
+     "new": "if cp.HasRow {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "ME4",
+   "title": "/me теряет НДС",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "VATPayer: cp.VATPayer, AccountingMethod:",
+     "new": "AccountingMethod:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DE1",
+   "title": "демо получает вид «услуги»",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "const DemoBusinessKind = models.BusinessMixed",
+     "new": "const DemoBusinessKind = models.BusinessServices",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DE2",
+   "title": "посев профиля демо убран",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "profAdded, err := clientprofile.Seed(tx, clientID, DemoBusinessKind, &demoVATPayer, models.AccountingCash)",
+     "new": "profAdded, err := clientprofile.SupportedTaxRegime(\"\"), error(nil)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DE3",
+   "title": "демо: плательщик НДС",
+   "file": "backend/internal/demoenrich/enrich.go",
+   "edits": [
+    {
+     "old": "var demoVATPayer = false",
+     "new": "var demoVATPayer = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IM1",
+   "title": "пилот: другой вид бизнеса",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "clientprofile.Seed(tx, c.ID, models.BusinessRetail, nil, models.AccountingCash)",
+     "new": "clientprofile.Seed(tx, c.ID, models.BusinessMixed, nil, models.AccountingCash)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IM2",
+   "title": "пилот: профиль клиента не пишется",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if _, err := clientprofile.Seed(tx, c.ID, models.BusinessRetail, nil, models.AccountingCash); err != nil {",
+     "new": "if _, err := clientprofile.SupportedTaxRegime(\"\"), error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM1",
+   "title": "команда: «не плательщик» как плательщик",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "case \"not_payer\":\n\t\t\t\tcmd.change.VAT = &clientprofile.VATChange{}",
+     "new": "case \"not_payer\":\n\t\t\t\tcmd.change.VAT = &clientprofile.VATChange{Payer: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM2",
+   "title": "команда: unknown не сбрасывает",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "cmd.change.VAT = &clientprofile.VATChange{Unknown: true}",
+     "new": "cmd.change.VAT = &clientprofile.VATChange{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM3",
+   "title": "команда: пустой set допускается",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "if cmd.change == (clientprofile.Change{}) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM4",
+   "title": "команда: нет пометки о режиме",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "if p.TaxRegime != \"\" && !clientprofile.SupportedTaxRegime(p.TaxRegime) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM5",
+   "title": "команда: нет пометки о магазинах",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "if !clientprofile.StoresApplicable(p.BusinessKind) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CM6",
+   "title": "команда: --kind игнорируется",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "if given[\"kind\"] {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SD1",
+   "title": "seeddemo: состояния профиля перепутаны",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "state := \"уже был\"\n\tif rep.ClientProfileAdded {",
+     "new": "state := \"уже был\"\n\tif !rep.ClientProfileAdded {",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
