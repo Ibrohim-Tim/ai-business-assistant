@@ -99,16 +99,14 @@ func (h *MeHandler) Me(c *gin.Context) {
 		paidUntil = &s
 	}
 	var taxProfile *meTaxProfile
-	var prof models.TaxProfile
-	switch err := h.DB.Where("client_id = ?", clientID).First(&prof).Error; {
-	case err == nil:
-		if clientprofile.SupportedTaxRegime(prof.Regime) {
-			taxProfile = &meTaxProfile{Regime: prof.Regime, RateBps: prof.RateBps, MinTaxBps: prof.MinTaxBps}
-		}
-	case !errors.Is(err, gorm.ErrRecordNotFound):
+	var profs []models.TaxProfile
+	if err := h.DB.Where("client_id = ?", clientID).Limit(1).Find(&profs).Error; err != nil {
 		log.Printf("me: load tax profile: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal_error"})
 		return
+	}
+	if len(profs) == 1 && clientprofile.SupportedTaxRegime(profs[0].Regime) {
+		taxProfile = &meTaxProfile{Regime: profs[0].Regime, RateBps: profs[0].RateBps, MinTaxBps: profs[0].MinTaxBps}
 	}
 	var clientProf *meClientProfile
 	cp, err := clientprofile.Get(h.DB, clientID)

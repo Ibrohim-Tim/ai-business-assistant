@@ -1,0 +1,105 @@
+{
+ "name": "client_profile_nf",
+ "title": "Профиль клиента: чтение без «record not found» (Limit(1).Find)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/clientprofile -count=1 -timeout 300s && go test ./internal/router -run 'NoProfileRows|ClientProfile|UnsupportedTaxRegime|TestMe|Tax' -count=1 -timeout 300s && go test ./internal/reports -run 'TaxNoProfile|TaxUnsupported' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "NF1",
+   "title": "Get: профиль клиента через First",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&rows).Error; err != nil {\n\t\treturn Profile{}, err",
+     "new": "Where(\"client_id = ?\", clientID).First(&rows).Error; err != nil {\n\t\treturn Profile{}, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF2",
+   "title": "Get: налоговый профиль через First",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&tps).Error; err != nil {\n\t\treturn Profile{}, err",
+     "new": "Where(\"client_id = ?\", clientID).First(&tps).Error; err != nil {\n\t\treturn Profile{}, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF3",
+   "title": "StoresEnabled через First",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&rows).Error; err != nil {\n\t\treturn false, err",
+     "new": "Where(\"client_id = ?\", clientID).First(&rows).Error; err != nil {\n\t\treturn false, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF4",
+   "title": "setRegime через First",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&tps).Error; err != nil {\n\t\treturn err",
+     "new": "Where(\"client_id = ?\", clientID).First(&tps).Error; err != nil {\n\t\treturn err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF5",
+   "title": "/me: налоговый профиль через First",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Find(&profs).Error",
+     "new": "Where(\"client_id = ?\", clientID).First(&profs).Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF6",
+   "title": "taxBook через First",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", id).Limit(1).Find(&profs).Error",
+     "new": "Where(\"client_id = ?\", id).First(&profs).Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF7",
+   "title": "Get: строка профиля пропадает (len == 1 → len == 2)",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "if len(rows) == 1 {\n\t\trow := rows[0]",
+     "new": "if len(rows) == 2 {\n\t\trow := rows[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "NF8",
+   "title": "/me: пустой налоговый профиль читается как есть (len == 1 → len >= 0, паника)",
+   "file": "backend/internal/handlers/me.go",
+   "edits": [
+    {
+     "old": "if len(profs) == 1 && clientprofile",
+     "new": "if len(profs) >= 0 && clientprofile",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -51,34 +51,35 @@ type Profile struct {
 // Get читает профиль клиента; нет строк: пустой Profile.
 func Get(db *gorm.DB, clientID uuid.UUID) (Profile, error) {
 	var out Profile
-	var row models.ClientProfile
-	switch err := db.Where("client_id = ?", clientID).First(&row).Error; {
-	case err == nil:
-		out = Profile{BusinessKind: row.BusinessKind, VATPayer: row.VATPayer, AccountingMethod: row.AccountingMethod, HasRow: true}
-	case !errors.Is(err, gorm.ErrRecordNotFound):
+	// Limit(1).Find, а не First: отсутствие строки это штатный случай, и First пишет его в журнал как «record not found».
+	var rows []models.ClientProfile
+	if err := db.Where("client_id = ?", clientID).Limit(1).Find(&rows).Error; err != nil {
 		return Profile{}, err
 	}
-	var tp models.TaxProfile
-	switch err := db.Where("client_id = ?", clientID).First(&tp).Error; {
-	case err == nil:
-		out.TaxRegime = tp.Regime
-	case !errors.Is(err, gorm.ErrRecordNotFound):
+	if len(rows) == 1 {
+		row := rows[0]
+		out = Profile{BusinessKind: row.BusinessKind, VATPayer: row.VATPayer, AccountingMethod: row.AccountingMethod, HasRow: true}
+	}
+	var tps []models.TaxProfile
+	if err := db.Where("client_id = ?", clientID).Limit(1).Find(&tps).Error; err != nil {
 		return Profile{}, err
+	}
+	if len(tps) == 1 {
+		out.TaxRegime = tps[0].Regime
 	}
 	return out, nil
 }
 
 // StoresEnabled — читает вид бизнеса клиента и отвечает, применимы ли ему магазины.
 func StoresEnabled(db *gorm.DB, clientID uuid.UUID) (bool, error) {
-	var row models.ClientProfile
-	switch err := db.Select("business_kind").Where("client_id = ?", clientID).First(&row).Error; {
-	case err == nil:
-		return StoresApplicable(row.BusinessKind), nil
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return true, nil
-	default:
+	var rows []models.ClientProfile
+	if err := db.Select("business_kind").Where("client_id = ?", clientID).Limit(1).Find(&rows).Error; err != nil {
 		return false, err
 	}
+	if len(rows) == 0 {
+		return true, nil
+	}
+	return StoresApplicable(rows[0].BusinessKind), nil
 }
 
 // Change — что менять: nil поле остаётся как есть. VAT: nil — не менять; Unknown — сбросить в «неизвестно».
@@ -158,9 +159,12 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 }
 
 func setRegime(tx *gorm.DB, clientID uuid.UUID, regime string) error {
-	var tp models.TaxProfile
-	switch err := tx.Where("client_id = ?", clientID).First(&tp).Error; {
-	case err == nil:
+	var tps []models.TaxProfile
+	if err := tx.Where("client_id = ?", clientID).Limit(1).Find(&tps).Error; err != nil {
+		return err
+	}
+	if len(tps) == 1 {
+		tp := tps[0]
 		rate, minTax := tp.RateBps, tp.MinTaxBps
 		if !SupportedTaxRegime(regime) {
 			rate, minTax = 0, 0
@@ -169,15 +173,12 @@ func setRegime(tx *gorm.DB, clientID uuid.UUID, regime string) error {
 		}
 		return tx.Model(&models.TaxProfile{}).Where("client_id = ?", clientID).
 			Updates(map[string]any{"regime": regime, "rate_bps": rate, "min_tax_bps": minTax}).Error
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		rate, minTax := 0, 0
-		if SupportedTaxRegime(regime) {
-			rate, minTax = models.DefaultTaxRateBps, models.DefaultMinTaxBps
-		}
-		return tx.Create(&models.TaxProfile{ClientID: clientID, Regime: regime, RateBps: rate, MinTaxBps: minTax}).Error
-	default:
-		return err
 	}
+	rate, minTax := 0, 0
+	if SupportedTaxRegime(regime) {
+		rate, minTax = models.DefaultTaxRateBps, models.DefaultMinTaxBps
+	}
+	return tx.Create(&models.TaxProfile{ClientID: clientID, Regime: regime, RateBps: rate, MinTaxBps: minTax}).Error
 }
 
 // Seed записывает профиль клиента, только если строки ещё нет; готовый профиль не трогает (ничего не затирает, повтор безвреден).

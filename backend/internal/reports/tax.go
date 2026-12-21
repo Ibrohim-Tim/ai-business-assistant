@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
@@ -130,13 +129,14 @@ const paidNote = "Авансы по УСН в учёте не выделены: 
 
 // taxBook собирает книгу для расчёта: профиль клиента, доходы и принимаемые по категориям расходы за прошлый и текущий год до даты данных.
 func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfileView, bool, error) {
-	var prof models.TaxProfile
-	if err := s.DB.WithContext(ctx).Where("client_id = ?", id).First(&prof).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return tax.Book{}, TaxProfileView{}, false, ErrNoTaxProfile
-		}
+	var profs []models.TaxProfile
+	if err := s.DB.WithContext(ctx).Where("client_id = ?", id).Limit(1).Find(&profs).Error; err != nil {
 		return tax.Book{}, TaxProfileView{}, false, err
 	}
+	if len(profs) == 0 {
+		return tax.Book{}, TaxProfileView{}, false, ErrNoTaxProfile
+	}
+	prof := profs[0]
 	if !clientprofile.SupportedTaxRegime(prof.Regime) {
 		return tax.Book{}, TaxProfileView{}, false, ErrTaxRegimeUnsupported
 	}

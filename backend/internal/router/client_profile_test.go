@@ -1,10 +1,15 @@
 package router_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"testing"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/demoenrich"
@@ -184,5 +189,31 @@ func TestStoresFollowTheBusinessKind(t *testing.T) {
 		if w := call(t, r, http.MethodGet, storeQuery, "", token); w.Code != 200 {
 			t.Errorf("%s: фильтр магазина: %d", kind, w.Code)
 		}
+	}
+}
+
+// У клиента без профиля и без налогового профиля /me, налоги и магазины отвечают как раньше, а журнал базы не получает «record not found».
+func TestNoProfileRowsLeaveTheDatabaseLogQuiet(t *testing.T) {
+	db := testutil.NewDB(t)
+	_, token := seedDemo(t, db)
+	if err := db.Exec("DELETE FROM tax_profiles").Error; err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	qdb := db.Session(&gorm.Session{Logger: logger.New(log.New(&buf, "", 0), logger.Config{LogLevel: logger.Error})})
+	r := subRouter(qdb, newClock(noon).now, nil)
+
+	me := getMe(t, r, token)
+	if me.TaxProfile != nil || me.ClientProfile != nil {
+		t.Errorf("/me без профилей: %+v", me)
+	}
+	if w := call(t, r, http.MethodGet, "/v1/tax/overview", "", token); w.Code != 404 || !strings.Contains(w.Body.String(), "no_tax_profile") {
+		t.Errorf("налоги без профиля: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(t, r, http.MethodGet, "/v1/dimensions", "", token); w.Code != 200 {
+		t.Errorf("dimensions: %d", w.Code)
+	}
+	if strings.Contains(buf.String(), "record not found") {
+		t.Errorf("в журнале базы «record not found»:\n%s", buf.String())
 	}
 }

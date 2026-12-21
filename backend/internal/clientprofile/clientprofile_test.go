@@ -1,10 +1,14 @@
 package clientprofile_test
 
 import (
+	"bytes"
 	"errors"
+	"log"
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
@@ -246,5 +250,38 @@ func TestSeedDoesNotOverwrite(t *testing.T) {
 	}
 	if _, err := clientprofile.Seed(db, c.ID, "shop", nil, "cash"); err == nil {
 		t.Error("Seed принял неверный вид бизнеса")
+	}
+}
+
+// quietLog считает строки журнала gorm: «record not found» для штатного «строки нет» это шум, который скрывает настоящие ошибки.
+func quietLog(db *gorm.DB) (*gorm.DB, *bytes.Buffer) {
+	var buf bytes.Buffer
+	l := logger.New(log.New(&buf, "", 0), logger.Config{LogLevel: logger.Error, IgnoreRecordNotFoundError: false})
+	return db.Session(&gorm.Session{Logger: l}), &buf
+}
+
+// Нет ни профиля клиента, ни налогового профиля: те же значения, что и раньше, и ни одной строки в журнале базы.
+func TestMissingRowsGiveTheSameResultWithoutLogNoise(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	qdb, buf := quietLog(db)
+
+	p, err := clientprofile.Get(qdb, c.ID)
+	if err != nil || p != (clientprofile.Profile{}) {
+		t.Fatalf("Get без строк: %+v %v", p, err)
+	}
+	if on, err := clientprofile.StoresEnabled(qdb, c.ID); err != nil || !on {
+		t.Fatalf("StoresEnabled без строки: %v %v", on, err)
+	}
+	// Set без строк создаёт обе (налоговую через setRegime)
+	if _, err := clientprofile.Set(qdb, c.ID, clientprofile.Change{TaxRegime: str("usn_income_expense")}); err != nil {
+		t.Fatal(err)
+	}
+	p, err = clientprofile.Get(qdb, c.ID)
+	if err != nil || p.TaxRegime != "usn_income_expense" {
+		t.Fatalf("после Set: %+v %v", p, err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("в журнале базы шум:\n%s", buf.String())
 	}
 }
