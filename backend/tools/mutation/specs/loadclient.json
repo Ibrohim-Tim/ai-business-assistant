@@ -1,0 +1,1022 @@
+{
+ "name": "loadclient",
+ "title": "Блок 2, шаги 2–3: loadclient, защиты записи настоящего клиента",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/loadclient ./cmd/loadclient -count=1 -timeout 600s && go test ./internal/import1c -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "N1",
+   "title": "Имя базы: рабочая assistant разрешена",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "name == \"assistant\", name == \"assistant_pilot\"",
+     "new": "name == \"assistant_x\", name == \"assistant_pilot\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "title": "Имя базы: база пилота разрешена",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "name == \"assistant_pilot\", name == \"postgres\"",
+     "new": "name == \"assistant_pilot_x\", name == \"postgres\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N3",
+   "title": "Имя базы: служебная postgres разрешена",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "name == \"postgres\", strings.HasPrefix(name, \"template\")",
+     "new": "name == \"postgres_x\", strings.HasPrefix(name, \"template\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N4",
+   "title": "Имя базы: шаблоны разрешены",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "strings.HasPrefix(name, \"template\")",
+     "new": "strings.HasPrefix(name, \"templatex\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N5",
+   "title": "Имя базы: тестовые разрешены",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "case strings.HasSuffix(name, \"_test\"):\n\t\treturn ErrBadDatabase",
+     "new": "case strings.HasSuffix(name, \"_testx\"):\n\t\treturn ErrBadDatabase",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N6",
+   "title": "Имя базы: пустое разрешено",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "case name == \"\", name ==",
+     "new": "case name == \"x\", name ==",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "title": "Роль: любая роль разрешена",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if !slices.Contains(AllowedRoles, expected) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "Роль: prod разрешена",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "var AllowedRoles = []string{models.DBRoleRehearsal}",
+     "new": "var AllowedRoles = []string{models.DBRoleRehearsal, models.DBRoleProd}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "Роль: роль самой базы не сверяется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "return dbidentity.Require(db, expected)",
+     "new": "_ = dbidentity.ErrNoIdentity\n\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "title": "Подтверждение: 7 символов UUID",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "return id.String()[:8]",
+     "new": "return id.String()[:7]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "Клиент: не проверяется kind real",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind != models.ClientKindReal {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "Клиент: не проверяется налоговый профиль",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if n == 0 {\n\t\treturn models.Client{}, ErrNoTaxProfile",
+     "new": "if n < 0 {\n\t\treturn models.Client{}, ErrNoTaxProfile",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "Клиент: несуществующий клиент не отвергается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(found) == 0 {\n\t\treturn models.Client{}, ErrClientNotFound",
+     "new": "if len(found) < 0 {\n\t\treturn models.Client{}, ErrClientNotFound",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "Клиент: налоговый профиль ищется не у этого клиента",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "Model(&models.TaxProfile{}).Where(\"client_id = ?\", id)",
+     "new": "Model(&models.TaxProfile{}).Where(\"client_id <> ?\", id)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T1",
+   "title": "Итоги: расходы пишутся в доходы",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "v := t[k]\n\t\tv[1] += x.AmountKopecks",
+     "new": "v := t[k]\n\t\tv[0] += x.AmountKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T2",
+   "title": "Итоги: месяц по неверному формату",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "x.Date.Format(\"2006-01\")\n\t\tv := t[k]\n\t\tv[0]",
+     "new": "x.Date.Format(\"2006\")\n\t\tv := t[k]\n\t\tv[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F1",
+   "title": "Дифф: предел 2 процента",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "const DiffLimitPercent = 1",
+     "new": "const DiffLimitPercent = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "title": "Дифф: предел включительно (>=)",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "delta*100 > base*DiffLimitPercent",
+     "new": "delta*100 >= base*DiffLimitPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F3",
+   "title": "Дифф: открытый месяц сравнивается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if start.AddDate(0, 1, -1).After(prevCutoff) {",
+     "new": "if start.IsZero() {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "title": "Дифф: месяц, закончившийся в день отсечки, открыт",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if start.AddDate(0, 1, -1).After(prevCutoff) {",
+     "new": "if !start.AddDate(0, 1, -1).Before(prevCutoff) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F5",
+   "title": "Дифф: появление суммы при нуле не замечается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if base == 0 || delta*100",
+     "new": "if delta*100",
+     "count": 1
+    }
+   ],
+   "equivalent": "при base == 0 делитель не используется, а условие delta*100 > 0 истинно всегда: was != now, значит delta > 0; ветка base == 0 дублирует его как защита (pct считается отдельно с проверкой base != 0); свойство «новая сумма при нуле это изменение с процентом 100» закреплено TestDiffClosedMonths; один раз в общем прогоне мутант был убит случайно: тест подтверждения брал верхний регистр кода как «неверный», а у UUID из одних цифр он совпадает с верным (тест исправлен, три одиночных прогона мутанта выжили)"
+  },
+  {
+   "id": "F6",
+   "title": "Дифф: уменьшение не замечается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "delta := now - was\n\t\t\tif delta < 0 {\n\t\t\t\tdelta = -delta\n\t\t\t}",
+     "new": "delta := now - was\n\t\t\tif delta < 0 {\n\t\t\t\tcontinue\n\t\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F7",
+   "title": "Дифф: расходы не сравниваются",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "for i, kind := range []string{\"доходы\", \"расходы\"} {",
+     "new": "for i, kind := range []string{\"доходы\"} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F8",
+   "title": "Дифф: процент не округляется вверх",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if delta*100%base != 0 {\n\t\t\t\t\tpct++",
+     "new": "if false {\n\t\t\t\t\tpct++",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F9",
+   "title": "Дифф: месяцы только из прежних данных",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\tfor k := range next {\n\t\tmonths[k] = true\n\t}\n",
+     "new": "\t_ = next\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "title": "Дифф: порядок месяцев не определён",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\tslices.Sort(keys)\n",
+     "new": "\t_ = slices.Sort[[]string]\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B1",
+   "title": "Копия: срок 48 часов",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "const BackupMaxAge = 24 * time.Hour",
+     "new": "const BackupMaxAge = 48 * time.Hour",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B2",
+   "title": "Копия: пустой файл годится",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "info.Size() == 0 {\n\t\t\tcontinue",
+     "new": "info.Size() < 0 {\n\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B3",
+   "title": "Копия: скрытые файлы годятся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "e.IsDir() || strings.HasPrefix(name, \".\")",
+     "new": "e.IsDir()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B4",
+   "title": "Копия: репозиторные .bundle годятся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "strings.HasSuffix(name, \".pgdump\"):",
+     "new": "strings.HasSuffix(name, \".pgdump\"), strings.HasSuffix(name, \".bundle\"):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B5",
+   "title": "Копия: файл из будущего годится",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if age >= 0 && age <= BackupMaxAge {",
+     "new": "if age <= BackupMaxAge {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B6",
+   "title": "Копия: граница 24 часа исключается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if age >= 0 && age <= BackupMaxAge {",
+     "new": "if age >= 0 && age < BackupMaxAge {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B7",
+   "title": "Копия: каталоги годятся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "e.IsDir() || strings.HasPrefix(name, \".\")",
+     "new": "strings.HasPrefix(name, \".\")",
+     "count": 1
+    }
+   ],
+   "equivalent": "каталог с именем *.sql отсекает и проверка info.Mode().IsRegular() ниже: IsDir в первом условии дублирует её; свойство «каталог не копия» закреплено TestBackupFresh (каталог sub.sql)"
+  },
+  {
+   "id": "B8",
+   "title": "Копия: отключение проверки разрешено для любой роли",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "func BackupCheckSkippable(role string) bool { return role == models.DBRoleRehearsal }",
+     "new": "func BackupCheckSkippable(role string) bool { return true }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U1",
+   "title": "Запись: «уже загружено» по любой загрузке, не по последней",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA {",
+     "new": "if len(runs) > 0 && (runs[0].LedgerSHA == in.LedgerSHA || runs[len(runs)-1].LedgerSHA == in.LedgerSHA) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U2",
+   "title": "Запись: повтор не распознаётся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA {",
+     "new": "if len(runs) > 0 && runs[0].LedgerSHA == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U3",
+   "title": "Запись: журнал не по клиенту",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ?\", in.ClientID).Order(\"created_at DESC, id\").Find(&runs)",
+     "new": "tx.Order(\"created_at DESC, id\").Find(&runs)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U4",
+   "title": "Запись: откат во времени разрешён",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if in.Cutoff.Before(newest) && !in.AllowOlder {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U5",
+   "title": "Запись: откат сравнивается с последней, а не с самой поздней",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if r.Cutoff.After(newest) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U6",
+   "title": "Запись: --allow-older игнорируется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if in.Cutoff.Before(newest) && !in.AllowOlder {",
+     "new": "if in.Cutoff.Before(newest) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U7",
+   "title": "Запись: изменение закрытых месяцев не проверяется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(out.Diffs) > 0 && !in.AcceptDiff {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U8",
+   "title": "Запись: --accept-diff игнорируется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(out.Diffs) > 0 && !in.AcceptDiff {",
+     "new": "if len(out.Diffs) > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U9",
+   "title": "Запись: замена без подтверждения",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if out.Replaced > 0 && in.Confirm != ConfirmCode(in.ClientID) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "title": "Запись: подтверждение требуется и при пустой базе",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if out.Replaced > 0 && in.Confirm != ConfirmCode(in.ClientID) {",
+     "new": "if in.Confirm != ConfirmCode(in.ClientID) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U11",
+   "title": "Запись: пробный прогон пишет",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if in.DryRun {\n\t\t\tout.DryRun = true\n\t\t\treturn nil\n\t\t}",
+     "new": "if false {\n\t\t\tout.DryRun = true\n\t\t\treturn nil\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U12",
+   "title": "Запись: контроль после записи не вызывается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if in.Verify != nil {\n\t\t\tstored, err := import1c.ReadRows(tx, in.ClientID)",
+     "new": "if false {\n\t\t\tstored, err := import1c.ReadRows(tx, in.ClientID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U13",
+   "title": "Запись: журнал не пишется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "return tx.Create(&models.LoadRun{ClientID: in.ClientID, LedgerSHA: in.LedgerSHA, Cutoff: in.Cutoff, Summary: summary}).Error",
+     "new": "_ = summary\n\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U14",
+   "title": "Запись: журнал с чужой отсечкой",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "Cutoff: in.Cutoff, Summary: summary",
+     "new": "Cutoff: in.Cutoff.AddDate(0, 0, 1), Summary: summary",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U15",
+   "title": "Запись: клиент внутри транзакции не проверяется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if _, err := CheckClient(tx, in.ClientID); err != nil {\n\t\t\treturn err\n\t\t}",
+     "new": "_ = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U16",
+   "title": "Запись: отсечка не обязательна",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if in.Cutoff.IsZero() {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U17",
+   "title": "Запись: отпечаток любой длины",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(in.LedgerSHA) != 64 {",
+     "new": "if len(in.LedgerSHA) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U18",
+   "title": "Запись: блокировка клиента не берётся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if err := tx.Exec(\"SELECT pg_advisory_xact_lock(hashtext(?))\", \"loadclient:\"+in.ClientID.String()).Error; err != nil {\n\t\t\treturn err\n\t\t}",
+     "new": "_ = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U19",
+   "title": "Запись: данные пишутся без замены (старые остаются)",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "counts, err := import1c.ReplaceData(tx, in.ClientID, in.Rows)",
+     "new": "counts, err := import1c.CountsOf(in.Rows), error(nil)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S1",
+   "title": "Статус: клиент чужой не отвергается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if len(found) == 0 {\n\t\treturn Status{}, ErrClientNotFound",
+     "new": "if len(found) < 0 {\n\t\treturn Status{}, ErrClientNotFound",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "Статус: журнал без ограничения клиента",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "db.Where(\"client_id = ?\", id).Order(\"created_at DESC\").Limit(10)",
+     "new": "db.Order(\"created_at DESC\").Limit(10)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K1",
+   "title": "Команда: имя базы не проверяется",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if err := checkName(target.Database); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K2",
+   "title": "Команда: роль базы не сверяется",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if err := loadclient.CheckRole(g, *c.expectRole); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K3",
+   "title": "Команда: удалённый хост без флага",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if !isLocalHost(target.Host) && !*c.allowRemote {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K4",
+   "title": "Команда: конфиг с широкими правами принимается",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if st.Mode().Perm()&0o077 != 0 {",
+     "new": "if st.Mode().Perm()&0o077 != 0 && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K5",
+   "title": "Команда: переменная рабочей базы подхватывается",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "dsn := strings.TrimSpace(os.Getenv(\"LOADER_DATABASE_URL\"))",
+     "new": "dsn := strings.TrimSpace(os.Getenv(\"LOADER_DATABASE_URL\"))\n\tif dsn == \"\" {\n\t\tdsn = strings.TrimSpace(os.Getenv(\"DATABASE_URL\"))\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K6",
+   "title": "Команда: клиент nil UUID принимается",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if err != nil || id == uuid.Nil {",
+     "new": "if err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K7",
+   "title": "Команда: init создаёт клиента не real",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "Kind: models.ClientKindReal}\n\t\tif err := tx.Create",
+     "new": "Kind: models.ClientKindDemo}\n\t\tif err := tx.Create",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K8",
+   "title": "Команда: init не задаёт профиль",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "_, err := clientprofile.Set(tx, cl.ID, change)\n\t\treturn err",
+     "new": "return nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K9",
+   "title": "Команда: база без роли даёт код 2",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "errors.Is(err, dbidentity.ErrRoleMismatch) || errors.Is(err, dbidentity.ErrNoIdentity) ||",
+     "new": "errors.Is(err, dbidentity.ErrRoleMismatch) ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K10",
+   "title": "Команда: ставка не обязательна",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "*rate < 0 {\n\t\tsay(errw, \"init требует",
+     "new": "*rate < -1 {\n\t\tsay(errw, \"init требует",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K11",
+   "title": "Команда: дубль названия печатает название",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "say(errw, \"отказ: клиент с таким названием уже есть (ничего не создано)\\n\")",
+     "new": "say(errw, \"отказ: клиент %s уже есть\\n\", *name)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K12",
+   "title": "Команда: путь конфига в репозитории разрешён",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "if insideRepo(cp, root) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L1",
+   "title": "load: резервная копия не проверяется",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "if err := loadclient.CheckBackup(*c.expectRole, *noBackup, *dry, expand(*backupDir), time.Now()); err != nil {",
+     "new": "if err := loadclient.CheckBackup(*c.expectRole, *noBackup, true, expand(*backupDir), time.Now()); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BK1",
+   "title": "Копия: пробный прогон требует копию",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if dry {\n\t\treturn nil\n\t}",
+     "new": "if false {\n\t\treturn nil\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BK2",
+   "title": "Копия: отключение разрешено для любой роли",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "if !BackupCheckSkippable(role) {\n\t\t\treturn ErrBackupLocked",
+     "new": "if false {\n\t\t\treturn ErrBackupLocked",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BK3",
+   "title": "Копия: флаг отключения игнорируется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\tif skip {\n\t\tif !BackupCheckSkippable",
+     "new": "\tif false {\n\t\tif !BackupCheckSkippable",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "BK4",
+   "title": "Копия: свежесть не проверяется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "return BackupFresh(dir, now)\n}\n\n// BackupCheckSkippable",
+     "new": "return nil\n}\n\n// BackupCheckSkippable",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "load: флаг отключения копии игнорируется",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "CheckBackup(*c.expectRole, *noBackup, *dry,",
+     "new": "CheckBackup(*c.expectRole, *noBackup && false, *dry,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "load: пробный прогон требует копию",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "CheckBackup(*c.expectRole, *noBackup, *dry,",
+     "new": "CheckBackup(*c.expectRole, *noBackup, false,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "load: сдвиг дат 2 года",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "ShiftYears: 0,",
+     "new": "ShiftYears: 2,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "load: отсечка по умолчанию — первая проводка",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "Cutoff: last}",
+     "new": "Cutoff: first}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "load: пути в репозитории разрешены",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "if insideRepo(p, root) {",
+     "new": "if insideRepo(p, root) && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "load: шлюз сверки не проверяется",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "if err := import1c.CheckGate(recon, sha); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "load: клиент не проверяется",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "if _, err := loadclient.CheckClient(s.gorm, id); err != nil {",
+     "new": "if _, err := loadclient.CheckClient(s.gorm, id); err != nil && false {",
+     "count": 1
+    }
+   ],
+   "equivalent": "loadclient.Run проверяет клиента ещё раз внутри транзакции (CheckClient под блокировкой) и отказывает теми же ошибками с тем же кодом 1; проверка в команде нужна только чтобы отказать до чтения книги и сверки; свойство «чужой и несуществующий клиент отвергаются» закреплено TestLoadRefusesInvalidClientsAndPaths"
+  },
+  {
+   "id": "L9",
+   "title": "load: контроль не откатывает запись",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "if len(control.Findings) > 0 {\n\t\t\t\treturn import1c.ErrControlFailed",
+     "new": "if len(control.Findings) < 0 {\n\t\t\t\treturn import1c.ErrControlFailed",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "load: отчёт загрузки с правами 644",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "os.WriteFile(tmp, []byte(text), 0o600)",
+     "new": "os.WriteFile(tmp, []byte(text), 0o644)",
+     "count": 1
+    }
+   ],
+   "equivalent": "после записи writePrivate вызывает os.Chmod(tmp, 0o600) до переименования: итоговые права 600 при любом режиме WriteFile и umask; свойство закреплено TestReportIsPrivateAndHasNoNames"
+  },
+  {
+   "id": "L11",
+   "title": "load: окно с первого января первой проводки заменено на второй год",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "WindowStart: import1c.Day(first.Year(), 1, 1)",
+     "new": "WindowStart: import1c.Day(first.Year()+1, 1, 1)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "title": "load: confirm не передаётся",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "Confirm: *confirm,",
+     "new": "Confirm: (*confirm)[:0],",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "title": "load: dry-run не передаётся",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "DryRun: *dry,",
+     "new": "DryRun: false,",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

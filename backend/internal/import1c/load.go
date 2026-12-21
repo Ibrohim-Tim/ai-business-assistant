@@ -94,6 +94,11 @@ func (c Counts) String() string {
 	return fmt.Sprintf("balance_snapshots %d, incomes %d, expenses %d, receivables %d, payables %d, deadlines %d, cash_withdrawals %d, data_facts %d", c.Balances, c.Incomes, c.Expenses, c.Receivables, c.Payables, c.Deadlines, c.Withdrawals, c.Facts)
 }
 
+// Total — общее число строк по всем таблицам.
+func (c Counts) Total() int {
+	return c.Balances + c.Incomes + c.Expenses + c.Receivables + c.Payables + c.Deadlines + c.Withdrawals + c.Facts
+}
+
 // CountsOf — число строк набора.
 func CountsOf(r Rows) Counts {
 	return Counts{len(r.Balances), len(r.Incomes), len(r.Expenses), len(r.Receivables), len(r.Payables), len(r.Deadlines), len(r.Withdrawals), len(r.Facts)}
@@ -160,12 +165,7 @@ func Replace(db *gorm.DB, rows Rows, paidUntil time.Time, verify func(tx *gorm.D
 			return err
 		}
 		id = c.ID
-		for _, m := range dataModels() {
-			if err := tx.Where("client_id = ?", c.ID).Delete(m).Error; err != nil {
-				return err
-			}
-		}
-		if err := insertAll(tx, c.ID, rows); err != nil {
+		if _, err := ReplaceData(tx, c.ID, rows); err != nil {
 			return err
 		}
 		// налоговый профиль пилота (УСН «доходы минус расходы», 5% и минимальный 1%); позднее изменённый профиль загрузка не затирает
@@ -182,15 +182,35 @@ func Replace(db *gorm.DB, rows Rows, paidUntil time.Time, verify func(tx *gorm.D
 			return err
 		}
 		counts = CountsOf(stored)
-		if want := CountsOf(rows); counts != want {
-			return fmt.Errorf("после записи счётчики не сходятся: в базе %s, ожидалось %s", counts, want)
-		}
 		if verify != nil {
 			return verify(tx, c.ID, stored)
 		}
 		return nil
 	})
 	return id, counts, err
+}
+
+// ReplaceData заменяет в транзакции tx данные клиента набором строк: удаляет его строки в таблицах данных (чужих клиентов, решения пользователя,
+// коды активации и токены не трогает), пишет набор, читает базу обратно и сверяет счётчики; расхождение это ошибка (транзакцию откатывает
+// вызывающий). Клиента, профили и журнал загрузок не создаёт: это дело вызывающего.
+func ReplaceData(tx *gorm.DB, clientID uuid.UUID, rows Rows) (Counts, error) {
+	for _, m := range dataModels() {
+		if err := tx.Where("client_id = ?", clientID).Delete(m).Error; err != nil {
+			return Counts{}, err
+		}
+	}
+	if err := insertAll(tx, clientID, rows); err != nil {
+		return Counts{}, err
+	}
+	stored, err := ReadRows(tx, clientID)
+	if err != nil {
+		return Counts{}, err
+	}
+	counts := CountsOf(stored)
+	if want := CountsOf(rows); counts != want {
+		return counts, fmt.Errorf("после записи счётчики не сходятся: в базе %s, ожидалось %s", counts, want)
+	}
+	return counts, nil
 }
 
 func insertAll(tx *gorm.DB, clientID uuid.UUID, r Rows) error {

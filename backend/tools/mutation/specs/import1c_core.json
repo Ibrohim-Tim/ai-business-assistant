@@ -383,8 +383,8 @@
    "file": "backend/internal/import1c/load.go",
    "edits": [
     {
-     "old": "if err := tx.Where(\"client_id = ?\", c.ID).Delete(m).Error; err != nil {",
-     "new": "if err := tx.Where(\"client_id = ? AND false\", c.ID).Delete(m).Error; err != nil {",
+     "old": "if err := tx.Where(\"client_id = ?\", clientID).Delete(m).Error; err != nil {",
+     "new": "if err := tx.Where(\"client_id = ? AND false\", clientID).Delete(m).Error; err != nil {",
      "count": 1
     }
    ]
@@ -395,7 +395,7 @@
    "file": "backend/internal/import1c/load.go",
    "edits": [
     {
-     "old": "if err := tx.Where(\"client_id = ?\", c.ID).Delete(m).Error; err != nil {",
+     "old": "if err := tx.Where(\"client_id = ?\", clientID).Delete(m).Error; err != nil {",
      "new": "if err := tx.Where(\"1 = 1\").Delete(m).Error; err != nil {",
      "count": 1
     }
