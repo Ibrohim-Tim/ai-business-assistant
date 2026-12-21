@@ -30,6 +30,8 @@ func TestClientKindDefaultsToDemoAndIsLimited(t *testing.T) {
 	for _, bad := range []string{"", "prod", "REAL", "test"} {
 		wantCode(t, db.Model(&models.Client{}).Where("id = ?", c.ID).Update("kind", bad).Error, pgCheck)
 	}
+	// пустого значения в колонке быть не может: CHECK пропускает NULL, держит только NOT NULL
+	wantCode(t, db.Exec("UPDATE clients SET kind = NULL WHERE id = ?", c.ID).Error, pgNotNull)
 }
 
 func TestClientKindIsNotInJSON(t *testing.T) {
@@ -59,6 +61,8 @@ func TestDBIdentityIsASingleLimitedRow(t *testing.T) {
 	for _, bad := range []string{"", "test", "PROD", "production"} {
 		wantCode(t, db.Create(&models.DBIdentity{ID: 1, Role: bad}).Error, pgCheck)
 	}
+	// у колонки id нет значения по умолчанию: строка без явного id не создаётся
+	wantCode(t, db.Exec("INSERT INTO db_identity (role, created_at) VALUES ('dev', now())").Error, pgNotNull)
 	var tbl string
 	if err := db.Raw("SELECT to_regclass('db_identity')::text").Scan(&tbl).Error; err != nil || tbl != "db_identity" {
 		t.Errorf("таблица роли называется %q (%v)", tbl, err)

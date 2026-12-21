@@ -3,6 +3,7 @@
  "title": "Блок 2, шаг 1: вид клиента, роль базы, журнал загрузок и защита от записи в настоящего клиента",
  "lang": "go",
  "cwd": "backend",
+ "isolated_db": true,
  "test": "go test ./internal/dbidentity ./cmd/dbidentity ./internal/models -count=1 -timeout 600s && go test ./internal/import1c ./internal/demodata ./internal/demoenrich -count=1 -timeout 600s",
  "mutants": [
   {
@@ -520,7 +521,8 @@
      "new": "Industry: ClientIndustry}",
      "count": 1
     }
-   ]
+   ],
+   "equivalent": "явный вид demo при создании клиента дублирует значение по умолчанию колонки (default:demo); результат тот же, свойство «по умолчанию demo» закреплено TestClientKindDefaultsToDemoAndIsLimited и мутантом K1"
   },
   {
    "id": "S4",

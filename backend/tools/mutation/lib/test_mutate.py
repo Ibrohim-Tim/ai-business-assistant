@@ -637,5 +637,170 @@ class GroupsAreInSync(unittest.TestCase):
             export_spec.build(ns, "/", None)
 
 
+KV_DSN = "host=127.0.0.1 user=tester password=SYNTHETIC-pw dbname=shared_test port=5432 sslmode=disable"
+
+
+class FakeAdmin:
+    """Подмена администратора базы: запоминает SQL, ничего не запускает."""
+
+    def __init__(self, fail_create=False, fail_drop=False):
+        self.sql = []
+        self.fail_create = fail_create
+        self.fail_drop = fail_drop
+
+    def __call__(self, sql):
+        self.sql.append(sql)
+        if self.fail_create and sql.startswith("CREATE"):
+            return 1, "ERROR: нет прав"
+        if self.fail_drop and sql.startswith("DROP"):
+            return 1, "ERROR: база занята"
+        return 0, ""
+
+
+class IsolatedDatabase(TempCase):
+    """Мутанты моделей меняют схему базы, в которую ходят тесты: такая группа ("isolated_db") гоняет их во временной базе, общая тестовая
+    база не затрагивается ни в нормальном прогоне, ни при падении, ни при невозможности создать базу."""
+
+    PROBE = {"calc.py": "def f():\n    return 1\n",
+             "test_calc.py": "import os, sys\nfrom calc import f\nassert f() == 1\nopen(os.environ['PROBE_OUT'], 'a').write(os.environ.get('TEST_DATABASE_URL', '-') + '\\n')\n"}
+
+    def setUp(self):
+        super().setUp()
+        self.out = os.path.join(self.tmp, "probe.txt")
+        patches = [mock.patch.dict(os.environ, {"TEST_DATABASE_URL": KV_DSN, "PROBE_OUT": self.out}),
+                   mock.patch.object(mutate, "db_admin", FakeAdmin())]
+        self.admin = FakeAdmin()
+        patches[1] = mock.patch.object(mutate, "db_admin", self.admin)
+        for p_ in patches:
+            p_.start()
+            self.addCleanup(p_.stop)
+
+    def run_spec(self, isolated, mutants=None, **kw):
+        root = self.repo(self.PROBE)
+        spec = spec_of(root, isolated_db=isolated, mutants=mutants or [mutant("M1", "calc.py", "return 1", "return 1  # безвредно")], **kw)
+        return run(root, spec, tmp_base=self.tmp)
+
+    def seen(self):
+        with open(self.out, encoding="utf-8") as fh:
+            return fh.read().splitlines()
+
+    def test_dsn_rewriting_replaces_only_the_database_name(self):
+        out = mutate.scratch_dsn(KV_DSN, "mut_00112233_test")
+        self.assertEqual(out, KV_DSN.replace("dbname=shared_test", "dbname=mut_00112233_test"))
+        url = mutate.scratch_dsn("postgres://u:p@127.0.0.1:5432/shared_test?sslmode=disable", "mut_00112233_test")
+        self.assertEqual(url, "postgres://u:p@127.0.0.1:5432/mut_00112233_test?sslmode=disable")
+        with self.assertRaises(mutate.SpecError):
+            mutate.scratch_dsn("host=h user=u", "x_test")
+
+    def test_tests_run_in_a_scratch_database_and_it_is_dropped(self):
+        code, results, log = self.run_spec(True)
+        self.assertEqual(code, 1, log.text)  # выживший мутант: код 1
+        self.assertEqual([r["final"] for r in results], [mutate.SURVIVED])
+        lines = self.seen()
+        self.assertGreaterEqual(len(lines), 1)
+        for dsn in lines:
+            self.assertNotIn("dbname=shared_test", dsn)
+            m = __import__("re").search(r"dbname=(mut_[0-9a-f]{8}_test)", dsn)
+            self.assertIsNotNone(m, dsn)
+        create = [q for q in self.admin.sql if q.startswith("CREATE")]
+        drop = [q for q in self.admin.sql if q.startswith("DROP")]
+        # проверка перед прогоном, базовый запуск и один мутант: у каждого запуска тестов своя свежая база, и каждая удалена
+        self.assertEqual(len(create), 3)
+        names = [q.split()[2] for q in create]
+        self.assertEqual(len(set(names)), 3, "база должна быть новой на каждый запуск")
+        self.assertEqual(drop, ["DROP DATABASE IF EXISTS %s WITH (FORCE)" % n for n in names])
+        self.assertTrue(all(q.endswith("OWNER tester") for q in create), create)
+        self.assertEqual(len(set(lines)), 2, "базовый запуск и мутант видят разные базы")
+
+    def test_without_the_flag_the_shared_database_is_used_and_nothing_is_created(self):
+        code, results, log = self.run_spec(False)
+        self.assertEqual(code, 1, log.text)  # выживший мутант: код 1
+        self.assertEqual(self.admin.sql, [])
+        for dsn in self.seen():
+            self.assertEqual(dsn, KV_DSN)
+
+    def test_the_scratch_database_is_dropped_when_the_baseline_fails(self):
+        root = self.repo({"calc.py": "def f():\n    return 1\n", "test_calc.py": "assert False\n"})
+        spec = spec_of(root, isolated_db=True, mutants=[mutant("M1", "calc.py", "return 1", "return 2")])
+        code, results, log = run(root, spec, tmp_base=self.tmp)
+        self.assertEqual(code, 1)
+        self.assertEqual(len([q for q in self.admin.sql if q.startswith("DROP")]), len([q for q in self.admin.sql if q.startswith("CREATE")]))
+
+    def test_the_scratch_database_is_dropped_on_interrupt(self):
+        root = self.repo(self.PROBE)
+        spec = spec_of(root, isolated_db=True, mutants=[mutant("M1", "calc.py", "return 1", "return 2")])
+        with mock.patch.object(mutate.Runner, "run_mutant", side_effect=KeyboardInterrupt):
+            code, results, log = run(root, spec, tmp_base=self.tmp)
+        self.assertEqual(code, 130)
+        self.assertEqual(len([q for q in self.admin.sql if q.startswith("DROP")]), len([q for q in self.admin.sql if q.startswith("CREATE")]))
+
+    def test_a_failed_creation_stops_the_run_and_never_falls_back_to_the_shared_database(self):
+        self.admin.fail_create = True
+        code, results, log = self.run_spec(True)
+        self.assertEqual(code, 2)
+        self.assertEqual(results, [])
+        self.assertFalse(os.path.exists(self.out), "тесты не должны были запускаться")
+        self.assertEqual([q for q in self.admin.sql if q.startswith("DROP")], [])
+        self.assertIn("временная база не создана", log.text)
+
+    def test_a_creation_failure_in_the_middle_aborts_and_never_counts_as_killed(self):
+        calls = {"n": 0}
+        original = self.admin.__call__
+
+        def flaky(sql):
+            if sql.startswith("CREATE"):
+                calls["n"] += 1
+                if calls["n"] == 3:  # проверка, базовый запуск, затем первый мутант
+                    return 1, "ERROR: нет места"
+            return original(sql)
+
+        with mock.patch.object(mutate, "db_admin", flaky):
+            code, results, log = self.run_spec(True)
+        self.assertEqual(code, 2, log.text)
+        self.assertEqual([r for r in results if r["final"] == mutate.KILLED], [])
+        self.assertIn("временная база не создана", log.text)
+
+    def test_a_failed_drop_is_reported_but_does_not_fail_the_run(self):
+        self.admin.fail_drop = True
+        code, results, log = self.run_spec(True)
+        self.assertEqual(code, 1, log.text)  # выживший мутант: код 1
+        self.assertIn("не удалена", log.text)
+
+    def test_missing_test_database_url_stops_the_run(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEST_DATABASE_URL")
+            root = self.repo(self.PROBE)
+            spec = spec_of(root, isolated_db=True, mutants=[mutant("M1", "calc.py", "return 1", "return 2")])
+            code, results, log = run(root, spec, tmp_base=self.tmp)
+        self.assertEqual(code, 2)
+        self.assertEqual(self.admin.sql, [])
+
+    def test_only_our_own_names_are_dropped(self):
+        for bad in ("assistant", "assistant_test", "mut_zz_test", "mut_0011223344_test", "mut_00112233_test; DROP", "mut_00112233"):
+            self.admin.sql.clear()
+            self.assertFalse(mutate.drop_scratch_db(bad, lambda m: None, admin=self.admin), bad)
+            self.assertEqual(self.admin.sql, [], bad)
+
+    def test_the_owner_must_be_a_plain_identifier(self):
+        evil = KV_DSN.replace("user=tester", "user=x;DROP")
+        with mock.patch.dict(os.environ, {"TEST_DATABASE_URL": evil}):
+            with self.assertRaises(mutate.SpecError):
+                mutate.create_scratch_db("/nonexistent", lambda m: None, admin=self.admin)
+        self.assertEqual(self.admin.sql, [])
+
+    def test_every_committed_spec_that_mutates_models_runs_in_a_scratch_database(self):
+        specs = os.path.join(MUT, "specs")
+        touching = []
+        for name in sorted(os.listdir(specs)):
+            if not name.endswith(".json"):
+                continue
+            with open(os.path.join(specs, name), encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if any("backend/internal/models/" in m.get("file", "") for m in raw.get("mutants", [])):
+                touching.append((name, raw.get("isolated_db") is True))
+        self.assertIn("real_client_identity.json", [n for n, _ in touching], "охрана ничего не проверяет")
+        self.assertEqual([n for n, ok in touching if not ok], [], "группа с мутантами моделей без isolated_db")
+
+
 if __name__ == "__main__":
     unittest.main()

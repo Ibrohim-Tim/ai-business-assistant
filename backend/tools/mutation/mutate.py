@@ -21,6 +21,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -116,6 +117,7 @@ def normalize_spec(raw):
         "extra": list(raw.get("extra", preset["extra"])),
         "link": list(raw.get("link", preset["link"])),
         "git_init": bool(raw.get("git_init", False)),
+        "isolated_db": bool(raw.get("isolated_db", False)),
         "mutants": [],
     }
     mutants = raw.get("mutants")
@@ -233,11 +235,103 @@ def digest(path):
     return h.hexdigest()
 
 
+# ---------------------------------------------------------------- временная база для мутантов, меняющих схему
+
+# Мутанты моделей (теги gorm, CHECK-ограничения) перестраивают схему базы, в которую ходят тесты, и оставляют её в состоянии последнего мутанта.
+# Группа с "isolated_db": true гоняет все свои тесты в отдельной временной базе (имя на _test, её требует testutil), которая создаётся перед
+# запуском тестов и удаляется после, при любом исходе. Свежая база нужна на КАЖДЫЙ запуск (базовый и каждого мутанта): AutoMigrate не снимает
+# ограничение, которого в модели больше нет, и мутант «без CHECK» выжил бы на базе, уже мигрированной чистым кодом. Общая тестовая база не
+# затрагивается. Если временную базу создать нельзя, запуск тестов не выполняется и прогон не начинается: падать обратно на общую базу нельзя.
+
+DB_CONTAINER = "assistant-db"
+DB_ADMIN_USER = "assistant"
+SCRATCH_PREFIX = "mut_"
+
+
+def read_env_value(path, key):
+    """Значение key из файла .env (без кавычек); None, если файла или ключа нет. Значение наружу не печатается."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith(key + "="):
+                    v = line[len(key) + 1:].strip()
+                    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                        v = v[1:-1]
+                    return v
+    except OSError:
+        return None
+    return None
+
+
+def base_test_dsn(root):
+    return os.environ.get("TEST_DATABASE_URL") or read_env_value(os.path.join(root, "backend", ".env"), "TEST_DATABASE_URL")
+
+
+def scratch_dsn(base, name):
+    """Строка подключения к базе name вместо базы base (формат ключ=значение или URL). SpecError, если имени базы в строке нет."""
+    if re.search(r"(^|\s)dbname=\S+", base):
+        return re.sub(r"(^|\s)dbname=\S+", lambda m: m.group(1) + "dbname=" + name, base, count=1)
+    m = re.match(r"^(\w+://[^/]*/)([^?]+)(\?.*)?$", base)
+    if m:
+        return m.group(1) + name + (m.group(3) or "")
+    raise SpecError("в TEST_DATABASE_URL не найдено имя базы")
+
+
+def scratch_name():
+    return "%s%s_test" % (SCRATCH_PREFIX, os.urandom(4).hex())
+
+
+def db_admin(sql, container=None, user=None):
+    """Выполняет SQL от администратора базы внутри контейнера; (код, вывод). Пароль не нужен: вход по сокету контейнера."""
+    cmd = ["docker", "exec", container or os.environ.get("MUTATE_DB_CONTAINER", DB_CONTAINER), "psql",
+           "-U", user or os.environ.get("MUTATE_DB_ADMIN_USER", DB_ADMIN_USER), "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atc", sql]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, str(exc)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def create_scratch_db(root, log=say, admin=None):
+    """Создаёт временную базу; возвращает (имя, TEST_DATABASE_URL для тестов). SpecError с причиной, если не вышло."""
+    admin = admin or db_admin
+    base = base_test_dsn(root)
+    if not base:
+        raise SpecError("isolated_db: нет TEST_DATABASE_URL (окружение или backend/.env)")
+    owner = None
+    m = re.search(r"(^|\s)user=(\S+)", base)
+    if m:
+        owner = m.group(2)
+    if not owner or not re.fullmatch(r"[A-Za-z0-9_]+", owner):
+        raise SpecError("isolated_db: в TEST_DATABASE_URL не найден безопасный user для владельца базы")
+    name = scratch_name()
+    code, out = admin('CREATE DATABASE %s OWNER %s' % (name, owner))
+    if code != 0:
+        raise SpecError("isolated_db: временная база не создана (%s)" % (out.splitlines()[-1] if out else "нет ответа"))
+    log("временная база для тестов: %s" % name)
+    return name, scratch_dsn(base, name)
+
+
+def drop_scratch_db(name, log=say, admin=None):
+    """Удаляет временную базу; только имена с нашим префиксом и суффиксом _test. Ошибка не роняет прогон, но печатается."""
+    admin = admin or db_admin
+    if not re.fullmatch(re.escape(SCRATCH_PREFIX) + r"[0-9a-f]{8}_test", name):
+        log("ОШИБКА: отказ удалять базу с чужим именем")
+        return False
+    code, out = admin("DROP DATABASE IF EXISTS %s WITH (FORCE)" % name)
+    if code != 0:
+        log("ПРЕДУПРЕЖДЕНИЕ: временная база %s не удалена: %s" % (name, out.splitlines()[-1] if out else "нет ответа"))
+        return False
+    return True
+
+
 # ---------------------------------------------------------------- запуск
 
 class Runner:
-    def __init__(self, spec, root, workdir, log=say):
+    def __init__(self, spec, root, workdir, log=say, env=None):
         self.spec = spec
+        self.extra_env = dict(env or {})
         self.root = root
         self.work = workdir
         self.log = log
@@ -247,7 +341,7 @@ class Runner:
     def sh(self, cmd, timeout):
         """Команда через bash -c в рабочей копии; возвращает (код, вывод, таймаут?). Дети в своей группе процессов."""
         # Без байт-кода Python: мутант той же длины, записанный в ту же секунду, иначе подхватил бы прежний .pyc (проверка по mtime и размеру).
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **self.extra_env)
         proc = subprocess.Popen(["bash", "-c", cmd], cwd=self.cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", start_new_session=True, env=env)
         self.current = proc
@@ -289,8 +383,20 @@ class Runner:
         why = next((l.strip() for l in out.splitlines() if l.strip() and (".go:" in l or "error" in l.lower() or "rror:" in l)), "")
         return why or next((l.strip() for l in out.splitlines() if l.strip()), "сборка не прошла")
 
+    def run_tests(self, cmd):
+        """Запуск тестов; у группы с isolated_db в свежей временной базе, которая удаляется сразу после запуска."""
+        if not self.spec["isolated_db"]:
+            return self.sh(cmd, self.spec["timeout"])
+        name, dsn = create_scratch_db(self.root, lambda m: None)  # SpecError прерывает прогон: код возврата «нет базы» нельзя принять за «убит»
+        self.extra_env["TEST_DATABASE_URL"] = dsn
+        try:
+            return self.sh(cmd, self.spec["timeout"])
+        finally:
+            self.extra_env.pop("TEST_DATABASE_URL", None)
+            drop_scratch_db(name, self.log)
+
     def baseline(self):
-        code, out, timed_out = self.sh(self.spec["test"], self.spec["timeout"])
+        code, out, timed_out = self.run_tests(self.spec["test"])
         return code == 0 and not timed_out, out
 
     def run_mutant(self, mutant, original):
@@ -304,7 +410,7 @@ class Runner:
             if why is not None:
                 return result(mutant, INVALID, why, started)
             cmd = mutant["test"] or self.spec["test"]
-            code, out, timed_out = self.sh(cmd, self.spec["timeout"])
+            code, out, timed_out = self.run_tests(cmd)
             if timed_out:
                 return result(mutant, TIMEOUT, "тесты не уложились в %d с" % self.spec["timeout"], started)
             caught, first = self.caught(code, out)
@@ -333,6 +439,13 @@ def run_group(spec, root, only=None, log=say, keep=False, tmp_base=None):
     mutants = [m for m in spec["mutants"] if only is None or m["id"] in only]
     watched = sorted({m["file"] for m in mutants})
     before = {f: digest(os.path.join(root, f)) for f in watched}
+    if spec["isolated_db"]:
+        try:
+            probe_name, _ = create_scratch_db(root, lambda m: None)  # проверка заранее: нет базы или прав, тогда прогон не начинается
+        except SpecError as exc:
+            log("ОШИБКА ОПИСАНИЯ: %s" % exc)
+            return 2, []
+        drop_scratch_db(probe_name, log)
     work = tempfile.mkdtemp(prefix="mutate-", dir=tmp_base)
     runner = Runner(spec, root, work, log)
     old_handlers = {}
@@ -372,6 +485,9 @@ def run_group(spec, root, only=None, log=say, keep=False, tmp_base=None):
     except KeyboardInterrupt:
         log("прервано: рабочее дерево не менялось, копия удалена")
         return 130, results
+    except SpecError as exc:
+        log("ОШИБКА ОПИСАНИЯ: %s" % exc)
+        return 2, results
     finally:
         for sig, handler in old_handlers.items():
             signal.signal(sig, handler)
