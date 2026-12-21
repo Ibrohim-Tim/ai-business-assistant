@@ -1,0 +1,1007 @@
+{
+ "name": "import1c_core",
+ "title": "Загрузчик 1С (internal/import1c): даты, вид документа, шлюз сверки, цель записи, Replace, категории, сверка, ядро расчёта",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/import1c -count=1 -timeout 600s && go test ./cmd/import1c -skip TestPathsInsideTheRepoAreRefused -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "D1",
+   "title": "ShiftDate: 29 февраля не переносится",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "if m == time.February && day == 29 && !isLeap(y+years) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "ShiftDate: перенос и в високосный год",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "if m == time.February && day == 29 && !isLeap(y+years) {",
+     "new": "if m == time.February && day == 29 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "ShiftDate: сдвиг в другую сторону",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "return Day(y+years, m, day)",
+     "new": "return Day(y-years, m, day)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "isLeap: век не исключается",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "return y%4 == 0 && (y%100 != 0 || y%400 == 0)",
+     "new": "return y%4 == 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "DefaultCutoff: плюс вместо минуса",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "return Day(y-years, m, day)",
+     "new": "return Day(y+years, m, day)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "DefaultCutoff: 29 февраля не переносится",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "if m == time.February && day == 29 && !isLeap(y-years) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "NextWorkday: суббота переносится на воскресенье",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "case time.Saturday:\n\t\treturn d.AddDate(0, 0, 2)",
+     "new": "case time.Saturday:\n\t\treturn d.AddDate(0, 0, 1)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "title": "NextWorkday: воскресенье переносится на вторник",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "case time.Sunday:\n\t\treturn d.AddDate(0, 0, 1)",
+     "new": "case time.Sunday:\n\t\treturn d.AddDate(0, 0, 2)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "title": "MonthKey: без нуля в месяце",
+   "file": "backend/internal/import1c/dates.go",
+   "edits": [
+    {
+     "old": "d.Format(\"2006-01\")",
+     "new": "d.Format(\"2006-1\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K1",
+   "title": "DocKind: цифры не обрезают название",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "if i := strings.IndexFunc(s, func(r rune) bool { return r == '№' || (r >= '0' && r <= '9') }); i >= 0 {",
+     "new": "if i := strings.IndexFunc(s, func(r rune) bool { return r == '№' }); i >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K2",
+   "title": "DocKind: знак «№» не обрезает название",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "return r == '№' || (r >= '0' && r <= '9')",
+     "new": "return r >= '0' && r <= '9'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K3",
+   "title": "DocKind: незнакомое название отдаётся как есть",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "\treturn \"Документ\"\n}",
+     "new": "\treturn s\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K4",
+   "title": "DocKind: «ё» не заменяется",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "s := strings.ToLower(strings.ReplaceAll(deref(doc), \"ё\", \"е\"))",
+     "new": "s := strings.ToLower(deref(doc))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K5",
+   "title": "DocKind: пробелы не схлопываются",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "s = strings.Join(strings.Fields(s), \" \")",
+     "new": "s = strings.TrimSpace(s)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K6",
+   "title": "ExpenseKey: порядковый номер не входит в ключ",
+   "file": "backend/internal/import1c/dockind.go",
+   "edits": [
+    {
+     "old": "[]byte(base + \"#\" + strconv.Itoa(n))",
+     "new": "[]byte(base + \"#\" + strconv.Itoa(0*n))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G1",
+   "title": "Шлюз: отпечаток книги не сверяется",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case sha != ledgerSHA:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "title": "Шлюз: нет отпечатка пропускается",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case sha == \"\":",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G3",
+   "title": "Шлюз: расхождения не запрещают",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case rejected > 0:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "title": "Шлюз: несработавшие исключения не запрещают",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case unused > 0:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "title": "Шлюз: итог «сошлось» не требуется",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case !ok:",
+     "new": "case false && !ok:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "title": "Шлюз: расхождения считаются не по префиксу",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case strings.HasPrefix(line, \"- [РАСХОЖДЕНИЕ]\"):",
+     "new": "case strings.HasPrefix(line, \"- [РАСХОЖДЕНИЕ_]\"):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G7",
+   "title": "Шлюз: «не сработало» считается не по префиксу",
+   "file": "backend/internal/import1c/gate.go",
+   "edits": [
+    {
+     "old": "case strings.HasPrefix(line, \"- [НЕ СРАБОТАЛО]\"):",
+     "new": "case strings.HasPrefix(line, \"- [НЕ СРАБОТАЛО_]\"):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L1",
+   "title": "Цель: любая база допустима",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if cfg.Database != PilotDatabase {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "Цель: удалённый хост допустим без флага",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if !isLocalHost(cfg.Host) && !allowRemote {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "Цель: удалённый хост запрещён и с флагом",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if !isLocalHost(cfg.Host) && !allowRemote {",
+     "new": "if !isLocalHost(cfg.Host) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "isLocalHost: любой хост локальный",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "return ip != nil && ip.IsLoopback()",
+     "new": "return ip != nil && ip.IsLoopback() || true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "isLocalHost: unix-сокет не локальный",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if host == \"\" || host == \"localhost\" || strings.HasPrefix(host, \"/\") {",
+     "new": "if host == \"\" || host == \"localhost\" || strings.HasPrefix(host, \"/_\") {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "EnsureDatabase: создаётся любая база",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if name != PilotDatabase || !identRE.MatchString(name) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "EnsureDatabase: существующая база пересоздаётся",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if exists {\n\t\treturn false, nil\n\t}",
+     "new": "if false {\n\t\treturn false, nil\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "Клиент: срок подписки не продлевается",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if c.PaidUntil == nil || c.PaidUntil.Before(paidUntil) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L9",
+   "title": "Клиент: срок подписки сокращается",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if c.PaidUntil == nil || c.PaidUntil.Before(paidUntil) {",
+     "new": "if c.PaidUntil == nil || c.PaidUntil.After(paidUntil) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "Replace: старые данные не удаляются",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if err := tx.Where(\"client_id = ?\", c.ID).Delete(m).Error; err != nil {",
+     "new": "if err := tx.Where(\"client_id = ? AND false\", c.ID).Delete(m).Error; err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L11",
+   "title": "Replace: данные удаляются у всех клиентов",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if err := tx.Where(\"client_id = ?\", c.ID).Delete(m).Error; err != nil {",
+     "new": "if err := tx.Where(\"1 = 1\").Delete(m).Error; err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "title": "Replace: счётчики после записи не сверяются",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if want := CountsOf(rows); counts != want {",
+     "new": "if want := CountsOf(rows); counts != want && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "title": "Replace: сверка с книгой не вызывается",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if verify != nil {\n\t\t\treturn verify(tx, c.ID, stored)\n\t\t}",
+     "new": "if false {\n\t\t\treturn verify(tx, c.ID, stored)\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L14",
+   "title": "Replace: налоговый профиль затирается",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&profile).Error; err != nil {",
+     "new": "if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&profile).Error; err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L15",
+   "title": "Replace: профиль клиента пилота не пишется",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if _, err := clientprofile.Seed(tx, c.ID, models.BusinessRetail, nil, models.AccountingCash); err != nil {",
+     "new": "if _, err := clientprofile.SupportedTaxRegime(\"\"), error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L16",
+   "title": "Replace: срок оплаты долгов не пересчитывается",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if err := debts.Recompute(tx, clientID); err != nil {",
+     "new": "if err := func() error { _ = debts.Recompute; return nil }(); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L18",
+   "title": "Replace: ошибка пересчёта сроков игнорируется",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "if err := debts.Recompute(tx, clientID); err != nil {",
+     "new": "if err := debts.Recompute(tx, clientID); err != nil && false {",
+     "count": 1
+    }
+   ],
+   "equivalent": "пересчёт срока это SQL-запрос: его ошибка отменяет транзакцию PostgreSQL, и следующий же запрос Replace (чтение записанного) падает с «транзакция прервана», так что загрузка в любом случае не завершается успехом и откатывается; проверка ошибки оставлена как явная защита, свойство держит TestReplaceFailsWhenTheTermRecomputeFails"
+  },
+  {
+   "id": "L17",
+   "title": "Replace: пакетная запись по одной строке",
+   "file": "backend/internal/import1c/load.go",
+   "edits": [
+    {
+     "old": "return tx.CreateInBatches(cp, batchSize).Error",
+     "new": "return tx.CreateInBatches(cp[:len(cp)-1], batchSize).Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "title": "Категория по тексту: пустой текст получает категорию",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "if n == \"\" {\n\t\treturn \"\"\n\t}",
+     "new": "if n == \"\" {\n\t\treturn CatOther\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "Категория по тексту: нет совпадения даёт «Прочее»",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "\treturn \"\"\n}\n\n// IncomeCategory",
+     "new": "\treturn CatOther\n}\n\n// IncomeCategory",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "Категория по тексту: порядок правил обратный",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "for _, r := range ArticleRules {\n\t\tif strings.Contains(n, r.sub) {\n\t\t\treturn r.cat\n\t\t}\n\t}",
+     "new": "for i := len(ArticleRules) - 1; i >= 0; i-- {\n\t\tif strings.Contains(n, ArticleRules[i].sub) {\n\t\t\treturn ArticleRules[i].cat\n\t\t}\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "Категория по тексту: сравнение без нормализации",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "n := NormName(text)\n\tif n == \"\" {\n\t\treturn \"\"\n\t}\n\tfor",
+     "new": "n := strings.ToLower(text)\n\tif n == \"\" {\n\t\treturn \"\"\n\t}\n\tfor",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "Правило «электро» относит к аренде",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"электро\", CatUtilities}",
+     "new": "{\"электро\", CatRent}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "Правило «налог» относит к прочему",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"налог\", CatTaxes}",
+     "new": "{\"налог\", CatOther}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "title": "Правило «зарплат» пропало",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"зарплат\", CatSalary}",
+     "new": "{\"зарплат_\", CatSalary}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "title": "Правило «банк» относит к услугам",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"банк\", CatBank}",
+     "new": "{\"банк\", CatProfessional}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "title": "Правило «реклам» пропало",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"реклам\", CatAds}",
+     "new": "{\"реклам_\", CatAds}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "title": "Правило «аренд» относит к коммунальным",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "{\"аренд\", CatRent}",
+     "new": "{\"аренд\", CatUtilities}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R11",
+   "title": "Доход: аренда считается розницей",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "case strings.Contains(n, \"аренд\"):\n\t\treturn IncRent",
+     "new": "case strings.Contains(n, \"аренд\"):\n\t\treturn IncRetail",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R12",
+   "title": "Доход: розница считается прочим",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "case strings.Contains(n, \"розн\"):\n\t\treturn IncRetail",
+     "new": "case strings.Contains(n, \"розн\"):\n\t\treturn IncOther",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R13",
+   "title": "Доход: неизвестный вид это розница",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "\treturn IncOther\n}",
+     "new": "\treturn IncRetail\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R14",
+   "title": "Общая статья «Розничная торговля» не общая",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "var GenericArticles = map[string]bool{NormName(\"Розничная торговля\"): true}",
+     "new": "var GenericArticles = map[string]bool{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R15",
+   "title": "Категорий расходов нет «Требует проверки»",
+   "file": "backend/internal/import1c/rules.go",
+   "edits": [
+    {
+     "old": "CatOther, CatGoods, CatCheck}",
+     "new": "CatOther, CatGoods}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N1",
+   "title": "NormName: «ё» не заменяется",
+   "file": "backend/internal/import1c/ledger.go",
+   "edits": [
+    {
+     "old": "case 'ё':\n\t\t\tr = 'е'",
+     "new": "case 'ё':\n\t\t\tr = 'ё'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "title": "NormName: неразрывный пробел остаётся",
+   "file": "backend/internal/import1c/ledger.go",
+   "edits": [
+    {
+     "old": "'\\n', '\\u00a0', '\\u202f':",
+     "new": "'\\n', '\\u202f':",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N3",
+   "title": "NormName: регистр не снижается",
+   "file": "backend/internal/import1c/ledger.go",
+   "edits": [
+    {
+     "old": "for _, r := range strings.ToLower(s) {",
+     "new": "for _, r := range s {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N4",
+   "title": "NormName: кавычки остаются",
+   "file": "backend/internal/import1c/ledger.go",
+   "edits": [
+    {
+     "old": "case '«', '»', '“', '”', '\"', '\\'', ' ', '\\t'",
+     "new": "case ' ', '\\t'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "title": "Итоги сверки: ОСВ считается банком",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "case strings.Contains(m[1], \"ОСВ\"):\n\t\t\t\tpart = &sum.OSV",
+     "new": "case strings.Contains(m[1], \"ОСВ\"):\n\t\t\t\tpart = &sum.Bank",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "Итоги сверки: выписки считаются отчётами",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "case strings.Contains(m[1], \"выписк\"):\n\t\t\t\tpart = &sum.Bank",
+     "new": "case strings.Contains(m[1], \"выписк\"):\n\t\t\t\tpart = &sum.Reports",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "Итоги сверки: расхождения не суммируются",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "part.Discrepancies += gaps",
+     "new": "part.Discrepancies = gaps",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "Итоги сверки: сравнения не суммируются",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "part.Compared += compared",
+     "new": "part.Compared = compared",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "Итоги сверки: ручные исключения не читаются",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "sum.Manual, _ = strconv.Atoi(m[1])",
+     "new": "sum.Manual = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "Сведения сверки: без строк сверки всё равно пишутся",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "if !s.Found {\n\t\treturn nil\n\t}",
+     "new": "if false {\n\t\treturn nil\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "Сведения сверки: пустая группа тоже пишется",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "if p.part.Compared > 0 {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "Сведения сверки: число сверенного и расхождений перепутаны",
+   "file": "backend/internal/import1c/recon.go",
+   "edits": [
+    {
+     "old": "Count: p.part.Compared, AmountKopecks: int64(p.part.Discrepancies)",
+     "new": "Count: p.part.Discrepancies, AmountKopecks: int64(p.part.Compared)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E1",
+   "title": "Окно: левая граница не включается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "return !d.Before(g.o.WindowStart) && !d.After(g.o.Cutoff)",
+     "new": "return d.After(g.o.WindowStart) && !d.After(g.o.Cutoff)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "title": "Окно: правая граница не включается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "return !d.Before(g.o.WindowStart) && !d.After(g.o.Cutoff)",
+     "new": "return !d.Before(g.o.WindowStart) && d.Before(g.o.Cutoff)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E3",
+   "title": "Остаток: касса 50 входит в остаток",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "case \"50\":\n\t\t\tv[1] += p.sign * a",
+     "new": "case \"50\":\n\t\t\tv[1] += p.sign * a\n\t\t\tv[0] += p.sign * a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E4",
+   "title": "Остаток: знак кредита перевёрнут",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "}{{e.DtAcc(), 1}, {e.KtAcc(), -1}} {",
+     "new": "}{{e.DtAcc(), 1}, {e.KtAcc(), 1}} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E5",
+   "title": "Остаток: счёт 57 не входит",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "case \"51\", \"57\":\n\t\t\tv[0] += p.sign * a",
+     "new": "case \"51\":\n\t\t\tv[0] += p.sign * a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E6",
+   "title": "Денежные счета: 57 не денежный",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "func onAccounts(account string) bool { return account == \"51\" || account == \"57\" }",
+     "new": "func onAccounts(account string) bool { return account == \"51\" }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E7",
+   "title": "Операции: ввод остатков считается операцией",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "return kind != KindOpening && kind != KindEmpty && kind != KindOffBalance",
+     "new": "return kind != KindEmpty && kind != KindOffBalance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E8",
+   "title": "Налоговый кредит: дебет не вычитается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.taxCredit[e.DtCode()] -= a",
+     "new": "g.taxCredit[e.DtCode()] += a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E9",
+   "title": "FIFO: платёж гасит самые новые счета",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "t := min64(s.queue[0].amt, left)\n\t\tf.emitPaid(e.Day, s.queue[0].cls, t, \"fifo\"",
+     "new": "t := min64(s.queue[len(s.queue)-1].amt, left)\n\t\tf.emitPaid(e.Day, s.queue[0].cls, t, \"fifo\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E10",
+   "title": "FIFO: остаток платежа не становится авансом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if left > 0 {\n\t\ts.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true, ref: refOf(e, NormName(name))})\n\t}",
+     "new": "if false {\n\t\ts.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true, ref: refOf(e, NormName(name))})\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E11",
+   "title": "FIFO: начисление не создаёт счёт",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if left > 0 {\n\t\ts.queue = append(s.queue, invoice{date: e.Day, amt: left, cls: c})\n\t}",
+     "new": "if false {\n\t\ts.queue = append(s.queue, invoice{date: e.Day, amt: left, cls: c})\n\t}",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "E12",
+   "title": "Потоки: нулевая сумма пишется",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if amt == 0 || !g.inWindow(d) {\n\t\treturn\n\t}\n\tg.res.Flows",
+     "new": "if !g.inWindow(d) {\n\t\treturn\n\t}\n\tg.res.Flows",
+     "count": 1
+    }
+   ],
+   "equivalent": "все вызывающие отсекают ноль выше (cash и fifoOnly возвращаются при a == 0, emitPaid при amt == 0, возврат при rem <= 0, авансы при ad.amt > 0), поэтому защита в flow избыточна; свойство «нулевых потоков нет» закреплено тестом TestEngineNeverEmitsZeroAmounts"
+  },
+  {
+   "id": "E13",
+   "title": "Потоки: вне окна пишутся",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if amt == 0 || !g.inWindow(d) {\n\t\treturn\n\t}\n\tg.res.Flows",
+     "new": "if amt == 0 {\n\t\treturn\n\t}\n\tg.res.Flows",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E14",
+   "title": "Входной остаток окна не копится",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if d.Before(g.o.WindowStart) {\n\t\t\tv := g.delta[d]",
+     "new": "if false {\n\t\t\tv := g.delta[d]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E15",
+   "title": "Аванс поставщику без счёта не помечается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "f.g.unrec(ad.date, \"аванс поставщику без счёта\", ad.amt)",
+     "new": "_ = ad",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E16",
+   "title": "min64: возвращает большее",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if a < b {\n\t\treturn a\n\t}\n\treturn b",
+     "new": "if a > b {\n\t\treturn a\n\t}\n\treturn b",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
