@@ -58,6 +58,45 @@ class ClientSettings extends Equatable {
   ];
 }
 
+/// Профиль бизнеса клиента из `client_profile` в `GET /v1/me`: вид бизнеса, налоговый режим, плательщик НДС, метод учёта. Его задаёт наша
+/// сторона, приложение только читает. Значения остаются строками как пришли (пустая строка: не задано; [vatPayer] null: неизвестно), поэтому
+/// новое значение на сервере приложение не ломает. Видимость блоков решает сервер (нет `tax_profile` в ответе: «Налоги» нет; у вида без
+/// магазинов справочник пуст и плашка не рисуется), приложение их по этим полям само не прячет.
+class ClientBusinessProfile extends Equatable {
+  const ClientBusinessProfile({
+    this.businessKind = '',
+    this.taxRegime = '',
+    this.vatPayer,
+    this.accountingMethod = '',
+  });
+
+  final String businessKind;
+  final String taxRegime;
+  final bool? vatPayer;
+  final String accountingMethod;
+
+  /// Разбор объекта `client_profile`; не объект (нет, null, строка) даёт null.
+  static ClientBusinessProfile? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    String text(Object? v) => v is String ? v : '';
+    final vat = json['vat_payer'];
+    return ClientBusinessProfile(
+      businessKind: text(json['business_kind']),
+      taxRegime: text(json['tax_regime']),
+      vatPayer: vat is bool ? vat : null,
+      accountingMethod: text(json['accounting_method']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+    businessKind,
+    taxRegime,
+    vatPayer,
+    accountingMethod,
+  ];
+}
+
 /// Ответ `GET /v1/me`: название и сфера клиента, подписка и реквизиты оплаты. Подписки и реквизитов в ответе может не
 /// быть (старый сервер, поле не задано): тогда [subscription] пуст, [payment] пустой набор, и ничего не блокируется.
 class ClientProfile extends Equatable {
@@ -68,6 +107,7 @@ class ClientProfile extends Equatable {
     this.payment = PaymentInfo.empty,
     this.settings = const ClientSettings(),
     this.hasTaxProfile = false,
+    this.business,
   });
 
   final String name;
@@ -78,6 +118,9 @@ class ClientProfile extends Equatable {
 
   /// У клиента есть налоговый профиль (`tax_profile` в `GET /v1/me`): только тогда в «Ещё» есть «Налоги».
   final bool hasTaxProfile;
+
+  /// Профиль бизнеса клиента (`client_profile`); null: сервер его не отдал (профиль не задан или старый сервер).
+  final ClientBusinessProfile? business;
 
   /// Подписка не действует: показывается «Оплата истекла» вместо основного приложения.
   bool get accessClosed => subscription?.status.closesAccess ?? false;
@@ -90,6 +133,7 @@ class ClientProfile extends Equatable {
     payment: payment,
     settings: next,
     hasTaxProfile: hasTaxProfile,
+    business: business,
   );
 
   /// Тот же клиент с подпиской в статусе [status] (дата сохраняется): так профиль отражает `403 subscription_inactive`.
@@ -103,6 +147,7 @@ class ClientProfile extends Equatable {
         payment: payment,
         settings: settings,
         hasTaxProfile: hasTaxProfile,
+        business: business,
       );
 
   @override
@@ -113,6 +158,7 @@ class ClientProfile extends Equatable {
     payment,
     settings,
     hasTaxProfile,
+    business,
   ];
 }
 
@@ -177,6 +223,7 @@ class AuthApi {
       payment: PaymentInfo.fromJson(json['payment']),
       settings: ClientSettings.fromJson(json['settings']),
       hasTaxProfile: json['tax_profile'] is Map<String, dynamic>,
+      business: ClientBusinessProfile.fromJson(json['client_profile']),
     );
   }
 }

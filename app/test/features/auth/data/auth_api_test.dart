@@ -274,6 +274,88 @@ void main() {
       );
     });
 
+    test(
+      'профиль бизнеса: поля читаются как пришли, не объект даёт null',
+      () async {
+        Future<ClientBusinessProfile?> parsed(Object? cp) async {
+          final s = Setup(
+            (_) => json(200, {
+              'name': 'ООО Ромашка',
+              if (cp != 'absent') 'client_profile': cp,
+            }),
+          );
+          return (await s.api.me()).business;
+        }
+
+        expect(
+          await parsed({
+            'business_kind': 'services',
+            'tax_regime': 'osno',
+            'vat_payer': true,
+            'accounting_method': 'accrual',
+          }),
+          const ClientBusinessProfile(
+            businessKind: 'services',
+            taxRegime: 'osno',
+            vatPayer: true,
+            accountingMethod: 'accrual',
+          ),
+        );
+        // не задано: пустые строки и неизвестный НДС
+        expect(
+          await parsed({
+            'business_kind': '',
+            'tax_regime': 'usn_income_expense',
+            'vat_payer': null,
+            'accounting_method': '',
+          }),
+          const ClientBusinessProfile(taxRegime: 'usn_income_expense'),
+        );
+        // «не плательщик» это false, а не неизвестно
+        expect((await parsed({'vat_payer': false}))!.vatPayer, isFalse);
+        // незнакомое значение не ломает разбор, неверные типы считаются «не задано»
+        expect(
+          await parsed({'business_kind': 'drone_delivery', 'tax_regime': 5}),
+          const ClientBusinessProfile(businessKind: 'drone_delivery'),
+        );
+        expect(await parsed(null), isNull);
+        expect(await parsed('absent'), isNull);
+        expect(await parsed('строка'), isNull);
+      },
+    );
+
+    test('профиль бизнеса переживает смену настроек и подписки', () {
+      const business = ClientBusinessProfile(businessKind: 'retail');
+      const base = ClientProfile(
+        name: 'ООО Ромашка',
+        industry: 'Розница',
+        business: business,
+      );
+      expect(base.withSettings(const ClientSettings()).business, business);
+      expect(
+        base.withSubscriptionStatus(SubscriptionStatus.expired).business,
+        business,
+      );
+      expect(
+        base == const ClientProfile(name: 'ООО Ромашка', industry: 'Розница'),
+        isFalse,
+      );
+    });
+
+    test('профиль бизнеса не меняет правило видимости «Налогов»', () async {
+      // видимость решает tax_profile: профиль с режимом osno, но без tax_profile, блок не открывает
+      final s = Setup(
+        (_) => json(200, {
+          'name': 'ООО Ромашка',
+          'tax_profile': null,
+          'client_profile': {'tax_regime': 'osno'},
+        }),
+      );
+      final p = await s.api.me();
+      expect(p.hasTaxProfile, isFalse);
+      expect(p.business!.taxRegime, 'osno');
+    });
+
     test('сферы деятельности нет: пустая строка', () async {
       final s = Setup((_) => json(200, {'name': 'ООО Ромашка'}));
       expect((await s.api.me()).industry, '');
