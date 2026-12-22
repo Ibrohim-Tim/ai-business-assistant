@@ -1,0 +1,386 @@
+{
+ "scenario": "usn_income_vat_cards",
+ "independent": false,
+ "note": "числа посчитаны вручную скриптом из правил docs/design/golden-clients.md, не отдельной сессией: не проверено независимо",
+ "checks": [
+  {
+   "id": "q1_income_with_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "income_with_vat_kopecks",
+   "expected": 10500000,
+   "basis": "поступления до 2026-03-31 как в учёте: наличные в день продажи, карты в день поступления на расчётный счёт"
+  },
+  {
+   "id": "q1_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "vat_in_income_kopecks",
+   "expected": 0,
+   "basis": "НДС поступлений, пришедших с 2026-05-01 (плательщик НДС); до этой даты НДС остаётся в доходе"
+  },
+  {
+   "id": "q1_income",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "income_kopecks",
+   "expected": 10500000,
+   "basis": "поступления с НДС минус НДС плательщика"
+  },
+  {
+   "id": "q1_tax",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "tax_kopecks",
+   "expected": 420000,
+   "basis": "4%% от дохода без НДС, ставка на конец периода, округление половины вверх"
+  },
+  {
+   "id": "q1_to_pay",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "to_pay_kopecks",
+   "expected": 420000,
+   "basis": "налог периода"
+  },
+  {
+   "id": "q1_increment",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "increment_kopecks",
+   "expected": 420000,
+   "basis": "налог периода минус налог предыдущего"
+  },
+  {
+   "id": "q1_expenses",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "expenses_kopecks",
+   "expected": 20000000,
+   "basis": "расходы до 2026-03-31: выплата из кассы и комиссия эквайринга"
+  },
+  {
+   "id": "q1_rate",
+   "report": "tax_usn",
+   "params": {
+    "period": "q1",
+    "year": 2026
+   },
+   "field": "rate_bps",
+   "expected": 400,
+   "basis": "ставка из налоговой истории"
+  },
+  {
+   "id": "h1_income_with_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "income_with_vat_kopecks",
+   "expected": 31500000,
+   "basis": "поступления до 2026-06-30 как в учёте: наличные в день продажи, карты в день поступления на расчётный счёт"
+  },
+  {
+   "id": "h1_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "vat_in_income_kopecks",
+   "expected": 1000000,
+   "basis": "НДС поступлений, пришедших с 2026-05-01 (плательщик НДС); до этой даты НДС остаётся в доходе"
+  },
+  {
+   "id": "h1_income",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "income_kopecks",
+   "expected": 30500000,
+   "basis": "поступления с НДС минус НДС плательщика"
+  },
+  {
+   "id": "h1_tax",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "tax_kopecks",
+   "expected": 1220000,
+   "basis": "4%% от дохода без НДС, ставка на конец периода, округление половины вверх"
+  },
+  {
+   "id": "h1_to_pay",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "to_pay_kopecks",
+   "expected": 1220000,
+   "basis": "налог периода"
+  },
+  {
+   "id": "h1_increment",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "increment_kopecks",
+   "expected": 800000,
+   "basis": "налог периода минус налог предыдущего"
+  },
+  {
+   "id": "h1_expenses",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "expenses_kopecks",
+   "expected": 20300000,
+   "basis": "расходы до 2026-06-30: выплата из кассы и комиссия эквайринга"
+  },
+  {
+   "id": "h1_rate",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "rate_bps",
+   "expected": 400,
+   "basis": "ставка из налоговой истории"
+  },
+  {
+   "id": "m9_income_with_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "income_with_vat_kopecks",
+   "expected": 47250000,
+   "basis": "поступления до 2026-09-30 как в учёте: наличные в день продажи, карты в день поступления на расчётный счёт"
+  },
+  {
+   "id": "m9_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "vat_in_income_kopecks",
+   "expected": 1750000,
+   "basis": "НДС поступлений, пришедших с 2026-05-01 (плательщик НДС); до этой даты НДС остаётся в доходе"
+  },
+  {
+   "id": "m9_income",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "income_kopecks",
+   "expected": 45500000,
+   "basis": "поступления с НДС минус НДС плательщика"
+  },
+  {
+   "id": "m9_tax",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "tax_kopecks",
+   "expected": 1820000,
+   "basis": "4%% от дохода без НДС, ставка на конец периода, округление половины вверх"
+  },
+  {
+   "id": "m9_to_pay",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "to_pay_kopecks",
+   "expected": 1820000,
+   "basis": "налог периода"
+  },
+  {
+   "id": "m9_increment",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "increment_kopecks",
+   "expected": 600000,
+   "basis": "налог периода минус налог предыдущего"
+  },
+  {
+   "id": "m9_expenses",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "expenses_kopecks",
+   "expected": 20510000,
+   "basis": "расходы до 2026-09-30: выплата из кассы и комиссия эквайринга"
+  },
+  {
+   "id": "m9_rate",
+   "report": "tax_usn",
+   "params": {
+    "period": "m9",
+    "year": 2026
+   },
+   "field": "rate_bps",
+   "expected": 400,
+   "basis": "ставка из налоговой истории"
+  },
+  {
+   "id": "year_income_with_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "income_with_vat_kopecks",
+   "expected": 47250000,
+   "basis": "поступления до 2026-12-31 как в учёте: наличные в день продажи, карты в день поступления на расчётный счёт"
+  },
+  {
+   "id": "year_vat",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "vat_in_income_kopecks",
+   "expected": 1750000,
+   "basis": "НДС поступлений, пришедших с 2026-05-01 (плательщик НДС); до этой даты НДС остаётся в доходе"
+  },
+  {
+   "id": "year_income",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "income_kopecks",
+   "expected": 45500000,
+   "basis": "поступления с НДС минус НДС плательщика"
+  },
+  {
+   "id": "year_tax",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "tax_kopecks",
+   "expected": 1820000,
+   "basis": "4%% от дохода без НДС, ставка на конец периода, округление половины вверх"
+  },
+  {
+   "id": "year_to_pay",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "to_pay_kopecks",
+   "expected": 1820000,
+   "basis": "налог периода"
+  },
+  {
+   "id": "year_increment",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "increment_kopecks",
+   "expected": 0,
+   "basis": "налог периода минус налог предыдущего"
+  },
+  {
+   "id": "year_expenses",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "expenses_kopecks",
+   "expected": 20510000,
+   "basis": "расходы до 2026-12-31: выплата из кассы и комиссия эквайринга"
+  },
+  {
+   "id": "year_rate",
+   "report": "tax_usn",
+   "params": {
+    "period": "year",
+    "year": 2026
+   },
+   "field": "rate_bps",
+   "expected": 400,
+   "basis": "ставка из налоговой истории"
+  },
+  {
+   "id": "overview_year_estimate",
+   "report": "tax_overview",
+   "params": {},
+   "field": "year_estimate_kopecks",
+   "expected": 1820000,
+   "basis": "налог года"
+  },
+  {
+   "id": "overview_year_extra",
+   "report": "tax_overview",
+   "params": {},
+   "field": "year_extra_kopecks",
+   "expected": 0,
+   "basis": "прирост последнего квартала: нет поступлений после 3 квартала"
+  },
+  {
+   "id": "h1_card_sale_of_30_june_not_income",
+   "report": "tax_usn",
+   "params": {
+    "period": "h1",
+    "year": 2026
+   },
+   "field": "income_with_vat_kopecks",
+   "expected": 31500000,
+   "basis": "продажа картой 30 июня (105 000) в первом полугодии не доход: деньги пришли 2 июля"
+  }
+ ]
+}

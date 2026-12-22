@@ -24,7 +24,7 @@ func TestListShowsAllScenariosWithoutADatabase(t *testing.T) {
 	if code := run([]string{"--root", root, "--list"}, &out, &errOut); code != 0 {
 		t.Fatalf("код %d %s", code, errOut.String())
 	}
-	if n := strings.Count(out.String(), "\n"); n < 6 || n > 8 || !strings.Contains(out.String(), "usn_income_rate_change") || !strings.Contains(out.String(), "full") {
+	if n := strings.Count(out.String(), "\n"); n < 6 || n > 10 || !strings.Contains(out.String(), "usn_income_rate_change") || !strings.Contains(out.String(), "full") {
 		t.Errorf("перечень: %q", out.String())
 	}
 }
@@ -111,7 +111,7 @@ func TestAllScenariosRunCountStubsAndLeaveNoSchema(t *testing.T) {
 	if code := run([]string{"--root", root}, &out, &errOut); code != 0 {
 		t.Fatalf("код %d\n%s\n%s", code, out.String(), errOut.String())
 	}
-	if !strings.Contains(out.String(), "сценариев: 8 (заготовок без чисел: 7)") || !strings.Contains(out.String(), "расхождений: 0, не запущено: 0") {
+	if !strings.Contains(out.String(), "сценариев: 9 (заготовок без чисел: 7)") || !strings.Contains(out.String(), "расхождений: 0, не запущено: 0") {
 		t.Errorf("итог:\n%s", out.String())
 	}
 	if count() != before {

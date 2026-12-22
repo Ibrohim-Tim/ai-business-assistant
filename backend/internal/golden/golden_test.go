@@ -105,8 +105,8 @@ const fullID = "usn_income_rate_change"
 func TestAllScenariosMatchTheirExpectedNumbers(t *testing.T) {
 	db := isolated(t)
 	ids, err := List(realRoot)
-	if err != nil || len(ids) < 6 || len(ids) > 8 {
-		t.Fatalf("сценариев %d (нужно 6–8): %v %v", len(ids), ids, err)
+	if err != nil || len(ids) < 6 || len(ids) > 10 {
+		t.Fatalf("сценариев %d (нужно 6–10): %v %v", len(ids), ids, err)
 	}
 	full, stubs, checks := 0, 0, 0
 	for _, id := range ids {
@@ -133,7 +133,7 @@ func TestAllScenariosMatchTheirExpectedNumbers(t *testing.T) {
 			}
 		}
 	}
-	if full != 1 || stubs != len(ids)-1 || checks < 30 {
+	if full != 2 || stubs != len(ids)-2 || checks < 60 {
 		t.Errorf("полных %d, заготовок %d, проверок %d", full, stubs, checks)
 	}
 }
@@ -141,6 +141,7 @@ func TestAllScenariosMatchTheirExpectedNumbers(t *testing.T) {
 func TestStubsHaveNoNumbersAndFullClientsAreFictional(t *testing.T) {
 	big := regexp.MustCompile(`\d{4,}`)
 	fiction := regexp.MustCompile(`^Клиент [А-Я] \(эталон\)$`)
+	fullNames := map[string]string{}
 	ids, _ := List(realRoot)
 	future := 0
 	for _, id := range ids {
@@ -165,6 +166,11 @@ func TestStubsHaveNoNumbersAndFullClientsAreFictional(t *testing.T) {
 			if !fiction.MatchString(sc.Client.Name) {
 				t.Errorf("%s: имя клиента %q не вымышленное по шаблону «Клиент А (эталон)»", id, sc.Client.Name)
 			}
+			// все сценарии идут в одну тестовую схему, а имя клиента в ней уникально: два полных сценария с одним именем не запустятся
+			if other, dup := fullNames[sc.Client.Name]; dup {
+				t.Errorf("%s: имя клиента %q уже у сценария %s", id, sc.Client.Name, other)
+			}
+			fullNames[sc.Client.Name] = id
 		}
 	}
 	if future != 1 {
