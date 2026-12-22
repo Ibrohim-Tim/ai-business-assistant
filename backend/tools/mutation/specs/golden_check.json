@@ -1,0 +1,590 @@
+{
+ "name": "golden_check",
+ "title": "scripts/golden_check.py: охрана эталонных сценариев",
+ "lang": "python",
+ "cwd": ".",
+ "test": "python3 -m unittest discover -s scripts -p 'test_golden_check.py'",
+ "mutants": [
+  {
+   "id": "A1",
+   "title": "Причина короче 5 символов проходит",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "MIN_REASON = 15",
+     "new": "MIN_REASON = 5",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "title": "Причина ровно минимальной длины не проходит",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if len(reason) < MIN_REASON:",
+     "new": "if len(reason) <= MIN_REASON:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "title": "Пробелы в причине считаются символами",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "reason = \" \".join((reason or \"\").split())",
+     "new": "reason = reason or \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A4",
+   "title": "Причина не проверяется",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if len(reason) < MIN_REASON:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A5",
+   "title": "Манифест не исключён из сканирования",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "EXEMPT = {MANIFEST, CHANGES, \".DS_Store\"}",
+     "new": "EXEMPT = {CHANGES, \".DS_Store\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A6",
+   "title": "Журнал не исключён из сканирования",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "EXEMPT = {MANIFEST, CHANGES, \".DS_Store\"}",
+     "new": "EXEMPT = {MANIFEST, \".DS_Store\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A7",
+   "title": "Файлы .DS_Store считаются эталонами",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "EXEMPT = {MANIFEST, CHANGES, \".DS_Store\"}",
+     "new": "EXEMPT = {MANIFEST, CHANGES}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A8",
+   "title": "Вложенный .DS_Store считается эталоном",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if rel in EXEMPT or name in EXEMPT:",
+     "new": "if rel in EXEMPT:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A9",
+   "title": "Исключения только по имени (вложенный MANIFEST)",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if rel in EXEMPT or name in EXEMPT:",
+     "new": "if name in EXEMPT:",
+     "count": 1
+    }
+   ],
+   "equivalent": "rel в EXEMPT возможен только у файла в корне, а у него rel совпадает с name: условие name in EXEMPT истинно на тех же файлах плюс вложенные с тем же именем; вложенных MANIFEST.sha256 и CHANGES.md у сценариев нет, а вложенный .DS_Store попадает под оба условия"
+  },
+  {
+   "id": "A10",
+   "title": "Отпечаток любой длины в строке манифеста",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "LINE_RE = re.compile(r\"^([0-9a-f]{64})  (\\S.*)$\")",
+     "new": "LINE_RE = re.compile(r\"^([0-9a-f]+)  (\\S.*)$\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A11",
+   "title": "Плохая строка манифеста пропускается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "raise ValueError(\"строка манифеста не разобрана\")",
+     "new": "continue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A12",
+   "title": "Удалённый файл не замечается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if p not in actual:\n            found.append(\"файл из манифеста удалён: %s\" % p)",
+     "new": "if p not in actual:\n            pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A13",
+   "title": "Файл вне манифеста не замечается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "elif p not in listed:\n            found.append(\"файл не внесён в манифест: %s\" % p)",
+     "new": "elif p not in listed:\n            pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A14",
+   "title": "Изменённый файл не замечается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "elif listed[p] != actual[p]:",
+     "new": "elif False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A15",
+   "title": "Изменённый файл: сравнение наоборот",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "elif listed[p] != actual[p]:",
+     "new": "elif listed[p] == actual[p]:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A16",
+   "title": "Нет манифеста принимается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "return [\"нет %s: эталоны не защищены (python3 scripts/golden_check.py update --reason …)\" % MANIFEST]",
+     "new": "return []",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A17",
+   "title": "Пустой журнал принимается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if entry is None:\n        found.append(\"в %s нет ни одной записи\" % CHANGES)\n        return found",
+     "new": "if entry is None:\n        return found",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A18",
+   "title": "Отпечаток журнала не сверяется",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if not m or m[-1] != digest:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A19",
+   "title": "Запись без отпечатка принимается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if not m or m[-1] != digest:",
+     "new": "if m and m[-1] != digest:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A20",
+   "title": "Причина в записи не нужна",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if not REASON_RE.search(entry):",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A21",
+   "title": "Берётся первая запись журнала",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "return (\"## \" + parts[-1]) if len(parts) > 1 else None",
+     "new": "return (\"## \" + parts[1]) if len(parts) > 1 else None",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A22",
+   "title": "Журнал без записей даёт запись",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "return (\"## \" + parts[-1]) if len(parts) > 1 else None",
+     "new": "return (\"## \" + parts[-1])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A23",
+   "title": "Отпечаток манифеста считается по списку, а не по файлу",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "    with open(os.path.join(root, MANIFEST), \"rb\") as f:\n        digest = sha256_bytes(f.read())",
+     "new": "    digest = sha256_bytes(render(scan(root)).encode(\"utf-8\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A24",
+   "title": "Диапазон: изменение без журнала принимается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if touched and CHANGES not in names:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A25",
+   "title": "Диапазон: изменение без манифеста принимается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if touched and MANIFEST not in names:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A26",
+   "title": "Диапазон: любое изменение требует журнал",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if touched and CHANGES not in names:",
+     "new": "if CHANGES not in names:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A27",
+   "title": "Диапазон: любое изменение требует манифест",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if touched and MANIFEST not in names:",
+     "new": "if MANIFEST not in names:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A28",
+   "title": "Диапазон: чужой каталог с тем же префиксом",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if p.startswith(rel_root + \"/\")]",
+     "new": "if p.startswith(rel_root)]",
+     "count": 1
+    }
+   ],
+   "equivalent": "rel_root это путь каталога сценариев (backend/internal/golden/scenarios); файлов с тем же префиксом без слэша (scenarios2/…) в репозитории нет, граница по слэшу защитная"
+  },
+  {
+   "id": "A29",
+   "title": "Диапазон: ошибка git не отвергается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "raise RuntimeError(\"git diff %s не удался\" % rng)",
+     "new": "return [], rel_root",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A30",
+   "title": "Диапазон: не репозиторий не отвергается",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "raise RuntimeError(\"не git-репозиторий\")",
+     "new": "return [], root",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A31",
+   "title": "Расхождения дают код 0",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "        for f in found:\n            print(\"  - \" + f)\n        return 1",
+     "new": "        for f in found:\n            print(\"  - \" + f)\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A32",
+   "title": "Ошибка запуска даёт код 1",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "            print(\"ошибка: %s\" % e, file=sys.stderr)\n            return 2",
+     "new": "            print(\"ошибка: %s\" % e, file=sys.stderr)\n            return 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A33",
+   "title": "Пустой каталог принимается update",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "    if not new:\n        print(\"отказ: в %s нет файлов сценариев\" % root, file=sys.stderr)\n        return 2",
+     "new": "    if False:\n        return 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A34",
+   "title": "Update без изменений дописывает запись",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if old == new and last_entry(root) is not None and not problems(root):",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A35",
+   "title": "Update без изменений не чинит битый журнал",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if old == new and last_entry(root) is not None and not problems(root):",
+     "new": "if old == new:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A36",
+   "title": "Update без изменений при пустом журнале",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if old == new and last_entry(root) is not None and not problems(root):",
+     "new": "if old == new and not problems(root):",
+     "count": 1
+    }
+   ],
+   "equivalent": "при пустом журнале problems() непуст («нет ни одной записи»), поэтому условие last_entry(...) is not None избыточно"
+  },
+  {
+   "id": "A37",
+   "title": "Запись журнала без причины",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "\"## %s\\n- Изменения: %s\\n- Причина: %s\\n- Манифест: sha256 %s\\n\\n\" % (",
+     "new": "\"## %s\\n- Изменения: %s\\n- Причина: -\\n- Манифест: sha256 %s\\n\\n\" % (",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A38",
+   "title": "Запись журнала с чужим отпечатком",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "reason, sha256_bytes(text.encode(\"utf-8\")))",
+     "new": "reason, sha256_bytes(b\"x\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A39",
+   "title": "Запись журнала без даты",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "today, \"; \".join(lines)",
+     "new": "\"\", \"; \".join(lines)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A40",
+   "title": "Журнал перезаписывается, а не дополняется",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "with open(path, \"a\", encoding=\"utf-8\") as f:\n        f.write(prefix + entry)",
+     "new": "with open(path, \"w\", encoding=\"utf-8\") as f:\n        f.write(prefix + entry)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A41",
+   "title": "Изменение файла не попадает в журнал",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "        elif old[p] != new[p]:\n            lines.append",
+     "new": "        elif False:\n            lines.append",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A42",
+   "title": "Добавление файла не попадает в журнал",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "if p not in old:\n            lines.append",
+     "new": "if False:\n            lines.append",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A43",
+   "title": "Удаление файла не попадает в журнал",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "elif p not in new:\n            lines.append",
+     "new": "elif False:\n            lines.append",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A44",
+   "title": "Манифест пишется несортированным",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "return \"\".join(\"%s  %s\\n\" % (files[p], p) for p in sorted(files))",
+     "new": "return \"\".join(\"%s  %s\\n\" % (files[p], p) for p in files)",
+     "count": 1
+    }
+   ],
+   "equivalent": "scan() обходит каталоги и файлы по алфавиту, поэтому словарь уже отсортирован; sorted в render защитный на случай другого источника словаря"
+  },
+  {
+   "id": "A45",
+   "title": "Дата по умолчанию не сегодня",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "a.date or datetime.date.today().isoformat()",
+     "new": "a.date or \"1970-01-01\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A46",
+   "title": "Обход файлов без сортировки каталогов",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "        dirs.sort()\n",
+     "new": "        pass\n",
+     "count": 1
+    }
+   ],
+   "equivalent": "порядок обхода влияет только на порядок вставки в словарь, а render сортирует, и сверка идёт по множеству имён"
+  },
+  {
+   "id": "A47",
+   "title": "sha256 файла по пустым данным",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "return sha256_bytes(f.read())",
+     "new": "return sha256_bytes(b\"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A48",
+   "title": "Манифест читается как текст в другой кодировке",
+   "file": "scripts/golden_check.py",
+   "edits": [
+    {
+     "old": "with open(path, encoding=\"utf-8\") as f:\n        text = f.read()",
+     "new": "with open(path, encoding=\"utf-8\") as f:\n        text = f.read().replace(\"## \", \"# \")",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

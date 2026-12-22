@@ -1,0 +1,32 @@
+{
+ "id": "usn_income_rate_change",
+ "title": "УСН «доходы», ставка меняется 1 июля",
+ "status": "full",
+ "description": "Вымышленный клиент А (розница, один магазин, учёт по оплате): УСН «доходы», с начала 2026 года пониженная ставка 1%, с 1 июля ставка 3%. Поступления выручки в кассу идут по датам на границах кварталов и смены ставки; налог по периодам считается нарастающим итогом по отрезкам ставок.",
+ "future": false,
+ "client": {
+  "name": "Клиент А (эталон)",
+  "business_kind": "retail",
+  "accounting": "cash",
+  "vat": "not_payer"
+ },
+ "tax_periods": [
+  {
+   "from": "2026-01-01",
+   "regime": "usn_income",
+   "rate_bps": 100,
+   "min_tax_bps": 0
+  },
+  {
+   "from": "2026-07-01",
+   "regime": "usn_income",
+   "rate_bps": 300,
+   "min_tax_bps": 0
+  }
+ ],
+ "load": {
+  "window_start": "",
+  "cutoff": "",
+  "debt_term_days": 0
+ }
+}

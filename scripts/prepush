@@ -9,11 +9,13 @@
 #   2. origin/main — предок HEAD (пуш не потребует --force и не затрёт чужие коммиты);
 #   3. backend/tools/secretscan/scan.py origin/main..HEAD (значения из backend/.env не попали в добавленные строки);
 #   4. git diff --stat origin/main..HEAD и запрещённые файлы по scripts/prepush.conf (единственный список);
-#   5. в сообщениях коммитов диапазона нет строк атрибуции (Co-Authored-By, Claude-Session, Generated with).
+#   5. в сообщениях коммитов диапазона нет строк атрибуции (Co-Authored-By, Claude-Session, Generated with);
+#   6. эталонные сценарии (backend/internal/golden/scenarios): файлы равны манифесту, а правка файлов в диапазоне идёт вместе с записью в
+#      CHANGES.md (scripts/golden_check.py check --range); без каталога эталонов шаг пропускается.
 # Отказ по одной проверке не прерывает остальные: в конце все причины списком.
 #
 # Переменные для тестов: PREPUSH_REPO (каталог репозитория), PREPUSH_BASE (по умолчанию origin/main), PREPUSH_CONF,
-# PREPUSH_SECRETSCAN (путь к scan.py). Совместимо с bash 3.2.
+# PREPUSH_SECRETSCAN (путь к scan.py), PREPUSH_GOLDEN (путь к golden_check.py). Совместимо с bash 3.2.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,13 +23,14 @@ REPO="${PREPUSH_REPO:-$(cd "$HERE/.." && pwd)}"
 BASE="${PREPUSH_BASE:-origin/main}"
 CONF="${PREPUSH_CONF:-$HERE/prepush.conf}"
 SCAN="${PREPUSH_SECRETSCAN:-$HERE/../backend/tools/secretscan/scan.py}"
+GOLDEN="${PREPUSH_GOLDEN:-$HERE/golden_check.py}"
 ATTRIBUTION='Co-Authored-By|Claude-Session|Generated with'
 
 DO_FETCH=1
 case "${1:-}" in
   "") ;;
   --no-fetch) DO_FETCH=0 ;;
-  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
 esac
 
@@ -110,6 +113,19 @@ for c in $(git rev-list "$RANGE"); do
   if git log -1 --format=%B "$c" | grep -Eiq -- "$ATTRIBUTION"; then attr="${attr}$(git rev-parse --short "$c") "; fi
 done
 if [ -z "$attr" ]; then echo "    ok"; else fail "строки атрибуции в сообщениях коммитов: $attr(править историю, не пушить)"; fi
+
+# 6. эталонные сценарии
+step 6 "эталонные сценарии (манифест и журнал изменений)"
+GOLD_DIR="$REPO/backend/internal/golden/scenarios"
+if [ ! -d "$GOLD_DIR" ]; then
+  echo "    нет каталога эталонов: пропущено"
+elif [ ! -f "$GOLDEN" ]; then
+  fail "нет $GOLDEN: эталоны не проверены"
+else
+  gold_out="$(python3 "$GOLDEN" check --root "$GOLD_DIR" --range "$RANGE" 2>&1)"; gold_rc=$?
+  printf '%s\n' "$gold_out" | tail -n 6 | sed 's/^/    /'
+  [ "$gold_rc" = "0" ] || fail "эталоны: код $gold_rc (файлы сценариев менялись не через scripts/golden_check.py update --reason …)"
+fi
 
 echo
 if [ -z "$REASONS" ]; then

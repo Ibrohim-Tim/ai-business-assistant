@@ -73,6 +73,12 @@ jobs:
         working-directory: .
         run: python3 scripts/flutter_shards.py check
 
+      # Эталонные сценарии (backend/internal/golden/scenarios): файлы равны манифесту, журнал заканчивается записью про него. Менять эталоны можно
+      # только python3 scripts/golden_check.py update --reason "…". Числа сценариев сверяет go test в задании go (пакет internal/golden).
+      - name: Охрана эталонных сценариев (манифест и журнал изменений)
+        working-directory: .
+        run: python3 scripts/golden_check.py check
+
   flutter-test:
     name: Flutter test (${{ matrix.shard }})
     runs-on: ubuntu-24.04

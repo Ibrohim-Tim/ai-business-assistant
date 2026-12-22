@@ -61,12 +61,12 @@ touched() { # touched ERE: есть ли среди изменённых фай�
 }
 
 # ---------------------------------------------------------------- шаги
-STEPS="gofmt govet gobuild golint gotest flpub flanalyze fshards fltest secretscan extrafiles pytests pyxlsx bashn swiftparse"
+STEPS="gofmt govet gobuild golint gotest flpub flanalyze fshards golden fltest secretscan extrafiles pytests pyxlsx bashn swiftparse"
 step_title() {
   case "$1" in
     gofmt) echo "gofmt -l (пусто)" ;; govet) echo "go vet" ;; gobuild) echo "go build" ;; golint) echo "golangci-lint" ;;
     gotest) echo "go test (PostgreSQL)" ;; flpub) echo "flutter pub get" ;; flanalyze) echo "flutter analyze" ;;
-    fshards) echo "части тестов Flutter (охрана)" ;; fltest) echo "flutter test" ;; secretscan) echo "secretscan (диапазон и индекс)" ;; extrafiles) echo "лишние файлы в диффе" ;;
+    fshards) echo "части тестов Flutter (охрана)" ;; golden) echo "эталонные сценарии (охрана)" ;; fltest) echo "flutter test" ;; secretscan) echo "secretscan (диапазон и индекс)" ;; extrafiles) echo "лишние файлы в диффе" ;;
     pytests) echo "Python-тесты (скрипты и инструменты)" ;; pyxlsx) echo "Python-тесты profile1c, import1c" ;;
     bashn) echo "bash -n" ;; swiftparse) echo "swiftc -parse" ;;
   esac
@@ -76,6 +76,7 @@ step_wanted() {
     gofmt|govet|gobuild|golint|gotest) touched '^backend/.*(\.go|go\.mod|go\.sum|\.golangci\.yml)$' ;;
     flpub|flanalyze|fltest) touched '^app/(lib/|test/|pubspec\.(yaml|lock)|analysis_options\.yaml|assets/)' ;;
     fshards) touched '^(app/test/|scripts/flutter_shards)' ;;
+    golden) touched '^(backend/internal/golden/|scripts/golden_check)' ;;
     secretscan|extrafiles) return 0 ;;
     pytests) touched '^(scripts/|app/integration_test/|app/tools/|backend/tools/(secretscan|asklive|mutation)/)' ;;
     pyxlsx) touched '^backend/tools/(profile1c|import1c)/' ;;
@@ -178,6 +179,15 @@ fi
 # ---------------------------------------------------------------- охрана частей тестов Flutter (в CI она в задании flutter-analyze)
 if step_wanted fshards; then run_step fshards . "$PY" "$HERE/flutter_shards.py" check
 else add_result fshards "не затронуто" "0" ""; fi
+
+# ---------------------------------------------------------------- охрана эталонных сценариев (в CI она в задании flutter-analyze, в prepush по диапазону)
+golden_guard() {
+  if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then "$PY" "$HERE/golden_check.py" check --range "$BASE..HEAD"
+  else "$PY" "$HERE/golden_check.py" check; fi
+}
+if step_wanted golden; then
+  if [ -f "$HERE/golden_check.py" ]; then run_step golden . golden_guard; else skip_step golden "нет scripts/golden_check.py"; fi
+else add_result golden "не затронуто" "0" ""; fi
 
 # ---------------------------------------------------------------- secretscan и лишние файлы
 ss() {

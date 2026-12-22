@@ -1,0 +1,952 @@
+{
+ "name": "golden",
+ "title": "Эталонные сценарии: раннер, база и команда",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/golden ./cmd/golden -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "L1",
+   "title": "Load: id не сверяется с каталогом",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if sc.ID == \"\" || sc.ID != filepath.Base(dir) {",
+     "new": "if sc.ID == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "Load: пустой id принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if sc.ID == \"\" || sc.ID != filepath.Base(dir) {",
+     "new": "if sc.ID != filepath.Base(dir) {",
+     "count": 1
+    }
+   ],
+   "equivalent": "пустой id отвергается и без своего условия: имя каталога не бывает пустым, поэтому sc.ID != filepath.Base(dir) истинно для пустого id; свойство закреплено TestLoadValidatesScenarioFiles"
+  },
+  {
+   "id": "L3",
+   "title": "Load: full без периодов принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if sc.Client.Name == \"\" || len(sc.TaxPeriods) == 0 {",
+     "new": "if sc.Client.Name == \"\" && len(sc.TaxPeriods) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "Load: full без имени клиента принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if sc.Client.Name == \"\" || len(sc.TaxPeriods) == 0 {",
+     "new": "if len(sc.TaxPeriods) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "Load: любой статус принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "\tdefault:\n\t\treturn sc, fmt.Errorf(\"golden: сценарий %s: статус %q (нужен full или stub)\", sc.ID, sc.Status)",
+     "new": "\tdefault:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "strictJSON: неизвестные поля принимаются",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "dec.DisallowUnknownFields()",
+     "new": "_ = dec",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "strictJSON: мусор после JSON принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if _, err := dec.Token(); err != io.EOF {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M1",
+   "title": "Манифест: любая длина отпечатка",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "len(sum) != 64 ||",
+     "new": "false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M2",
+   "title": "Манифест: пустой путь принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "|| path == \"\" {",
+     "new": "{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "M3",
+   "title": "Манифест: разделитель не проверяется",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "!ok ||",
+     "new": "!ok && false ||",
+     "count": 1
+    }
+   ],
+   "equivalent": "без разделителя strings.Cut возвращает путь пустым, и следующее условие path == \"\" отвергает строку так же; свойство закреплено TestManifestParsing"
+  },
+  {
+   "id": "V1",
+   "title": "Сверка: отпечаток не сравнивается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if listed[rel] != hex.EncodeToString(sum[:]) {",
+     "new": "if listed[rel] != hex.EncodeToString(sum[:]) && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V2",
+   "title": "Сверка: файл вне манифеста принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if listed[rel] != hex.EncodeToString(sum[:]) {",
+     "new": "if listed[rel] != \"\" && listed[rel] != hex.EncodeToString(sum[:]) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V3",
+   "title": "Сверка: удалённый файл не замечается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if strings.HasPrefix(p, id+\"/\") && !seen[p] {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V4",
+   "title": "Сверка: чужие файлы манифеста считаются удалёнными",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if strings.HasPrefix(p, id+\"/\") && !seen[p] {",
+     "new": "if !seen[p] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V5",
+   "title": "Сверка: .DS_Store мешает",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "d.Name() == \".DS_Store\"",
+     "new": "d.Name() == \".DS_Storex\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V6",
+   "title": "Сверка: каталоги читаются как файлы",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "werr != nil || d.IsDir() ||",
+     "new": "werr != nil ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E1",
+   "title": "Ожидаемые: чужой сценарий принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if ex.Scenario != sc.ID {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "title": "Ожидаемые: пустой список проверок принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if len(ex.Checks) == 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E3",
+   "title": "Ожидаемые: пустой id проверки принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if c.ID == \"\" || c.Report == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "new": "if c.Report == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E4",
+   "title": "Ожидаемые: пустой отчёт принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if c.ID == \"\" || c.Report == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "new": "if c.ID == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E5",
+   "title": "Ожидаемые: пустое поле принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if c.ID == \"\" || c.Report == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "new": "if c.ID == \"\" || c.Report == \"\" || seen[c.ID] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E6",
+   "title": "Ожидаемые: повтор id принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if c.ID == \"\" || c.Report == \"\" || c.Field == \"\" || seen[c.ID] {",
+     "new": "if c.ID == \"\" || c.Report == \"\" || c.Field == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E7",
+   "title": "Ожидаемые: id не запоминаются",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "seen[c.ID] = true",
+     "new": "_ = seen",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R1",
+   "title": "Run: манифест не сверяется",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if err := VerifyScenario(root, sc.ID); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "Run: заготовка с числами принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "return nil, ErrStubChecks",
+     "new": "return nil, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "Run: заготовка запускается как полный сценарий",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if sc.Status == StatusStub {\n\t\tfor",
+     "new": "if false {\n\t\tfor",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "Run: совпадение по неравенству",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "r.Got, r.OK = got, got == c.Expected",
+     "new": "r.Got, r.OK = got, got != c.Expected",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "Run: допуск в копейку",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "r.Got, r.OK = got, got == c.Expected",
+     "new": "r.Got, r.OK = got, got-c.Expected <= 1 && c.Expected-got <= 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "Run: ошибка поля не записывается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "\t\t\tr.Err = err.Error()\n\t\t} else {",
+     "new": "\t\t} else {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "title": "Run: ошибка отчёта принимается молча",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tr.Err = err.Error()\n\t\t\t\trows = append(rows, r)\n\t\t\t\tcontinue",
+     "new": "\t\t\t\tr.OK = true\n\t\t\t\trows = append(rows, r)\n\t\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "title": "Run: ключ кэша без параметров",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "key := c.Report + \"|\" + fmt.Sprint(sortedParams(c.Params))",
+     "new": "key := c.Report",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "title": "Run: пометка независимости не переносится",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "Independent: ex.Independent}",
+     "new": "Independent: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "title": "Run: ожидаемое число не переносится",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "Expected: c.Expected, Independent",
+     "new": "Expected: c.Expected+1, Independent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R11",
+   "title": "Run: параметры отчёта не сортируются",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "sort.Strings(out)",
+     "new": "_ = sort.Strings",
+     "count": 1
+    }
+   ],
+   "equivalent": "порядок нужен только для ключа кэша отчётов: без сортировки один набор параметров в случайном порядке карты даёт разные ключи, то есть лишний вызов отчёта вместо кэша; числа те же"
+  },
+  {
+   "id": "C1",
+   "title": "Клиент: НДС payer как не плательщик",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "case \"payer\":\n\t\t\treturn &clientprofile.VATChange{Payer: true}, nil",
+     "new": "case \"payer\":\n\t\t\treturn &clientprofile.VATChange{}, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "Клиент: любой НДС принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "return nil, fmt.Errorf(\"golden: НДС %q (payer, not_payer или unknown)\", s)",
+     "new": "return &clientprofile.VATChange{Unknown: true}, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "Клиент: вид клиента demo",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "Kind: models.ClientKindReal}",
+     "new": "Kind: models.ClientKindDemo}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "Клиент: периоды с нулевого",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "for _, p := range sc.TaxPeriods[1:] {",
+     "new": "for _, p := range sc.TaxPeriods[:0] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "Клиент: НДС периода не берётся от клиента",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "vat(firstNonEmpty(p.VAT, sc.Client.VAT))",
+     "new": "vat(p.VAT)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "Клиент: ставка первого периода не передаётся",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "RateBps: &rate, MinTaxBps: &minTax}",
+     "new": "RateBps: func() *int { _ = rate; return nil }(), MinTaxBps: &minTax}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "Клиент: дата периода не разбирается строго",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "return fmt.Errorf(\"golden: дата периода %q: нужна ГГГГ-ММ-ДД\", p.From)",
+     "new": "_ = from",
+     "count": 1
+    }
+   ],
+   "equivalent": "нулевая дата, оставшаяся после неразобранной строки, отвергается clientprofile.SetPeriod (дата начала раньше допустимой) тем же отказом и откатом транзакции; своё сообщение раннера только точнее"
+  },
+  {
+   "id": "B1",
+   "title": "Загрузка: сверка отчёта не проверяется",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if err := import1c.CheckGate(filepath.Join(sc.Dir, \"recon_report.md\"), sha); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B2",
+   "title": "Загрузка: сдвиг дат",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "ShiftYears: 0,",
+     "new": "ShiftYears: 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B3",
+   "title": "Загрузка: отсечка первая проводка",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "Cutoff: last}",
+     "new": "Cutoff: first}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B4",
+   "title": "Загрузка: окно с года последней проводки",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "WindowStart: import1c.Day(first.Year(), 1, 1)",
+     "new": "WindowStart: import1c.Day(last.Year()+1, 1, 1)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B5",
+   "title": "Загрузка: контроль не останавливает",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if len(control.Findings) > 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B6",
+   "title": "Загрузка: сообщение контроля теряется",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if err != nil && errors.Is(err, import1c.ErrControlFailed) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B7",
+   "title": "Загрузка: пустая книга принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if len(entries) == 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B8",
+   "title": "Загрузка: контроль без читаемой базы",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "control = controlFn(entries, opts, res, al, stored)",
+     "new": "control = controlFn(entries, opts, res, al, rows)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "B9",
+   "title": "Загрузка: подтверждение через loadclient не нужно (прямая запись)",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "_, err = loadclient.Run(db, loadclient.Input{",
+     "new": "_, err = loadclient.Run(db, loadclient.Input{AllowOlder: true,",
+     "count": 1
+    }
+   ],
+   "equivalent": "первая загрузка нового клиента не имеет прежней отсечки, и защита от отката (AllowOlder) в ней не срабатывает ни с флагом, ни без; повторных загрузок в формате сценария пока нет (раздел 8 docs/design/golden-clients.md)"
+  },
+  {
+   "id": "P1",
+   "title": "pick: нецелое принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if v != float64(int64(v)) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "pick: индекс за концом",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if i >= len(x) {",
+     "new": "if i > len(x) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "pick: булево true как 0",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "\t\tif v {\n\t\t\treturn 1, nil\n\t\t}",
+     "new": "\t\tif !v {\n\t\t\treturn 1, nil\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "pick: не номер принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if !indexRE.MatchString(part) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "pick: нет поля принимается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "if !ok {\n\t\t\t\treturn 0, fmt.Errorf(\"в отчёте нет поля %q\", path)\n\t\t\t}",
+     "new": "_ = ok",
+     "count": 1
+    }
+   ],
+   "equivalent": "без проверки ok отсутствующий ключ даёт nil, и следующий шаг пути или последний switch по типу возвращает ошибку «не число» или «выходит за пределы»: отказ тот же, меняется только текст"
+  },
+  {
+   "id": "T1",
+   "title": "Таблица: ошибка не считается расхождением",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "verdict, got = \"ОШИБКА: \"+r.Err, \"-\"\n\t\t\tbad++",
+     "new": "verdict, got = \"ОШИБКА: \"+r.Err, \"-\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T2",
+   "title": "Таблица: расхождение не считается",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "verdict = \"РАСХОЖДЕНИЕ\"\n\t\t\tbad++",
+     "new": "verdict = \"РАСХОЖДЕНИЕ\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "T3",
+   "title": "Таблица: независимость всегда «да»",
+   "file": "backend/internal/golden/golden.go",
+   "edits": [
+    {
+     "old": "ind := \"не проверено независимо\"",
+     "new": "ind := \"да\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D1",
+   "title": "База: рабочая допускается",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "if forbiddenDatabases[name] || !testDBName.MatchString(name) {",
+     "new": "if !testDBName.MatchString(name) && !forbiddenDatabases[name] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "База: суффикс _test не нужен",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "`^[a-z][a-z0-9_]*_test$`",
+     "new": "`^[a-z][a-z0-9_]*$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "База: имя с чем угодно после _test",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "`^[a-z][a-z0-9_]*_test$`",
+     "new": "`^[a-z][a-z0-9_]*_test`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "База: заглавные буквы допускаются",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "`^[a-z][a-z0-9_]*_test$`",
+     "new": "`^[a-zA-Z][a-zA-Z0-9_]*_test$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "База: проверка имени снята",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "if err := CheckDatabase(cfg.Database); err != nil {",
+     "new": "if err := CheckDatabase(cfg.Database[:0] + \"x_test\"); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "База: схема не удаляется",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "_, _ = c.Exec(ctx, \"DROP SCHEMA IF EXISTS \"+schema+\" CASCADE\")",
+     "new": "_ = c",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "База: подключение без своей схемы",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "appdb.Connect(dsn + \" search_path=\" + schema)",
+     "new": "appdb.Connect(dsn)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "title": "База: схема без миграций",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "if err := appdb.Migrate(db); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "title": "База: другое имя схемы",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "schema := \"golden_\" +",
+     "new": "schema := \"tmp_\" +",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D10",
+   "title": "База: ошибка разбора строки подключения не отвергает",
+   "file": "backend/internal/golden/isolated.go",
+   "edits": [
+    {
+     "old": "return nil, nil, fmt.Errorf(\"%w: строка подключения не разобрана\", ErrBadDB)",
+     "new": "_ = cfg",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N1",
+   "title": "cmd: недоступные сценарии не дают код",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if bad > 0 || failed > 0 {",
+     "new": "if bad > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "title": "cmd: расхождения не дают код",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if bad > 0 || failed > 0 {",
+     "new": "if failed > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N3",
+   "title": "cmd: не проверяется строка подключения",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if dsn == \"\" {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N4",
+   "title": "cmd: ошибка запуска сценария не считается",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "\t\t\tfailed++\n\t\t\tcontinue",
+     "new": "\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N5",
+   "title": "cmd: заготовки не считаются",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "\t\t\tstubs++",
+     "new": "\t\t\t_ = stubs",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N6",
+   "title": "cmd: фильтр сценария не работает",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if *only != \"\" && id != *only {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N7",
+   "title": "cmd: список запускает базу",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if *list {\n\t\tfor",
+     "new": "if *list && false {\n\t\tfor",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N8",
+   "title": "cmd: схема не удаляется",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "defer cleanup()",
+     "new": "_ = cleanup",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N9",
+   "title": "cmd: ошибка загрузки сценария не останавливает",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "\t\t\tsay(errw, \"%v\\n\", err)\n\t\t\treturn 2",
+     "new": "\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "N10",
+   "title": "cmd: нет сценариев",
+   "file": "backend/cmd/golden/main.go",
+   "edits": [
+    {
+     "old": "if err != nil || len(ids) == 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
