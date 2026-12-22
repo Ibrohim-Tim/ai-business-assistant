@@ -162,7 +162,10 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 			}
 		}
 		if c.TaxRegime != nil || c.RateBps != nil || c.MinTaxBps != nil {
-			return setRegime(tx, clientID, c.TaxRegime, c.RateBps, c.MinTaxBps)
+			if err := setRegime(tx, clientID, c.TaxRegime, c.RateBps, c.MinTaxBps); err != nil {
+				return err
+			}
+			return checkObjectPerYear(tx, clientID)
 		}
 		return nil
 	})

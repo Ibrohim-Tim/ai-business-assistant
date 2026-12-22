@@ -36,6 +36,7 @@ Future<TaxFixture> openTax(
   bool noExcluded = false,
   bool noReview = false,
   bool income = false,
+  bool overpaid = false,
   int? toPay,
 }) async {
   final fixture = TaxFixture(
@@ -46,6 +47,7 @@ Future<TaxFixture> openTax(
     noExcluded: noExcluded,
     noReview: noReview,
     income: income,
+    overpaid: overpaid,
     toPay: toPay,
   );
   await pumpShell(
@@ -191,6 +193,36 @@ void main() {
       expect(find.text('Оценка за год'), findsOneWidget);
     });
 
+    testWidgets(
+      'прежние авансы больше налога: аванс ноль и излишек, не минус',
+      (t) async {
+        await openTax(t, overpaid: true);
+        final m9 = t.widget<DetailValueRow>(
+          find.byKey(const Key('tax-period-m9')),
+        );
+        expect(
+          m9.notes,
+          contains(
+            'Прежние авансы больше налога на 40${nb}000$nb₽: аванс ноль',
+          ),
+        );
+        expect(m9.notes.where((n) => n.startsWith('Аванс за период')), isEmpty);
+        final over = row(t, 'Прежние авансы больше налога за год');
+        expect(over.value, '35${nb}000$nb₽');
+        expect(find.textContaining('Доплата к'), findsNothing);
+        expect(find.textContaining('-'), findsNothing);
+      },
+    );
+
+    testWidgets('аванс не больше налога: строки излишка нет', (t) async {
+      await openTax(t);
+      expect(find.byKey(const Key('tax-year-overpaid')), findsNothing);
+      final m9 = t.widget<DetailValueRow>(
+        find.byKey(const Key('tax-period-m9')),
+      );
+      expect(m9.notes.where((n) => n.startsWith('Прежние авансы')), isEmpty);
+    });
+
     testWidgets('ближайший платёж: сумма и метка «сумма известна»', (t) async {
       await openTax(t);
       final next = row(t, 'Единый налоговый платёж');
@@ -236,6 +268,46 @@ void main() {
         '15${nb}000$nb₽',
       );
       expect(find.text('8. Аванс за период (оценка)'), findsNothing);
+    });
+
+    testWidgets('расчёт периода: излишек авансов показан строкой, аванс ноль', (
+      t,
+    ) async {
+      await openTax(t, overpaid: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(row(t, 'Прежние авансы больше налога').value, '40${nb}000$nb₽');
+      expect(row(t, '8. Аванс за период (оценка)').value, '0$nb₽');
+      expect(row(t, '8. Аванс за период (оценка)').notes, [
+        'Налог периода минус уже исчисленные авансы',
+      ]);
+    });
+
+    testWidgets('аванс не больше налога: строки излишка в расчёте нет', (
+      t,
+    ) async {
+      await openTax(t);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(find.byKey(const Key('tax-usn-overpaid')), findsNothing);
+    });
+
+    testWidgets('«доходы», аванс не больше налога: строки излишка нет', (
+      t,
+    ) async {
+      await openTax(t, income: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(find.byKey(const Key('tax-usn-overpaid')), findsNothing);
+    });
+
+    testWidgets('«доходы»: излишек авансов показан и там, аванс ноль', (
+      t,
+    ) async {
+      await openTax(t, income: true, overpaid: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(row(t, 'Прежние авансы больше налога').value, '40${nb}000$nb₽');
+      expect(row(t, '4. Аванс за период (оценка)').value, '0$nb₽');
+      expect(row(t, '4. Аванс за период (оценка)').notes, [
+        'Налог периода минус уже исчисленные авансы',
+      ]);
     });
 
     testWidgets('минимальный налог больше расчётного: пометка у шага 7', (

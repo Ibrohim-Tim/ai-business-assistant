@@ -57,6 +57,7 @@ class TaxQuarter {
       minTax = json['min_tax_kopecks'] as int,
       toPay = json['to_pay_kopecks'] as int,
       increment = json['increment_kopecks'] as int,
+      overpaid = json['overpaid_kopecks'] as int? ?? 0,
       minApplies = json['min_applies'] as bool;
 
   final String key;
@@ -69,6 +70,9 @@ class TaxQuarter {
   final int minTax;
   final int toPay;
   final int increment;
+
+  /// Излишек ранее исчисленных авансов над налогом периода: аванс тогда ноль (сервер считает, приложение не пересчитывает).
+  final int overpaid;
   final bool minApplies;
 }
 
@@ -89,6 +93,7 @@ class TaxOverview {
       yearEstimate = json['year_estimate_kopecks'] as int,
       yearMinApplies = json['year_min_tax_applies'] as bool,
       yearExtra = json['year_extra_kopecks'] as int,
+      yearOverpaid = json['year_overpaid_kopecks'] as int? ?? 0,
       yearDueDate = _date(json['year_due_date']),
       paidNote = json['paid_note'] as String? ?? '',
       disclaimer = json['disclaimer'] as String,
@@ -104,6 +109,7 @@ class TaxOverview {
   final int yearEstimate;
   final bool yearMinApplies;
   final int yearExtra;
+  final int yearOverpaid;
   final CalendarDate? yearDueDate;
   final String paidNote;
   final String disclaimer;
@@ -143,6 +149,7 @@ class TaxUsn {
       toPay = json['to_pay_kopecks'] as int,
       minApplies = json['min_applies'] as bool,
       increment = json['increment_kopecks'] as int,
+      overpaid = json['overpaid_kopecks'] as int? ?? 0,
       paidNote = json['paid_note'] as String? ?? '',
       included = _list(json['included'], TaxLine.fromJson),
       excluded = _list(json['excluded'], TaxLine.fromJson),
@@ -168,6 +175,7 @@ class TaxUsn {
   final int toPay;
   final bool minApplies;
   final int increment;
+  final int overpaid;
   final String paidNote;
   final List<TaxLine> included;
   final List<TaxLine> excluded;

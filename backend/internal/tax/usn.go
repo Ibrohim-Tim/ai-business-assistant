@@ -157,8 +157,10 @@ func (b Book) segments(from, last time.Time) []Segment {
 
 // Compute calculates the cumulative tax of the period of the year. Income and expenses are counted from 1 January up to the end of
 // the period and not later than AsOf; the tax of the period is calculated from the cumulative figures, not as a sum of quarters.
-// When the profile changes inside the window, every part is calculated under its own regime and rates and the parts are added up
-// (losses are not carried between parts); with one part the result is exactly the single-profile calculation.
+// The tax period is the calendar year (НК РФ, ст. 346.19): the object, the rate and the minimum tax rate are those in force on the last
+// day of the calculated window and apply to the whole cumulative base; the advances of the earlier quarters are not recalculated here
+// (Year credits them). A change of the object inside the year is not possible (ст. 346.14, п. 2), so a history that has one, or a
+// regime without a calculation anywhere in the window, makes the period Unsupported. Only the VAT status follows the dates.
 func (b Book) Compute(year int, key string) Calc {
 	end := PeriodEnd(year, key)
 	from := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -168,56 +170,59 @@ func (b Book) Compute(year int, key string) Calc {
 	}
 	c := Calc{Key: key, Label: periodLabels[key], Year: year, From: from, To: end, Partial: b.AsOf.Before(end),
 		Regime: models.TaxRegimeUSNIncomeExpense, RateBps: b.Profile.RateBps, MinTaxBps: b.Profile.MinTaxBps}
-	ded := b.deductible()
-	included, excluded := map[string]int64{}, map[string]int64{}
 	segs := b.segments(from, last)
 	c.Segments = len(segs)
-	for _, seg := range segs {
-		c.Regime, c.RateBps, c.MinTaxBps, c.VATPayer = seg.Regime, seg.RateBps, seg.MinTaxBps, seg.VATPayer != nil && *seg.VATPayer
-		if !Supports(seg.Regime) {
-			c.Unsupported = true
-			continue
-		}
-		var income, accepted int64
-		for _, in := range b.Incomes {
-			if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {
-				income += in.Amount
-			}
-		}
-		byCat := map[string]int64{}
-		for _, e := range b.Expenses {
-			if !e.Date.Before(seg.From) && !e.Date.After(seg.To) {
-				c.ExpensesTotal += e.Amount
-				cat := e.Category
-				if cat == "" {
-					cat = ReviewCategory // платёж без статьи — то же, что «Требует проверки»
-				}
-				byCat[cat] += e.Amount
-			}
-		}
-		income0 := seg.Regime == models.TaxRegimeUSNIncome
-		for cat, amount := range byCat {
-			if !income0 && ded[cat] && cat != ReviewCategory {
-				accepted += amount
-				included[cat] += amount
-			} else {
-				excluded[cat] += amount
-			}
-		}
-		base := max(0, income-accepted)
-		tax := roundHalf(base, seg.RateBps)
-		var minTax int64
-		if !income0 {
-			minTax = roundHalf(max(0, income), seg.MinTaxBps)
-		}
-		c.Income += income
-		c.Accepted += accepted
-		c.Base += base
-		c.Tax += tax
-		c.MinTax += minTax
-		c.ToPay += max(tax, minTax)
-		c.MinApplies = c.MinApplies || minTax > tax
+	if len(segs) == 0 {
+		return b.fill(c, from, last, false)
 	}
+	terms := segs[len(segs)-1]
+	c.Regime, c.RateBps, c.MinTaxBps, c.VATPayer = terms.Regime, terms.RateBps, terms.MinTaxBps, terms.VATPayer != nil && *terms.VATPayer
+	for _, seg := range segs {
+		if !Supports(seg.Regime) || seg.Regime != terms.Regime {
+			c.Unsupported = true
+			return c
+		}
+	}
+	return b.fill(c, from, last, terms.Regime == models.TaxRegimeUSNIncome)
+}
+
+// fill adds the sums of the window [from, last] and the tax under the terms already set in c.
+func (b Book) fill(c Calc, from, last time.Time, incomeOnly bool) Calc {
+	ded := b.deductible()
+	included, excluded := map[string]int64{}, map[string]int64{}
+	var accepted int64
+	byCat := map[string]int64{}
+	for _, in := range b.Incomes {
+		if !in.Date.Before(from) && !in.Date.After(last) {
+			c.Income += in.Amount
+		}
+	}
+	for _, e := range b.Expenses {
+		if !e.Date.Before(from) && !e.Date.After(last) {
+			c.ExpensesTotal += e.Amount
+			cat := e.Category
+			if cat == "" {
+				cat = ReviewCategory // платёж без статьи — то же, что «Требует проверки»
+			}
+			byCat[cat] += e.Amount
+		}
+	}
+	for cat, amount := range byCat {
+		if !incomeOnly && ded[cat] && cat != ReviewCategory {
+			accepted += amount
+			included[cat] += amount
+		} else {
+			excluded[cat] += amount
+		}
+	}
+	c.Accepted = accepted
+	c.Base = max(0, c.Income-accepted)
+	c.Tax = roundHalf(c.Base, c.RateBps)
+	if !incomeOnly {
+		c.MinTax = roundHalf(max(0, c.Income), c.MinTaxBps)
+	}
+	c.ToPay = max(c.Tax, c.MinTax)
+	c.MinApplies = c.MinTax > c.Tax
 	for cat, amount := range included {
 		c.Included = append(c.Included, Line{Category: cat, Amount: amount})
 	}
@@ -241,9 +246,13 @@ func sortLines(lines []Line) {
 // Quarter is a row of the year table: the cumulative calculation and the increment over the previous period.
 type Quarter struct {
 	Calc
-	// Increment is the estimate of the advance for this period: the tax of the period minus the tax of the previous one, assuming the
-	// earlier advances were paid (payments of УСН are not separated in the accounting data).
+	// Increment is the estimate of the advance for this period: the tax of the period minus the advances already calculated for the
+	// earlier periods of the year (ст. 346.21: earlier advances are credited, not recalculated by a new rate), assuming they were paid
+	// (payments of УСН are not separated in the accounting data). It is never negative.
 	Increment int64
+	// Overpaid is the part of the earlier advances that exceeds the tax of this period: the advance is then zero and the excess is
+	// credited, not paid back as a negative amount «to pay». Zero when the tax of the period is not below the earlier advances.
+	Overpaid int64
 	// Status: closed (the period ended, data is final), partial (the data ends inside the period), future (the period has not started).
 	Status string
 }
@@ -255,10 +264,12 @@ const (
 	StatusFuture  = "future"
 )
 
-// Year builds the four cumulative rows of the year.
+// Year builds the four cumulative rows of the year. The advances are credited cumulatively: the advance of a period is the tax of the
+// period minus the sum of the advances already calculated, never below zero; what is left over is shown as Overpaid. A period that has
+// not started or has no calculation changes nothing.
 func (b Book) Year(year int) []Quarter {
 	rows := make([]Quarter, 0, len(PeriodKeys))
-	var prev int64
+	var credited int64
 	for _, key := range PeriodKeys {
 		c := b.Compute(year, key)
 		status := StatusClosed
@@ -268,8 +279,13 @@ func (b Book) Year(year int) []Quarter {
 		case c.Partial:
 			status = StatusPartial
 		}
-		rows = append(rows, Quarter{Calc: c, Increment: max(0, c.ToPay-prev), Status: status})
-		prev = c.ToPay
+		q := Quarter{Calc: c, Status: status}
+		if status != StatusFuture && !c.Unsupported {
+			q.Increment = max(0, c.ToPay-credited)
+			q.Overpaid = max(0, credited-c.ToPay)
+			credited += q.Increment
+		}
+		rows = append(rows, q)
 	}
 	return rows
 }

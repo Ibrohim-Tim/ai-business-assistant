@@ -28,6 +28,23 @@ void main() {
     );
   });
 
+  test('излишек авансов: старый сервер без поля даёт ноль, новый читается', () {
+    final old = TaxOverview.fromJson(_copy(taxOverviewJson()));
+    expect(old.yearOverpaid, 0);
+    expect(old.quarters.map((q) => q.overpaid), everyElement(0));
+    final usnOld = _copy(taxUsnJson(_period))..remove('overpaid_kopecks');
+    expect(TaxUsn.fromJson(usnOld).overpaid, 0);
+    final json = _copy(taxOverviewJson(overpaid: true));
+    final over = TaxOverview.fromJson(json);
+    expect(over.yearOverpaid, 3500000);
+    expect(over.quarters.map((q) => q.overpaid), [0, 0, 4000000, 3500000]);
+    expect(over.quarters.map((q) => q.increment), [1500000, 7000000, 0, 0]);
+    expect(
+      TaxUsn.fromJson(_copy(taxUsnJson('m9', overpaid: true))).overpaid,
+      4000000,
+    );
+  });
+
   group('обзор', () {
     test('нет disclaimer: ответ повреждён', () {
       expect(

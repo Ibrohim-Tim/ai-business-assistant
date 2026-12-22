@@ -24,31 +24,31 @@ func addPeriod(t *testing.T, db *gorm.DB, id uuid.UUID, from time.Time, regime s
 
 func boolPtr(v bool) *bool { return &v }
 
-// Клиент налогового теста (5% и 1%, данные на 14 декабря 2026) с переходом на «доходы» по ставке 1% с 1 июля: полугодие и первый квартал
-// считаются как прежде, остальное по частям; цифры посчитаны руками.
-func TestTaxByPartsWhenTheProfileChangesInsideTheYear(t *testing.T) {
+// Клиент налогового теста (5% и 1%, данные на 14 декабря 2026) с повышением ставки до 10% с 1 июля: налоговый период год, поэтому 9 месяцев и
+// год считаются по 10% со всей накопленной базы, а 1 квартал и полугодие остаются по 5%; авансы прошлых кварталов засчитываются. Цифры
+// посчитаны руками: накопленная база 300 000, 1 700 000, 3 100 000, 3 400 000 (доходы 1, 3, 4,5 и 5 млн минус принятые расходы 0,7, 1,3, 1,4 и 1,6 млн).
+func TestTaxByTheRateOfTheEndOfThePeriodWhenTheProfileChangesInsideTheYear(t *testing.T) {
 	db := testutil.NewDB(t)
 	svc := &reports.Service{DB: db}
 	ctx := context.Background()
-	c := taxClient(t, db, "Налоги по частям")
-	addPeriod(t, db, c.ID, dayOf(2026, 7, 1), models.TaxRegimeUSNIncome, 100, 0, nil)
+	c := taxClient(t, db, "Ставка меняется")
+	addPeriod(t, db, c.ID, dayOf(2026, 7, 1), models.TaxRegimeUSNIncomeExpense, 1000, 100, nil)
 
 	o, err := svc.TaxOverview(ctx, c.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1 кв. 15 000 и полугодие 85 000 как раньше; 9 месяцев: 85 000 + 1% от 1 500 000 = 100 000; год: 85 000 + 1% от 2 000 000 = 105 000
-	wantPay := []int64{kop(15_000), kop(85_000), kop(100_000), kop(105_000)}
-	wantInc := []int64{kop(15_000), kop(70_000), kop(15_000), kop(5_000)}
+	wantPay := []int64{kop(15_000), kop(85_000), kop(310_000), kop(340_000)}
+	wantInc := []int64{kop(15_000), kop(70_000), kop(225_000), kop(30_000)}
 	for i, q := range o.Quarters {
-		if q.ToPayKopecks != wantPay[i] || q.IncrementKopecks != wantInc[i] {
-			t.Errorf("строка %d: к уплате %d, прирост %d", i, q.ToPayKopecks, q.IncrementKopecks)
+		if q.ToPayKopecks != wantPay[i] || q.IncrementKopecks != wantInc[i] || q.OverpaidKopecks != 0 {
+			t.Errorf("строка %d: к уплате %d, прирост %d, переплата %d", i, q.ToPayKopecks, q.IncrementKopecks, q.OverpaidKopecks)
 		}
 	}
-	if o.Profile.Regime != models.TaxRegimeUSNIncome || o.Profile.RateBps != 100 || o.Profile.MinTaxBps != 0 {
+	if o.Profile.Regime != models.TaxRegimeUSNIncomeExpense || o.Profile.RateBps != 1000 || o.Profile.MinTaxBps != 100 {
 		t.Errorf("профиль на дату данных: %+v", o.Profile)
 	}
-	if o.YearEstimateKopecks != kop(105_000) || o.YearExtraKopecks != kop(5_000) {
+	if o.YearEstimateKopecks != kop(340_000) || o.YearExtraKopecks != kop(30_000) || o.YearOverpaidKopecks != 0 {
 		t.Errorf("год: %+v", o)
 	}
 
@@ -56,15 +56,15 @@ func TestTaxByPartsWhenTheProfileChangesInsideTheYear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h1.Regime != models.TaxRegimeUSNIncomeExpense || h1.RateBps != 500 || h1.MinTaxBps != 100 || h1.ToPayKopecks != kop(85_000) {
-		t.Errorf("полугодие считается по условиям до смены: %+v", h1)
+	if h1.RateBps != 500 || h1.MinTaxBps != 100 || h1.ToPayKopecks != kop(85_000) {
+		t.Errorf("полугодие считается по условиям на его конец: %+v", h1)
 	}
 	m9, err := svc.TaxUsn(ctx, c.ID, "m9", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m9.Regime != models.TaxRegimeUSNIncome || m9.RateBps != 100 || m9.MinTaxBps != 0 || m9.TaxKopecks != kop(100_000) || m9.ToPayKopecks != kop(100_000) ||
-		m9.MinTaxKopecks != kop(30_000) /* минимальный налог первой части: 1% от 3 000 000 */ {
+	if m9.RateBps != 1000 || m9.TaxKopecks != kop(310_000) || m9.ToPayKopecks != kop(310_000) || m9.IncrementKopecks != kop(225_000) ||
+		m9.MinTaxKopecks != kop(45_000) /* 1% от 4 500 000 */ {
 		t.Errorf("9 месяцев: %+v", m9)
 	}
 
@@ -76,8 +76,41 @@ func TestTaxByPartsWhenTheProfileChangesInsideTheYear(t *testing.T) {
 	for _, q := range qs {
 		ids = append(ids, q.ID)
 	}
-	if !contains(ids, tax.QRateBasisIncome) || !contains(ids, tax.QProfileChanged) || contains(ids, tax.QVATIncluded) || contains(ids, tax.QPreviousLosses) {
+	if !contains(ids, tax.QRateBasis) || !contains(ids, tax.QProfileChanged) || !contains(ids, tax.QPreviousLosses) || contains(ids, tax.QRateBasisIncome) {
 		t.Errorf("вопросы: %v", ids)
+	}
+}
+
+// Ставка упала с 1 июля: аванс за 9 месяцев ноль, излишек ранее исчисленных авансов показан как переплата, а не как отрицательная сумма.
+func TestOverpaidAdvancesAreShownNotNegative(t *testing.T) {
+	db := testutil.NewDB(t)
+	svc := &reports.Service{DB: db}
+	ctx := context.Background()
+	c := taxClient(t, db, "Переплата авансов")
+	// 5% до 30 июня и 0,5% с 1 июля: налог полугодия 85 000, девяти месяцев 0,5% × 3 100 000 = 15 500, года 0,5% × 3 400 000 = 17 000
+	addPeriod(t, db, c.ID, dayOf(2026, 7, 1), models.TaxRegimeUSNIncomeExpense, 50, 100, nil)
+	o, err := svc.TaxOverview(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// минимальный налог 1% от доходов: 9 месяцев 45 000 (больше налога 15 500), год 50 000; он и является суммой «к уплате»
+	wantPay := []int64{kop(15_000), kop(85_000), kop(45_000), kop(50_000)}
+	wantInc := []int64{kop(15_000), kop(70_000), 0, 0}
+	wantOver := []int64{0, 0, kop(40_000), kop(35_000)}
+	for i, q := range o.Quarters {
+		if q.ToPayKopecks != wantPay[i] || q.IncrementKopecks != wantInc[i] || q.OverpaidKopecks != wantOver[i] {
+			t.Errorf("строка %d: к уплате %d, аванс %d, переплата %d", i, q.ToPayKopecks, q.IncrementKopecks, q.OverpaidKopecks)
+		}
+	}
+	if o.YearExtraKopecks != 0 || o.YearOverpaidKopecks != kop(35_000) {
+		t.Errorf("год: доплата %d, переплата %d", o.YearExtraKopecks, o.YearOverpaidKopecks)
+	}
+	m9, err := svc.TaxUsn(ctx, c.ID, "m9", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m9.IncrementKopecks != 0 || m9.OverpaidKopecks != kop(40_000) {
+		t.Errorf("9 месяцев: аванс %d, переплата %d", m9.IncrementKopecks, m9.OverpaidKopecks)
 	}
 }
 
@@ -90,18 +123,18 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// Период, начинающийся в день даты данных, уже действует; начинающийся на следующий день, нет.
+// Период, начинающийся в день даты данных, уже действует; начинающийся на следующий день, нет. Объект один, меняется только ставка.
 func TestPeriodBoundaryAtTheDataDate(t *testing.T) {
 	db := testutil.NewDB(t)
 	svc := &reports.Service{DB: db}
 	ctx := context.Background()
 	c := taxClient(t, db, "Граница периода")
-	addPeriod(t, db, c.ID, dayOf(2026, 12, 15), models.TaxRegimeUSNIncome, 100, 0, nil)
+	addPeriod(t, db, c.ID, dayOf(2026, 12, 15), models.TaxRegimeUSNIncomeExpense, 600, 100, nil)
 	o, err := svc.TaxOverview(ctx, c.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Profile.Regime != models.TaxRegimeUSNIncomeExpense {
+	if o.Profile.RateBps != 500 || o.YearEstimateKopecks != kop(170_000) {
 		t.Errorf("период со следующего дня уже действует: %+v", o.Profile)
 	}
 	if err := db.Model(&models.TaxProfilePeriod{}).Where("client_id = ?", c.ID).Update("valid_from", dayOf(2026, 12, 14)).Error; err != nil {
@@ -111,7 +144,7 @@ func TestPeriodBoundaryAtTheDataDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Profile.Regime != models.TaxRegimeUSNIncome || o.Profile.RateBps != 100 {
+	if o.Profile.RateBps != 600 || o.YearEstimateKopecks != kop(204_000) { // 6% от базы 3 400 000
 		t.Errorf("период со дня данных не действует: %+v", o.Profile)
 	}
 }

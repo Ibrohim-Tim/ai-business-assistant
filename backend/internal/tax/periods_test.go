@@ -3,6 +3,7 @@ package tax_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,35 +180,87 @@ func TestIncomeRegimeRounding(t *testing.T) {
 	}
 }
 
-// Доход в день смены ставки относится к новому периоду, накануне — к старому.
-func TestRateChangeInsideThePeriod(t *testing.T) {
+// Налоговый период год: ставка на конец окна применяется ко всей накопленной базе, а не к отрезкам; аванс прошлого квартала по новой ставке
+// не пересчитывается, а засчитывается. Доход в день смены ставки и накануне попадает в одну базу.
+func TestRateChangeAppliesToTheWholeCumulativeBase(t *testing.T) {
 	b := tax.Book{
 		Periods: mustTimeline(t,
 			period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, 100, 0),
 			period(day(2026, time.April, 1), models.TaxRegimeUSNIncome, 600, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.March, 31), rub(1_000_000)}, // 1% = 10 000
-			{day(2026, time.April, 1), rub(1_000_000)},  // 6% = 60 000
-			{day(2026, time.May, 20), rub(500_000)},     // 6% = 30 000
+			{day(2026, time.March, 31), rub(1_000_000)},
+			{day(2026, time.April, 1), rub(1_000_000)},
+			{day(2026, time.May, 20), rub(500_000)},
 		},
 	}
 	q1 := b.Compute(2026, tax.PeriodQ1)
-	if q1.Tax != rub(10_000) || q1.Segments != 1 || q1.RateBps != 100 {
+	if q1.Tax != rub(10_000) || q1.Segments != 1 || q1.RateBps != 100 { // 1% от 1 000 000: на конец квартала действует 1%
 		t.Errorf("1 квартал: %+v", q1)
 	}
 	h1 := b.Compute(2026, tax.PeriodH1)
-	if h1.Tax != rub(100_000) || h1.Income != rub(2_500_000) || h1.Segments != 2 || h1.RateBps != 600 {
-		t.Errorf("полугодие: налог %d, доход %d, частей %d, ставка последней части %d", h1.Tax, h1.Income, h1.Segments, h1.RateBps)
+	if h1.Tax != rub(150_000) || h1.Income != rub(2_500_000) || h1.Segments != 2 || h1.RateBps != 600 { // 6% от всех 2 500 000
+		t.Errorf("полугодие: налог %d, доход %d, частей %d, ставка %d", h1.Tax, h1.Income, h1.Segments, h1.RateBps)
 	}
 	rows := b.Year(2026)
-	if rows[1].Increment != rub(90_000) { // 100 000 минус 10 000 первого квартала
-		t.Errorf("прирост полугодия: %d", rows[1].Increment)
+	if rows[0].Increment != rub(10_000) || rows[1].Increment != rub(140_000) || rows[1].Overpaid != 0 { // 150 000 минус аванс квартала 10 000
+		t.Errorf("авансы: %d и %d, переплата %d", rows[0].Increment, rows[1].Increment, rows[1].Overpaid)
+	}
+	if y := b.Compute(2026, tax.PeriodYear); y.Tax != rub(150_000) {
+		t.Errorf("год: %+v", y)
 	}
 }
 
-// Смена режима внутри периода: каждая часть считается по своему режиму, суммы складываются, убыток части не гасит другую.
-func TestRegimeChangeInsideThePeriod(t *testing.T) {
+// Ставка снижена с 1 июля: авансы засчитываются нарастающим итогом, аванс не отрицательный, а излишек показан как переплата.
+func TestAdvancesAreCreditedCumulativelyAndOverpaymentIsShown(t *testing.T) {
+	b := tax.Book{
+		Periods: mustTimeline(t,
+			period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, 600, 0),
+			period(day(2026, time.July, 1), models.TaxRegimeUSNIncome, 100, 0)),
+		AsOf: day(2026, time.December, 14),
+		Incomes: []tax.Income{
+			{day(2026, time.February, 1), rub(1_000_000)}, // 1 кв.: 6% = 60 000
+			{day(2026, time.May, 1), rub(1_000_000)},      // полугодие: 6% от 2 000 000 = 120 000, аванс 60 000
+			{day(2026, time.August, 1), rub(1_000_000)},   // 9 месяцев: 1% от 3 000 000 = 30 000 меньше уже исчисленных 120 000
+		},
+	}
+	rows := b.Year(2026)
+	wantInc := []int64{rub(60_000), rub(60_000), 0, 0}
+	wantOver := []int64{0, 0, rub(90_000), rub(90_000)}
+	wantTax := []int64{rub(60_000), rub(120_000), rub(30_000), rub(30_000)}
+	for i, r := range rows {
+		if r.Tax != wantTax[i] || r.Increment != wantInc[i] || r.Overpaid != wantOver[i] {
+			t.Errorf("строка %s: налог %d, аванс %d, переплата %d", r.Key, r.Tax, r.Increment, r.Overpaid)
+		}
+	}
+}
+
+// Налог периода падает ниже одного из прошлых, потом растёт: аванс считается от суммы уже исчисленных, а не от налога прошлой строки.
+func TestAdvanceAfterAnOverpaymentCreditsTheLargestEarlierTax(t *testing.T) {
+	b := tax.Book{
+		Periods: mustTimeline(t,
+			period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, 1000, 0),
+			period(day(2026, time.April, 1), models.TaxRegimeUSNIncome, 100, 0),
+			period(day(2026, time.July, 1), models.TaxRegimeUSNIncome, 1500, 0)),
+		AsOf: day(2026, time.December, 14),
+		Incomes: []tax.Income{
+			{day(2026, time.February, 1), rub(1_000_000)}, // 1 кв.: 10% = 100 000
+			{day(2026, time.May, 1), rub(100_000)},        // полугодие: 1% от 1 100 000 = 11 000 (меньше 100 000)
+			{day(2026, time.August, 1), rub(1_000_000)},   // 9 месяцев: 15% от 2 100 000 = 315 000, аванс 315 000 − 100 000 = 215 000, не 315 000 − 11 000
+		},
+	}
+	rows := b.Year(2026)
+	if rows[1].Increment != 0 || rows[1].Overpaid != rub(89_000) {
+		t.Errorf("полугодие: аванс %d, переплата %d", rows[1].Increment, rows[1].Overpaid)
+	}
+	if rows[2].Increment != rub(215_000) || rows[2].Overpaid != 0 {
+		t.Errorf("9 месяцев: аванс %d, переплата %d", rows[2].Increment, rows[2].Overpaid)
+	}
+}
+
+// Объект налогообложения за год один: история, в которой он меняется внутри года (запись такой отвергается), расчёт не даёт; периоды до
+// смены считаются.
+func TestObjectChangeInsideTheYearClosesThePeriodsAfterIt(t *testing.T) {
 	b := tax.Book{
 		Periods: mustTimeline(t,
 			period(day(2026, time.January, 1), models.TaxRegimeUSNIncomeExpense, 500, 100),
@@ -217,22 +270,56 @@ func TestRegimeChangeInsideThePeriod(t *testing.T) {
 			{day(2026, time.February, 1), rub(2_000_000)},
 			{day(2026, time.August, 1), rub(1_000_000)},
 		},
-		Expenses: []tax.Expense{
-			{day(2026, time.February, 2), "Аренда", rub(500_000)},
-			{day(2026, time.August, 2), "Аренда", rub(5_000_000)}, // расход «доходов» налог не уменьшает и чужую часть не гасит
-		},
+		Expenses: []tax.Expense{{day(2026, time.February, 2), "Аренда", rub(500_000)}},
 	}
-	c := b.Compute(2026, tax.PeriodYear)
-	// первая часть: база 1 500 000 × 5% = 75 000, минимальный 1% от 2 000 000 = 20 000; вторая: 1% от 1 000 000 = 10 000
-	if c.Tax != rub(85_000) || c.MinTax != rub(20_000) || c.ToPay != rub(85_000) || c.MinApplies {
-		t.Errorf("налог %d, минимальный %d, к уплате %d, минимальный применён: %v", c.Tax, c.MinTax, c.ToPay, c.MinApplies)
+	h1 := b.Compute(2026, tax.PeriodH1)
+	if h1.Unsupported || h1.Tax != rub(75_000) { // база 1 500 000 × 5%
+		t.Errorf("полугодие целиком до смены: %+v", h1)
 	}
-	if c.Segments != 2 || c.Regime != models.TaxRegimeUSNIncome || c.Accepted != rub(500_000) || c.Base != rub(2_500_000) {
-		t.Errorf("условия: %+v", c)
+	for _, key := range []string{tax.PeriodM9, tax.PeriodYear} {
+		if c := b.Compute(2026, key); !c.Unsupported || c.Tax != 0 || c.Income != 0 {
+			t.Errorf("%s: смена объекта внутри года, расчёта быть не должно: %+v", key, c)
+		}
 	}
-	if c.ExpensesTotal != rub(5_500_000) {
-		t.Errorf("расходы всего %d", c.ExpensesTotal)
+	if err := tax.CheckObjectPerYear(b.Periods); err == nil {
+		t.Error("проверка истории должна отвергать смену объекта внутри года")
 	}
+	// строки года: закрытые периоды не меняют зачёт авансов, у них нет ни аванса, ни переплаты
+	rows := b.Year(2026)
+	got := []int64{rows[0].Increment, rows[1].Increment, rows[2].Increment, rows[2].Overpaid, rows[3].Increment, rows[3].Overpaid}
+	if want := []int64{rub(75_000), 0, 0, 0, 0, 0}; !slices.Equal(got, want) { // аванс квартала 75 000; полугодие того же налога; неподдерживаемые строки ничего не зачитывают
+		t.Errorf("аванс, переплата строк года: %v, ожидалось %v", got, want)
+	}
+}
+
+// Проверка объекта по годам: разные годы не мешают друг другу, граница года точная, режим без расчёта объектом не считается.
+func TestCheckObjectPerYear(t *testing.T) {
+	ie, inc := models.TaxRegimeUSNIncomeExpense, models.TaxRegimeUSNIncome
+	ok := func(name string, ps ...tax.ProfilePeriod) {
+		t.Helper()
+		if err := tax.CheckObjectPerYear(mustTimeline(t, ps...)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	bad := func(name string, year int, ps ...tax.ProfilePeriod) {
+		t.Helper()
+		err := tax.CheckObjectPerYear(mustTimeline(t, ps...))
+		var oc tax.ObjectChangeError
+		if !errors.As(err, &oc) || oc.Year != year {
+			t.Errorf("%s: ожидалась смена объекта в %d году, получено %v", name, year, err)
+		}
+	}
+	ok("один период", period(day(2026, time.January, 1), ie, 500, 100))
+	ok("смена с 1 января", period(day(2026, time.January, 1), ie, 500, 100), period(day(2027, time.January, 1), inc, 100, 0))
+	ok("ставка внутри года", period(day(2026, time.January, 1), inc, 100, 0), period(day(2026, time.July, 1), inc, 300, 0))
+	ok("режим без расчёта внутри года", period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.July, 1), models.TaxRegimeOSNO, 0, 0))
+	bad("смена 1 июля", 2026, period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.July, 1), inc, 100, 0))
+	bad("смена 2 января", 2026, period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.January, 2), inc, 100, 0))
+	bad("смена 31 декабря", 2026, period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.December, 31), inc, 100, 0))
+	// конфликт в раннем году при последнем периоде в позднем
+	bad("ранний год", 2026, period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.July, 1), inc, 100, 0), period(day(2028, time.January, 1), ie, 500, 100))
+	// между сменами объекта лежит режим без расчёта: объект до и после него в одном году один и тот же только если совпадает
+	bad("объект вернулся через режим без расчёта", 2026, period(day(2026, time.January, 1), ie, 500, 100), period(day(2026, time.April, 1), models.TaxRegimeOSNO, 0, 0), period(day(2026, time.July, 1), inc, 100, 0))
 }
 
 func TestMinTaxAppliesPerSegment(t *testing.T) {
@@ -264,8 +351,8 @@ func TestUnsupportedSegmentIsFlaggedAndNotCounted(t *testing.T) {
 		t.Errorf("полугодие целиком в поддерживаемой части: %+v", h1)
 	}
 	year := b.Compute(2026, tax.PeriodYear)
-	if !year.Unsupported || year.Tax != rub(10_000) || year.Income != rub(1_000_000) {
-		t.Errorf("год: неподдерживаемая часть должна быть помечена и не учтена: %+v", year)
+	if !year.Unsupported || year.Tax != 0 || year.Income != 0 || year.ToPay != 0 {
+		t.Errorf("год: неподдерживаемая часть должна быть помечена, цифр у такого периода нет: %+v", year)
 	}
 	// оценка строки календаря по такому периоду не даётся
 	if _, ok := b.Estimate(tax.TitleYear, day(2027, time.March, 25)); ok {
@@ -371,5 +458,25 @@ func TestIncomeRegimeIgnoresAStrayMinTax(t *testing.T) {
 	c := b.Compute(2026, tax.PeriodYear)
 	if c.MinTax != 0 || c.MinApplies || c.ToPay != rub(1_000_000)/100 || c.Tax != c.ToPay {
 		t.Errorf("минимальный налог у «доходов»: %+v", c)
+	}
+}
+
+// Данные после даты данных в расчёт не входят: ни доходы, ни расходы, хотя период ещё не кончился.
+func TestDataAfterTheDataDateIsNotCounted(t *testing.T) {
+	b := tax.Book{
+		Periods: mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncomeExpense, 500, 100)),
+		AsOf:    day(2026, time.August, 15),
+		Incomes: []tax.Income{
+			{day(2026, time.February, 1), rub(1_000_000)},
+			{day(2026, time.September, 10), rub(7_000_000)},
+		},
+		Expenses: []tax.Expense{
+			{day(2026, time.March, 1), "Аренда", rub(200_000)},
+			{day(2026, time.September, 12), "Аренда", rub(3_000_000)},
+		},
+	}
+	c := b.Compute(2026, tax.PeriodM9)
+	if !c.Partial || c.Income != rub(1_000_000) || c.ExpensesTotal != rub(200_000) || c.Accepted != rub(200_000) || c.Tax != rub(40_000) { // 5% от 800 000
+		t.Errorf("девять месяцев на 15 августа: %+v", c)
 	}
 }

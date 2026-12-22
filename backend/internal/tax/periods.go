@@ -3,6 +3,7 @@ package tax
 import (
 	"errors"
 	"sort"
+	"strconv"
 	"time"
 
 	"assistant-backend/internal/models"
@@ -100,4 +101,35 @@ func (t Timeline) UnsupportedIn(from, to time.Time) bool {
 		}
 	}
 	return false
+}
+
+// ObjectChangeError — внутри календарного года объект налогообложения менялся: за один налоговый период (год) он один (НК РФ, ст. 346.14, п. 2).
+type ObjectChangeError struct{ Year int }
+
+func (e ObjectChangeError) Error() string {
+	return "tax: объект налогообложения нельзя менять внутри года (" + strconv.Itoa(e.Year) + ")"
+}
+
+// CheckObjectPerYear отвечает ошибкой, если в каком-то календарном году, затронутом историей, действуют два разных объекта (УСН «доходы» и
+// УСН «доходы минус расходы»). Другие режимы объектом не считаются: переход на режим без расчёта или с него это не смена объекта, а смена
+// режима, и расчёт по такому году всё равно закрыт (Compute).
+func CheckObjectPerYear(t Timeline) error {
+	// первый период действует и до своего начала, поэтому один период конфликта не даёт, а годы до начала второго видят только первый
+	if len(t) < 2 {
+		return nil
+	}
+	for year := t[1].From.Year(); year <= t[len(t)-1].From.Year(); year++ {
+		first := ""
+		for _, s := range t.Segments(time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC), time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)) {
+			if !Supports(s.Regime) {
+				continue
+			}
+			if first == "" {
+				first = s.Regime
+			} else if first != s.Regime {
+				return ObjectChangeError{Year: year}
+			}
+		}
+	}
+	return nil
 }

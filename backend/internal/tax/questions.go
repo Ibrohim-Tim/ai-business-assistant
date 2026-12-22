@@ -70,7 +70,7 @@ type QuestionFacts struct {
 	RateBps, MinTaxBps int64
 	// VATPayer: the client is a VAT payer at the end of the period (the status is known and positive).
 	VATPayer bool
-	// ProfileChanged: the terms of the profile changed inside the period and the tax is calculated by parts.
+	// ProfileChanged: the terms of the profile changed inside the period; the tax is calculated by the terms of its end (the tax period is the year).
 	ProfileChanged bool
 	// ReviewKopecks is the sum of payments without a category («Требует проверки»), GoodsKopecks and DuesKopecks the sums of the
 	// categories CategoryGoods and CategoryDues in the period.
@@ -92,7 +92,7 @@ var questionTemplates = map[string]string{
 	QRateBasisIncome: "Ставка {rate} взята из профиля клиента: региональная ставка и срок её действия не проверялись.",
 	QContributions:   "Уменьшение налога на уплаченные страховые взносы не учтено: в учёте взносы не отделены от других налогов.",
 	QVATIncluded:     "Суммы взяты из учёта вместе с НДС, а налоговая база УСН у плательщика НДС считается без него: оценка может быть завышена.",
-	QProfileChanged:  "В периоде менялись условия профиля (режим, ставка или НДС): налог посчитан по частям, каждая по своим условиям, убытки между частями не переносятся.",
+	QProfileChanged:  "В периоде менялись условия профиля (ставка, минимальный налог или НДС): налоговый период это год, налог считается по условиям на конец периода со всей накопленной базы, авансы прошлых кварталов по новой ставке не пересчитываются, а засчитываются; статус НДС меняется с даты.",
 }
 
 // QuestionTemplates returns a copy of the templates (for the registry guard test and the documents).

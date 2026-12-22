@@ -126,6 +126,8 @@ class _TaxBody extends StatelessWidget {
                     periodStatusNote(q),
                     if (q.status != TaxPeriodStatus.future && q.increment > 0)
                       '${q.key == 'year' ? 'Доплата по итогам года' : 'Аванс за период'} (оценка): ${context.maskedRubles(q.increment)}',
+                    if (q.status != TaxPeriodStatus.future && q.overpaid > 0)
+                      'Прежние авансы больше налога на ${context.maskedRubles(q.overpaid)}: аванс ноль',
                     if (q.minApplies) 'Минимальный налог больше расчётного',
                   ],
                   onOpen: q.status == TaxPeriodStatus.future
@@ -153,6 +155,15 @@ class _TaxBody extends StatelessWidget {
                     'Доплата к ${formatLongDateBreakable(data.yearDueDate!)}',
                 value: context.maskedRubles(data.yearExtra),
                 notes: const ['Оценка при условии, что авансы уплачены'],
+              ),
+            if (data.yearOverpaid > 0)
+              DetailValueRow(
+                key: const Key('tax-year-overpaid'),
+                label: 'Прежние авансы больше налога за год',
+                value: context.maskedRubles(data.yearOverpaid),
+                notes: const [
+                  'Доплаты нет. Что делать с излишком, решает бухгалтер',
+                ],
               ),
             const SizedBox(height: 8),
             Text(data.paidNote, style: muted),
@@ -253,8 +264,17 @@ class _UsnBody extends StatelessWidget {
                     ? '4. Доплата по итогам года (оценка)'
                     : '4. Аванс за период (оценка)',
                 value: context.maskedRubles(data.increment),
-                notes: const ['Разница с налогом прошлого периода'],
+                notes: const ['Налог периода минус уже исчисленные авансы'],
               ),
+              if (data.overpaid > 0)
+                DetailValueRow(
+                  key: const Key('tax-usn-overpaid'),
+                  label: 'Прежние авансы больше налога',
+                  value: context.maskedRubles(data.overpaid),
+                  notes: const [
+                    'Аванс ноль. Что делать с излишком, решает бухгалтер',
+                  ],
+                ),
             ] else ...[
               DetailValueRow(
                 label: '2. Расходы по учёту',
@@ -290,8 +310,17 @@ class _UsnBody extends StatelessWidget {
                     ? '8. Доплата по итогам года (оценка)'
                     : '8. Аванс за период (оценка)',
                 value: context.maskedRubles(data.increment),
-                notes: const ['Разница с налогом прошлого периода'],
+                notes: const ['Налог периода минус уже исчисленные авансы'],
               ),
+              if (data.overpaid > 0)
+                DetailValueRow(
+                  key: const Key('tax-usn-overpaid'),
+                  label: 'Прежние авансы больше налога',
+                  value: context.maskedRubles(data.overpaid),
+                  notes: const [
+                    'Аванс ноль. Что делать с излишком, решает бухгалтер',
+                  ],
+                ),
             ],
             const SizedBox(height: 8),
             Text(data.paidNote, style: muted),

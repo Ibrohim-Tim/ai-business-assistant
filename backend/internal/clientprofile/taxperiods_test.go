@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/tax"
 	"assistant-backend/internal/testutil"
 )
 
@@ -266,5 +268,128 @@ func TestEffectiveDate(t *testing.T) {
 	got, err = clientprofile.EffectiveDate(db, c.ID, fallback)
 	if err != nil || !got.Equal(date(2026, time.December, 14)) {
 		t.Errorf("с снимками: %v %v", got, err)
+	}
+}
+
+func objectErr(err error) bool {
+	var oc tax.ObjectChangeError
+	return errors.As(err, &oc)
+}
+
+func periodCount(t *testing.T, db *gorm.DB, id uuid.UUID) int64 {
+	t.Helper()
+	var n int64
+	if err := db.Model(&models.TaxProfilePeriod{}).Where("client_id = ?", id).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func baseIncomeExpense(t *testing.T, db *gorm.DB, id uuid.UUID) {
+	t.Helper()
+	if _, err := clientprofile.Set(db, id, clientprofile.Change{TaxRegime: str(models.TaxRegimeUSNIncomeExpense)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Объект налогообложения один на год (НК РФ, ст. 346.14, п. 2): смена в середине года отвергается и ничего не оставляет в базе.
+func TestSetPeriodRejectsAnObjectChangeInsideTheYear(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	baseIncomeExpense(t, db, c.ID)
+
+	err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2026, 7, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 100})
+	if !objectErr(err) {
+		t.Fatalf("смена объекта с 1 июля: %v", err)
+	}
+	if periodCount(t, db, c.ID) != 0 {
+		t.Error("отказ оставил период")
+	}
+	// с 1 января это новый налоговый период: можно
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2027, 1, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 100}); err != nil {
+		t.Fatalf("смена с 1 января: %v", err)
+	}
+	// ставка и НДС внутри года меняются свободно
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2027, 7, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 300}); err != nil {
+		t.Fatalf("смена ставки с 1 июля: %v", err)
+	}
+	// ещё одна смена объекта в 2027 году, теперь на «доходы минус расходы», отвергается, прежние периоды целы
+	err = clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2027, 10, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100})
+	if !objectErr(err) || periodCount(t, db, c.ID) != 2 {
+		t.Fatalf("возврат объекта внутри 2027: %v, периодов %d", err, periodCount(t, db, c.ID))
+	}
+	// режим без расчёта в середине года объектом не считается: это смена режима, по такому году расчёта нет
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2028, 5, 1), Regime: models.TaxRegimeOSNO}); err != nil {
+		t.Fatalf("переход на режим без расчёта: %v", err)
+	}
+}
+
+// Удаление периода с 1 января может оставить смену объекта в середине года: проверяется вся история, а не одна новая строка.
+func TestRemovePeriodRejectsLeavingAnObjectChangeInsideTheYear(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	baseIncomeExpense(t, db, c.ID)
+	for _, p := range []clientprofile.PeriodChange{
+		{From: date(2027, 1, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 100},
+		{From: date(2027, 7, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 300},
+		{From: date(2028, 1, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 500, MinTaxBps: 100},
+	} {
+		if err := clientprofile.SetPeriod(db, c.ID, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// убрав период 2027-01-01, оставим в 2027 году базовый «доходы минус расходы» и «доходы» с 1 июля
+	if err := clientprofile.RemovePeriod(db, c.ID, date(2027, 1, 1)); !objectErr(err) {
+		t.Fatalf("удаление: %v", err)
+	}
+	if periodCount(t, db, c.ID) != 3 {
+		t.Errorf("отказ удалил период: осталось %d", periodCount(t, db, c.ID))
+	}
+	// удаление периода, после которого история остаётся допустимой, проходит
+	if err := clientprofile.RemovePeriod(db, c.ID, date(2027, 7, 1)); err != nil {
+		t.Fatalf("допустимое удаление: %v", err)
+	}
+}
+
+// Базовый режим действует до первого периода: его смена на другой объект при периоде с 1 июля того же года — смена объекта внутри года.
+func TestSetBaseRegimeBeforeAMidYearPeriodIsRejected(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	baseIncomeExpense(t, db, c.ID)
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2026, 7, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 600, MinTaxBps: 100}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := clientprofile.Set(db, c.ID, clientprofile.Change{TaxRegime: str(models.TaxRegimeUSNIncome), RateBps: intp(100)})
+	if !objectErr(err) {
+		t.Fatalf("смена базового режима: %v", err)
+	}
+	p, _ := clientprofile.Get(db, c.ID)
+	if p.TaxRegime != models.TaxRegimeUSNIncomeExpense {
+		t.Errorf("отказ оставил режим %q", p.TaxRegime)
+	}
+}
+
+// Смена базового режима при существующих периодах: проверяется вся история.
+func TestSetBaseRegimeRejectsAnObjectChangeInsideTheYear(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "")
+	baseIncomeExpense(t, db, c.ID)
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2026, 1, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 600, MinTaxBps: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if err := clientprofile.SetPeriod(db, c.ID, clientprofile.PeriodChange{From: date(2026, 7, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 700, MinTaxBps: 100}); err != nil {
+		t.Fatal(err)
+	}
+	// база действует только до первого периода (до 1 января 2026), поэтому её смена на «доходы» год 2026 не затрагивает
+	if _, err := clientprofile.Set(db, c.ID, clientprofile.Change{TaxRegime: str(models.TaxRegimeUSNIncome), RateBps: intp(100)}); err != nil {
+		t.Fatalf("база до периодов: %v", err)
+	}
+	// без периода с 1 января база («доходы») действует до 1 июля 2026 и сталкивается с «доходы минус расходы» с 1 июля
+	if err := clientprofile.RemovePeriod(db, c.ID, date(2026, 1, 1)); !objectErr(err) {
+		t.Fatalf("удаление периода с 1 января: %v", err)
+	}
+	// а смена базы обратно на тот же объект, что и периоды, проходит
+	if _, err := clientprofile.Set(db, c.ID, clientprofile.Change{TaxRegime: str(models.TaxRegimeUSNIncomeExpense), RateBps: intp(500), MinTaxBps: intp(100)}); err != nil {
+		t.Fatalf("база того же объекта: %v", err)
 	}
 }

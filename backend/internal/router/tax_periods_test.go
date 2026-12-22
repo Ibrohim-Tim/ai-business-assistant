@@ -46,24 +46,24 @@ func TestTaxProfileHistoryThroughTheAPI(t *testing.T) {
 		t.Errorf("расчёт: %s", w.Body.String())
 	}
 
-	// период со следующего дня после даты данных ещё не действует, со дня данных действует
-	if err := clientprofile.SetPeriod(db, client.ID, clientprofile.PeriodChange{From: asOf.AddDate(0, 0, 1), Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 1500, MinTaxBps: 100}); err != nil {
+	// период со следующего дня после даты данных ещё не действует, со дня данных действует; объект один на год, поэтому внутри года меняется только ставка
+	if err := clientprofile.SetPeriod(db, client.ID, clientprofile.PeriodChange{From: asOf.AddDate(0, 0, 1), Regime: models.TaxRegimeUSNIncome, RateBps: 300}); err != nil {
 		t.Fatal(err)
 	}
-	if me := getMe(t, r, token); me.TaxProfile["regime"] != "usn_income" || me.ClientProfile["tax_regime"] != "usn_income" {
+	if me := getMe(t, r, token); me.TaxProfile["rate_bps"] != float64(150) || me.ClientProfile["tax_regime"] != "usn_income" {
 		t.Errorf("будущий период уже действует: %v %v", me.TaxProfile, me.ClientProfile)
 	}
 	if err := clientprofile.RemovePeriod(db, client.ID, asOf.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := clientprofile.SetPeriod(db, client.ID, clientprofile.PeriodChange{From: asOf, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: 1500, MinTaxBps: 100, VAT: &clientprofile.VATChange{Payer: true}}); err != nil {
+	if err := clientprofile.SetPeriod(db, client.ID, clientprofile.PeriodChange{From: asOf, Regime: models.TaxRegimeUSNIncome, RateBps: 300, VAT: &clientprofile.VATChange{Payer: true}}); err != nil {
 		t.Fatal(err)
 	}
 	me = getMe(t, r, token)
-	if me.TaxProfile["regime"] != "usn_income_expense" || me.TaxProfile["rate_bps"] != float64(1500) || me.TaxProfile["min_tax_bps"] != float64(100) {
+	if me.TaxProfile["regime"] != "usn_income" || me.TaxProfile["rate_bps"] != float64(300) || me.TaxProfile["min_tax_bps"] != float64(0) {
 		t.Errorf("период со дня данных не действует: %v", me.TaxProfile)
 	}
-	if me.ClientProfile["tax_regime"] != "usn_income_expense" || me.ClientProfile["vat_payer"] != true {
+	if me.ClientProfile["tax_regime"] != "usn_income" || me.ClientProfile["vat_payer"] != true {
 		t.Errorf("client_profile на дату: %v", me.ClientProfile)
 	}
 

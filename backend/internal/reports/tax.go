@@ -52,7 +52,9 @@ type TaxQuarter struct {
 	MinTaxKopecks    int64  `json:"min_tax_kopecks"`
 	ToPayKopecks     int64  `json:"to_pay_kopecks"`
 	IncrementKopecks int64  `json:"increment_kopecks"`
-	MinApplies       bool   `json:"min_applies"`
+	// OverpaidKopecks — на сколько ранее исчисленные авансы превышают налог этого периода: аванс тогда ноль, излишек засчитывается.
+	OverpaidKopecks int64 `json:"overpaid_kopecks"`
+	MinApplies      bool  `json:"min_applies"`
 }
 
 // TaxOverviewReport — экран «Налоги».
@@ -63,9 +65,11 @@ type TaxOverviewReport struct {
 	NextPayment *TaxPayment    `json:"next_payment"`
 	Quarters    []TaxQuarter   `json:"quarters"`
 	// YearEstimate — оценка налога за год по данным на дату: к уплате и доплата после уплаты авансов к сроку в марте.
-	YearEstimateKopecks int64  `json:"year_estimate_kopecks"`
-	YearMinTaxApplies   bool   `json:"year_min_tax_applies"`
-	YearExtraKopecks    int64  `json:"year_extra_kopecks"`
+	YearEstimateKopecks int64 `json:"year_estimate_kopecks"`
+	YearMinTaxApplies   bool  `json:"year_min_tax_applies"`
+	YearExtraKopecks    int64 `json:"year_extra_kopecks"`
+	// YearOverpaidKopecks — излишек авансов над налогом года (доплаты нет, излишек засчитывается).
+	YearOverpaidKopecks int64  `json:"year_overpaid_kopecks"`
 	YearDueDate         Date   `json:"year_due_date"`
 	PaidNote            string `json:"paid_note"`
 	Disclaimer          string `json:"disclaimer"`
@@ -98,6 +102,7 @@ type TaxUsnReport struct {
 	ToPayKopecks     int64     `json:"to_pay_kopecks"`
 	MinApplies       bool      `json:"min_applies"`
 	IncrementKopecks int64     `json:"increment_kopecks"`
+	OverpaidKopecks  int64     `json:"overpaid_kopecks"`
 	PaidNote         string    `json:"paid_note"`
 	Included         []TaxLine `json:"included"`
 	Excluded         []TaxLine `json:"excluded"`
@@ -190,7 +195,7 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 
 func toQuarter(q tax.Quarter) TaxQuarter {
 	return TaxQuarter{Key: q.Key, Label: q.Label, Status: q.Status, IncomeKopecks: q.Income, AcceptedKopecks: q.Accepted, BaseKopecks: q.Base,
-		TaxKopecks: q.Tax, MinTaxKopecks: q.MinTax, ToPayKopecks: q.ToPay, IncrementKopecks: q.Increment, MinApplies: q.MinApplies}
+		TaxKopecks: q.Tax, MinTaxKopecks: q.MinTax, ToPayKopecks: q.ToPay, IncrementKopecks: q.Increment, OverpaidKopecks: q.Overpaid, MinApplies: q.MinApplies}
 }
 
 // TaxOverview — экран «Налоги»: ближайший платёж, четыре строки года и оценка за год.
@@ -212,7 +217,7 @@ func (s *Service) TaxOverview(ctx context.Context, id uuid.UUID) (TaxOverviewRep
 			}
 			r.Quarters = append(r.Quarters, toQuarter(q))
 			if q.Key == tax.PeriodYear {
-				r.YearEstimateKopecks, r.YearMinTaxApplies, r.YearExtraKopecks = q.ToPay, q.MinApplies, q.Increment
+				r.YearEstimateKopecks, r.YearMinTaxApplies, r.YearExtraKopecks, r.YearOverpaidKopecks = q.ToPay, q.MinApplies, q.Increment, q.Overpaid
 			}
 		}
 		r.YearDueDate = newDate(time.Date(r.Year+1, time.March, 25, 0, 0, 0, 0, time.UTC))
@@ -254,16 +259,16 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 		if c.Unsupported {
 			return TaxUsnReport{}, ErrTaxRegimeUnsupported
 		}
-		var inc int64
+		var inc, over int64
 		for _, q := range b.Year(year) {
 			if q.Key == period {
-				inc = q.Increment
+				inc, over = q.Increment, q.Overpaid
 			}
 		}
 		r.AsOf, r.Label, r.Year, r.From, r.To, r.Partial = datePtr(b.AsOf), c.Label, year, newDate(c.From), newDate(c.To), c.Partial
 		r.Regime, r.RateBps, r.MinTaxBps = c.Regime, int(c.RateBps), int(c.MinTaxBps)
 		r.IncomeKopecks, r.ExpensesKopecks, r.AcceptedKopecks = c.Income, c.ExpensesTotal, c.Accepted
-		r.BaseKopecks, r.TaxKopecks, r.MinTaxKopecks, r.ToPayKopecks, r.MinApplies, r.IncrementKopecks = c.Base, c.Tax, c.MinTax, c.ToPay, c.MinApplies, inc
+		r.BaseKopecks, r.TaxKopecks, r.MinTaxKopecks, r.ToPayKopecks, r.MinApplies, r.IncrementKopecks, r.OverpaidKopecks = c.Base, c.Tax, c.MinTax, c.ToPay, c.MinApplies, inc, over
 		for _, l := range c.Included {
 			r.Included = append(r.Included, TaxLine{Category: l.Category, AmountKopecks: l.Amount})
 		}

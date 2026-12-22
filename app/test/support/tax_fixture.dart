@@ -71,6 +71,7 @@ Map<String, Object?> taxOverviewJson({
   bool minApplies = false,
   bool noExtra = false,
   bool income = false,
+  bool overpaid = false,
 }) {
   final json = _overviewBase(empty: empty);
   if (empty) return json;
@@ -85,6 +86,15 @@ Map<String, Object?> taxOverviewJson({
   }
   if (minApplies) quarters[1]['min_applies'] = true;
   if (noExtra) json['year_extra_kopecks'] = 0;
+  if (overpaid) {
+    // прежние авансы больше налога: у 9 месяцев и года аванс ноль, излишек 40 000 ₽ и 35 000 ₽
+    quarters[2]['increment_kopecks'] = 0;
+    quarters[2]['overpaid_kopecks'] = 4000000;
+    quarters[3]['increment_kopecks'] = 0;
+    quarters[3]['overpaid_kopecks'] = 3500000;
+    json['year_extra_kopecks'] = 0;
+    json['year_overpaid_kopecks'] = 3500000;
+  }
   return json;
 }
 
@@ -197,11 +207,14 @@ Map<String, Object?> taxUsnJson(
   bool noExcluded = false,
   bool noReview = false,
   bool income = false,
+  bool overpaid = false,
   int? toPay,
 }) {
-  final q = (taxOverviewJson(income: income)['quarters']! as List<Object?>)
-      .cast<Map<String, Object?>>()
-      .firstWhere((m) => m['key'] == period);
+  final q =
+      (taxOverviewJson(income: income, overpaid: overpaid)['quarters']!
+              as List<Object?>)
+          .cast<Map<String, Object?>>()
+          .firstWhere((m) => m['key'] == period);
   return {
     'as_of': '2026-12-14',
     'regime': income ? 'usn_income' : 'usn_income_expense',
@@ -227,6 +240,7 @@ Map<String, Object?> taxUsnJson(
     'to_pay_kopecks': toPay ?? q['to_pay_kopecks'],
     'min_applies': minApplies,
     'increment_kopecks': q['increment_kopecks'],
+    'overpaid_kopecks': q['overpaid_kopecks'] ?? 0,
     'paid_note': taxPaidNote,
     'included': income
         ? <Object?>[]
@@ -319,6 +333,7 @@ class TaxFixture {
     bool noExcluded = false,
     bool noReview = false,
     bool income = false,
+    bool overpaid = false,
     int? toPay,
   }) {
     when(() => api.overview()).thenAnswer((_) async {
@@ -330,6 +345,7 @@ class TaxFixture {
           minApplies: minApplies,
           noExtra: noExtra,
           income: income,
+          overpaid: overpaid,
         ),
       );
     });
@@ -343,6 +359,7 @@ class TaxFixture {
           noExcluded: noExcluded,
           noReview: noReview,
           income: income,
+          overpaid: overpaid,
           toPay: toPay,
         ),
       );

@@ -35,6 +35,7 @@ import (
 	"assistant-backend/internal/config"
 	"assistant-backend/internal/db"
 	"assistant-backend/internal/models"
+	"assistant-backend/internal/tax"
 )
 
 const usage = `Использование: clientprofile <команда> --client <uuid> [параметры]
@@ -303,6 +304,11 @@ func execute(gdb *gorm.DB, cmd command, out, errOut io.Writer) (int, error) {
 	}
 	if errors.Is(err, clientprofile.ErrRateRequired) || errors.Is(err, clientprofile.ErrNoBaseProfile) || errors.Is(err, clientprofile.ErrPeriodNotFound) {
 		_, _ = fmt.Fprintf(errOut, "Отказ: %v. Ничего не изменено.\n", err)
+		return 1, nil
+	}
+	var objectChange tax.ObjectChangeError
+	if errors.As(err, &objectChange) {
+		_, _ = fmt.Fprintf(errOut, "Отказ: объект налогообложения нельзя менять внутри года (%d): за налоговый период он один (НК РФ, ст. 346.14, п. 2). Начните новый режим с 1 января. Ничего не изменено.\n", objectChange.Year)
 		return 1, nil
 	}
 	var invalid clientprofile.ErrInvalid

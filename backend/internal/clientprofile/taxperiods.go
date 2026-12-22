@@ -133,23 +133,39 @@ func SetPeriod(db *gorm.DB, clientID uuid.UUID, c PeriodChange) error {
 			vat = &v
 		}
 		row := models.TaxProfilePeriod{ClientID: clientID, ValidFrom: c.From, Regime: c.Regime, RateBps: c.RateBps, MinTaxBps: c.MinTaxBps, VATPayer: vat}
-		return tx.Clauses(clause.OnConflict{
+		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "client_id"}, {Name: "valid_from"}},
 			DoUpdates: clause.AssignmentColumns([]string{"regime", "rate_bps", "min_tax_bps", "vat_payer", "updated_at"}),
-		}).Create(&row).Error
+		}).Create(&row).Error; err != nil {
+			return err
+		}
+		return checkObjectPerYear(tx, clientID)
 	})
+}
+
+// checkObjectPerYear проверяет всю историю клиента после записи (внутри той же транзакции): объект налогообложения один на календарный год
+// (НК РФ, ст. 346.14, п. 2). Правка периода или базового режима, ломающая это, откатывается; проверяется вся история, а не только новая
+// строка, потому что удаление периода с 1 января тоже может оставить смену объекта в середине года.
+func checkObjectPerYear(tx *gorm.DB, clientID uuid.UUID) error {
+	tl, ok, err := TaxTimeline(tx, clientID)
+	if err != nil || !ok {
+		return err
+	}
+	return tax.CheckObjectPerYear(tl)
 }
 
 // RemovePeriod убирает период с датой начала from; такого нет — ErrPeriodNotFound.
 func RemovePeriod(db *gorm.DB, clientID uuid.UUID, from time.Time) error {
-	res := db.Where("client_id = ? AND valid_from = ?", clientID, from).Delete(&models.TaxProfilePeriod{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrPeriodNotFound
-	}
-	return nil
+	return db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("client_id = ? AND valid_from = ?", clientID, from).Delete(&models.TaxProfilePeriod{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrPeriodNotFound
+		}
+		return checkObjectPerYear(tx, clientID)
+	})
 }
 
 // EffectiveDate — дата, на которую приложению показываются налоговые условия: «сегодня» отчётов клиента (дата последнего снимка остатка),

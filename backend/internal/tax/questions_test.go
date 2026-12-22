@@ -184,3 +184,19 @@ func TestQuestionTemplatesHaveNoLiteralNumbers(t *testing.T) {
 		}
 	}
 }
+
+// Вопрос про смену условий говорит правду о правиле расчёта: налоговый период год, условия на конец периода, авансы засчитываются; старого
+// «посчитан по частям» в тексте нет.
+func TestProfileChangedQuestionDescribesTheYearRule(t *testing.T) {
+	text := tax.QuestionTemplates()[tax.QProfileChanged]
+	for _, want := range []string{"налоговый период это год", "на конец периода", "авансы прошлых кварталов по новой ставке не пересчитываются", "засчитываются"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("в тексте нет %q: %s", want, text)
+		}
+	}
+	for _, old := range []string{"по частям", "убытки между частями"} {
+		if strings.Contains(text, old) {
+			t.Errorf("в тексте осталось прежнее правило %q: %s", old, text)
+		}
+	}
+}

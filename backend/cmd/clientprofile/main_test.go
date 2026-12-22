@@ -255,3 +255,22 @@ func TestClientNameIsSanitized(t *testing.T) {
 		t.Errorf("имя клиента не очищено: %q", out)
 	}
 }
+
+// Смена объекта налогообложения внутри года отвергается с кодом 1 и понятным отказом, ничего не меняется; с 1 января можно.
+func TestPeriodSetRefusesAnObjectChangeInsideTheYear(t *testing.T) {
+	gdb := newDB(t)
+	c := mkClient(t, gdb, "Клиент 1")
+	if code, _, errOut, _ := exec(t, gdb, "set", "--client", c.ID.String(), "--tax-regime", "usn_income_expense"); code != 0 {
+		t.Fatalf("база: %d %q", code, errOut)
+	}
+	code, out, errOut, _ := exec(t, gdb, "period-set", "--client", c.ID.String(), "--from", "2026-07-01", "--tax-regime", "usn_income", "--rate-bps", "100")
+	if code != 1 || strings.Contains(out, "Налоговый режим") || !strings.Contains(errOut, "нельзя менять внутри года (2026)") || !strings.Contains(errOut, "Ничего не изменено") {
+		t.Fatalf("смена с 1 июля: код %d, вывод %q, ошибки %q", code, out, errOut)
+	}
+	if rows, _ := clientprofile.ListPeriods(gdb, c.ID); len(rows) != 0 {
+		t.Errorf("отказ оставил период: %d", len(rows))
+	}
+	if code, _, errOut, _ := exec(t, gdb, "period-set", "--client", c.ID.String(), "--from", "2027-01-01", "--tax-regime", "usn_income", "--rate-bps", "100"); code != 0 {
+		t.Errorf("смена с 1 января: код %d, %q", code, errOut)
+	}
+}
