@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	appdb "assistant-backend/internal/db"
 	"assistant-backend/internal/dbidentity"
@@ -540,5 +542,24 @@ func TestDryRunNeedsNoBackupButARealLoadDoes(t *testing.T) {
 	e.db.Model(&models.Income{}).Where("client_id = ?", e.client).Count(&n)
 	if n != 0 {
 		t.Errorf("записано строк: %d", n)
+	}
+}
+
+// Журнал GORM печатает неудавшийся запрос вместе со значениями (суммы и даты клиента); у загрузчика он выключен.
+func TestTheDatabaseLoggerOfTheLoaderIsSilent(t *testing.T) {
+	setup(t)
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	c := addCommon(fs)
+	if err := fs.Parse([]string{"--expect-role", "rehearsal"}); err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	s, code := open(c, repoRoot(), &errOut)
+	if s == nil {
+		t.Fatalf("open: %d %s", code, errOut.String())
+	}
+	defer s.close()
+	if s.gorm.Logger != logger.Discard {
+		t.Error("журнал GORM у загрузчика должен быть выключен: он печатает значения запросов")
 	}
 }

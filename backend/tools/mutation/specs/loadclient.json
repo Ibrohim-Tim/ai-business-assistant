@@ -1017,6 +1017,18 @@
      "count": 1
     }
    ]
+  },
+  {
+   "id": "LG1",
+   "title": "open: журнал GORM у загрузчика не выключен (печатает значения запросов)",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "\tg.Logger = logger.Discard\n",
+     "new": "\t_ = logger.Discard\n",
+     "count": 1
+    }
+   ]
   }
  ]
 }

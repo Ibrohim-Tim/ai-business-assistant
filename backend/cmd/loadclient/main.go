@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/db"
@@ -167,6 +168,8 @@ func open(c common, root string, errw io.Writer) (*session, int) {
 	if err != nil {
 		return fail("не удалось подключиться к базе")
 	}
+	// журнал GORM печатает неудавшийся запрос вместе со значениями (суммы и даты клиента): загрузчик его молчит, ошибки показывает sanitize
+	g.Logger = logger.Discard
 	if err := loadclient.CheckRole(g, *c.expectRole); err != nil {
 		if sqlDB, e := g.DB(); e == nil {
 			_ = sqlDB.Close()
