@@ -1,0 +1,165 @@
+{
+ "name": "tax_vat_income",
+ "title": "Налог УСН: доход без НДС плательщика, статус НДС на дату поступления",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/tax -count=1 -timeout 300s && go test ./internal/reports -run 'TestTaxIncomeWithoutVAT|TestVATQuestion' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "TV1",
+   "title": "НДС вычитается и у не плательщика",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if in.VAT > 0 && b.vatPayerAt(in.Date) {",
+     "new": "if in.VAT > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV2",
+   "title": "НДС не вычитается совсем",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if in.VAT > 0 && b.vatPayerAt(in.Date) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV3",
+   "title": "статус НДС берётся на конец окна, а не на дату поступления",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "b.vatPayerAt(in.Date)",
+     "new": "b.vatPayerAt(last)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV4",
+   "title": "статус «неизвестен» считается плательщиком",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "return p.VATPayer != nil && *p.VATPayer",
+     "new": "return p.VATPayer == nil || *p.VATPayer",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV5",
+   "title": "пустая история периодов считается плательщиком",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if len(b.Periods) == 0 {\n\t\treturn false",
+     "new": "if len(b.Periods) == 0 {\n\t\treturn true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV6",
+   "title": "доход базы остаётся с НДС",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.Income = c.IncomeWithVAT - c.VATExcluded",
+     "new": "c.Income = c.IncomeWithVAT",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV7",
+   "title": "поступления «с НДС» без НДС",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.IncomeWithVAT += in.Amount",
+     "new": "c.IncomeWithVAT += in.Amount - in.VAT",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV8",
+   "title": "НДС вычитается дважды",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.VATExcluded += in.VAT",
+     "new": "c.VATExcluded += 2 * in.VAT",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV9",
+   "title": "вопрос про исключённый НДС не появляется",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "VATExcludedKopecks > 0",
+     "new": "VATExcludedKopecks > 1<<60",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV10",
+   "title": "предупреждение «НДС включён» остаётся при вычтенном НДС",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "VATExcludedKopecks > 0",
+     "new": "VATExcludedKopecks < 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV11",
+   "title": "вопросы берут НДС не из расчёта",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "VATExcludedKopecks: c.VATExcluded",
+     "new": "VATExcludedKopecks: 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV12",
+   "title": "отчёт не передаёт НДС строки дохода в расчёт",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "VAT: in.VATKopecks",
+     "new": "VAT: 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TV13",
+   "title": "отчёт: НДС в доходе периода теряется",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "q.VATExcluded",
+     "new": "0",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

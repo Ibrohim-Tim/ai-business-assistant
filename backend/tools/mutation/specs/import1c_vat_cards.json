@@ -1,0 +1,562 @@
+{
+ "name": "import1c_vat_cards",
+ "title": "Загрузчик: НДС дохода по документам и доход по картам на дату поступления",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/import1c -run 'TestRetailVAT|TestCardSale|TestPartialReceipts|TestReceiptWithout|TestCashEncashment|TestTransferToTheBank|TestRefundOfACard|TestCreditSaleVAT|TestAdvanceGetsTheVAT|TestDocumentWithoutVAT|TestTheSameVAT|TestBuildRowsCarries|TestOtherTaxPostings|TestTwoVATLines|TestDirectSaleToTheBank|TestRefundBeyond|TestRefundOfAHeld|TestReceiptsRelease|TestPrepaymentByCard|TestCreditNoteLowers|TestBuildRowsAdds|TestMoveBetween|TestReturnedPrepayment' -count=1 -timeout 300s && go test ./internal/import1c -run 'TestControlConverges|TestCardTransit' -count=1 -timeout 300s && go test ./internal/reports -run 'TestMoneyFlowCountsCards' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "VC1",
+   "title": "takeVAT: округление вниз вместо «от половины»",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "x.Add(x, big.NewInt(amt/2))",
+     "new": "x.Add(x, big.NewInt(0))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC2",
+   "title": "takeVAT: при полной сумме НДС не забирается целиком",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if t >= amt {\n\t\treturn vat\n\t}",
+     "new": "if t > amt {\n\t\treturn vat\n\t}",
+     "count": 1
+    }
+   ],
+   "equivalent": "при t равном amt формула даёт vat·amt/amt с прибавкой половины amt и делением нацело: (vat·amt + amt/2) / amt = vat, потому что amt/2 меньше amt; ранний возврат только ускоряет частый случай и оставлен явным условием; свойство держит TestTheSameVATTotalComesOutWhateverTheOrderOfPayments"
+  },
+  {
+   "id": "VC3",
+   "title": "takeVAT: доля от части считается от НДС, а не пропорционально",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "x := new(big.Int).Mul(big.NewInt(vat), big.NewInt(t))",
+     "new": "x := new(big.Int).Mul(big.NewInt(vat), big.NewInt(amt))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC4",
+   "title": "prepare: НДС документа берётся не только по Дт 90.03",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "case strings.HasPrefix(e.DtCode(), \"90.03\") && e.KtAcc() == \"68\":",
+     "new": "case e.KtAcc() == \"68\":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC5",
+   "title": "prepare: НДС документа не копится (только последняя строка)",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.docOf(doc).vat += a",
+     "new": "g.docOf(doc).vat = a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC6",
+   "title": "prepare: выручка документа не считает строки с денежным счётом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "case e.KtAcc() == \"90\" && (e.DtAcc() == \"62\" || isCash(e.DtAcc())):",
+     "new": "case e.KtAcc() == \"90\" && e.DtAcc() == \"62\":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC7",
+   "title": "prepare: счёт денег в пути не отмечается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if e.DtAcc() == \"57\" && e.KtAcc() == \"62\" {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC8",
+   "title": "allocVAT: остаток выручки документа не уменьшается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\td.rev -= a\n\treturn v",
+     "new": "\treturn v",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC9",
+   "title": "allocVAT: остаток НДС документа не уменьшается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\td.vat -= v\n\td.rev -= a",
+     "new": "\td.rev -= a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC10",
+   "title": "incomeFlow: карта не ждёт поступления (доход в день продажи)",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if g.hold == \"\" {\n\t\tg.flowVAT(d, true, cat, amt, vat, src, ref)",
+     "new": "if true {\n\t\tg.flowVAT(d, true, cat, amt, vat, src, ref)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC11",
+   "title": "incomeFlow: НДС удержанной продажи теряется",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "heldIncome{cat: cat, amt: amt, vat: vat, ref: ref}",
+     "new": "heldIncome{cat: cat, amt: amt, vat: 0, ref: ref}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC12",
+   "title": "incomeFlow: возврат уменьшает самые ранние продажи в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "it := &pool.items[len(pool.items)-1]\n\t\tt := min64(it.amt, left)\n\t\tit.vat",
+     "new": "it := &pool.items[0]\n\t\tt := min64(it.amt, left)\n\t\tit.vat",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC13",
+   "title": "incomeFlow: остаток возврата сверх пула не уменьшает доход",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\tif left > 0 {\n\t\tg.flowVAT(d, true, cat, -left, 0, src, ref)",
+     "new": "\tif false {\n\t\tg.flowVAT(d, true, cat, -left, 0, src, ref)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC14",
+   "title": "release: признаётся только поступление на 51, комиссия не добавляется",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if pool == nil || a <= 0 || e.DtAcc() == \"62\" || e.DtAcc() == \"57\" {",
+     "new": "if pool == nil || a <= 0 || e.DtAcc() == \"62\" || e.DtAcc() == \"57\" || e.DtAcc() == \"91\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC15",
+   "title": "release: возврат покупателю (Дт 62) тоже гасит пул",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if pool == nil || a <= 0 || e.DtAcc() == \"62\" || e.DtAcc() == \"57\" {",
+     "new": "if pool == nil || a <= 0 || e.DtAcc() == \"57\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC16",
+   "title": "release: продажи в пути гасятся с конца (LIFO)",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "it := &pool.items[0]\n\t\tt := min64(it.amt, left)\n\t\tv := takeVAT",
+     "new": "it := &pool.items[len(pool.items)-1]\n\t\tt := min64(it.amt, left)\n\t\tv := takeVAT",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC17",
+   "title": "release: поступление сверх пула не становится доходом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\tif left > 0 {\n\t\tg.flowVAT(e.Day, true, g.f62.defaultClass().cat, left, 0, \"transit\", refOf(e, \"\"))",
+     "new": "\tif false {\n\t\tg.flowVAT(e.Day, true, g.f62.defaultClass().cat, left, 0, \"transit\", refOf(e, \"\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC18",
+   "title": "release: НДС при выпуске из пула не передаётся",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.flowVAT(e.Day, true, it.cat, t, v, \"transit\", it.ref)",
+     "new": "g.flowVAT(e.Day, true, it.cat, t, 0, \"transit\", it.ref)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC19",
+   "title": "release: после выпуска остаток НДС элемента не уменьшается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tit.vat -= v\n\t\tit.amt -= t\n\t\tleft -= t\n\t\tif it.amt == 0 {\n\t\t\tpool.items = pool.items[1:]",
+     "new": "\t\tit.amt -= t\n\t\tleft -= t\n\t\tif it.amt == 0 {\n\t\t\tpool.items = pool.items[1:]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC20",
+   "title": "cash: оплата по карте не помечается как «в пути»",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tif g.transit[e.DtCode()] != nil {\n\t\t\t\tg.hold = e.DtCode()\n\t\t\t}\n\t\t\tg.f62.payment",
+     "new": "\t\t\tg.f62.payment",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC21",
+   "title": "cash: возврат по карте не помечается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tif g.transit[e.KtCode()] != nil {\n\t\t\tg.hold = e.KtCode()\n\t\t}\n\t\tg.f62.refund",
+     "new": "\t\tg.f62.refund",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC22",
+   "title": "cash: инкассация между денежными счетами не проходит через выпуск (карта ищется до игнорирования перевода)",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\tg.release(e, a)\n\tif dC && kC {",
+     "new": "\tif dC && kC {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC23",
+   "title": "charge: НДС строки не доходит до счёта (invoice без vat)",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "cls: c, vat: vatLeft})",
+     "new": "cls: c})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC24",
+   "title": "charge: НДС строки не берётся у документа",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "vatLeft = f.g.allocVAT(e, a)",
+     "new": "vatLeft = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC25",
+   "title": "charge: аванс забирает весь НДС вместо доли",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "v := takeVAT(vatLeft, left, t)\n\t\tif s.advs[0].cash",
+     "new": "v := vatLeft\n\t\tif s.advs[0].cash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC26",
+   "title": "charge: зачёт аванса картой не удерживается в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tf.g.hold = s.advs[0].hold\n",
+     "new": "\t\t\tf.g.hold = \"\"\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC27",
+   "title": "reduce: НДС очереди не уменьшается при уменьшении долга",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\ts.queue[0].vat -= takeVAT(s.queue[0].vat, s.queue[0].amt, t)\n\t\ts.queue[0].amt -= t\n\t\tleft -= t",
+     "new": "\t\ts.queue[0].amt -= t\n\t\tleft -= t",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC28",
+   "title": "payment: НДС оплаты не из очереди",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "v := takeVAT(s.queue[0].vat, s.queue[0].amt, t)\n\t\tf.emitPaid(e.Day, s.queue[0].cls, t, v,",
+     "new": "v := int64(0)\n\t\tf.emitPaid(e.Day, s.queue[0].cls, t, v,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC29",
+   "title": "payment: после оплаты остаток НДС счёта не уменьшается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\ts.queue[0].vat -= v\n\t\ts.queue[0].amt -= t",
+     "new": "\t\ts.queue[0].amt -= t",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC30",
+   "title": "payment: аванс не запоминает счёт в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "ref: refOf(e, NormName(name)), hold: f.g.hold})",
+     "new": "ref: refOf(e, NormName(name))})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC31",
+   "title": "finish: аванс картой на отсечку становится доходом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if f.income && ad.hold != \"\" {\n\t\t\t\t\t\t// деньги ещё в пути",
+     "new": "if false {\n\t\t\t\t\t\t// деньги ещё в пути",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC32",
+   "title": "directIn: прямой доход без НДС документа",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.flowVAT(day, true, IncomeCategory(e.Sub('k', 0)), a, g.allocVAT(e, a), \"direct\", refOf(e, \"\"))",
+     "new": "g.flowVAT(day, true, IncomeCategory(e.Sub('k', 0)), a, 0, \"direct\", refOf(e, \"\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC33",
+   "title": "BuildRows: НДС строки дохода теряется",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "VATKopecks: incVAT[k]",
+     "new": "VATKopecks: 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC34",
+   "title": "BuildRows: НДС копится только последним потоком",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "incVAT[k] += f.VAT",
+     "new": "incVAT[k] = f.VAT",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC35",
+   "title": "incomeFlow: продажа в пути не даёт движения денег в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tg.excl(d, ExCardTransit, amt)\n\t\treturn",
+     "new": "\t\treturn",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC36",
+   "title": "incomeFlow: возврат продажи в пути не уменьшает деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\tg.excl(d, ExCardTransit, -(-amt - left))\n",
+     "new": "\t_ = left\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC37",
+   "title": "release: поступление не закрывает деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\tg.excl(e.Day, ExCardTransit, -a)\n\tleft := a",
+     "new": "\tleft := a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC38",
+   "title": "release: перевод с одного 57 на другой считается поступлением на счёт",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "|| e.DtAcc() == \"62\" || e.DtAcc() == \"57\" {",
+     "new": "|| e.DtAcc() == \"62\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC39",
+   "title": "returnedAdvance: возврат аванса картой в пути делается доходом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if f.income && ad.hold != \"\" {\n\t\t// аванс картой, возвращённый",
+     "new": "if false {\n\t\t// аванс картой, возвращённый",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC40",
+   "title": "returnedAdvance: возврат аванса в пути не снимает деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tf.g.excl(e.Day, ExCardTransit, -amt)\n\t\treturn",
+     "new": "\t\treturn",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC41",
+   "title": "finish: аванс картой на отсечку не попадает в деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\t\t\t\tf.g.excl(ad.date, ExCardTransit, ad.amt)\n",
+     "new": "\t\t\t\t\t\t_ = ad\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC42",
+   "title": "BuildWithdrawals: деньги в пути пишутся как прочие движения",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "if x.Class == ExCardTransit {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC43",
+   "title": "BuildWithdrawals: деньги в пути не записываются",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "Kind: models.WithdrawalCardTransit, AmountKopecks: v})",
+     "new": "Kind: models.WithdrawalCardTransit, AmountKopecks: 0})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC44",
+   "title": "control С9: деньги в пути не учитываются в сходимости",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:",
+     "new": "case models.WithdrawalOtherMovement:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC45",
+   "title": "money_flow: деньги в пути не объясняют изменение остатка",
+   "file": "backend/internal/reports/money_flow.go",
+   "edits": [
+    {
+     "old": "case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:",
+     "new": "case models.WithdrawalOtherMovement:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "VC46",
+   "title": "build: деньги в пути приходят с обратным знаком",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "transit[monthStart(x.Date)] += x.Effect",
+     "new": "transit[monthStart(x.Date)] -= x.Effect",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

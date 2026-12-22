@@ -1,0 +1,153 @@
+{
+ "name": "tax_vat_income_ui",
+ "title": "Приложение: доход УСН до и после НДС",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/tax",
+ "mutants": [
+  {
+   "id": "TW1",
+   "title": "разбор TaxUsn: НДС в доходе по умолчанию не ноль",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      expenses",
+     "new": "vatInIncome = json['vat_in_income_kopecks'] as int? ?? 1,\n      expenses",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW2",
+   "title": "разбор TaxUsn: «с НДС» читается из чужого поля",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "incomeWithVat = json['income_with_vat_kopecks'] as int? ?? 0,\n      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      expenses",
+     "new": "incomeWithVat = json['income_kopecks'] as int? ?? 0,\n      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      expenses",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW3",
+   "title": "разбор TaxQuarter: НДС в доходе по умолчанию не ноль",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      accepted",
+     "new": "vatInIncome = json['vat_in_income_kopecks'] as int? ?? 1,\n      accepted",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW4",
+   "title": "разбор TaxQuarter: поступления с НДС не читаются",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "incomeWithVat = json['income_with_vat_kopecks'] as int? ?? 0,\n      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      accepted",
+     "new": "incomeWithVat = 0,\n      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,\n      accepted",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW5",
+   "title": "экран: строки «до и после» показываются всегда",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.vatInIncome > 0) ...[",
+     "new": "if (true) ...[",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW6",
+   "title": "экран: строки «до и после» никогда не показываются",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.vatInIncome > 0) ...[",
+     "new": "if (false) ...[",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW7",
+   "title": "экран: подпись дохода не меняется при НДС",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "label: data.vatInIncome > 0 ? '1. Доходы без НДС' : '1. Доходы',",
+     "new": "label: '1. Доходы',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW8",
+   "title": "экран: «Поступления с НДС» показывают доход без НДС",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(data.incomeWithVat),",
+     "new": "value: context.maskedRubles(data.income),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW9",
+   "title": "экран: «НДС в поступлениях» показывают поступления с НДС",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(data.vatInIncome),",
+     "new": "value: context.maskedRubles(data.incomeWithVat),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW10",
+   "title": "экран: пояснение к НДС потеряно",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "notes: const ['Не входит в доход УСН'],",
+     "new": "notes: const [],",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW11",
+   "title": "экран: НДС выводится сырым числом без маски «Скрывать суммы»",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(data.vatInIncome),",
+     "new": "value: data.vatInIncome.toString(),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TW12",
+   "title": "экран: ключ строки «с НДС» потерян",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "key: const Key('tax-usn-income-with-vat'),",
+     "new": "key: const Key('tax-usn-income-with-vat-x'),",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
