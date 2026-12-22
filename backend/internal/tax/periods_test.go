@@ -147,7 +147,7 @@ func TestIncomeRegimeUsesTheRateFromData(t *testing.T) {
 		b := tax.Book{
 			Periods: mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, rate, 0)),
 			AsOf:    day(2026, time.December, 14),
-			Incomes: []tax.Income{{day(2026, time.February, 1), rub(1_000_000)}},
+			Incomes: []tax.Income{{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}},
 			Expenses: []tax.Expense{{day(2026, time.February, 2), "Аренда", rub(400_000)},
 				{day(2026, time.February, 3), "Закупка товара", rub(100_000)}},
 		}
@@ -170,11 +170,11 @@ func TestIncomeRegimeUsesTheRateFromData(t *testing.T) {
 
 func TestIncomeRegimeRounding(t *testing.T) {
 	b := tax.Book{Periods: mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, 100, 0)),
-		AsOf: day(2026, time.December, 14), Incomes: []tax.Income{{day(2026, time.February, 1), 1050}}}
+		AsOf: day(2026, time.December, 14), Incomes: []tax.Income{{Date: day(2026, time.February, 1), Amount: 1050}}}
 	if got := b.Compute(2026, tax.PeriodYear).Tax; got != 11 { // 10,5 копейки округляются вверх
 		t.Errorf("налог %d, ожидалось 11", got)
 	}
-	b.Incomes = []tax.Income{{day(2026, time.February, 1), 1049}}
+	b.Incomes = []tax.Income{{Date: day(2026, time.February, 1), Amount: 1049}}
 	if got := b.Compute(2026, tax.PeriodYear).Tax; got != 10 {
 		t.Errorf("налог %d, ожидалось 10", got)
 	}
@@ -189,9 +189,9 @@ func TestRateChangeAppliesToTheWholeCumulativeBase(t *testing.T) {
 			period(day(2026, time.April, 1), models.TaxRegimeUSNIncome, 600, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.March, 31), rub(1_000_000)},
-			{day(2026, time.April, 1), rub(1_000_000)},
-			{day(2026, time.May, 20), rub(500_000)},
+			{Date: day(2026, time.March, 31), Amount: rub(1_000_000)},
+			{Date: day(2026, time.April, 1), Amount: rub(1_000_000)},
+			{Date: day(2026, time.May, 20), Amount: rub(500_000)},
 		},
 	}
 	q1 := b.Compute(2026, tax.PeriodQ1)
@@ -219,9 +219,9 @@ func TestAdvancesAreCreditedCumulativelyAndOverpaymentIsShown(t *testing.T) {
 			period(day(2026, time.July, 1), models.TaxRegimeUSNIncome, 100, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.February, 1), rub(1_000_000)}, // 1 кв.: 6% = 60 000
-			{day(2026, time.May, 1), rub(1_000_000)},      // полугодие: 6% от 2 000 000 = 120 000, аванс 60 000
-			{day(2026, time.August, 1), rub(1_000_000)},   // 9 месяцев: 1% от 3 000 000 = 30 000 меньше уже исчисленных 120 000
+			{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}, // 1 кв.: 6% = 60 000
+			{Date: day(2026, time.May, 1), Amount: rub(1_000_000)},      // полугодие: 6% от 2 000 000 = 120 000, аванс 60 000
+			{Date: day(2026, time.August, 1), Amount: rub(1_000_000)},   // 9 месяцев: 1% от 3 000 000 = 30 000 меньше уже исчисленных 120 000
 		},
 	}
 	rows := b.Year(2026)
@@ -244,9 +244,9 @@ func TestAdvanceAfterAnOverpaymentCreditsTheLargestEarlierTax(t *testing.T) {
 			period(day(2026, time.July, 1), models.TaxRegimeUSNIncome, 1500, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.February, 1), rub(1_000_000)}, // 1 кв.: 10% = 100 000
-			{day(2026, time.May, 1), rub(100_000)},        // полугодие: 1% от 1 100 000 = 11 000 (меньше 100 000)
-			{day(2026, time.August, 1), rub(1_000_000)},   // 9 месяцев: 15% от 2 100 000 = 315 000, аванс 315 000 − 100 000 = 215 000, не 315 000 − 11 000
+			{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}, // 1 кв.: 10% = 100 000
+			{Date: day(2026, time.May, 1), Amount: rub(100_000)},        // полугодие: 1% от 1 100 000 = 11 000 (меньше 100 000)
+			{Date: day(2026, time.August, 1), Amount: rub(1_000_000)},   // 9 месяцев: 15% от 2 100 000 = 315 000, аванс 315 000 − 100 000 = 215 000, не 315 000 − 11 000
 		},
 	}
 	rows := b.Year(2026)
@@ -267,8 +267,8 @@ func TestObjectChangeInsideTheYearClosesThePeriodsAfterIt(t *testing.T) {
 			period(day(2026, time.July, 1), models.TaxRegimeUSNIncome, 100, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.February, 1), rub(2_000_000)},
-			{day(2026, time.August, 1), rub(1_000_000)},
+			{Date: day(2026, time.February, 1), Amount: rub(2_000_000)},
+			{Date: day(2026, time.August, 1), Amount: rub(1_000_000)},
 		},
 		Expenses: []tax.Expense{{day(2026, time.February, 2), "Аренда", rub(500_000)}},
 	}
@@ -326,7 +326,7 @@ func TestMinTaxAppliesPerSegment(t *testing.T) {
 	b := tax.Book{
 		Periods:  mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncomeExpense, 500, 100)),
 		AsOf:     day(2026, time.December, 14),
-		Incomes:  []tax.Income{{day(2026, time.February, 1), rub(1_000_000)}},
+		Incomes:  []tax.Income{{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}},
 		Expenses: []tax.Expense{{day(2026, time.February, 2), "Аренда", rub(995_000)}},
 	}
 	c := b.Compute(2026, tax.PeriodYear)
@@ -342,8 +342,8 @@ func TestUnsupportedSegmentIsFlaggedAndNotCounted(t *testing.T) {
 			period(day(2026, time.July, 1), models.TaxRegimeOSNO, 0, 0)),
 		AsOf: day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.February, 1), rub(1_000_000)},
-			{day(2026, time.August, 1), rub(9_000_000)},
+			{Date: day(2026, time.February, 1), Amount: rub(1_000_000)},
+			{Date: day(2026, time.August, 1), Amount: rub(9_000_000)},
 		},
 	}
 	h1 := b.Compute(2026, tax.PeriodH1)
@@ -453,7 +453,7 @@ func TestIncomeRegimeIgnoresAStrayMinTax(t *testing.T) {
 	b := tax.Book{
 		Periods: mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncome, 100, 500)),
 		AsOf:    day(2026, time.December, 14),
-		Incomes: []tax.Income{{day(2026, time.February, 1), rub(1_000_000)}},
+		Incomes: []tax.Income{{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}},
 	}
 	c := b.Compute(2026, tax.PeriodYear)
 	if c.MinTax != 0 || c.MinApplies || c.ToPay != rub(1_000_000)/100 || c.Tax != c.ToPay {
@@ -467,8 +467,8 @@ func TestDataAfterTheDataDateIsNotCounted(t *testing.T) {
 		Periods: mustTimeline(t, period(day(2026, time.January, 1), models.TaxRegimeUSNIncomeExpense, 500, 100)),
 		AsOf:    day(2026, time.August, 15),
 		Incomes: []tax.Income{
-			{day(2026, time.February, 1), rub(1_000_000)},
-			{day(2026, time.September, 10), rub(7_000_000)},
+			{Date: day(2026, time.February, 1), Amount: rub(1_000_000)},
+			{Date: day(2026, time.September, 10), Amount: rub(7_000_000)},
 		},
 		Expenses: []tax.Expense{
 			{day(2026, time.March, 1), "Аренда", rub(200_000)},

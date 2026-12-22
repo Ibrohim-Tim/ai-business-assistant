@@ -37,6 +37,7 @@ Future<TaxFixture> openTax(
   bool noReview = false,
   bool income = false,
   bool overpaid = false,
+  bool vat = false,
   int? toPay,
 }) async {
   final fixture = TaxFixture(
@@ -48,6 +49,7 @@ Future<TaxFixture> openTax(
     noReview: noReview,
     income: income,
     overpaid: overpaid,
+    vat: vat,
     toPay: toPay,
   );
   await pumpShell(
@@ -280,6 +282,26 @@ void main() {
       expect(row(t, '8. Аванс за период (оценка)').notes, [
         'Налог периода минус уже исчисленные авансы',
       ]);
+    });
+
+    testWidgets('плательщик НДС: доход показан до и после НДС', (t) async {
+      await openTax(t, vat: true);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(find.byKey(const Key('tax-usn-income-with-vat')), findsOneWidget);
+      expect(row(t, 'Поступления с НДС').value, '4${nb}506${nb}000$nb₽');
+      expect(row(t, '1. Доходы без НДС').value, '4${nb}500${nb}000$nb₽');
+      expect(row(t, 'НДС в поступлениях').value, '6${nb}000$nb₽');
+      expect(row(t, 'НДС в поступлениях').notes, ['Не входит в доход УСН']);
+      expect(find.text('1. Доходы без НДС'), findsOneWidget);
+      expect(find.text('1. Доходы'), findsNothing);
+    });
+
+    testWidgets('без НДС в доходе строк «до и после» нет', (t) async {
+      await openTax(t);
+      await tapVisible(t, find.byKey(const Key('tax-period-m9')));
+      expect(find.byKey(const Key('tax-usn-income-with-vat')), findsNothing);
+      expect(find.byKey(const Key('tax-usn-vat')), findsNothing);
+      expect(find.text('1. Доходы'), findsOneWidget);
     });
 
     testWidgets('аванс не больше налога: строки излишка в расчёте нет', (

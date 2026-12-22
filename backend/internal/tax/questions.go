@@ -28,6 +28,7 @@ const (
 	QRateBasisIncome = "rate_basis_income"
 	QContributions   = "contributions"
 	QVATIncluded     = "vat_included"
+	QVATExcluded     = "vat_excluded"
 	QProfileChanged  = "profile_changed"
 )
 
@@ -70,6 +71,8 @@ type QuestionFacts struct {
 	RateBps, MinTaxBps int64
 	// VATPayer: the client is a VAT payer at the end of the period (the status is known and positive).
 	VATPayer bool
+	// VATExcludedKopecks is the VAT taken out of the income of the period by the postings of the output VAT.
+	VATExcludedKopecks int64
 	// ProfileChanged: the terms of the profile changed inside the period; the tax is calculated by the terms of its end (the tax period is the year).
 	ProfileChanged bool
 	// ReviewKopecks is the sum of payments without a category («Требует проверки»), GoodsKopecks and DuesKopecks the sums of the
@@ -92,6 +95,7 @@ var questionTemplates = map[string]string{
 	QRateBasisIncome: "Ставка {rate} взята из профиля клиента: региональная ставка и срок её действия не проверялись.",
 	QContributions:   "Уменьшение налога на уплаченные страховые взносы не учтено: в учёте взносы не отделены от других налогов.",
 	QVATIncluded:     "Суммы взяты из учёта вместе с НДС, а налоговая база УСН у плательщика НДС считается без него: оценка может быть завышена.",
+	QVATExcluded:     "НДС исключён из дохода на {amount} по проводкам исходящего НДС; входящий НДС остаётся внутри стоимости закупок и расходов и к вычету здесь не принимается.",
 	QProfileChanged:  "В периоде менялись условия профиля (ставка, минимальный налог или НДС): налоговый период это год, налог считается по условиям на конец периода со всей накопленной базы, авансы прошлых кварталов по новой ставке не пересчитываются, а засчитываются; статус НДС меняется с даты.",
 }
 
@@ -124,9 +128,7 @@ func Questions(f QuestionFacts) []Question {
 		// «Доходы»: расходы налог не уменьшают, поэтому строк про расходы, платежи без категории и убытки нет.
 		add(QRateBasisIncome, fill(QRateBasisIncome, "rate", format.Rate(int(f.RateBps))), ImportanceInfo, 0)
 		add(QContributions, fill(QContributions), ImportanceInfo, 0)
-		if f.VATPayer {
-			add(QVATIncluded, fill(QVATIncluded), ImportanceInfo, 0)
-		}
+		vatQuestion(add, f)
 		if f.ProfileChanged {
 			add(QProfileChanged, fill(QProfileChanged), ImportanceInfo, 0)
 		}
@@ -151,15 +153,24 @@ func Questions(f QuestionFacts) []Question {
 	case f.OwnerPayouts:
 		add(QOtherMovements, fill(QOtherMovements, "what", "Выплаты собственнику"), ImportanceInfo, 0)
 	}
-	if f.VATPayer {
-		add(QVATIncluded, fill(QVATIncluded), ImportanceInfo, 0)
-	}
+	vatQuestion(add, f)
 	if f.ProfileChanged {
 		add(QProfileChanged, fill(QProfileChanged), ImportanceInfo, 0)
 	}
 	add(QPreviousLosses, fill(QPreviousLosses), ImportanceInfo, 0)
 	add(QAdvances, fill(QAdvances), ImportanceInfo, 0)
 	return out
+}
+
+// vatQuestion adds the VAT line: the exclusion that was made when the postings gave VAT, the warning when the client is a payer and
+// the data has no VAT to take out.
+func vatQuestion(add func(id, text, importance string, amount int64), f QuestionFacts) {
+	switch {
+	case f.VATExcludedKopecks > 0:
+		add(QVATExcluded, fill(QVATExcluded, "amount", format.Rubles(f.VATExcludedKopecks)), ImportanceInfo, f.VATExcludedKopecks)
+	case f.VATPayer:
+		add(QVATIncluded, fill(QVATIncluded), ImportanceInfo, 0)
+	}
 }
 
 // NoQuestions is the line for an empty list (see Questions).
@@ -182,7 +193,7 @@ func QuestionsOrNone(f QuestionFacts) []Question {
 // QuestionFacts reads the facts of the calculation c (one period of the year) from the book: the sums of the categories of the
 // period and the movements that are not expenses between 1 January and the end of the period (not later than the data date).
 func (b Book) QuestionFacts(c Calc) QuestionFacts {
-	f := QuestionFacts{Regime: c.Regime, RateBps: c.RateBps, MinTaxBps: c.MinTaxBps, VATPayer: c.VATPayer, ProfileChanged: c.Segments > 1}
+	f := QuestionFacts{Regime: c.Regime, RateBps: c.RateBps, MinTaxBps: c.MinTaxBps, VATPayer: c.VATPayer, VATExcludedKopecks: c.VATExcluded, ProfileChanged: c.Segments > 1}
 	if c.Segments == 0 {
 		f.RateBps, f.MinTaxBps = b.Profile.RateBps, b.Profile.MinTaxBps
 	}

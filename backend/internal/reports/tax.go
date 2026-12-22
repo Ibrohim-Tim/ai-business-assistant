@@ -42,16 +42,20 @@ type TaxPayment struct {
 
 // TaxQuarter — строка года: нарастающий итог периода, оценка аванса и статус.
 type TaxQuarter struct {
-	Key              string `json:"key"`
-	Label            string `json:"label"`
-	Status           string `json:"status"`
-	IncomeKopecks    int64  `json:"income_kopecks"`
-	AcceptedKopecks  int64  `json:"accepted_kopecks"`
-	BaseKopecks      int64  `json:"base_kopecks"`
-	TaxKopecks       int64  `json:"tax_kopecks"`
-	MinTaxKopecks    int64  `json:"min_tax_kopecks"`
-	ToPayKopecks     int64  `json:"to_pay_kopecks"`
-	IncrementKopecks int64  `json:"increment_kopecks"`
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Status string `json:"status"`
+	// IncomeKopecks — доход базы (без НДС плательщика НДС); IncomeWithVATKopecks — поступления как в учёте, VATInIncomeKopecks — НДС,
+	// убранный из них (доход с НДС = доход базы + НДС).
+	IncomeKopecks        int64 `json:"income_kopecks"`
+	IncomeWithVATKopecks int64 `json:"income_with_vat_kopecks"`
+	VATInIncomeKopecks   int64 `json:"vat_in_income_kopecks"`
+	AcceptedKopecks      int64 `json:"accepted_kopecks"`
+	BaseKopecks          int64 `json:"base_kopecks"`
+	TaxKopecks           int64 `json:"tax_kopecks"`
+	MinTaxKopecks        int64 `json:"min_tax_kopecks"`
+	ToPayKopecks         int64 `json:"to_pay_kopecks"`
+	IncrementKopecks     int64 `json:"increment_kopecks"`
 	// OverpaidKopecks — на сколько ранее исчисленные авансы превышают налог этого периода: аванс тогда ноль, излишек засчитывается.
 	OverpaidKopecks int64 `json:"overpaid_kopecks"`
 	MinApplies      bool  `json:"min_applies"`
@@ -86,30 +90,32 @@ type TaxLine struct {
 type TaxUsnReport struct {
 	AsOf *Date `json:"as_of"`
 	// Regime — режим на конец периода расчёта; ставки ниже тоже на конец периода (внутри периода условия могли меняться).
-	Regime           string    `json:"regime"`
-	Period           string    `json:"period"`
-	Label            string    `json:"label"`
-	Year             int       `json:"year"`
-	From             Date      `json:"from"`
-	To               Date      `json:"to"`
-	Partial          bool      `json:"partial"`
-	IncomeKopecks    int64     `json:"income_kopecks"`
-	ExpensesKopecks  int64     `json:"expenses_kopecks"`
-	AcceptedKopecks  int64     `json:"accepted_kopecks"`
-	BaseKopecks      int64     `json:"base_kopecks"`
-	TaxKopecks       int64     `json:"tax_kopecks"`
-	MinTaxKopecks    int64     `json:"min_tax_kopecks"`
-	ToPayKopecks     int64     `json:"to_pay_kopecks"`
-	MinApplies       bool      `json:"min_applies"`
-	IncrementKopecks int64     `json:"increment_kopecks"`
-	OverpaidKopecks  int64     `json:"overpaid_kopecks"`
-	PaidNote         string    `json:"paid_note"`
-	Included         []TaxLine `json:"included"`
-	Excluded         []TaxLine `json:"excluded"`
-	RateBps          int       `json:"rate_bps"`
-	MinTaxBps        int       `json:"min_tax_bps"`
-	Disclaimer       string    `json:"disclaimer"`
-	Message          string    `json:"message,omitempty"`
+	Regime               string    `json:"regime"`
+	Period               string    `json:"period"`
+	Label                string    `json:"label"`
+	Year                 int       `json:"year"`
+	From                 Date      `json:"from"`
+	To                   Date      `json:"to"`
+	Partial              bool      `json:"partial"`
+	IncomeKopecks        int64     `json:"income_kopecks"`
+	IncomeWithVATKopecks int64     `json:"income_with_vat_kopecks"`
+	VATInIncomeKopecks   int64     `json:"vat_in_income_kopecks"`
+	ExpensesKopecks      int64     `json:"expenses_kopecks"`
+	AcceptedKopecks      int64     `json:"accepted_kopecks"`
+	BaseKopecks          int64     `json:"base_kopecks"`
+	TaxKopecks           int64     `json:"tax_kopecks"`
+	MinTaxKopecks        int64     `json:"min_tax_kopecks"`
+	ToPayKopecks         int64     `json:"to_pay_kopecks"`
+	MinApplies           bool      `json:"min_applies"`
+	IncrementKopecks     int64     `json:"increment_kopecks"`
+	OverpaidKopecks      int64     `json:"overpaid_kopecks"`
+	PaidNote             string    `json:"paid_note"`
+	Included             []TaxLine `json:"included"`
+	Excluded             []TaxLine `json:"excluded"`
+	RateBps              int       `json:"rate_bps"`
+	MinTaxBps            int       `json:"min_tax_bps"`
+	Disclaimer           string    `json:"disclaimer"`
+	Message              string    `json:"message,omitempty"`
 }
 
 // TaxCalendarItem — строка налогового календаря.
@@ -168,7 +174,7 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 		return b, view, false, err
 	}
 	for _, in := range incomes {
-		b.Incomes = append(b.Incomes, tax.Income{Date: day(in.Date), Amount: in.AmountKopecks})
+		b.Incomes = append(b.Incomes, tax.Income{Date: day(in.Date), Amount: in.AmountKopecks, VAT: in.VATKopecks})
 	}
 	var rows []struct {
 		Date     time.Time
@@ -194,7 +200,7 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 }
 
 func toQuarter(q tax.Quarter) TaxQuarter {
-	return TaxQuarter{Key: q.Key, Label: q.Label, Status: q.Status, IncomeKopecks: q.Income, AcceptedKopecks: q.Accepted, BaseKopecks: q.Base,
+	return TaxQuarter{Key: q.Key, Label: q.Label, Status: q.Status, IncomeKopecks: q.Income, IncomeWithVATKopecks: q.IncomeWithVAT, VATInIncomeKopecks: q.VATExcluded, AcceptedKopecks: q.Accepted, BaseKopecks: q.Base,
 		TaxKopecks: q.Tax, MinTaxKopecks: q.MinTax, ToPayKopecks: q.ToPay, IncrementKopecks: q.Increment, OverpaidKopecks: q.Overpaid, MinApplies: q.MinApplies}
 }
 
@@ -267,7 +273,7 @@ func (s *Service) TaxUsn(ctx context.Context, id uuid.UUID, period string, year 
 		}
 		r.AsOf, r.Label, r.Year, r.From, r.To, r.Partial = datePtr(b.AsOf), c.Label, year, newDate(c.From), newDate(c.To), c.Partial
 		r.Regime, r.RateBps, r.MinTaxBps = c.Regime, int(c.RateBps), int(c.MinTaxBps)
-		r.IncomeKopecks, r.ExpensesKopecks, r.AcceptedKopecks = c.Income, c.ExpensesTotal, c.Accepted
+		r.IncomeKopecks, r.IncomeWithVATKopecks, r.VATInIncomeKopecks, r.ExpensesKopecks, r.AcceptedKopecks = c.Income, c.IncomeWithVAT, c.VATExcluded, c.ExpensesTotal, c.Accepted
 		r.BaseKopecks, r.TaxKopecks, r.MinTaxKopecks, r.ToPayKopecks, r.MinApplies, r.IncrementKopecks, r.OverpaidKopecks = c.Base, c.Tax, c.MinTax, c.ToPay, c.MinApplies, inc, over
 		for _, l := range c.Included {
 			r.Included = append(r.Included, TaxLine{Category: l.Category, AmountKopecks: l.Amount})

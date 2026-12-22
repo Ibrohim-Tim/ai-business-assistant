@@ -282,3 +282,55 @@ func TestPeriodsOfAnotherClientDoNotLeak(t *testing.T) {
 		t.Errorf("чужой период повлиял на расчёт: %+v", o)
 	}
 }
+
+// НДС в доходе: у плательщика НДС налоговая база берётся без НДС строки дохода, отчёты показывают доход «до и после НДС»; у неплательщика
+// и там, где статус неизвестен, доход как в учёте. Доходы клиента: 1 000 000, 2 000 000, 1 500 000 и 500 000 рублей, НДС 50 000 в январе и
+// 30 000 в июле (цифры посчитаны руками).
+func TestTaxIncomeWithoutVATOfAVATPayer(t *testing.T) {
+	db := testutil.NewDB(t)
+	svc := &reports.Service{DB: db}
+	ctx := context.Background()
+	c := taxClient(t, db, "НДС в доходе")
+	if err := db.Model(&models.TaxProfile{}).Where("client_id = ?", c.ID).Updates(map[string]any{"regime": models.TaxRegimeUSNIncome, "rate_bps": 600, "min_tax_bps": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for date, vat := range map[time.Time]int64{dayOf(2026, 1, 10): kop(50_000), dayOf(2026, 7, 7): kop(30_000)} {
+		if err := db.Model(&models.Income{}).Where("client_id = ? AND date = ?", c.ID, date).Update("vat_kopecks", vat).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(label string, vatExcluded, income int64) {
+		t.Helper()
+		r, err := svc.TaxUsn(ctx, c.ID, "year", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.VATInIncomeKopecks != vatExcluded || r.IncomeKopecks != income || r.IncomeWithVATKopecks != kop(5_000_000) || r.TaxKopecks != income*6/100 {
+			t.Errorf("%s: НДС в доходе %d, доход %d, с НДС %d, налог %d", label, r.VATInIncomeKopecks, r.IncomeKopecks, r.IncomeWithVATKopecks, r.TaxKopecks)
+		}
+	}
+	check("статус неизвестен", 0, kop(5_000_000))
+	if err := db.Create(&models.ClientProfile{ClientID: c.ID, VATPayer: boolPtr(false)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("не плательщик", 0, kop(5_000_000))
+	if err := db.Model(&models.ClientProfile{}).Where("client_id = ?", c.ID).Update("vat_payer", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("плательщик", kop(80_000), kop(4_920_000))
+
+	o, err := svc.TaxOverview(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ vat, income, with int64 }{{kop(50_000), kop(950_000), kop(1_000_000)}, {kop(50_000), kop(2_950_000), kop(3_000_000)},
+		{kop(80_000), kop(4_420_000), kop(4_500_000)}, {kop(80_000), kop(4_920_000), kop(5_000_000)}}
+	for i, q := range o.Quarters {
+		if q.VATInIncomeKopecks != want[i].vat || q.IncomeKopecks != want[i].income || q.IncomeWithVATKopecks != want[i].with {
+			t.Errorf("строка %d: НДС %d, доход %d, с НДС %d", i, q.VATInIncomeKopecks, q.IncomeKopecks, q.IncomeWithVATKopecks)
+		}
+	}
+	if o.Quarters[0].TaxKopecks != kop(950_000)*6/100 {
+		t.Errorf("налог первого квартала от дохода без НДС: %d", o.Quarters[0].TaxKopecks)
+	}
+}

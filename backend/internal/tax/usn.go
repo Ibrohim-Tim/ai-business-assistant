@@ -37,6 +37,9 @@ func DefaultProfile() Profile {
 type Income struct {
 	Date   time.Time
 	Amount int64
+	// VAT is the part of Amount that is VAT (from the postings of the output VAT of the sale); zero when the data has none. It is
+	// left out of the income of a client that is a VAT payer on the date of the receipt (НК РФ, ст. 346.15, 248).
+	VAT int64
 }
 
 // Expense is one payment with its effective category.
@@ -76,8 +79,13 @@ type Calc struct {
 	From  time.Time
 	To    time.Time
 	// Partial: the data ends before the end of the period.
-	Partial       bool
-	Income        int64
+	Partial bool
+	// Income is the income of the base: the receipts of the window without the VAT of a client that is a VAT payer on the receipt date.
+	Income int64
+	// IncomeWithVAT is the receipts of the window as they are in the data (with VAT); VATExcluded is the VAT taken out of them, so
+	// Income = IncomeWithVAT - VATExcluded.
+	IncomeWithVAT int64
+	VATExcluded   int64
 	ExpensesTotal int64
 	Accepted      int64
 	Included      []Line
@@ -113,6 +121,15 @@ type Book struct {
 	Movements []Movement
 	// Deductible overrides DeductibleCategories (a test or a changed table); nil uses the default table.
 	Deductible []string
+}
+
+// vatPayerAt reports whether the client is a known VAT payer on the date d (the status follows the dates of the profile).
+func (b Book) vatPayerAt(d time.Time) bool {
+	if len(b.Periods) == 0 {
+		return false
+	}
+	p := b.Periods.At(d)
+	return p.VATPayer != nil && *p.VATPayer
 }
 
 func (b Book) deductible() map[string]bool {
@@ -194,9 +211,13 @@ func (b Book) fill(c Calc, from, last time.Time, incomeOnly bool) Calc {
 	byCat := map[string]int64{}
 	for _, in := range b.Incomes {
 		if !in.Date.Before(from) && !in.Date.After(last) {
-			c.Income += in.Amount
+			c.IncomeWithVAT += in.Amount
+			if in.VAT > 0 && b.vatPayerAt(in.Date) {
+				c.VATExcluded += in.VAT
+			}
 		}
 	}
+	c.Income = c.IncomeWithVAT - c.VATExcluded
 	for _, e := range b.Expenses {
 		if !e.Date.Before(from) && !e.Date.After(last) {
 			c.ExpensesTotal += e.Amount

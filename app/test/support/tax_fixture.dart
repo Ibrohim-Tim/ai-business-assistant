@@ -208,6 +208,7 @@ Map<String, Object?> taxUsnJson(
   bool noReview = false,
   bool income = false,
   bool overpaid = false,
+  bool vat = false,
   int? toPay,
 }) {
   final q =
@@ -230,6 +231,11 @@ Map<String, Object?> taxUsnJson(
     }[period],
     'partial': q['status'] == 'partial',
     'income_kopecks': q['income_kopecks'],
+    // у плательщика НДС: доход без НДС, поступления с НДС и сам НДС (6% от дохода базы, цифры выдуманные)
+    'income_with_vat_kopecks': vat
+        ? (q['income_kopecks']! as int) + 600000
+        : q['income_kopecks'],
+    'vat_in_income_kopecks': vat ? 600000 : 0,
     'expenses_kopecks': income
         ? 160000000
         : (q['accepted_kopecks']! as int) + 12000000,
@@ -334,6 +340,7 @@ class TaxFixture {
     bool noReview = false,
     bool income = false,
     bool overpaid = false,
+    bool vat = false,
     int? toPay,
   }) {
     when(() => api.overview()).thenAnswer((_) async {
@@ -360,6 +367,7 @@ class TaxFixture {
           noReview: noReview,
           income: income,
           overpaid: overpaid,
+          vat: vat,
           toPay: toPay,
         ),
       );

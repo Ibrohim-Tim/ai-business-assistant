@@ -17,12 +17,12 @@ func book() tax.Book {
 		Profile: tax.DefaultProfile(),
 		AsOf:    day(2026, time.December, 14),
 		Incomes: []tax.Income{
-			{day(2026, time.January, 10), rub(1_000_000)},
-			{day(2026, time.April, 5), rub(2_000_000)},
-			{day(2026, time.July, 7), rub(1_500_000)},
-			{day(2026, time.October, 9), rub(500_000)},
-			{day(2025, time.December, 30), rub(9_999_999)}, // прошлый год не входит
-			{day(2026, time.December, 20), rub(8_888_888)}, // позже даты данных не входит
+			{Date: day(2026, time.January, 10), Amount: rub(1_000_000)},
+			{Date: day(2026, time.April, 5), Amount: rub(2_000_000)},
+			{Date: day(2026, time.July, 7), Amount: rub(1_500_000)},
+			{Date: day(2026, time.October, 9), Amount: rub(500_000)},
+			{Date: day(2025, time.December, 30), Amount: rub(9_999_999)}, // прошлый год не входит
+			{Date: day(2026, time.December, 20), Amount: rub(8_888_888)}, // позже даты данных не входит
 		},
 		Expenses: []tax.Expense{
 			{day(2025, time.December, 31), "Аренда", rub(8_000_000)}, // прошлый год не входит
@@ -104,7 +104,7 @@ func TestExcludedAreShownAndNeverAccepted(t *testing.T) {
 // Налог периода считается от нарастающих итогов, а не суммой кварталов.
 func TestTaxIsCumulativeNotSumOfQuarters(t *testing.T) {
 	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: day(2026, time.September, 30),
-		Incomes: []tax.Income{{day(2026, time.February, 1), rub(1_000_000)}},
+		Incomes: []tax.Income{{Date: day(2026, time.February, 1), Amount: rub(1_000_000)}},
 		Expenses: []tax.Expense{
 			{day(2026, time.February, 2), "Аренда", rub(500_000)}, // 1 кв.: база 500 000, налог 25 000
 			{day(2026, time.May, 2), "Аренда", rub(400_000)},      // 2 кв. убыток: нарастающая база 100 000
@@ -127,7 +127,7 @@ func TestTaxIsCumulativeNotSumOfQuarters(t *testing.T) {
 func TestZeroBaseLossAndMinimumTax(t *testing.T) {
 	// убыток: база ноль, налог ноль, платится минимальный
 	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: day(2026, time.March, 31),
-		Incomes:  []tax.Income{{day(2026, time.January, 5), rub(1_000_000)}},
+		Incomes:  []tax.Income{{Date: day(2026, time.January, 5), Amount: rub(1_000_000)}},
 		Expenses: []tax.Expense{{day(2026, time.January, 6), "Закупка товара", rub(2_000_000)}}}
 	c := b.Compute(2026, tax.PeriodQ1)
 	if c.Base != 0 || c.Tax != 0 || c.MinTax != rub(10_000) || c.ToPay != rub(10_000) || !c.MinApplies {
@@ -157,7 +157,7 @@ func TestRoundingHalfUp(t *testing.T) {
 	// база 333,33 ₽: 5% = 16,6665 ₽ = 1666,65 коп. → 1667 коп.; доходы 333,30 ₽, расходов нет: база 333,30 ₽, 5% = 1666,5 коп. → 1667
 	for amount, want := range map[int64]int64{33_333: 1667, 33_330: 1667, 33_329: 1666} {
 		b := tax.Book{Profile: tax.Profile{RateBps: 500, MinTaxBps: 0}, AsOf: day(2026, time.March, 31),
-			Incomes: []tax.Income{{day(2026, time.January, 5), amount}}}
+			Incomes: []tax.Income{{Date: day(2026, time.January, 5), Amount: amount}}}
 		if got := b.Compute(2026, tax.PeriodQ1).Tax; got != want {
 			t.Errorf("доход %d коп.: налог %d, ожидалось %d", amount, got, want)
 		}
@@ -167,9 +167,9 @@ func TestRoundingHalfUp(t *testing.T) {
 func TestPeriodBoundariesAndReturns(t *testing.T) {
 	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: day(2026, time.December, 31),
 		Incomes: []tax.Income{
-			{day(2026, time.March, 31), rub(100)}, // последний день 1 кв.
-			{day(2026, time.April, 1), rub(200)},  // первый день 2 кв.
-			{day(2026, time.January, 1), rub(10)}, // первый день года
+			{Date: day(2026, time.March, 31), Amount: rub(100)}, // последний день 1 кв.
+			{Date: day(2026, time.April, 1), Amount: rub(200)},  // первый день 2 кв.
+			{Date: day(2026, time.January, 1), Amount: rub(10)}, // первый день года
 		},
 		Expenses: []tax.Expense{
 			{day(2026, time.March, 31), "Аренда", rub(50)},
@@ -250,10 +250,10 @@ func TestTable(t *testing.T) {
 func TestEveryPeriodEndIsInclusive(t *testing.T) {
 	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: day(2026, time.December, 31),
 		Incomes: []tax.Income{
-			{day(2026, time.March, 31), rub(1)}, {day(2026, time.April, 1), rub(10)},
-			{day(2026, time.June, 30), rub(100)}, {day(2026, time.July, 1), rub(1_000)},
-			{day(2026, time.September, 30), rub(10_000)}, {day(2026, time.October, 1), rub(100_000)},
-			{day(2026, time.December, 31), rub(1_000_000)},
+			{Date: day(2026, time.March, 31), Amount: rub(1)}, {Date: day(2026, time.April, 1), Amount: rub(10)},
+			{Date: day(2026, time.June, 30), Amount: rub(100)}, {Date: day(2026, time.July, 1), Amount: rub(1_000)},
+			{Date: day(2026, time.September, 30), Amount: rub(10_000)}, {Date: day(2026, time.October, 1), Amount: rub(100_000)},
+			{Date: day(2026, time.December, 31), Amount: rub(1_000_000)},
 		},
 		Expenses: []tax.Expense{
 			{day(2026, time.June, 30), "Аренда", rub(7)}, {day(2026, time.July, 1), "Аренда", rub(70)},

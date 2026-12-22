@@ -45,6 +45,28 @@ void main() {
     );
   });
 
+  test('НДС в доходе: старый сервер без полей даёт ноль, новый читается', () {
+    final old = TaxOverview.fromJson(_copy(taxOverviewJson()));
+    expect(old.quarters.map((q) => q.vatInIncome), everyElement(0));
+    final usnOld = TaxUsn.fromJson(
+      _copy(taxUsnJson(_period))
+        ..remove('vat_in_income_kopecks')
+        ..remove('income_with_vat_kopecks'),
+    );
+    expect(usnOld.vatInIncome, 0);
+    expect(usnOld.incomeWithVat, 0);
+    final usn = TaxUsn.fromJson(_copy(taxUsnJson('m9', vat: true)));
+    expect(usn.vatInIncome, 600000);
+    expect(usn.incomeWithVat, usn.income + 600000);
+    final json = _copy(taxOverviewJson());
+    final q = (json['quarters']! as List<Object?>).first! as Map;
+    q['vat_in_income_kopecks'] = 500;
+    q['income_with_vat_kopecks'] = 1500500;
+    final over = TaxOverview.fromJson(json);
+    expect(over.quarters.first.vatInIncome, 500);
+    expect(over.quarters.first.incomeWithVat, 1500500);
+  });
+
   group('обзор', () {
     test('нет disclaimer: ответ повреждён', () {
       expect(

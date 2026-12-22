@@ -51,6 +51,8 @@ class TaxQuarter {
       label = json['label'] as String,
       status = TaxPeriodStatus.parse(json['status']),
       income = json['income_kopecks'] as int,
+      incomeWithVat = json['income_with_vat_kopecks'] as int? ?? 0,
+      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,
       accepted = json['accepted_kopecks'] as int,
       base = json['base_kopecks'] as int,
       tax = json['tax_kopecks'] as int,
@@ -63,7 +65,11 @@ class TaxQuarter {
   final String key;
   final String label;
   final TaxPeriodStatus status;
+
+  /// Доход базы (у плательщика НДС без НДС); [incomeWithVat] — поступления как в учёте, [vatInIncome] — НДС, убранный из них (старый сервер: 0).
   final int income;
+  final int incomeWithVat;
+  final int vatInIncome;
   final int accepted;
   final int base;
   final int tax;
@@ -141,6 +147,8 @@ class TaxUsn {
       to = _date(json['to']),
       partial = json['partial'] as bool? ?? false,
       income = json['income_kopecks'] as int,
+      incomeWithVat = json['income_with_vat_kopecks'] as int? ?? 0,
+      vatInIncome = json['vat_in_income_kopecks'] as int? ?? 0,
       expenses = json['expenses_kopecks'] as int,
       accepted = json['accepted_kopecks'] as int,
       base = json['base_kopecks'] as int,
@@ -166,7 +174,11 @@ class TaxUsn {
   final CalendarDate? from;
   final CalendarDate? to;
   final bool partial;
+
+  /// Доход базы без НДС плательщика НДС; [incomeWithVat] и [vatInIncome] показывают его «до и после НДС» (старый сервер: 0).
   final int income;
+  final int incomeWithVat;
+  final int vatInIncome;
   final int expenses;
   final int accepted;
   final int base;

@@ -244,8 +244,22 @@ class _UsnBody extends StatelessWidget {
                 style: muted,
               ),
             const SizedBox(height: 8),
+            if (data.vatInIncome > 0) ...[
+              // НДС плательщика убран из дохода сервером: показываем доход до и после НДС, приложение ничего не считает
+              DetailValueRow(
+                key: const Key('tax-usn-income-with-vat'),
+                label: 'Поступления с НДС',
+                value: context.maskedRubles(data.incomeWithVat),
+              ),
+              DetailValueRow(
+                key: const Key('tax-usn-vat'),
+                label: 'НДС в поступлениях',
+                value: context.maskedRubles(data.vatInIncome),
+                notes: const ['Не входит в доход УСН'],
+              ),
+            ],
             DetailValueRow(
-              label: '1. Доходы',
+              label: data.vatInIncome > 0 ? '1. Доходы без НДС' : '1. Доходы',
               value: context.maskedRubles(data.income),
             ),
             if (data.incomeOnly) ...[
