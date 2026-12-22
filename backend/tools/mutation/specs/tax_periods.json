@@ -144,8 +144,8 @@
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "income0 := seg.Regime == models.TaxRegimeUSNIncome",
-     "new": "income0 := false",
+     "old": "return b.fill(c, from, last, terms.Regime == models.TaxRegimeUSNIncome)",
+     "new": "return b.fill(c, from, last, false)",
      "count": 1
     }
    ]
@@ -156,20 +156,20 @@
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "if !income0 {\n\t\t\tminTax",
-     "new": "if true {\n\t\t\tminTax",
+     "old": "if !incomeOnly {\n\t\tc.MinTax",
+     "new": "if true {\n\t\tc.MinTax",
      "count": 1
     }
    ]
   },
   {
    "id": "TU3",
-   "title": "Compute: ставка из профиля клиента, не из отрезка",
+   "title": "Compute: ставка из профиля клиента, не из условий периода",
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "tax := roundHalf(base, seg.RateBps)",
-     "new": "tax := roundHalf(base, b.Profile.RateBps)",
+     "old": "c.Tax = roundHalf(c.Base, c.RateBps)",
+     "new": "c.Tax = roundHalf(c.Base, b.Profile.RateBps)",
      "count": 1
     }
    ]
@@ -180,68 +180,8 @@
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "tax := roundHalf(base, seg.RateBps)",
-     "new": "tax := roundHalf(base, 100)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "TU5",
-   "title": "Compute: налог не суммируется по отрезкам",
-   "file": "backend/internal/tax/usn.go",
-   "edits": [
-    {
-     "old": "c.Tax += tax",
-     "new": "c.Tax = tax",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "TU6",
-   "title": "Compute: доход не суммируется по отрезкам",
-   "file": "backend/internal/tax/usn.go",
-   "edits": [
-    {
-     "old": "c.Income += income",
-     "new": "c.Income = income",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "TU7",
-   "title": "Compute: к уплате не суммируется по отрезкам",
-   "file": "backend/internal/tax/usn.go",
-   "edits": [
-    {
-     "old": "c.ToPay += max(tax, minTax)",
-     "new": "c.ToPay = max(tax, minTax)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "TU8",
-   "title": "Compute: начало отрезка не включительно",
-   "file": "backend/internal/tax/usn.go",
-   "edits": [
-    {
-     "old": "if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
-     "new": "if in.Date.After(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "TU9",
-   "title": "Compute: конец отрезка не включительно",
-   "file": "backend/internal/tax/usn.go",
-   "edits": [
-    {
-     "old": "if !in.Date.Before(seg.From) && !in.Date.After(seg.To) {\n\t\t\t\tincome += in.Amount",
-     "new": "if !in.Date.Before(seg.From) && in.Date.Before(seg.To) {\n\t\t\t\tincome += in.Amount",
+     "old": "c.Tax = roundHalf(c.Base, c.RateBps)",
+     "new": "c.Tax = roundHalf(c.Base, 100)",
      "count": 1
     }
    ]
@@ -252,8 +192,8 @@
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "c.Unsupported = true\n\t\t\tcontinue",
-     "new": "continue",
+     "old": "c.Unsupported = true\n\t\t\treturn c",
+     "new": "return c",
      "count": 1
     }
    ]
@@ -264,7 +204,7 @@
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "c.Unsupported = true\n\t\t\tcontinue",
+     "old": "c.Unsupported = true\n\t\t\treturn c",
      "new": "c.Unsupported = true",
      "count": 1
     }
@@ -284,11 +224,11 @@
   },
   {
    "id": "TU13",
-   "title": "Compute: НДС статуса берётся не из отрезка",
+   "title": "Compute: НДС статуса берётся не из условий на конец окна",
    "file": "backend/internal/tax/usn.go",
    "edits": [
     {
-     "old": "seg.VATPayer != nil && *seg.VATPayer",
+     "old": "terms.VATPayer != nil && *terms.VATPayer",
      "new": "false",
      "count": 1
     }

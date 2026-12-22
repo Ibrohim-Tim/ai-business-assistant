@@ -1,0 +1,177 @@
+{
+ "name": "tax_overpaid_ui",
+ "title": "Dart: излишек ранее исчисленных авансов на экранах «Налоги»",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/tax",
+ "mutants": [
+  {
+   "id": "DO1",
+   "title": "Строка года: излишек по умолчанию не ноль",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "overpaid = json['overpaid_kopecks'] as int? ?? 0,\n      minApplies",
+     "new": "overpaid = json['overpaid_kopecks'] as int? ?? 1,\n      minApplies",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO2",
+   "title": "Строка года: излишек читается из прироста",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "overpaid = json['overpaid_kopecks'] as int? ?? 0,\n      minApplies",
+     "new": "overpaid = json['increment_kopecks'] as int? ?? 0,\n      minApplies",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO3",
+   "title": "Обзор: излишек года по умолчанию не ноль",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "yearOverpaid = json['year_overpaid_kopecks'] as int? ?? 0,",
+     "new": "yearOverpaid = json['year_overpaid_kopecks'] as int? ?? 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO4",
+   "title": "Обзор: излишек года читается из доплаты",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "yearOverpaid = json['year_overpaid_kopecks'] as int? ?? 0,",
+     "new": "yearOverpaid = json['year_extra_kopecks'] as int? ?? 0,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO5",
+   "title": "Расчёт: излишек по умолчанию не ноль",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "overpaid = json['overpaid_kopecks'] as int? ?? 0,\n      paidNote",
+     "new": "overpaid = json['overpaid_kopecks'] as int? ?? 1,\n      paidNote",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO6",
+   "title": "Расчёт: излишек читается из прироста",
+   "file": "app/lib/features/tax/data/tax_models.dart",
+   "edits": [
+    {
+     "old": "overpaid = json['overpaid_kopecks'] as int? ?? 0,\n      paidNote",
+     "new": "overpaid = json['increment_kopecks'] as int? ?? 0,\n      paidNote",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO7",
+   "title": "Строка периода: пометка излишка всегда",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "q.status != TaxPeriodStatus.future && q.overpaid > 0",
+     "new": "q.status != TaxPeriodStatus.future && q.overpaid >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO8",
+   "title": "Строка периода: сумма пометки из аванса, не из излишка",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "${context.maskedRubles(q.overpaid)}: аванс ноль",
+     "new": "${context.maskedRubles(q.increment)}: аванс ноль",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO9",
+   "title": "Строка периода: пометка без слов «аванс ноль»",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "}: аванс ноль'",
+     "new": "}'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO10",
+   "title": "Оценка года: строка излишка всегда",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.yearOverpaid > 0)",
+     "new": "if (true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO11",
+   "title": "Оценка года: сумма излишка из доплаты",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(data.yearOverpaid),",
+     "new": "value: context.maskedRubles(data.yearExtra),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "DO12",
+   "title": "Расчёт: строка излишка всегда",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.overpaid > 0)",
+     "new": "if (true)",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "DO13",
+   "title": "Расчёт: сумма излишка из аванса",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(data.overpaid),",
+     "new": "value: context.maskedRubles(data.increment),",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "DO14",
+   "title": "Расчёт: прежняя пометка шага аванса",
+   "file": "app/lib/features/tax/ui/tax_screens.dart",
+   "edits": [
+    {
+     "old": "notes: const ['Налог периода минус уже исчисленные авансы'],",
+     "new": "notes: const ['Разница с налогом прошлого периода'],",
+     "count": 2
+    }
+   ]
+  }
+ ]
+}

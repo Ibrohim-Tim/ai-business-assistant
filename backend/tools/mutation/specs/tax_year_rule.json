@@ -1,0 +1,285 @@
+{
+ "name": "tax_year_rule",
+ "title": "Налоговый период год: ставка на конец периода, зачёт авансов, переплата, один объект в году",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/tax ./internal/clientprofile ./cmd/clientprofile -count=1 -timeout 300s && go test ./internal/reports -run 'Tax|Period|Unsupported|Overpaid' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "TY1",
+   "title": "Compute: ставка на начало окна, а не на конец",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "terms := segs[len(segs)-1]",
+     "new": "terms := segs[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY2",
+   "title": "Compute: смена объекта внутри окна не закрывает период",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !Supports(seg.Regime) || seg.Regime != terms.Regime {",
+     "new": "if !Supports(seg.Regime) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY3",
+   "title": "Year: зачёт от налога прошлой строки, а не от суммы авансов",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "credited += q.Increment",
+     "new": "credited = c.ToPay",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY4",
+   "title": "Year: переплата не считается",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "q.Overpaid = max(0, credited-c.ToPay)",
+     "new": "q.Overpaid = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY5",
+   "title": "Year: аванс может быть отрицательным",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "q.Increment = max(0, c.ToPay-credited)",
+     "new": "q.Increment = c.ToPay - credited",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY6",
+   "title": "Year: неподдерживаемая строка зачитывается",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if status != StatusFuture && !c.Unsupported {",
+     "new": "if status != StatusFuture {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY7",
+   "title": "Compute: доходы до конца периода, а не до даты данных",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !in.Date.Before(from) && !in.Date.After(last) {\n\t\t\tc.Income += in.Amount",
+     "new": "if !in.Date.Before(from) && !in.Date.After(c.To) {\n\t\t\tc.Income += in.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY8",
+   "title": "Compute: расходы до конца периода, а не до даты данных",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "if !e.Date.Before(from) && !e.Date.After(last) {\n\t\t\tc.ExpensesTotal",
+     "new": "if !e.Date.Before(from) && !e.Date.After(c.To) {\n\t\t\tc.ExpensesTotal",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY9",
+   "title": "Compute: минимальный налог по ставке профиля, а не периода",
+   "file": "backend/internal/tax/usn.go",
+   "edits": [
+    {
+     "old": "c.MinTax = roundHalf(max(0, c.Income), c.MinTaxBps)",
+     "new": "c.MinTax = roundHalf(max(0, c.Income), b.Profile.MinTaxBps)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY10",
+   "title": "CheckObjectPerYear: объекты не сравниваются",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "} else if first != s.Regime {",
+     "new": "} else if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY11",
+   "title": "CheckObjectPerYear: режим без расчёта считается объектом",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "if !Supports(s.Regime) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif first == \"\" {",
+     "new": "if first == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY12",
+   "title": "CheckObjectPerYear: годы с начала последнего периода",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "for year := t[1].From.Year();",
+     "new": "for year := t[len(t)-1].From.Year();",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY13",
+   "title": "CheckObjectPerYear: последний год не проверяется",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "year <= t[len(t)-1].From.Year()",
+     "new": "year < t[len(t)-1].From.Year()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY14",
+   "title": "CheckObjectPerYear: год кончается 30 декабря",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "time.December, 31",
+     "new": "time.December, 30",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY15",
+   "title": "CheckObjectPerYear: год начинается 2 января",
+   "file": "backend/internal/tax/periods.go",
+   "edits": [
+    {
+     "old": "time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC), time.Date(year, time.December",
+     "new": "time.Date(year, time.January, 2, 0, 0, 0, 0, time.UTC), time.Date(year, time.December",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY16",
+   "title": "SetPeriod: смена объекта внутри года не проверяется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "\t\t\treturn err\n\t\t}\n\t\treturn checkObjectPerYear(tx, clientID)\n\t})\n}\n\n// checkObjectPerYear",
+     "new": "\t\t\treturn err\n\t\t}\n\t\treturn nil\n\t})\n}\n\n// checkObjectPerYear",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY17",
+   "title": "RemovePeriod: смена объекта внутри года не проверяется",
+   "file": "backend/internal/clientprofile/taxperiods.go",
+   "edits": [
+    {
+     "old": "return ErrPeriodNotFound\n\t\t}\n\t\treturn checkObjectPerYear(tx, clientID)",
+     "new": "return ErrPeriodNotFound\n\t\t}\n\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY18",
+   "title": "Set: смена базового режима не проверяется",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "return err\n\t\t\t}\n\t\t\treturn checkObjectPerYear(tx, clientID)",
+     "new": "return err\n\t\t\t}\n\t\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY19",
+   "title": "Отказ смены объекта даёт код 0",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "Ничего не изменено.\\n\", objectChange.Year)\n\t\treturn 1, nil",
+     "new": "Ничего не изменено.\\n\", objectChange.Year)\n\t\treturn 0, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY20",
+   "title": "Отчёт: переплата строки года не передаётся",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "IncrementKopecks: q.Increment, OverpaidKopecks: q.Overpaid, MinApplies",
+     "new": "IncrementKopecks: q.Increment, MinApplies",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY21",
+   "title": "Отчёт: переплата года не передаётся",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "r.YearExtraKopecks, r.YearOverpaidKopecks = q.ToPay, q.MinApplies, q.Increment, q.Overpaid",
+     "new": "r.YearExtraKopecks, r.YearOverpaidKopecks = q.ToPay, q.MinApplies, q.Increment, 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY22",
+   "title": "Отчёт: переплата расчёта периода не передаётся",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "inc, over = q.Increment, q.Overpaid",
+     "new": "inc, over = q.Increment, 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TY23",
+   "title": "Вопрос «менялись условия»: прежний текст про части",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "налоговый период это год, налог считается по условиям на конец периода со всей накопленной базы",
+     "new": "налог посчитан по частям, каждая по своим условиям",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
