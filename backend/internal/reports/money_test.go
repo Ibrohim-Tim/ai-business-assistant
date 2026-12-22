@@ -459,3 +459,38 @@ func TestMoneyFlowOnDemoHasNoUnexplainedDifference(t *testing.T) {
 		}
 	}
 }
+
+// Деньги по картам в пути объясняют часть изменения остатка (деньги пришли, доход будет на дату поступления на счёт), но изъятием не являются.
+func TestMoneyFlowCountsCardsInTransitAsExplainedAndNotAsAWithdrawal(t *testing.T) {
+	db := testutil.NewDB(t)
+	asOf := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
+	c := models.Client{Name: "Синтетика карт в пути"}
+	if err := db.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&[]models.BalanceSnapshot{
+		{ClientID: c.ID, Date: time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC), BalanceKopecks: 1_000_000},
+		{ClientID: c.ID, Date: asOf, BalanceKopecks: 1_500_000},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	month := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	if err := db.Create(&models.CashWithdrawal{ClientID: c.ID, Month: month, Kind: models.WithdrawalCardTransit, AmountKopecks: 200_000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Income{ClientID: c.ID, AmountKopecks: 800_000, Date: asOf, Category: "Розничная торговля"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.Expense{ClientID: c.ID, AmountKopecks: 500_000, Category: "Материалы", Date: asOf}).Error; err != nil {
+		t.Fatal(err)
+	}
+	f, err := (&reports.Service{DB: db}).MoneyFlow(context.Background(), c.ID, "this_month")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// прибыль 300 000 плюс деньги в пути 200 000 равны изменению 500 000: нераспознанного остатка нет, изъятий нет
+	if f.OtherMovementsKopecks == nil || *f.OtherMovementsKopecks != 200_000 || f.WithdrawalsKopecks == nil || *f.WithdrawalsKopecks != 0 ||
+		f.UnexplainedKopecks == nil || *f.UnexplainedKopecks != 0 {
+		t.Errorf("прочие %v, изъято %v, нераспознано %v", f.OtherMovementsKopecks, f.WithdrawalsKopecks, f.UnexplainedKopecks)
+	}
+}

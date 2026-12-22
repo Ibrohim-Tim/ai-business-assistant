@@ -2,6 +2,7 @@ package import1c
 
 import (
 	"errors"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,7 +26,9 @@ type Flow struct {
 	Amount      int64 // со знаком: возврат даёт отрицательную сумму
 	Source      string
 	PayrollPart string
-	Ref         payRef // откуда платёж: ключ, вид документа, контрагент (нужны строкам расходов по платежам)
+	// VAT — часть Amount, которая является НДС продажи (проводки Дт 90.03 Кт 68 того же документа); только у дохода, иначе ноль.
+	VAT int64
+	Ref payRef // откуда платёж: ключ, вид документа, контрагент (нужны строкам расходов по платежам)
 }
 
 // payRef — происхождение платежа: исходные поля проводки (Base, из них строится стабильный ключ платежа), вид документа без цифр и имён и
@@ -116,6 +119,7 @@ type invoice struct {
 	date time.Time
 	amt  int64
 	cls  class
+	vat  int64 // НДС внутри amt (доход по счёту 62)
 }
 
 type advance struct {
@@ -123,6 +127,7 @@ type advance struct {
 	amt  int64
 	cash bool
 	ref  payRef
+	hold string // счёт денег в пути (57.03), через который пришла оплата: доход признаётся при поступлении на счёт
 }
 
 type cpState struct {
@@ -146,6 +151,39 @@ type engine struct {
 	delta        map[time.Time][2]int64 // день -> {51+57, 50}
 	accountFlows map[time.Time][2]int64 // день -> {поступления, платежи} по границе 51+57
 	taxCredit    map[string]int64
+	// docVAT — НДС и выручка документа, ещё не отнесённые к строкам: из них берётся НДС доходной строки документа.
+	docVAT map[string]*docVAT
+	// transit — счета денег в пути (платёжные карты), по которым есть продажи: доход признаётся не при продаже, а когда деньги дошли
+	// до счёта (Кт счёта в пути). hold — счёт в пути оплаты, которая обрабатывается сейчас.
+	transit map[string]*transitPool
+	hold    string
+}
+
+// docVAT — остаток НДС (vat) и остаток выручки (rev) документа, на который делится НДС по строкам дохода.
+type docVAT struct{ vat, rev int64 }
+
+// heldIncome — продажа, оплаченная картой, деньги по которой ещё в пути (не признана доходом).
+type heldIncome struct {
+	cat string
+	amt int64
+	vat int64
+	ref payRef
+}
+
+type transitPool struct{ items []heldIncome }
+
+// takeVAT возвращает долю НДС vat, приходящуюся на часть t суммы amt (округление до копейки вверх от половины); вся сумма забирает весь НДС.
+func takeVAT(vat, amt, t int64) int64 {
+	if vat == 0 || amt <= 0 || t <= 0 {
+		return 0
+	}
+	if t >= amt {
+		return vat
+	}
+	x := new(big.Int).Mul(big.NewInt(vat), big.NewInt(t))
+	x.Add(x, big.NewInt(amt/2))
+	x.Quo(x, big.NewInt(amt))
+	return x.Int64()
 }
 
 func isCash(acc string) bool { return acc == "50" || acc == "51" || acc == "57" }
@@ -170,7 +208,9 @@ func Run(entries []Entry, o Options) (*Result, error) {
 		}
 		return sorted[i].Seq < sorted[j].Seq
 	})
-	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{}}
+	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{},
+		docVAT: map[string]*docVAT{}, transit: map[string]*transitPool{}}
+	g.prepare(sorted)
 	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, Entries: len(sorted)}
 	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
@@ -195,6 +235,52 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	}
 	g.finish()
 	return g.res, nil
+}
+
+// prepare собирает то, что нужно знать до разбора проводок по порядку: НДС и выручку каждого документа (проводка НДС стоит в документе
+// после строк оплаты) и счета денег в пути, по которым есть продажи (Дт 57.xx Кт 62).
+func (g *engine) prepare(entries []Entry) {
+	for _, e := range entries {
+		a := e.Amt()
+		if a == 0 {
+			continue
+		}
+		if e.DtAcc() == "57" && e.KtAcc() == "62" {
+			g.transit[e.DtCode()] = &transitPool{}
+		}
+		doc := deref(e.Doc)
+		if doc == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(e.DtCode(), "90.03") && e.KtAcc() == "68":
+			g.docOf(doc).vat += a
+		case e.KtAcc() == "90" && (e.DtAcc() == "62" || isCash(e.DtAcc())):
+			g.docOf(doc).rev += a
+		}
+	}
+}
+
+func (g *engine) docOf(doc string) *docVAT {
+	d, ok := g.docVAT[doc]
+	if !ok {
+		d = &docVAT{}
+		g.docVAT[doc] = d
+	}
+	return d
+}
+
+// allocVAT отдаёт НДС документа e, приходящийся на строку дохода суммой a: пропорционально остатку выручки документа, последняя строка забирает
+// остаток до копейки. Нет НДС у документа или документа нет — ноль.
+func (g *engine) allocVAT(e Entry, a int64) int64 {
+	d := g.docVAT[deref(e.Doc)]
+	if d == nil || d.vat <= 0 || d.rev <= 0 || a <= 0 {
+		return 0
+	}
+	v := takeVAT(d.vat, d.rev, a)
+	d.vat -= v
+	d.rev -= a
+	return v
 }
 
 func monthStart(d time.Time) time.Time {
@@ -224,10 +310,71 @@ func (g *engine) inWindow(d time.Time) bool {
 }
 
 func (g *engine) flow(d time.Time, income bool, cat string, amt int64, src string, ref payRef) {
+	g.flowVAT(d, income, cat, amt, 0, src, ref)
+}
+
+func (g *engine) flowVAT(d time.Time, income bool, cat string, amt, vat int64, src string, ref payRef) {
 	if amt == 0 || !g.inWindow(d) {
 		return
 	}
-	g.res.Flows = append(g.res.Flows, Flow{Date: d, Income: income, Category: cat, Amount: amt, Source: src, Ref: ref})
+	g.res.Flows = append(g.res.Flows, Flow{Date: d, Income: income, Category: cat, Amount: amt, VAT: vat, Source: src, Ref: ref})
+}
+
+// incomeFlow — строка дохода с НДС: оплата картой (g.hold) не доход, пока деньги в пути, и ждёт поступления на счёт.
+func (g *engine) incomeFlow(d time.Time, cat string, amt, vat int64, src string, ref payRef) {
+	if g.hold == "" {
+		g.flowVAT(d, true, cat, amt, vat, src, ref)
+		return
+	}
+	pool := g.transit[g.hold]
+	if amt > 0 {
+		pool.items = append(pool.items, heldIncome{cat: cat, amt: amt, vat: vat, ref: ref})
+		g.excl(d, ExCardTransit, amt)
+		return
+	}
+	// возврат оплаты, которая ещё в пути, уменьшает самые поздние продажи в пути; что не покрыто, уменьшает доход обычной строкой
+	left := -amt
+	for left > 0 && len(pool.items) > 0 {
+		it := &pool.items[len(pool.items)-1]
+		t := min64(it.amt, left)
+		it.vat -= takeVAT(it.vat, it.amt, t)
+		it.amt -= t
+		left -= t
+		if it.amt == 0 {
+			pool.items = pool.items[:len(pool.items)-1]
+		}
+	}
+	g.excl(d, ExCardTransit, -(-amt - left))
+	if left > 0 {
+		g.flowVAT(d, true, cat, -left, 0, src, ref)
+	}
+}
+
+// release — деньги дошли до счёта (Кт счёта в пути, Дт не счёт 62): продажи в пути признаются доходом на дату поступления в полной сумме;
+// комиссия эквайринга приходит той же проводкой Кт счёта в пути, поэтому доход равен поступлению плюс комиссия. Поступление, которому
+// не нашлось продажи в пути (продажа до начала книги), это доход розницы без НДС.
+func (g *engine) release(e Entry, a int64) {
+	pool := g.transit[e.KtCode()]
+	if pool == nil || a <= 0 || e.DtAcc() == "62" || e.DtAcc() == "57" {
+		return
+	}
+	g.excl(e.Day, ExCardTransit, -a)
+	left := a
+	for left > 0 && len(pool.items) > 0 {
+		it := &pool.items[0]
+		t := min64(it.amt, left)
+		v := takeVAT(it.vat, it.amt, t)
+		g.flowVAT(e.Day, true, it.cat, t, v, "transit", it.ref)
+		it.vat -= v
+		it.amt -= t
+		left -= t
+		if it.amt == 0 {
+			pool.items = pool.items[1:]
+		}
+	}
+	if left > 0 {
+		g.flowVAT(e.Day, true, g.f62.defaultClass().cat, left, 0, "transit", refOf(e, ""))
+	}
 }
 
 func (g *engine) excl(d time.Time, cls string, effect int64) {
@@ -366,10 +513,11 @@ func swapped(e Entry) Entry {
 func (g *engine) cash(e Entry) {
 	d, k := e.DtAcc(), e.KtAcc()
 	dC, kC := isCash(d), isCash(k)
+	a := e.Amt()
+	g.release(e, a)
 	if dC && kC {
 		return // перевод между денежными счетами
 	}
-	a := e.Amt()
 	if a == 0 || (!dC && !kC) {
 		return
 	}
@@ -378,7 +526,11 @@ func (g *engine) cash(e Entry) {
 		case "60":
 			g.f60.refund(e, a, e.Sub('k', 0))
 		case "62":
+			if g.transit[e.DtCode()] != nil {
+				g.hold = e.DtCode()
+			}
 			g.f62.payment(e, a, e.Sub('k', 0))
+			g.hold = ""
 		default:
 			g.directIn(e, k, a)
 		}
@@ -388,7 +540,11 @@ func (g *engine) cash(e Entry) {
 	case "60":
 		g.f60.payment(e, a, e.Sub('d', 0))
 	case "62":
+		if g.transit[e.KtCode()] != nil {
+			g.hold = e.KtCode()
+		}
 		g.f62.refund(e, a, e.Sub('d', 0))
+		g.hold = ""
 	default:
 		g.directOut(e, d, a)
 	}
@@ -419,7 +575,7 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 	day := e.Day
 	switch k {
 	case "90":
-		g.flow(day, true, IncomeCategory(e.Sub('k', 0)), a, "direct", refOf(e, ""))
+		g.flowVAT(day, true, IncomeCategory(e.Sub('k', 0)), a, g.allocVAT(e, a), "direct", refOf(e, ""))
 	case "66", "67":
 		g.excl(day, ExLoanIn, a)
 	case "75", "80", "84":
@@ -534,12 +690,12 @@ func (f *fifo) state(name string) *cpState {
 }
 
 // emitPaid — кусок оплаты, сопоставленный со счётом класса c: расход (счёт 60) или доход (счёт 62) на дату платежа.
-func (f *fifo) emitPaid(date time.Time, c class, amt int64, src string, ref payRef) {
+func (f *fifo) emitPaid(date time.Time, c class, amt, vat int64, src string, ref payRef) {
 	if amt == 0 {
 		return
 	}
 	if f.income {
-		f.g.flow(date, true, c.cat, amt, src, ref)
+		f.g.incomeFlow(date, c.cat, amt, vat, src, ref)
 		return
 	}
 	if c.excl != "" {
@@ -561,11 +717,19 @@ func (f *fifo) charge(e Entry, a int64, name string, c class) {
 	s := f.state(name)
 	s.last, s.has = c, true
 	left := a
+	var vatLeft int64
+	if f.income {
+		vatLeft = f.g.allocVAT(e, a)
+	}
 	for left > 0 && len(s.advs) > 0 {
 		t := min64(s.advs[0].amt, left)
+		v := takeVAT(vatLeft, left, t)
 		if s.advs[0].cash {
-			f.emitPaid(s.advs[0].date, c, t, "advance", s.advs[0].ref)
+			f.g.hold = s.advs[0].hold
+			f.emitPaid(s.advs[0].date, c, t, v, "advance", s.advs[0].ref)
+			f.g.hold = ""
 		}
+		vatLeft -= v
 		s.advs[0].amt -= t
 		left -= t
 		if s.advs[0].amt == 0 {
@@ -573,7 +737,7 @@ func (f *fifo) charge(e Entry, a int64, name string, c class) {
 		}
 	}
 	if left > 0 {
-		s.queue = append(s.queue, invoice{date: e.Day, amt: left, cls: c})
+		s.queue = append(s.queue, invoice{date: e.Day, amt: left, cls: c, vat: vatLeft})
 	}
 }
 
@@ -592,6 +756,7 @@ func (f *fifo) reduce(e Entry, a int64, name string) {
 	left := a
 	for left > 0 && len(s.queue) > 0 {
 		t := min64(s.queue[0].amt, left)
+		s.queue[0].vat -= takeVAT(s.queue[0].vat, s.queue[0].amt, t)
 		s.queue[0].amt -= t
 		left -= t
 		if s.queue[0].amt == 0 {
@@ -613,7 +778,9 @@ func (f *fifo) payment(e Entry, a int64, name string) {
 	left := a
 	for left > 0 && len(s.queue) > 0 {
 		t := min64(s.queue[0].amt, left)
-		f.emitPaid(e.Day, s.queue[0].cls, t, "fifo", refOf(e, NormName(name)))
+		v := takeVAT(s.queue[0].vat, s.queue[0].amt, t)
+		f.emitPaid(e.Day, s.queue[0].cls, t, v, "fifo", refOf(e, NormName(name)))
+		s.queue[0].vat -= v
 		s.queue[0].amt -= t
 		left -= t
 		if s.queue[0].amt == 0 {
@@ -621,7 +788,7 @@ func (f *fifo) payment(e Entry, a int64, name string) {
 		}
 	}
 	if left > 0 {
-		s.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true, ref: refOf(e, NormName(name))})
+		s.advs = append(s.advs, advance{date: e.Day, amt: left, cash: true, ref: refOf(e, NormName(name)), hold: f.g.hold})
 	}
 }
 
@@ -674,7 +841,7 @@ func (f *fifo) refund(e Entry, a int64, name string) {
 	}
 	switch {
 	case f.income:
-		f.g.flow(e.Day, true, c.cat, -rem, "refund", refOf(e, NormName(name)))
+		f.g.incomeFlow(e.Day, c.cat, -rem, 0, "refund", refOf(e, NormName(name)))
 	case c.excl != "":
 		f.g.excl(e.Day, c.excl, rem)
 	default:
@@ -688,6 +855,12 @@ func (f *fifo) refund(e Entry, a int64, name string) {
 // returnedAdvance: аванс, платёж по которому вернулся деньгами до счёта. Платёж и возврат остаются строками своих дат (деньги за месяц сходятся).
 func (f *fifo) returnedAdvance(e Entry, cp string, ad advance, amt int64) {
 	back := refOf(e, cp)
+	if f.income && ad.hold != "" {
+		// аванс картой, возвращённый до поступления на счёт, доходом не был: деньги пришли и ушли, это только движение денег
+		f.g.excl(ad.date, ExCardTransit, amt)
+		f.g.excl(e.Day, ExCardTransit, -amt)
+		return
+	}
 	if f.income {
 		f.g.flow(ad.date, true, IncOther, amt, "advance", ad.ref)
 		f.g.flow(e.Day, true, IncOther, -amt, "refund", back)
@@ -732,7 +905,10 @@ func (g *engine) finish() {
 			s := f.cps[key]
 			for _, ad := range s.advs {
 				if ad.cash {
-					if f.income {
+					if f.income && ad.hold != "" {
+						// деньги ещё в пути: доходом станут при поступлении на счёт, на отсечку это не доход
+						f.g.excl(ad.date, ExCardTransit, ad.amt)
+					} else if f.income {
 						f.g.flow(ad.date, true, IncOther, ad.amt, "advance", ad.ref)
 					} else {
 						f.g.flow(ad.date, false, CatCheck, ad.amt, "advance", ad.ref)

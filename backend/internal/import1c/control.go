@@ -395,7 +395,7 @@ func (c *ControlResult) withdrawals(db Rows) {
 	}
 	for _, w := range db.Withdrawals {
 		switch w.Kind {
-		case models.WithdrawalOtherMovement:
+		case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:
 			other[MonthKey(w.Month)] += w.AmountKopecks
 		default:
 			cash[MonthKey(w.Month)] += w.AmountKopecks

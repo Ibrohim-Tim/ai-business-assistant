@@ -159,7 +159,7 @@ func (s *Service) flowAccounting(ctx context.Context, id uuid.UUID, p Period, r 
 			cash += m.AmountKopecks
 		case models.WithdrawalOwnerPayout:
 			owner += m.AmountKopecks
-		case models.WithdrawalOtherMovement:
+		case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:
 			other += m.AmountKopecks
 		}
 	}

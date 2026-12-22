@@ -133,9 +133,12 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		cat string
 	}
 	inc := map[key]int64{}
+	incVAT := map[key]int64{}
 	for _, f := range r.Flows {
 		if f.Income {
-			inc[key{ShiftDate(f.Date, o.ShiftYears), f.Category}] += f.Amount
+			k := key{ShiftDate(f.Date, o.ShiftYears), f.Category}
+			inc[k] += f.Amount
+			incVAT[k] += f.VAT
 		}
 	}
 	sortedKeys := func(m map[key]int64) []key {
@@ -154,7 +157,7 @@ func BuildRows(r *Result, al *Aliases) Rows {
 		return ks
 	}
 	for _, k := range sortedKeys(inc) {
-		rows.Incomes = append(rows.Incomes, models.Income{Category: k.cat, AmountKopecks: inc[k], Date: k.d})
+		rows.Incomes = append(rows.Incomes, models.Income{Category: k.cat, AmountKopecks: inc[k], VATKopecks: incVAT[k], Date: k.d})
 	}
 	// расходы по одному платежу: сумма, категория, дата сдвинута, поставщик псевдонимом, вид документа, стабильный ключ платежа
 	seen := map[string]int{}
@@ -233,8 +236,12 @@ func BuildWithdrawals(r *Result) []models.CashWithdrawal {
 		cash[m] = c - prev
 		prev = c
 	}
-	other := map[time.Time]int64{}
+	other, transit := map[time.Time]int64{}, map[time.Time]int64{}
 	for _, x := range r.Excluded {
+		if x.Class == ExCardTransit {
+			transit[monthStart(x.Date)] += x.Effect
+			continue
+		}
 		other[monthStart(x.Date)] += x.Effect
 	}
 	var out []models.CashWithdrawal
@@ -244,6 +251,9 @@ func BuildWithdrawals(r *Result) []models.CashWithdrawal {
 		}
 		if v := other[m]; v != 0 {
 			out = append(out, models.CashWithdrawal{Month: m, Kind: models.WithdrawalOtherMovement, AmountKopecks: v})
+		}
+		if v := transit[m]; v != 0 {
+			out = append(out, models.CashWithdrawal{Month: m, Kind: models.WithdrawalCardTransit, AmountKopecks: v})
 		}
 	}
 	return out
