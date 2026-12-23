@@ -1,0 +1,129 @@
+{
+  "name": "hook_budget",
+  "title": "хук коммита: сумма лимитов шагов меньше таймаута хука",
+  "lang": "generic",
+  "cwd": ".",
+  "test": "python3 -m unittest backend.tools.secretscan.test_hook.HookTimeBudgetTest",
+  "mutants": [
+    {
+      "id": "B1",
+      "title": "таймаут хука вернули на 480 с",
+      "file": ".claude/settings.json",
+      "edits": [
+        {
+          "old": "\"timeout\": 1800",
+          "new": "\"timeout\": 480",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "title": "таймаут хука 1000 с (меньше суммы шагов)",
+      "file": ".claude/settings.json",
+      "edits": [
+        {
+          "old": "\"timeout\": 1800",
+          "new": "\"timeout\": 1000",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "title": "таймаут хука 1480 с (меньше суммы с запасом)",
+      "file": ".claude/settings.json",
+      "edits": [
+        {
+          "old": "\"timeout\": 1800",
+          "new": "\"timeout\": 1480",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B4",
+      "title": "лимит go test вернули на 600 с",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "-p 1\" 1200 go test",
+          "new": "-p 1\" 600 go test",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B5",
+      "title": "лимит go test 1700 с (сумма не влезает)",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "-p 1\" 1200 go test",
+          "new": "-p 1\" 1700 go test",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B6",
+      "title": "лимит go build 1000 с",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "run_step \"go build ./...\" 90",
+          "new": "run_step \"go build ./...\" 1000",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B7",
+      "title": "лимит go vet 1000 с",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "run_step \"go vet ./...\" 90",
+          "new": "run_step \"go vet ./...\" 1000",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B8",
+      "title": "лимит gofmt 1000 с",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "with_timeout 30 gofmt",
+          "new": "with_timeout 1000 gofmt",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B9",
+      "title": "лимит скана секретов 1000 с",
+      "file": ".claude/hooks/require-go-checks.sh",
+      "edits": [
+        {
+          "old": "with_timeout 30 python3",
+          "new": "with_timeout 1000 python3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B10",
+      "title": "запись хука убрана из settings.json (другая команда)",
+      "file": ".claude/settings.json",
+      "edits": [
+        {
+          "old": "require-go-checks.sh",
+          "new": "require-go-checks.sh.off",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

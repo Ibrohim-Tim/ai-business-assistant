@@ -11,8 +11,8 @@
    "file": ".claude/hooks/require-go-checks.sh",
    "edits": [
     {
-     "old": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 1",
-     "new": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1",
+     "old": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 1",
+     "new": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1",
      "count": 1
     }
    ]
@@ -23,8 +23,8 @@
    "file": ".claude/hooks/require-go-checks.sh",
    "edits": [
     {
-     "old": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 1",
-     "new": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 2",
+     "old": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 1",
+     "new": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 2",
      "count": 1
     }
    ]
@@ -35,8 +35,8 @@
    "file": ".claude/hooks/require-go-checks.sh",
    "edits": [
     {
-     "old": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 1",
-     "new": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -p 1",
+     "old": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 1",
+     "new": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -p 1",
      "count": 1
     }
    ]
@@ -47,8 +47,8 @@
    "file": ".claude/hooks/require-go-checks.sh",
    "edits": [
     {
-     "old": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 1",
-     "new": "run_step \"go test ./... -count=1 -p 1\" 600 go test . -count=1 -p 1",
+     "old": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 1",
+     "new": "run_step \"go test ./... -count=1 -p 1\" 1200 go test . -count=1 -p 1",
      "count": 1
     }
    ]
@@ -59,7 +59,7 @@
    "file": ".claude/hooks/require-go-checks.sh",
    "edits": [
     {
-     "old": "run_step \"go test ./... -count=1 -p 1\" 600 go test ./... -count=1 -p 1",
+     "old": "run_step \"go test ./... -count=1 -p 1\" 1200 go test ./... -count=1 -p 1",
      "new": "true",
      "count": 1
     }

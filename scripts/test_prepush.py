@@ -58,7 +58,8 @@ class Repo(unittest.TestCase):
         git(self.work, 'commit', '-q', '-m', msg)
 
     def prepush(self, *args, env=None):
-        e = {'PREPUSH_REPO': self.work}
+        # шаг 7 (go test) в остальных тестах заменён на true; его собственные тесты — класс GoTests
+        e = {'PREPUSH_REPO': self.work, 'PREPUSH_GOTEST': 'true', 'TMPDIR': self.tmp}
         e.update(env or {})
         return run(['bash', SCRIPT] + list(args), self.work, e)
 
@@ -306,6 +307,121 @@ class Secretscan(Repo):
         r = self.prepush('--no-fetch', env={'PREPUSH_SECRETSCAN': '/nonexistent/scan.py'})
         self.assertEqual(r.returncode, 1)
         self.assertIn('нет secretscan', r.stdout)
+
+
+class GoTests(Repo):
+    """Шаг 7: весь набор go test перед пушем (хук коммита мог не дойти до конца, см. заголовок scripts/prepush)."""
+
+    def backend_commit(self, name='a.go'):
+        self.write('backend/internal/x/' + name, 'package x\n')
+        self.commit('backend ' + name)
+
+    def stamp(self):
+        return os.path.join(self.work, '.git', 'prepush-gotest-ok')
+
+    def test_red_tests_refuse_the_push(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'echo "--- FAIL: Test$(echo Guard)"; echo FAIL; exit 1'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('НЕЛЬЗЯ ПУШИТЬ', r.stdout)
+        self.assertIn('--- FAIL: TestGuard', r.stdout)
+        self.assertIn('go test: код 1', r.stdout)
+        self.assertFalse(os.path.exists(self.stamp()), 'красный прогон не запоминается')
+
+    def test_green_tests_allow_and_are_remembered_for_this_head(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('МОЖНО ПУШИТЬ', r.stdout)
+        self.assertTrue(os.path.exists(self.stamp()))
+        self.assertEqual([f for f in os.listdir(self.tmp) if f.startswith('prepush-gotest')], [], 'журнал успешного прогона убран')
+        # второй вызов (push_all для второго адреса) тесты не повторяет: «false» не должен сработать
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'false'})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('уже прошли на этом HEAD', r.stdout)
+
+    def test_a_new_commit_invalidates_the_memory(self):
+        self.backend_commit()
+        self.assertEqual(self.prepush('--no-fetch').returncode, 0)
+        self.backend_commit('b.go')
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'false'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertNotIn('уже прошли', r.stdout)
+
+    def test_uncommitted_backend_changes_invalidate_the_memory(self):
+        self.backend_commit()
+        self.assertEqual(self.prepush('--no-fetch').returncode, 0)
+        self.write('backend/internal/x/dirty.go', 'package x\n')  # не закоммичен
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'false'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_a_green_run_on_a_dirty_tree_is_not_remembered(self):
+        self.backend_commit()
+        self.write('backend/internal/x/dirty.go', 'package x\n')
+        self.assertEqual(self.prepush('--no-fetch').returncode, 0)
+        self.assertFalse(os.path.exists(self.stamp()))
+
+    def test_backend_untouched_skips_the_step(self):
+        self.write('app/lib/a.dart')
+        self.commit('только app')
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'false'})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('backend/ в диапазоне не менялся', r.stdout)
+
+    def test_a_hung_step_is_killed_by_the_limit(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'sleep 30', 'PREPUSH_GOTEST_LIMIT': '1'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('не уложился в 1 с', r.stdout)
+
+    def test_the_step_runs_in_backend_and_with_the_default_command_name(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'test "$(basename "$PWD")" = backend'})
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_failure_does_not_hide_other_reasons(self):
+        self.backend_commit()
+        self.write('.env')
+        self.commit('добавил .env')
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'exit 1'})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('go test: код 1', r.stdout)
+        self.assertIn('запрещённые файлы', r.stdout)
+
+    def test_the_default_command_is_the_full_suite_serial(self):
+        # без подмены: команда по умолчанию печатается и это весь набор, по одному пакету
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': ''})
+        self.assertIn('запуск: go test ./... -count=1 -p 1 (лимит 1800 с', r.stdout)
+
+    def test_go_directories_are_added_to_the_path(self):
+        self.backend_commit()
+        bindir = os.path.join(self.tmp, 'gobin')
+        os.makedirs(bindir)
+        tool = os.path.join(bindir, 'fakego-xyz')
+        with open(tool, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(tool, 0o755)
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'fakego-xyz', 'PREPUSH_GO_DIRS': bindir})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        os.remove(self.stamp())  # иначе второй вызов пропустит шаг
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'fakego-xyz', 'PREPUSH_GO_DIRS': '/nonexistent-dir'})
+        self.assertEqual(r.returncode, 1, r.stdout)  # без каталога команда не найдена: 127, а не молчаливый успех
+
+    def test_missing_go_is_a_refusal_not_a_skip(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': '', 'PREPUSH_GO': 'no-such-go-binary'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('нет go в PATH', r.stdout)
+
+    def test_a_range_that_deletes_backend_is_refused_not_skipped(self):
+        self.backend_commit()
+        git(self.work, 'push', '-q', 'origin', 'main')
+        git(self.work, 'rm', '-q', '-r', 'backend')
+        git(self.work, 'commit', '-q', '-m', 'убрал backend')
+        r = self.prepush('--no-fetch')
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('нет каталога', r.stdout)
 
 
 class Reasons(Repo):

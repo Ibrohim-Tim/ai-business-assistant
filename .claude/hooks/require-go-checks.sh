@@ -10,6 +10,10 @@
 # Любые другие команды (git status/diff/log/add/push и т. д.) пропускает молча.
 # При отказе полный журнал упавшего шага сохраняется вне репозитория (save_failure_log): каталог 700, файл 600, последние 5.
 #
+# Время: таймаут хука в .claude/settings.json (1800 с) ОБЯЗАН быть больше суммы лимитов шагов ниже (30+30+90+90+1200 с) с запасом:
+# хук, убитый по таймауту, коммит не блокирует, и красный go test молча проходил (2026-12-23, коммиты шли ровно 480 с).
+# Соотношение держит тест HookTimeBudgetTest в backend/tools/secretscan/test_hook.py. Вторая линия обороны: шаг 7 scripts/prepush.
+#
 # Решения, важные для безопасности:
 #  * поля "if" в settings.json нет намеренно: сквозная проверка показала, что
 #    "Bash(git commit *)" не сопоставляется с "git -C . commit", и такой коммит
@@ -223,7 +227,7 @@ fi
 
 run_step "go build ./..." 90 go build ./...
 run_step "go vet ./..." 90 go vet ./...
-run_step "go test ./... -count=1 -p 1" 600 go test ./... -count=1 -p 1
+run_step "go test ./... -count=1 -p 1" 1200 go test ./... -count=1 -p 1
 
 finished=yes
 exit 0

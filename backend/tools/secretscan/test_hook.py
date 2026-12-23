@@ -5,6 +5,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -228,6 +229,45 @@ class HookScanTest(unittest.TestCase):
         self.assertEqual(len(logs), 1, logs)
         with io.open(os.path.join(self.logdir, logs[0]), encoding='utf-8') as f:
             self.assertIn('scan-marker', f.read())
+
+
+SETTINGS = os.path.join(os.path.dirname(HOOK), '..', 'settings.json')
+
+
+class HookTimeBudgetTest(unittest.TestCase):
+    """Хук, превысивший свой таймаут в settings.json, коммит НЕ блокирует (проверено 2026-12-23: коммиты шли ровно 480 с и проходили
+    при красном тесте, потому что полный go test перестал укладываться в 480 с, а лимит шага стоял 600 с). Поэтому сумма лимитов шагов
+    хука обязана быть меньше таймаута хука с запасом."""
+    MARGIN = 60
+
+    def hook_timeout(self):
+        with io.open(SETTINGS, encoding='utf-8') as f:
+            cfg = json.load(f)
+        found = [h['timeout'] for g in cfg['hooks']['PreToolUse'] for h in g['hooks'] if h['command'].endswith('require-go-checks.sh')]
+        self.assertEqual(len(found), 1, 'ровно одна запись хука в settings.json')
+        return found[0]
+
+    def step_limits(self):
+        with io.open(HOOK, encoding='utf-8') as f:
+            text = f.read()
+        limits = [int(x) for x in re.findall(r'with_timeout (\d+)\b', text)]
+        limits += [int(x) for x in re.findall(r'run_step "[^"]*" (\d+)\b', text)]
+        return limits
+
+    def test_the_step_limits_are_found(self):
+        # положительный контроль: скан, gofmt, build, vet и test, пять лимитов
+        self.assertGreaterEqual(len(self.step_limits()), 5)
+
+    def test_all_steps_fit_into_the_hook_timeout_with_a_margin(self):
+        total, timeout = sum(self.step_limits()), self.hook_timeout()
+        self.assertLessEqual(total + self.MARGIN, timeout, 'сумма лимитов шагов %d с, таймаут хука %d с' % (total, timeout))
+
+    def test_the_go_test_step_alone_fits_the_current_suite_with_room(self):
+        # полный go test сейчас идёт около 10 минут (сумма пакетов 625 с на 2026-12-23): лимит шага не ниже 15 минут
+        with io.open(HOOK, encoding='utf-8') as f:
+            m = re.search(r'run_step "go test [^"]*" (\d+)\b', f.read())
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(1)), 900)
 
 
 if __name__ == '__main__':

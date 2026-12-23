@@ -1,0 +1,273 @@
+{
+  "name": "prepush_gotest",
+  "title": "scripts/prepush: шаг 7 (весь go test перед пушем)",
+  "lang": "bash",
+  "cwd": ".",
+  "test": "python3 -m unittest scripts.test_prepush.GoTests",
+  "mutants": [
+    {
+      "id": "G1",
+      "title": "шаг 7 всегда пропускается",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "if ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "if true; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G2",
+      "title": "признак backend/ с опечаткой",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "grep -q '^backend/'; then",
+          "new": "grep -q '^backendX/'; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G3",
+      "title": "backend/ ищется в любом пути (app тоже запускает тесты)",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "grep -q '^backend/'; then",
+          "new": "grep -q '^'; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "title": "команда по умолчанию с -p 2",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "go test ./... -count=1 -p 1}",
+          "new": "go test ./... -count=1 -p 2}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G5",
+      "title": "команда по умолчанию без -count=1",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "go test ./... -count=1 -p 1}",
+          "new": "go test ./... -p 1}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G6",
+      "title": "команда по умолчанию только по части пакетов",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "go test ./... -count=1 -p 1}",
+          "new": "go test ./internal/... -count=1 -p 1}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G7",
+      "title": "лимит по умолчанию 60 с",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "PREPUSH_GOTEST_LIMIT:-1800",
+          "new": "PREPUSH_GOTEST_LIMIT:-60",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G8",
+      "title": "красный код выхода считается успехом",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "if [ \"$gt_rc\" = \"0\" ]; then",
+          "new": "if true; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G9",
+      "title": "оборванный по лимиту шаг не отказ",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "elif [ \"$gt_rc\" = \"142\" ]; then",
+          "new": "elif false; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G10",
+      "title": "красные тесты не дают отказа",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "fail \"go test: код $gt_rc (красные тесты; полный вывод: $gt_log)\"",
+          "new": "echo \"красные\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G11",
+      "title": "оборванный шаг не даёт отказа",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "fail \"go test не уложился в ${GOTEST_LIMIT} с (шаг оборван)\"",
+          "new": "echo \"оборван\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G12",
+      "title": "упавшие тесты не показываются",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "grep -E '^(--- FAIL|FAIL|panic:)' \"$gt_log\"",
+          "new": "grep -E '^NOPE' \"$gt_log\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G13",
+      "title": "метка успеха пишется и при красных тестах",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      gt_rc=$?\n",
+          "new": "      gt_rc=$?\n      printf '%s\\n' \"$head_sha\" >\"$stamp\"\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G14",
+      "title": "метка пишется и на грязном дереве",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "if [ -z \"$dirty\" ]; then printf '%s\\n' \"$head_sha\" >\"$stamp\"; fi",
+          "new": "printf '%s\\n' \"$head_sha\" >\"$stamp\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G15",
+      "title": "метка действует на грязном дереве",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "if [ -z \"$dirty\" ] && [ -f \"$stamp\" ] &&",
+          "new": "if [ -f \"$stamp\" ] &&",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G16",
+      "title": "метка не привязана к HEAD",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "[ \"$(cat \"$stamp\" 2>/dev/null)\" = \"$head_sha\" ]",
+          "new": "true",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G17",
+      "title": "грязное дерево ищется не в backend/",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "git status --porcelain -- backend |",
+          "new": "git status --porcelain -- nowhere |",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G18",
+      "title": "тесты идут не в backend/",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "( cd \"$REPO/backend\" && perl",
+          "new": "( cd \"$REPO\" && perl",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G19",
+      "title": "отсутствие go не отказ",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "fail \"go test: нет go в PATH, тесты не запускались (пропуск не считается проверкой)\"",
+          "new": "echo \"нет go\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G20",
+      "title": "нет каталога backend/ не отказ",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "fail \"go test: нет каталога $REPO/backend\"",
+          "new": "echo \"нет каталога\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G21",
+      "title": "журнал успешного прогона остаётся",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "[ -n \"$gt_log\" ] && rm -f \"$gt_log\"",
+          "new": "true",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G22",
+      "title": "каталоги go не добавляются в PATH",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "PATH=\"$PATH:${PREPUSH_GO_DIRS:-/usr/local/go/bin:/opt/homebrew/bin}\"",
+          "new": "PATH=\"$PATH\"",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
