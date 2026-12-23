@@ -155,8 +155,8 @@
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "env = dict(os.environ, PYTHONDONTWRITEBYTECODE=\"1\")",
-     "new": "env = dict(os.environ)",
+     "old": "env = dict(os.environ, PYTHONDONTWRITEBYTECODE=\"1\", **self.extra_env)",
+     "new": "env = dict(os.environ, **self.extra_env)",
      "count": 1
     }
    ]
@@ -385,6 +385,102 @@
     {
      "old": "marker = \"<!-- mutate:%s %s -->\" % (spec[\"name\"], today)",
      "new": "marker = \"<!-- mutate:%s -->\" % (spec[\"name\"],)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S33",
+   "title": "временный кэш не создаётся никогда",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
+     "new": "if True:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S34",
+   "title": "временный кэш создаётся и при флаге MUTATION_KEEP_GOCACHE",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
+     "new": "if os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S35",
+   "title": "кэш обёртки вкладывается во второй",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
+     "new": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\"):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S36",
+   "title": "каталог кэша не удаляется",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "        shutil.rmtree(cache, ignore_errors=True)\n",
+     "new": "        pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S37",
+   "title": "GOCACHE вызывающего не возвращается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "            os.environ[\"GOCACHE\"] = previous\n",
+     "new": "            pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S38",
+   "title": "GOCACHE не выставляется для команд",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "    os.environ[\"GOCACHE\"] = cache\n    try:",
+     "new": "    try:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S39",
+   "title": "недоступный каталог не останавливает прогон",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "общий кэш не используется\")\n        return 2, []",
+     "new": "общий кэш не используется\")\n        return _run_group(spec, root, only, log, keep, tmp_base)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S40",
+   "title": "кэш создаётся вне каталога временных файлов раннера",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX, dir=tmp_base)",
+     "new": "cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX)",
      "count": 1
     }
    ]

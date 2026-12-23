@@ -434,8 +434,36 @@ def classify(res):
     return res["status"]
 
 
+GOCACHE_PREFIX = "mutation-gocache."
+
+
 def run_group(spec, root, only=None, log=say, keep=False, tmp_base=None):
-    """Весь прогон. Возвращает (код выхода, список результатов). Рабочее дерево root не меняется."""
+    """Весь прогон. Возвращает (код выхода, список результатов). Рабочее дерево root не меняется.
+
+    Прогон идёт с временным кэшем сборки Go: каждый мутант пересобирает пакеты, и общий кэш (`go env GOCACHE`) от мутаций разрастался до
+    десятков ГиБ. Каталог создаётся в начале, виден командам тестов через GOCACHE и удаляется в конце при любом исходе (успех, ошибка,
+    прерывание). Не создаётся, если задано MUTATION_KEEP_GOCACHE или GOCACHE уже указывает на временный кэш обёртки with_gocache.sh;
+    общий кэш не трогается. Нельзя создать каталог: прогон не начинается (код 2), на общий кэш раннер не откатывается."""
+    if os.environ.get("MUTATION_KEEP_GOCACHE") or os.path.basename(os.environ.get("GOCACHE", "").rstrip("/")).startswith(GOCACHE_PREFIX):
+        return _run_group(spec, root, only, log, keep, tmp_base)
+    try:
+        cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX, dir=tmp_base)
+    except OSError:
+        log("ОШИБКА: временный кэш сборки Go не создан (каталог временных файлов недоступен): прогон не начат, общий кэш не используется")
+        return 2, []
+    previous = os.environ.get("GOCACHE")
+    os.environ["GOCACHE"] = cache
+    try:
+        return _run_group(spec, root, only, log, keep, tmp_base)
+    finally:
+        if previous is None:
+            os.environ.pop("GOCACHE", None)
+        else:
+            os.environ["GOCACHE"] = previous
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def _run_group(spec, root, only, log, keep, tmp_base):
     mutants = [m for m in spec["mutants"] if only is None or m["id"] in only]
     watched = sorted({m["file"] for m in mutants})
     before = {f: digest(os.path.join(root, f)) for f in watched}

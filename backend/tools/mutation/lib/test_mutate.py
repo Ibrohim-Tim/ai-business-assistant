@@ -342,6 +342,70 @@ class RunPython(TempCase):
         self.assertEqual(results[0]["final"], "убит")
 
 
+class TemporaryGoCache(TempCase):
+    """Прогон идёт с временным кэшем сборки Go, который удаляется; общий кэш и окружение вызывающего не меняются."""
+
+    PROBE = {"probe.py": "import os, sys\nwith open(sys.argv[1], 'w') as f:\n    f.write(os.environ.get('GOCACHE', ''))\n"}
+
+    def go(self, extra_env=None, **kw):
+        root = self.repo(dict(PY_FILES, **self.PROBE))
+        self.root = root
+        seen = os.path.join(self.tmp, "seen.txt")
+        spec_path = spec_of(root, test="python3 test_calc.py && python3 probe.py %s" % seen,
+                            mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        env = dict(os.environ)
+        env.pop("GOCACHE", None)
+        env.pop("MUTATION_KEEP_GOCACHE", None)
+        env.update(extra_env or {})
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, results, log = run(root, spec_path, tmp_base=self.tmp, **kw)
+            after = os.environ.get("GOCACHE")
+        return code, results, log, slurp(seen) if os.path.exists(seen) else None, after
+
+    def caches(self):
+        return [d for d in os.listdir(self.tmp) if d.startswith(mutate.GOCACHE_PREFIX)]
+
+    def test_the_command_sees_a_fresh_cache_inside_the_temp_base_and_it_is_gone_after(self):
+        code, results, log, seen, after = self.go()
+        self.assertTrue(seen.startswith(self.tmp + os.sep) and os.path.basename(seen).startswith(mutate.GOCACHE_PREFIX), seen)
+        self.assertEqual(self.caches(), [])
+        self.assertIsNone(after, "окружение вызывающего восстановлено")
+
+    def test_the_cache_is_removed_when_the_run_stops_on_a_red_baseline(self):
+        root = self.repo(dict(PY_FILES, **{"test_calc.py": "assert False\n"}))
+        spec_path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        env = {k: v for k, v in os.environ.items() if k not in ("GOCACHE", "MUTATION_KEEP_GOCACHE")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            run(root, spec_path, tmp_base=self.tmp)
+        self.assertEqual(self.caches(), [])
+
+    def test_the_callers_cache_is_put_back(self):
+        code, results, log, seen, after = self.go(extra_env={"GOCACHE": "/nonexistent/shared-cache"})
+        self.assertEqual(after, "/nonexistent/shared-cache")
+        self.assertTrue(os.path.basename(seen).startswith(mutate.GOCACHE_PREFIX), seen)
+
+    def test_the_keep_flag_leaves_the_environment_alone_and_creates_nothing(self):
+        code, results, log, seen, after = self.go(extra_env={"MUTATION_KEEP_GOCACHE": "1", "GOCACHE": "/nonexistent/shared-cache"})
+        self.assertEqual(seen, "/nonexistent/shared-cache")
+        self.assertEqual(self.caches(), [])
+
+    def test_a_cache_of_the_wrapper_is_not_nested(self):
+        wrapper = os.path.join(self.tmp, mutate.GOCACHE_PREFIX + "abc123")
+        os.makedirs(wrapper)
+        code, results, log, seen, after = self.go(extra_env={"GOCACHE": wrapper})
+        self.assertEqual(seen, wrapper)
+        self.assertEqual(self.caches(), [os.path.basename(wrapper)], "обёртка удаляет свой каталог сама, раннер его не трогает")
+
+    def test_an_unwritable_temp_base_stops_the_run_instead_of_using_the_shared_cache(self):
+        root = self.repo(PY_FILES)
+        spec_path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        env = {k: v for k, v in os.environ.items() if k not in ("GOCACHE", "MUTATION_KEEP_GOCACHE")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, results, log = run(root, spec_path, tmp_base=os.path.join(self.tmp, "no", "such", "dir"))
+        self.assertEqual((code, results), (2, []))
+        self.assertIn("кэш сборки Go не создан", log.text)
+
+
 class Criteria(TempCase):
     def generic(self, test, kill):
         root = self.repo({"f.txt": "one\n"})
