@@ -20,4 +20,6 @@ type LoadRun struct {
 	// запятую, по которым сверка закрытия счёта 90 не выполнялась. Данные этих месяцев загружены, но не сверены.
 	ClosedThrough    string `gorm:"type:varchar(7);not null;default:''" json:"-"`
 	UnverifiedMonths string `gorm:"type:text;not null;default:''" json:"-"`
+	// RulesSHA — sha256 файла правил категорий клиента на момент загрузки (пусто: файла не было). Та же книга с другими правилами это новая загрузка.
+	RulesSHA string `gorm:"type:varchar(64);not null;default:''" json:"-"`
 }

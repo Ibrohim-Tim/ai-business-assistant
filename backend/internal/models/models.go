@@ -30,6 +30,7 @@ func AllModels() []interface{} {
 		&IncomeAllocation{},
 		&ExpenseAllocation{},
 		&StoreMarginDay{},
+		&ExpenseCategorySetting{},
 		&DBIdentity{},
 		&LoadRun{},
 	}

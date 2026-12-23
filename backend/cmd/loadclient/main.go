@@ -229,8 +229,10 @@ func run(args []string, out, errw io.Writer) int {
 		return runStatus(args[1:], out, errw)
 	case "migrate":
 		return runMigrate(args[1:], out, errw)
+	case "rules-suggest":
+		return runSuggest(args[1:], out, errw)
 	}
-	say(errw, "неизвестная команда %q: init, load, status или migrate\n", args[0])
+	say(errw, "неизвестная команда %q: init, load, status, migrate или rules-suggest\n", args[0])
 	return 2
 }
 

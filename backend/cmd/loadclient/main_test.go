@@ -764,3 +764,226 @@ func TestMigrateIsNotForProdAndNeedsTheRightRole(t *testing.T) {
 		t.Errorf("база с ролью prod: %d %s", code, e2.String())
 	}
 }
+
+// ---------------------------------------------------------------- правила категорий клиента --------------------------------------------
+
+const testRules = `{"version":1,"categories":[{"name":"Топливо","deductible":"ask"}],
+ "expense_articles":[{"contains":"бензин","category":"Топливо"}],
+ "income_activities":[{"contains":"торговля товарами","category":"Розничная торговля"}]}`
+
+func bookWithFuel() []import1c.Entry {
+	return book(
+		entry(8, "2026-01-12", "44.01", "51", 100000, "Бензин АИ-92", ""),
+		entry(9, "2026-01-13", "44.01", "51", 70000, "Сувениры", ""),
+		entry(10, "2026-01-14", "50.01", "90.01.1", 500000, "", "Торговля товарами"),
+		entry(11, "2026-01-31", "90.01.1", "90.09", 500000, "", ""),
+		entry(12, "2026-01-31", "90.09", "99.01.1", 500000, "", ""),
+	)
+}
+
+func categoryTotals(t *testing.T, e *env) (exp, inc map[string]int64) {
+	t.Helper()
+	exp, inc = map[string]int64{}, map[string]int64{}
+	var ex []models.Expense
+	var in []models.Income
+	if err := e.db.Where("client_id = ?", e.client).Find(&ex).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Where("client_id = ?", e.client).Find(&in).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range ex {
+		exp[x.Category] += x.AmountKopecks
+	}
+	for _, x := range in {
+		inc[x.Category] += x.AmountKopecks
+	}
+	return
+}
+
+func TestLoadAppliesTheClientRulesFileAndWritesTheFlags(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	if err := os.WriteFile(filepath.Join(e.dir, "categories.json"), []byte(testRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := e.load(t)
+	if code != 0 {
+		t.Fatalf("загрузка: %d %s %s", code, out, errOut)
+	}
+	exp, inc := categoryTotals(t, e)
+	if exp["Топливо"] != 100000 || exp[import1c.CatCheck] != 70000 || inc[import1c.IncRetail] == 0 || inc[import1c.IncOther] != 0 {
+		t.Errorf("категории: расходы %v, доходы %v", exp, inc)
+	}
+	var set []models.ExpenseCategorySetting
+	e.db.Where("client_id = ?", e.client).Find(&set)
+	if len(set) != 1 || set[0].Category != "Топливо" || set[0].Deductible != "ask" {
+		t.Errorf("признаки: %+v", set)
+	}
+	var run models.LoadRun
+	if err := e.db.Where("client_id = ?", e.client).First(&run).Error; err != nil || len(run.RulesSHA) != 64 {
+		t.Errorf("отпечаток правил в журнале: %q %v", run.RulesSHA, err)
+	}
+	for _, text := range []string{out, mustRead(t, filepath.Join(e.dir, "load_report.md"))} {
+		if !strings.Contains(text, "категорий 1, правил расходов 1, правил доходов 1") || !strings.Contains(text, "«Требует проверки» ") {
+			t.Errorf("в выводе нет сведений о правилах и долях: %q", text)
+		}
+		for _, bad := range []string{"Бензин", "бензин", "Сувениры", "Топливо", "Торговля товарами"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("в выводе или отчёте название %q", bad)
+			}
+		}
+	}
+}
+
+func TestLoadWithoutAnyRulesFileSaysSoAndUsesTheCommonRules(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	code, out, errOut := e.load(t)
+	if code != 0 || !strings.Contains(out, "правила клиента: файла нет, только общие") {
+		t.Fatalf("загрузка: %d %s %s", code, out, errOut)
+	}
+	exp, inc := categoryTotals(t, e)
+	if exp[import1c.CatCheck] != 170000 || inc[import1c.IncOther] == 0 {
+		t.Errorf("без правил: расходы %v, доходы %v", exp, inc)
+	}
+	var n int64
+	e.db.Model(&models.ExpenseCategorySetting{}).Where("client_id = ?", e.client).Count(&n)
+	if n != 0 {
+		t.Errorf("признаков без файла быть не должно: %d", n)
+	}
+}
+
+func TestLoadRefusesABrokenRulesFileWithoutWritingOrQuotingIt(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	bad := `{"version":1,"expense_articles":[{"contains":"СекретнаяСтатья","category":"НетТакой"}]}`
+	if err := os.WriteFile(filepath.Join(e.dir, "categories.json"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := e.load(t)
+	if code != 2 || !strings.Contains(errOut, "правила категорий клиента") || strings.Contains(errOut, "СекретнаяСтатья") || strings.Contains(errOut, "НетТакой") {
+		t.Errorf("отказ: %d %q", code, errOut)
+	}
+	if countIncomes(t, e) != 0 {
+		t.Error("с плохим файлом правил в базу не пишется")
+	}
+}
+
+func TestSameBookWithChangedRulesIsReloadedAfterConfirmation(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	if code, out, errOut := e.load(t); code != 0 {
+		t.Fatalf("без правил: %d %s %s", code, out, errOut)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "categories.json"), []byte(testRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := e.load(t)
+	if code != 1 || strings.Contains(out, "уже загружено") || !strings.Contains(errOut, "подтвердите --confirm") {
+		t.Fatalf("та же книга, но правила появились: это замена, нужно подтверждение: %d %q %q", code, out, errOut)
+	}
+	if code, out, errOut = e.load(t, "--accept-diff", "--confirm", loadclient.ConfirmCode(e.client)); code != 0 {
+		t.Fatalf("с подтверждением: %d %s %s", code, out, errOut)
+	}
+	exp, _ := categoryTotals(t, e)
+	if exp["Топливо"] != 100000 {
+		t.Errorf("после перезагрузки: %v", exp)
+	}
+	if code, out, _ = e.load(t); code != 0 || !strings.Contains(out, "уже загружено") {
+		t.Errorf("повтор с теми же правилами: %d %s", code, out)
+	}
+}
+
+func TestRulesFileInsideTheRepositoryIsRefused(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	code, _, errOut := e.load(t, "--rules", filepath.Join(repoRoot(), "backend", "categories.json"))
+	if code != 2 || !strings.Contains(errOut, "внутри репозитория") {
+		t.Errorf("%d %q", code, errOut)
+	}
+}
+
+func suggest(t *testing.T, e *env, args ...string) (int, string, string) {
+	t.Helper()
+	full := append([]string{"rules-suggest", "--client", e.client.String(), "--dir", e.dir}, args...)
+	var out, errOut bytes.Buffer
+	code := run(full, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestRulesSuggestWritesCandidatesToAPrivateFileAndPrintsOnlyCounts(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, append(bookWithFuel(),
+		entry(13, "2026-01-15", "44.01", "51", 30000, "Сувениры", ""),
+		entry(14, "2026-01-16", "44.01", "51", 30000, "Сувениры", "")))
+	code, out, errOut := suggest(t, e, "--min-count", "2")
+	if code != 0 || !strings.Contains(out, "кандидатов: 1") || strings.Contains(out, "Сувениры") || strings.Contains(out, "Бензин") {
+		t.Fatalf("вывод: %d %q %q", code, out, errOut)
+	}
+	p := filepath.Join(e.dir, "rules_suggest.md")
+	st, err := os.Stat(p)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("права файла подсказок: %v %v", st, err)
+	}
+	text := mustRead(t, p)
+	if !strings.Contains(text, "| Сувениры | 3 | 1300 |") || strings.Contains(text, "| Бензин") {
+		t.Errorf("файл подсказок: %q", text)
+	}
+	// с правилами клиента кандидатов, закрытых правилом, нет
+	if err := os.WriteFile(filepath.Join(e.dir, "categories.json"), []byte(testRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ = suggest(t, e, "--min-count", "1"); code != 0 || !strings.Contains(out, "кандидатов: 1") {
+		t.Errorf("с правилами: %d %q", code, out)
+	}
+	if text := mustRead(t, p); strings.Contains(text, "Бензин") {
+		t.Errorf("статья закрыта правилом, а она в подсказках: %q", text)
+	}
+	// по умолчанию порог 3: «Сувениры» (3 платежа) проходит, разовая статья нет
+	writeBook(t, e.dir, append(bookWithFuel(),
+		entry(13, "2026-01-15", "44.01", "51", 30000, "Сувениры", ""),
+		entry(14, "2026-01-16", "44.01", "51", 30000, "Сувениры", ""),
+		entry(15, "2026-01-17", "44.01", "51", 10000, "Канцтовары", "")))
+	if code, out, _ = suggest(t, e); code != 0 || !strings.Contains(out, "кандидатов: 1") {
+		t.Errorf("порог по умолчанию: %d %q", code, out)
+	}
+	if code, out, _ = suggest(t, e, "--min-count", "4"); code != 0 || !strings.Contains(out, "кандидатов: 0") {
+		t.Errorf("порог 4: %d %q", code, out)
+	}
+}
+
+func TestRulesSuggestRefusesBadArguments(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithFuel())
+	var out, errOut bytes.Buffer
+	for name, args := range map[string][]string{
+		"без клиента":        {"rules-suggest", "--dir", e.dir},
+		"порог ноль":         {"rules-suggest", "--client", e.client.String(), "--dir", e.dir, "--min-count", "0"},
+		"в репозитории":      {"rules-suggest", "--client", e.client.String(), "--dir", e.dir, "--out", filepath.Join(repoRoot(), "backend", "x.md")},
+		"нет книги":          {"rules-suggest", "--client", e.client.String(), "--dir", t.TempDir()},
+		"плохой файл правил": {"rules-suggest", "--client", e.client.String(), "--dir", e.dir, "--rules", writeTemp(t, "{")},
+	} {
+		out.Reset()
+		errOut.Reset()
+		if code := run(args, &out, &errOut); code != 2 {
+			t.Errorf("%s: код %d, ожидался 2 (%q)", name, code, errOut.String())
+		}
+	}
+}
+
+func writeTemp(t *testing.T, text string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

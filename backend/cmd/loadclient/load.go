@@ -24,6 +24,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 	base := fs.String("dir", "", "каталог файлов клиента вне репозитория (по умолчанию ~/ClientData/clients/<первые 8 символов UUID>)")
 	ledgerPath := fs.String("ledger", "", "книга проводок (по умолчанию <dir>/ledger.jsonl)")
 	reconPath := fs.String("recon", "", "отчёт сверки (по умолчанию <dir>/recon_report.md)")
+	rulesPath := fs.String("rules", "", "файл правил категорий клиента (по умолчанию <dir>/categories.json; нет файла — только общие правила)")
 	aliasPath := fs.String("aliases", "", "таблица псевдонимов контрагентов (по умолчанию <dir>/aliases.json, права 600)")
 	reportPath := fs.String("report", "", "куда записать отчёт загрузки (по умолчанию <dir>/load_report.md)")
 	windowStr := fs.String("window-start", "", "первый день окна ГГГГ-ММ-ДД (по умолчанию 1 января года первой проводки)")
@@ -59,8 +60,9 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return filepath.Join(expand(dir), name)
 	}
 	ledger, recon, aliases, report := pick(*ledgerPath, "ledger.jsonl"), pick(*reconPath, "recon_report.md"), pick(*aliasPath, "aliases.json"), pick(*reportPath, "load_report.md")
+	rulesFile := pick(*rulesPath, "categories.json")
 	root := repoRoot()
-	for _, p := range []string{ledger, recon, aliases, report, expand(dir), expand(*backupDir)} {
+	for _, p := range []string{ledger, recon, aliases, report, rulesFile, expand(dir), expand(*backupDir)} {
 		if insideRepo(p, root) {
 			return fail("путь внутри репозитория запрещён: данные клиента не должны попадать в репозиторий")
 		}
@@ -116,7 +118,11 @@ func runLoad(args []string, out, errw io.Writer) int {
 			last = e.Day
 		}
 	}
-	opts := import1c.Options{ShiftYears: 0, DebtTermDays: *debtTerm, WindowStart: import1c.Day(first.Year(), 1, 1), Cutoff: last, ClosedThrough: strings.TrimSpace(*closedThrough)}
+	rules, err := import1c.ReadRules(rulesFile)
+	if err != nil {
+		return fail("%v", err)
+	}
+	opts := import1c.Options{Rules: rules, ShiftYears: 0, DebtTermDays: *debtTerm, WindowStart: import1c.Day(first.Year(), 1, 1), Cutoff: last, ClosedThrough: strings.TrimSpace(*closedThrough)}
 	if *windowStr != "" {
 		d, err := time.Parse("2006-01-02", *windowStr)
 		if err != nil {
@@ -155,6 +161,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 	outcome, err := loadclient.Run(s.gorm, loadclient.Input{
 		ClientID: id, Rows: rows, LedgerSHA: sha, Cutoff: opts.Cutoff,
 		ClosedThrough: opts.ClosedThrough, UnverifiedMonths: unverified,
+		Settings: rules.Settings(), RulesSHA: rulesSHA(rules),
 		Confirm: *confirm, AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry,
 		Verify: func(tx *gorm.DB, stored import1c.Rows) error {
 			control = controlFn(entries, opts, res, al, stored)
@@ -186,14 +193,15 @@ func runLoad(args []string, out, errw io.Writer) int {
 	case outcome.DryRun:
 		say(out, "пробный прогон, в базу не писалось: заменяется строк %d, будет записано %d (%s)\n", outcome.Replaced, outcome.Counts.Total(), outcome.Counts)
 		sayUnverified(out, opts.ClosedThrough, unverified)
+		say(out, "правила клиента: %s; доли: %s\n", rulesWord(rules), import1c.SharesOf(rows))
 		for _, d := range outcome.Diffs {
 			say(out, "закрытый месяц %s, %s: изменение %d%% (нужен --accept-diff)\n", d.Month, d.Kind, d.Percent)
 		}
 		return 0
 	}
-	text := fmt.Sprintf("# Отчёт загрузки клиента %s\n\n- книга: %d строк, sha256 %s\n- окно: %s … %s (без сдвига дат)\n- заменено строк: %d, записано: %s\n- контроль: расхождений %d\n- закрыто бухгалтером по %s; месяцы, по которым закрытие счёта 90 не сверялось: %s\n",
+	text := fmt.Sprintf("# Отчёт загрузки клиента %s\n\n- книга: %d строк, sha256 %s\n- окно: %s … %s (без сдвига дат)\n- заменено строк: %d, записано: %s\n- контроль: расхождений %d\n- закрыто бухгалтером по %s; месяцы, по которым закрытие счёта 90 не сверялось: %s\n- правила клиента: %s\n- доли: %s\n",
 		id.String()[:8], len(entries), sha, opts.WindowStart.Format("2006-01-02"), opts.Cutoff.Format("2006-01-02"), outcome.Replaced, outcome.Counts, len(control.Findings),
-		opts.ClosedThrough, monthsOrNone(unverified))
+		opts.ClosedThrough, monthsOrNone(unverified), rulesWord(rules), import1c.SharesOf(rows))
 	if err := writePrivate(report, text); err != nil {
 		return fail("отчёт загрузки не записан")
 	}
@@ -202,6 +210,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 	}
 	say(out, "записано: %s; заменено строк %d\n", outcome.Counts, outcome.Replaced)
 	sayUnverified(out, opts.ClosedThrough, unverified)
+	say(out, "правила клиента: %s; доли: %s\n", rulesWord(rules), import1c.SharesOf(rows))
 	say(out, "as_of данных: %s; отчёт: %s\n", import1c.AsOf(opts).Format("2006-01-02"), strings.Replace(report, expand("~/"), "~/", 1))
 	return 0
 }
@@ -233,4 +242,19 @@ func writePrivate(path, text string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+func rulesSHA(r *import1c.ClientRules) string {
+	if r == nil {
+		return ""
+	}
+	return r.SHA
+}
+
+// rulesWord — для вывода: есть ли файл правил и сколько в нём записей (без названий).
+func rulesWord(r *import1c.ClientRules) string {
+	if r == nil {
+		return "файла нет, только общие"
+	}
+	return fmt.Sprintf("категорий %d, правил расходов %d, правил доходов %d, отпечаток %s", len(r.Categories), len(r.ExpenseArticles), len(r.IncomeActivities), r.SHA[:8])
 }

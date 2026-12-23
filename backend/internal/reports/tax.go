@@ -176,6 +176,21 @@ func (s *Service) taxBook(ctx context.Context, id uuid.UUID) (tax.Book, TaxProfi
 	for _, in := range incomes {
 		b.Incomes = append(b.Incomes, tax.Income{Date: day(in.Date), Amount: in.AmountKopecks, VAT: in.VATKopecks})
 	}
+	var settings []models.ExpenseCategorySetting
+	if err := s.DB.WithContext(ctx).Where("client_id = ?", id).Order("category").Find(&settings).Error; err != nil {
+		return b, view, false, err
+	}
+	if len(settings) > 0 {
+		b.Deductible = append([]string{}, tax.DeductibleCategories...)
+		for _, st := range settings {
+			switch st.Deductible {
+			case models.DeductibleYes:
+				b.Deductible = append(b.Deductible, st.Category)
+			case models.DeductibleAsk:
+				b.Undecided = append(b.Undecided, st.Category)
+			}
+		}
+	}
 	var rows []struct {
 		Date     time.Time
 		Category string

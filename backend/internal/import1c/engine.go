@@ -19,6 +19,8 @@ type Options struct {
 	// ClosedThrough — «ГГГГ-ММ» последнего месяца, закрытого бухгалтером: сверка С8 идёт только по месяцам до него включительно, остальные месяцы
 	// окна перечисляются как непроверенные (UnverifiedMonths). Пусто — сверяются все полные месяцы окна (пилот и эталоны).
 	ClosedThrough string
+	// Rules — правила категорий клиента (файл вне репозитория); nil — только общие правила. Применяются раньше общих.
+	Rules *ClientRules
 }
 
 // Flow — строка дохода или расхода кассового метода (до агрегирования по дню и категории).
@@ -87,6 +89,8 @@ type Result struct {
 	AdvanceReceived map[string]int64
 	// UnrecognizedArticles: нераспознанные статьи и причины попадания в «Требует проверки» с суммами платежей в окне.
 	Unrecognized map[string]int64
+	// UnrecognizedCount — число платежей по тем же ключам (для rules-suggest: статья, встретившаяся один раз, не повод для правила).
+	UnrecognizedCount map[string]int
 	// TaxCredit: остаток по кредиту (Кт минус Дт) счетов 68 и 69 по полному коду на отсечку.
 	TaxCredit map[string]int64
 	// Amortization: начисленная амортизация в окне (Дт расходов, Кт 02): не платёж, в базу не грузится.
@@ -214,7 +218,7 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{},
 		docVAT: map[string]*docVAT{}, transit: map[string]*transitPool{}}
 	g.prepare(sorted)
-	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, Entries: len(sorted)}
+	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, UnrecognizedCount: map[string]int{}, Entries: len(sorted)}
 	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
 	g.f62 = &fifo{g: g, income: true, cps: map[string]*cpState{}}
@@ -390,6 +394,7 @@ func (g *engine) excl(d time.Time, cls string, effect int64) {
 func (g *engine) unrec(d time.Time, key string, amt int64) {
 	if key != "" && g.inWindow(d) {
 		g.res.Unrecognized[key] += amt
+		g.res.UnrecognizedCount[key]++
 	}
 }
 
@@ -465,8 +470,8 @@ func articleOf(e Entry) string {
 	return e.Sub('d', 0)
 }
 
-// classOfDebit определяет класс расхода по Дт проводки: товар, основные средства, статья затрат по таблице правил или «Требует проверки».
-func classOfDebit(e Entry) class {
+// classOfDebitWith определяет класс расхода по Дт проводки (r — правила клиента, nil — только общие): товар, основные средства, статья затрат по таблице правил или «Требует проверки».
+func classOfDebitWith(r *ClientRules, e Entry) class {
 	switch x := e.DtAcc(); x {
 	case "41", "42", "10":
 		return class{cat: CatGoods}
@@ -478,12 +483,12 @@ func classOfDebit(e Entry) class {
 			return class{cat: CatCheck, unrec: "(статья не указана, счёт " + x + ")"}
 		}
 		if GenericArticles[NormName(art)] {
-			if cat := CategoryByText(e.Sub('k', 1)); cat != "" {
+			if cat := categoryByText(r, e.Sub('k', 1)); cat != "" {
 				return class{cat: cat}
 			}
 			return class{cat: CatCheck, unrec: art + " (основание не определено)"}
 		}
-		if cat := CategoryByText(art); cat != "" {
+		if cat := categoryByText(r, art); cat != "" {
 			return class{cat: cat}
 		}
 		return class{cat: CatCheck, unrec: art}
@@ -496,9 +501,9 @@ func classOfDebit(e Entry) class {
 }
 
 // classOfSale — категория дохода по Кт проводки счёта 62 (вид деятельности из субконто счёта 90).
-func classOfSale(e Entry) class {
+func classOfSale(r *ClientRules, e Entry) class {
 	if e.KtAcc() == "90" {
-		return class{cat: IncomeCategory(e.Sub('k', 0))}
+		return class{cat: incomeCategory(r, e.Sub('k', 0))}
 	}
 	return class{cat: IncOther}
 }
@@ -578,7 +583,7 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 	day := e.Day
 	switch k {
 	case "90":
-		g.flowVAT(day, true, IncomeCategory(e.Sub('k', 0)), a, g.allocVAT(e, a), "direct", refOf(e, ""))
+		g.flowVAT(day, true, incomeCategory(g.o.Rules, e.Sub('k', 0)), a, g.allocVAT(e, a), "direct", refOf(e, ""))
 	case "66", "67":
 		g.excl(day, ExLoanIn, a)
 	case "75", "80", "84":
@@ -594,7 +599,7 @@ func (g *engine) directIn(e Entry, k string, a int64) {
 	case "01", "08":
 		g.excl(day, ExCapex, a)
 	case "41", "42", "10", "44", "20", "23", "25", "26", "97":
-		c := classOfDebit(swapped(e))
+		c := classOfDebitWith(g.o.Rules, swapped(e))
 		if c.excl != "" {
 			g.excl(day, c.excl, a)
 		} else {
@@ -628,7 +633,7 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 		g.flow(day, false, CatCheck, a, "direct", refOf(e, ""))
 	case "91":
 		// прочие расходы: банковские услуги и эквайринг (статья счёта 91) выделены в свою категорию, остальное «Прочее»
-		cat := CategoryByText(e.Sub('d', 0))
+		cat := categoryByText(g.o.Rules, e.Sub('d', 0))
 		if cat != CatBank {
 			cat = CatOther
 		}
@@ -640,7 +645,7 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 			g.res.Flows[len(g.res.Flows)-1].PayrollPart = payrollPart(deref(e.Doc))
 		}
 	case "68", "69", "19", "41", "42", "10", "44", "20", "23", "25", "26", "97":
-		c := classOfDebit(e)
+		c := classOfDebitWith(g.o.Rules, e)
 		if c.excl != "" {
 			g.excl(day, c.excl, -a)
 		} else {
@@ -668,13 +673,13 @@ func (g *engine) fifoOnly(e Entry) {
 		return
 	}
 	if k == "60" && !isCash(d) {
-		g.f60.charge(e, a, e.Sub('k', 0), classOfDebit(e))
+		g.f60.charge(e, a, e.Sub('k', 0), classOfDebitWith(g.o.Rules, e))
 	}
 	if d == "60" && !isCash(k) {
 		g.f60.reduce(e, a, e.Sub('d', 0))
 	}
 	if d == "62" && !isCash(k) {
-		g.f62.charge(e, a, e.Sub('d', 0), classOfSale(e))
+		g.f62.charge(e, a, e.Sub('d', 0), classOfSale(g.o.Rules, e))
 	}
 	if k == "62" && !isCash(d) {
 		g.f62.reduce(e, a, e.Sub('k', 0))

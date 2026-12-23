@@ -121,6 +121,8 @@ type Book struct {
 	Movements []Movement
 	// Deductible overrides DeductibleCategories (a test or a changed table); nil uses the default table.
 	Deductible []string
+	// Undecided are the client's own categories with the flag «ask»: not deductible until the accountant confirms; the list of questions names their sum.
+	Undecided []string
 }
 
 // vatPayerAt reports whether the client is a known VAT payer on the date d (the status follows the dates of the profile).

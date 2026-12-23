@@ -768,3 +768,103 @@ func TestMigrateSchemaRefusesADatabaseWithAnotherRole(t *testing.T) {
 		t.Errorf("схема не должна измениться: %v", err)
 	}
 }
+
+func settingsOf(t *testing.T, db *gorm.DB, id uuid.UUID) map[string]string {
+	t.Helper()
+	var set []models.ExpenseCategorySetting
+	if err := db.Where("client_id = ?", id).Find(&set).Error; err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]string{}
+	for _, s := range set {
+		m[s.Category] = s.Deductible
+	}
+	return m
+}
+
+func TestRunWritesTheRulesFlagsAndTheRulesFingerprintToTheJournal(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	in := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 2, 28), RulesSHA: sha('r'),
+		Settings: []models.ExpenseCategorySetting{{Category: "Топливо", Deductible: "yes"}, {Category: "Подарки", Deductible: "ask"}}}
+	if _, err := loadclient.Run(db, in); err != nil {
+		t.Fatal(err)
+	}
+	got := settingsOf(t, db, c.ID)
+	if len(got) != 2 || got["Топливо"] != "yes" || got["Подарки"] != "ask" {
+		t.Errorf("признаки категорий: %v", got)
+	}
+	var run models.LoadRun
+	if err := db.Where("client_id = ?", c.ID).First(&run).Error; err != nil || run.RulesSHA != sha('r') {
+		t.Errorf("журнал: %q %v", run.RulesSHA, err)
+	}
+}
+
+func TestSameBookWithOtherRulesIsANewLoadAndReplacesTheFlags(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	first := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 2, 28), RulesSHA: sha('1'),
+		Settings: []models.ExpenseCategorySetting{{Category: "Топливо", Deductible: "yes"}}}
+	if _, err := loadclient.Run(db, first); err != nil {
+		t.Fatal(err)
+	}
+	// те же правила и книга: уже загружено
+	if out, err := loadclient.Run(db, first); err != nil || !out.AlreadyLoaded {
+		t.Fatalf("повтор с теми же правилами: %+v %v", out, err)
+	}
+	// та же книга, другие правила: новая загрузка (платежи получат другие категории), нужно подтверждение замены
+	second := first
+	second.RulesSHA = sha('2')
+	second.Settings = []models.ExpenseCategorySetting{{Category: "Подарки", Deductible: "no"}}
+	if _, err := loadclient.Run(db, second); !errors.Is(err, loadclient.ErrConfirmRequired) {
+		t.Fatalf("другие правила при той же книге это замена данных: %v", err)
+	}
+	second.Confirm = loadclient.ConfirmCode(c.ID)
+	if out, err := loadclient.Run(db, second); err != nil || out.AlreadyLoaded {
+		t.Fatalf("загрузка с другими правилами: %+v %v", out, err)
+	}
+	got := settingsOf(t, db, c.ID)
+	if len(got) != 1 || got["Подарки"] != "no" {
+		t.Errorf("признаки заменены целиком: %v", got)
+	}
+	if n := count(t, db, &models.LoadRun{}, c.ID); n != 2 {
+		t.Errorf("записей журнала %d, ожидалось 2", n)
+	}
+}
+
+func TestLoadWithoutRulesClearsTheFlagsAndKeepsOtherClients(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	other := realClient(t, db, "Клиент Б")
+	if _, err := loadclient.Run(db, loadclient.Input{ClientID: other.ID, Rows: base, LedgerSHA: sha('o'), Cutoff: day(2026, 2, 28), RulesSHA: sha('x'),
+		Settings: []models.ExpenseCategorySetting{{Category: "Топливо", Deductible: "yes"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.Run(db, loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 2, 28), RulesSHA: sha('1'),
+		Settings: []models.ExpenseCategorySetting{{Category: "Топливо", Deductible: "no"}}}); err != nil {
+		t.Fatal(err)
+	}
+	in := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('b'), Cutoff: day(2026, 2, 28), Confirm: loadclient.ConfirmCode(c.ID)}
+	if _, err := loadclient.Run(db, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := settingsOf(t, db, c.ID); len(got) != 0 {
+		t.Errorf("файла правил нет, признаков быть не должно: %v", got)
+	}
+	if got := settingsOf(t, db, other.ID); got["Топливо"] != "yes" {
+		t.Errorf("признаки чужого клиента изменены: %v", got)
+	}
+}
+
+func TestDryRunDoesNotTouchTheFlags(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	in := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 2, 28), RulesSHA: sha('1'), DryRun: true,
+		Settings: []models.ExpenseCategorySetting{{Category: "Топливо", Deductible: "yes"}}}
+	if _, err := loadclient.Run(db, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := settingsOf(t, db, c.ID); len(got) != 0 {
+		t.Errorf("пробный прогон записал признаки: %v", got)
+	}
+}

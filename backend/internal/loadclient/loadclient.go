@@ -276,6 +276,11 @@ type Input struct {
 	ClosedThrough    string
 	UnverifiedMonths []string
 
+	// Settings и RulesSHA — признаки новых категорий расходов и отпечаток файла правил клиента (пусто, если файла нет). Та же книга с другим отпечатком
+	// правил это новая загрузка: категории платежей изменятся.
+	Settings []models.ExpenseCategorySetting
+	RulesSHA string
+
 	Confirm    string // код подтверждения замены
 	AcceptDiff bool
 	AllowOlder bool
@@ -314,7 +319,7 @@ func Run(db *gorm.DB, in Input) (Outcome, error) {
 			return err
 		}
 		// «уже загружено» это совпадение с ПОСЛЕДНЕЙ загрузкой: в базе лежат её данные. Более старая книга после новой это откат, его ловит отсечка.
-		if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA {
+		if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA && runs[0].RulesSHA == in.RulesSHA {
 			out.AlreadyLoaded = true
 			return nil
 		}
@@ -351,6 +356,9 @@ func Run(db *gorm.DB, in Input) (Outcome, error) {
 		if err != nil {
 			return err
 		}
+		if err := replaceSettings(tx, in.ClientID, in.Settings); err != nil {
+			return err
+		}
 		out.Counts = counts
 		if in.Verify != nil {
 			stored, err := import1c.ReadRows(tx, in.ClientID)
@@ -366,7 +374,7 @@ func Run(db *gorm.DB, in Input) (Outcome, error) {
 			summary += fmt.Sprintf("; закрыто по %s, не сверено месяцев %d", in.ClosedThrough, len(in.UnverifiedMonths))
 		}
 		return tx.Create(&models.LoadRun{ClientID: in.ClientID, LedgerSHA: in.LedgerSHA, Cutoff: in.Cutoff, Summary: summary,
-			ClosedThrough: in.ClosedThrough, UnverifiedMonths: strings.Join(in.UnverifiedMonths, ",")}).Error
+			ClosedThrough: in.ClosedThrough, UnverifiedMonths: strings.Join(in.UnverifiedMonths, ","), RulesSHA: in.RulesSHA}).Error
 	})
 	return out, err
 }
@@ -416,3 +424,18 @@ func CheckBackup(role string, skip, dry bool, dir string, now time.Time) error {
 // BackupCheckSkippable — можно ли явным флагом отключить проверку резервной копии для базы с этой ролью. Только репетиция: для боевой базы
 // проверка обязательна всегда.
 func BackupCheckSkippable(role string) bool { return role == models.DBRoleRehearsal }
+
+// replaceSettings заменяет признаки новых категорий клиента набором из файла правил (нет файла — признаков нет).
+func replaceSettings(tx *gorm.DB, id uuid.UUID, set []models.ExpenseCategorySetting) error {
+	if err := tx.Where("client_id = ?", id).Delete(&models.ExpenseCategorySetting{}).Error; err != nil {
+		return err
+	}
+	for i := range set {
+		set[i].ClientID = id
+		set[i].ID = uuid.Nil
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return tx.Create(&set).Error
+}

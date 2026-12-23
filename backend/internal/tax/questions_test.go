@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"assistant-backend/internal/format"
+	"assistant-backend/internal/models"
 	"assistant-backend/internal/tax"
 )
 
@@ -66,6 +67,7 @@ func TestQuestionConditionsAndBoundaries(t *testing.T) {
 	}
 	steps := []step{
 		{"без категории", func(f *tax.QuestionFacts, on bool) { f.ReviewKopecks = map[bool]int64{true: 1, false: 0}[on] }, tax.QReviewPayments},
+		{"категории «спросить»", func(f *tax.QuestionFacts, on bool) { f.UndecidedKopecks = map[bool]int64{true: 1, false: 0}[on] }, tax.QUndecided},
 		{"товар", func(f *tax.QuestionFacts, on bool) { f.GoodsKopecks = map[bool]int64{true: 1, false: 0}[on] }, tax.QGoodsPurchase},
 		{"налоги и взносы", func(f *tax.QuestionFacts, on bool) { f.DuesKopecks = map[bool]int64{true: 1, false: 0}[on] }, tax.QTaxesAndDues},
 		{"прочие движения", func(f *tax.QuestionFacts, on bool) { f.OtherMovements = on }, tax.QOtherMovements},
@@ -198,5 +200,17 @@ func TestProfileChangedQuestionDescribesTheYearRule(t *testing.T) {
 		if strings.Contains(text, old) {
 			t.Errorf("в тексте осталось прежнее правило %q: %s", old, text)
 		}
+	}
+}
+
+func TestQuestionUndecidedNamesTheSumAndIsAnAttentionLine(t *testing.T) {
+	q := has(tax.Questions(tax.QuestionFacts{RateBps: 500, MinTaxBps: 100, UndecidedKopecks: 42_000_00}), tax.QUndecided)
+	if q == nil || q.Text != "Платежи категорий, принятие которых в расходы не решено, на "+format.Rubles(42_000_00)+" в расходы не приняты: подтвердите у бухгалтера." ||
+		q.Amount != 42_000_00 || q.Importance != tax.ImportanceAttention {
+		t.Fatalf("строка: %+v", q)
+	}
+	// у режима «доходы» расходы налог не уменьшают, строки про категории расходов нет
+	if has(tax.Questions(tax.QuestionFacts{Regime: models.TaxRegimeUSNIncome, RateBps: 600, UndecidedKopecks: 42_000_00}), tax.QUndecided) != nil {
+		t.Error("у «доходов» строки про расходы нет")
 	}
 }

@@ -18,6 +18,7 @@ const (
 const (
 	QRateBasis       = "rate_basis"
 	QReviewPayments  = "review_payments"
+	QUndecided       = "undecided_categories"
 	QGoodsPurchase   = "goods_purchase"
 	QTaxesAndDues    = "taxes_and_dues"
 	QOtherMovements  = "other_movements"
@@ -78,6 +79,8 @@ type QuestionFacts struct {
 	// ReviewKopecks is the sum of payments without a category («Требует проверки»), GoodsKopecks and DuesKopecks the sums of the
 	// categories CategoryGoods and CategoryDues in the period.
 	ReviewKopecks, GoodsKopecks, DuesKopecks int64
+	// UndecidedKopecks is the sum of the payments of the client's categories flagged «ask» (not deductible until confirmed).
+	UndecidedKopecks int64
 	// OtherMovements, OwnerPayouts: the period has money movements that are not expenses.
 	OtherMovements, OwnerPayouts bool
 }
@@ -86,6 +89,7 @@ type QuestionFacts struct {
 var questionTemplates = map[string]string{
 	QRateBasis:       "Ставка {rate} и минимальный налог {min_rate} взяты из профиля клиента, региональная ставка не проверялась.",
 	QReviewPayments:  "Платежи без категории на {amount} не приняты в расходы.",
+	QUndecided:       "Платежи категорий, принятие которых в расходы не решено, на {amount} в расходы не приняты: подтвердите у бухгалтера.",
 	QGoodsPurchase:   "Закупка товара принята в расходы целиком; по правилам УСН товары принимаются, когда проданы, поэтому при товаре на остатке расходы могут быть завышены.",
 	QTaxesAndDues:    "«Налоги и взносы» в учёте идут единым платежом: доля страховых взносов, НДФЛ и самого налога УСН не разделена, расходы могут быть завышены.",
 	QOtherMovements:  "{what} в расходы не приняты.",
@@ -138,6 +142,9 @@ func Questions(f QuestionFacts) []Question {
 	add(QRateBasis, fill(QRateBasis, "rate", format.Rate(int(f.RateBps)), "min_rate", format.Rate(int(f.MinTaxBps))), ImportanceInfo, 0)
 	if f.ReviewKopecks > 0 {
 		add(QReviewPayments, fill(QReviewPayments, "amount", format.Rubles(f.ReviewKopecks)), ImportanceAttention, f.ReviewKopecks)
+	}
+	if f.UndecidedKopecks > 0 {
+		add(QUndecided, fill(QUndecided, "amount", format.Rubles(f.UndecidedKopecks)), ImportanceAttention, f.UndecidedKopecks)
 	}
 	if f.GoodsKopecks > 0 {
 		add(QGoodsPurchase, fill(QGoodsPurchase), ImportanceInfo, f.GoodsKopecks)
@@ -197,7 +204,14 @@ func (b Book) QuestionFacts(c Calc) QuestionFacts {
 	if c.Segments == 0 {
 		f.RateBps, f.MinTaxBps = b.Profile.RateBps, b.Profile.MinTaxBps
 	}
+	undecided := map[string]bool{}
+	for _, u := range b.Undecided {
+		undecided[u] = true
+	}
 	for _, l := range append(append([]Line{}, c.Included...), c.Excluded...) {
+		if undecided[l.Category] {
+			f.UndecidedKopecks += l.Amount
+		}
 		switch l.Category {
 		case ReviewCategory:
 			f.ReviewKopecks += l.Amount

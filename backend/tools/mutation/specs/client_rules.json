@@ -1,0 +1,850 @@
+{
+ "name": "client_rules",
+ "title": "Блок 2, шаги 4–5: файл правил категорий клиента, признак учёта категории, доли, rules-suggest",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/import1c ./internal/loadclient ./cmd/loadclient ./internal/tax -count=1 -timeout 900s && go test ./internal/reports -run 'TestTaxCategoryFlags' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "CR1",
+   "title": "файл правил: версия не проверяется",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r.Version != rulesVersion {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR2",
+   "title": "файл правил: неизвестные поля допустимы",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\tdec.DisallowUnknownFields()\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR3",
+   "title": "файл правил: лишнее после объекта допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if dec.More() {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR4",
+   "title": "категория: стандартное имя допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if standard[c.Name] || c.Name == CatCheck || NormName(c.Name) == NormName(CatCheck) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR5",
+   "title": "категория: «Требует проверки» допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": " || c.Name == CatCheck || NormName(c.Name) == NormName(CatCheck)",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR6",
+   "title": "категория: «Требует проверки» с другим написанием допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": " || NormName(c.Name) == NormName(CatCheck)",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR7",
+   "title": "категория: повтор имени допустим",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if seen[NormName(c.Name)] {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR8",
+   "title": "категория: пустое имя допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "n < 1 ||",
+     "new": "n < 0 ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR9",
+   "title": "категория: имя в 65 символов допустимо",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "n > maxCategoryName {",
+     "new": "n > maxCategoryName+1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR10",
+   "title": "категория: признак по умолчанию yes",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "c.Deductible = models.DeductibleNo",
+     "new": "c.Deductible = models.DeductibleYes",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR11",
+   "title": "категория: неизвестный признак допустим",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\t\t\treturn nil, rulesErr(\"категория %d: deductible должен быть yes, no или ask\", i+1)",
+     "new": "\t\t\tbreak",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR12",
+   "title": "правило статьи: категория «Требует проверки» допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if t.Category == CatCheck || !known[t.Category] {",
+     "new": "if !known[t.Category] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR13",
+   "title": "правило статьи: неизвестная категория допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if t.Category == CatCheck || !known[t.Category] {",
+     "new": "if t.Category == CatCheck {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR14",
+   "title": "правило дохода: любая категория допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if t.Category != IncRetail && t.Category != IncRent && t.Category != IncOther {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR15",
+   "title": "подстрока в два символа допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "< MinRuleLen {",
+     "new": "< MinRuleLen-1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR16",
+   "title": "подстрока в три символа отвергается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "< MinRuleLen {",
+     "new": "< MinRuleLen+1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR17",
+   "title": "слишком длинная подстрока допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "> maxRuleLen {",
+     "new": "> maxRuleLen+1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR18",
+   "title": "правил ровно в предел отвергаются",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "len(r.ExpenseArticles) > maxRules",
+     "new": "len(r.ExpenseArticles) >= maxRules",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR19",
+   "title": "категорий ровно в предел отвергаются",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "len(r.Categories) > maxNewCategories",
+     "new": "len(r.Categories) >= maxNewCategories",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR20",
+   "title": "файл ровно в предел размера отвергается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "st.Size() > 256<<10",
+     "new": "st.Size() >= 256<<10",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR21",
+   "title": "нет файла считается ошибкой",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if errors.Is(err, os.ErrNotExist) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR22",
+   "title": "правило расхода ищет только в начале названия",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if strings.Contains(n, t.norm) {\n\t\t\treturn t.Category\n\t\t}\n\t}\n\treturn \"\"\n}\n\n// IncomeCategory",
+     "new": "if strings.HasPrefix(n, t.norm) {\n\t\t\treturn t.Category\n\t\t}\n\t}\n\treturn \"\"\n}\n\n// IncomeCategory",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR23",
+   "title": "правило дохода ищет только в начале названия",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if strings.Contains(n, t.norm) {\n\t\t\treturn t.Category\n\t\t}\n\t}\n\treturn \"\"\n}\n\n// Settings",
+     "new": "if strings.HasPrefix(n, t.norm) {\n\t\t\treturn t.Category\n\t\t}\n\t}\n\treturn \"\"\n}\n\n// Settings",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR24",
+   "title": "общие правила расходов раньше правил клиента",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\tif c := r.ExpenseCategory(text); c != \"\" {\n\t\treturn c\n\t}\n\treturn CategoryByText(text)",
+     "new": "\tif c := CategoryByText(text); c != \"\" {\n\t\treturn c\n\t}\n\treturn r.ExpenseCategory(text)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR25",
+   "title": "общие правила дохода раньше правил клиента",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\tif c := r.IncomeCategory(activity); c != \"\" {\n\t\treturn c\n\t}\n\treturn IncomeCategory(activity)",
+     "new": "\tif c := IncomeCategory(activity); c != IncOther {\n\t\treturn c\n\t}\n\treturn r.IncomeCategory(activity)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "CR26",
+   "title": "в ошибке правил приведено значение из файла",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "rulesErr(\"правило статьи %d: категория не стандартная и не объявлена в categories\", i+1)",
+     "new": "rulesErr(\"правило статьи %d: категория %s не стандартная и не объявлена в categories\", i+1, t.Category)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG1",
+   "title": "общая статья: основание платежа без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat := categoryByText(r, e.Sub('k', 1)); cat != \"\" {",
+     "new": "if cat := CategoryByText(e.Sub('k', 1)); cat != \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG2",
+   "title": "статья затрат: без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat := categoryByText(r, art); cat != \"\" {",
+     "new": "if cat := CategoryByText(art); cat != \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG3",
+   "title": "продажа в долг: вид дохода без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "return class{cat: incomeCategory(r, e.Sub('k', 0))}",
+     "new": "return class{cat: IncomeCategory(e.Sub('k', 0))}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG4",
+   "title": "прямой доход: вид дохода без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.flowVAT(day, true, incomeCategory(g.o.Rules, e.Sub('k', 0)),",
+     "new": "g.flowVAT(day, true, IncomeCategory(e.Sub('k', 0)),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG5",
+   "title": "счёт 91: статья без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "cat := categoryByText(g.o.Rules, e.Sub('d', 0))",
+     "new": "cat := CategoryByText(e.Sub('d', 0))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG6",
+   "title": "возврат: статья без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "classOfDebitWith(g.o.Rules, swapped(e))",
+     "new": "classOfDebitWith(nil, swapped(e))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG7",
+   "title": "прямая оплата: статья без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tc := classOfDebitWith(g.o.Rules, e)\n\t\tif c.excl",
+     "new": "\t\tc := classOfDebitWith(nil, e)\n\t\tif c.excl",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG8",
+   "title": "начисление поставщику: статья без правил клиента",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.f60.charge(e, a, e.Sub('k', 0), classOfDebitWith(g.o.Rules, e))",
+     "new": "g.f60.charge(e, a, e.Sub('k', 0), classOfDebitWith(nil, e))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG9",
+   "title": "счёт платежей нераспознанной статьи удваивается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.res.UnrecognizedCount[key]++",
+     "new": "g.res.UnrecognizedCount[key] += 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "EG10",
+   "title": "платежи нераспознанной статьи не считаются",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tg.res.UnrecognizedCount[key]++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH1",
+   "title": "доли: «Требует проверки» считается как «Прочее»",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "\t\tcase CatCheck:\n\t\t\ts.ExpenseCheck += e.AmountKopecks\n\t\tcase CatOther:\n\t\t\ts.ExpenseOther += e.AmountKopecks",
+     "new": "\t\tcase CatCheck:\n\t\t\ts.ExpenseOther += e.AmountKopecks\n\t\tcase CatOther:\n\t\t\ts.ExpenseCheck += e.AmountKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH2",
+   "title": "доли: прочий доход считается по другой категории",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "if i.Category == IncOther {",
+     "new": "if i.Category == IncRent {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH3",
+   "title": "доли: округление вниз",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "(part*1000 + total/2) / total",
+     "new": "(part*1000) / total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH4",
+   "title": "доли: пустой знаменатель не защищён",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "if total <= 0 {",
+     "new": "if total < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH5",
+   "title": "подсказки: по возрастанию суммы",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "if out[i].Amount != out[j].Amount {\n\t\t\treturn out[i].Amount > out[j].Amount",
+     "new": "if out[i].Amount != out[j].Amount {\n\t\t\treturn out[i].Amount < out[j].Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH6",
+   "title": "подсказки: порог по числу платежей строгий",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "n >= minCount",
+     "new": "n > minCount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH7",
+   "title": "подсказки: ключи-причины попадают в список",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": " && !strings.HasPrefix(k, \"(\")",
+     "new": " && !strings.HasPrefix(k, \"\\x00\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SH8",
+   "title": "подсказки: порядок при равных суммах по убыванию ключа",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "return out[i].Key < out[j].Key",
+     "new": "return out[i].Key > out[j].Key",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC1",
+   "title": "загрузка: «уже загружено» без сравнения правил",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": " && runs[0].RulesSHA == in.RulesSHA",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC2",
+   "title": "загрузка: признаки категорий не пишутся",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\t\tif err := replaceSettings(tx, in.ClientID, in.Settings); err != nil {\n\t\t\treturn err\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC3",
+   "title": "загрузка: прежние признаки не стираются",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\tif err := tx.Where(\"client_id = ?\", id).Delete(&models.ExpenseCategorySetting{}).Error; err != nil {\n\t\treturn err\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC4",
+   "title": "загрузка: стираются признаки всех клиентов",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ?\", id).Delete(&models.ExpenseCategorySetting{})",
+     "new": "tx.Where(\"1 = 1\").Delete(&models.ExpenseCategorySetting{})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC5",
+   "title": "загрузка: отпечаток правил не пишется в журнал",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": ", RulesSHA: in.RulesSHA}).Error",
+     "new": "}).Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC6",
+   "title": "загрузка: клиент признака не проставляется",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\t\tset[i].ClientID = id\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LC7",
+   "title": "загрузка: пустой набор признаков не обходится",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "\tif len(set) == 0 {\n\t\treturn nil\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD1",
+   "title": "load: файл правил по другому имени",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "pick(*rulesPath, \"categories.json\")",
+     "new": "pick(*rulesPath, \"rules.json\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD2",
+   "title": "load: файл правил внутри репозитория допустим",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "[]string{ledger, recon, aliases, report, rulesFile,",
+     "new": "[]string{ledger, recon, aliases, report,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD3",
+   "title": "load: отпечаток правил не передаётся",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "Settings: rules.Settings(), RulesSHA: rulesSHA(rules),",
+     "new": "Settings: rules.Settings(),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD4",
+   "title": "load: признаки категорий не передаются",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "Settings: rules.Settings(), RulesSHA: rulesSHA(rules),",
+     "new": "RulesSHA: rulesSHA(rules),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD5",
+   "title": "load: правила не доходят до движка",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "opts := import1c.Options{Rules: rules, ShiftYears: 0,",
+     "new": "opts := import1c.Options{ShiftYears: 0,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD6",
+   "title": "load: ошибка файла правил не останавливает",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "\trules, err := import1c.ReadRules(rulesFile)\n\tif err != nil {\n\t\treturn fail(\"%v\", err)\n\t}\n\topts :=",
+     "new": "\trules, _ := import1c.ReadRules(rulesFile)\n\topts :=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LD7",
+   "title": "load: вывод без сведений о правилах",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "return fmt.Sprintf(\"категорий %d, правил расходов %d, правил доходов %d, отпечаток %s\", len(r.Categories), len(r.ExpenseArticles), len(r.IncomeActivities), r.SHA[:8])",
+     "new": "return \"есть\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SG1",
+   "title": "rules-suggest: порог по умолчанию 1",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "fs.Int(\"min-count\", 3,",
+     "new": "fs.Int(\"min-count\", 1,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SG2",
+   "title": "rules-suggest: нулевой порог допустим",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "if *min < 1 {",
+     "new": "if *min < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SG3",
+   "title": "rules-suggest: файл подсказок внутри репозитория допустим",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "[]string{ledger, rulesFile, dest, expand(dir)}",
+     "new": "[]string{ledger, rulesFile, expand(dir)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SG4",
+   "title": "rules-suggest: правила клиента не учитываются",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "import1c.Options{Rules: rules, WindowStart",
+     "new": "import1c.Options{WindowStart",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "SG5",
+   "title": "rules-suggest: названия статей печатаются в вывод",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "say(out, \"кандидатов: %d, на сумму %s ₽; файл: %s\\n\", len(list), import1c.Rubles(total), strings.Replace(dest, expand(\"~/\"), \"~/\", 1))",
+     "new": "say(out, \"кандидатов: %d, на сумму %s ₽; файл: %s\\n%s\", len(list), import1c.Rubles(total), strings.Replace(dest, expand(\"~/\"), \"~/\", 1), b.String())",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX1",
+   "title": "налоги: признак yes не принимает категорию",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "\t\t\tcase models.DeductibleYes:\n\t\t\t\tb.Deductible = append(b.Deductible, st.Category)",
+     "new": "\t\t\tcase \"never\":\n\t\t\t\tb.Deductible = append(b.Deductible, st.Category)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX2",
+   "title": "налоги: признак ask не даёт вопроса",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "\t\t\tcase models.DeductibleAsk:",
+     "new": "\t\t\tcase \"never\":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX3",
+   "title": "налоги: признак no принимает категорию",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "\t\t\tcase models.DeductibleYes:",
+     "new": "\t\t\tcase models.DeductibleYes, models.DeductibleNo:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "TX4",
+   "title": "налоги: признаки читаются у всех клиентов",
+   "file": "backend/internal/reports/tax.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", id).Order(\"category\").Find(&settings)",
+     "new": "Order(\"category\").Find(&settings)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "QX1",
+   "title": "вопрос про нерешённые категории виден при нуле",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "if f.UndecidedKopecks > 0 {",
+     "new": "if f.UndecidedKopecks >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "QX2",
+   "title": "вопрос считает все категории",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "\t\tif undecided[l.Category] {\n",
+     "new": "\t\tif true {\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "QX3",
+   "title": "вопрос про нерешённые категории не важен",
+   "file": "backend/internal/tax/questions.go",
+   "edits": [
+    {
+     "old": "fill(QUndecided, \"amount\", format.Rubles(f.UndecidedKopecks)), ImportanceAttention",
+     "new": "fill(QUndecided, \"amount\", format.Rubles(f.UndecidedKopecks)), ImportanceInfo",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
