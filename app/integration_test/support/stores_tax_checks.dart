@@ -176,7 +176,119 @@ class StoresTaxDriver extends UiPackDriver {
       f.overview.totalRevenue - f.overview.totalExpenses,
       reason: 'прибыль итога = выручка − расходы',
     );
+    await expectMarginOverview(f);
     expect(tester.takeException(), isNull);
+  }
+
+  /// Доли в десятых долях процента, как их пишет сервер в базисных пунктах: 5670 → «56,7%». Своя запись, не код приложения.
+  static String percentOf(int bps) {
+    final tenths = (bps + 5) ~/ 10;
+    return '${tenths ~/ 10},${tenths % 10}%';
+  }
+
+  /// Строка «Маржа …, наценка …» блока «Валовая прибыль»: числа сервера или «нет данных», когда базы для процента нет.
+  static String marginLine(MarginView v) =>
+      'Маржа ${v.marginBps == null ? 'нет данных' : percentOf(v.marginBps!)}, '
+      'наценка ${v.markupBps == null ? 'нет данных' : percentOf(v.markupBps!)}';
+
+  /// Блок «Валовая прибыль» на «Магазинах»: у обогащённого демо свёртка продаж есть (`seeddemo --enrich`), поэтому блок обязателен. Прибыль и
+  /// проценты каждого магазина и итога равны ответу API, прибыль итога равна сумме магазинов и «выручка с себестоимостью − себестоимость».
+  Future<void> expectMarginOverview(DemoFacts f) async {
+    final m = f.overview.margin;
+    expect(
+      m,
+      isNotNull,
+      reason: 'у демо после seeddemo --enrich есть свёртка продаж: блок «Валовая прибыль» обязателен',
+    );
+    await show(find.text('Валовая прибыль'), name: 'блок «Валовая прибыль»');
+    expect(
+      m!.grossProfit,
+      m.revenueCosted - m.cost,
+      reason: 'валовая прибыль = выручка с себестоимостью − себестоимость',
+    );
+    var sum = 0;
+    var rows = 0;
+    for (final s in f.overview.stores) {
+      final v = s.margin;
+      if (v == null) continue;
+      rows++;
+      sum += v.grossProfit;
+      final row = key('margin-${s.info.code}');
+      await show(row, name: 'валовая прибыль ${s.info.code}');
+      final texts = textsIn(row);
+      expect(texts, contains(s.info.name), reason: 'название ${s.info.code}');
+      expect(
+        texts,
+        contains(_r(v.grossProfit)),
+        reason: 'валовая прибыль ${s.info.code}: $texts',
+      );
+      expect(
+        texts,
+        contains(marginLine(v)),
+        reason: 'маржа и наценка ${s.info.code}: $texts',
+      );
+    }
+    expect(
+      rows,
+      greaterThan(0),
+      reason: 'хотя бы у одного магазина есть маржа',
+    );
+    if (rows == f.overview.stores.length) {
+      expect(
+        sum,
+        m.grossProfit,
+        reason: 'прибыль итога равна сумме магазинов до копейки',
+      );
+    }
+    await show(key('margin-total'), name: 'итог валовой прибыли');
+    final total = textsIn(key('margin-total'));
+    expect(total, contains(_r(m.grossProfit)), reason: 'итог: $total');
+    expect(total, contains(marginLine(m)), reason: 'итог: $total');
+    expect(
+      find.textContaining('Себестоимость есть за'),
+      findsWidgets,
+      reason: 'подпись периода покрытия себестоимости',
+    );
+  }
+
+  /// Блок «Валовая прибыль» в карточке магазина: выручка с себестоимостью, себестоимость, прибыль, проценты, продажи без себестоимости (если есть)
+  /// и строки по месяцам равны ответу API.
+  Future<void> expectMarginCard(StoreCard c) async {
+    final v = c.margin;
+    expect(
+      v,
+      isNotNull,
+      reason: 'у демо после seeddemo --enrich у магазина есть валовая прибыль',
+    );
+    await show(key('margin-profit'), name: 'валовая прибыль магазина');
+    expect(
+      textsIn(key('margin-revenue')),
+      contains(_r(v!.revenueCosted)),
+      reason: 'выручка с себестоимостью',
+    );
+    expect(textsIn(key('margin-cost')), contains(_r(v.cost)));
+    final profit = textsIn(key('margin-profit'));
+    expect(profit, contains(_r(v.grossProfit)), reason: '$profit');
+    expect(profit, contains(marginLine(v)), reason: '$profit');
+    expect(v.grossProfit, v.revenueCosted - v.cost);
+    if (v.noCostRevenue > 0) {
+      expect(
+        textsIn(key('margin-no-cost')),
+        contains(_r(v.noCostRevenue)),
+        reason: 'продажи без себестоимости',
+      );
+    } else {
+      expect(key('margin-no-cost'), findsNothing);
+    }
+    for (final m in c.marginMonths) {
+      final row = key('margin-month-${m.month}');
+      await show(row, name: 'месяц ${m.month}');
+      expect(
+        textsIn(row),
+        contains(_r(m.view.grossProfit)),
+        reason: 'валовая прибыль за ${m.month}',
+      );
+    }
   }
 
   /// Плашка на «Магазинах»: снять последний магазин, «Готово»: остаются остальные, итог равен ответу сервера по этому набору; вернуть
@@ -277,6 +389,7 @@ class StoresTaxDriver extends UiPackDriver {
     } else {
       expect(perEmp, contains('Нет данных'));
     }
+    await expectMarginCard(c);
     expect(tester.takeException(), isNull);
     await back();
     await show(key('stores-bars'), name: 'вернулись в «Магазины»');

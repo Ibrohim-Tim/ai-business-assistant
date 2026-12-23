@@ -23,9 +23,9 @@ DemoFacts facts() {
   final dims = dimensionsJson();
   return DemoFacts.fromJson({
     'dimensions': dims,
-    'stores_overview': overviewJson('year'),
-    'stores_part': overviewJson('year', storeIds: {s1Id}),
-    'store_first': storeJson(s1Id, 'year'),
+    'stores_overview': overviewJson('year', withMargin: true),
+    'stores_part': overviewJson('year', storeIds: {s1Id}, withMargin: true),
+    'store_first': storeJson(s1Id, 'year', withMargin: true),
     'employees': employeesJson(),
     'tax_overview': taxOverviewJson(),
   });
@@ -33,7 +33,7 @@ DemoFacts facts() {
 
 Future<StoresTaxDriver> pump(WidgetTester t, {StoreScope? scope}) async {
   final s = scope ?? StoreScope();
-  final stores = StoresFixture(scope: s);
+  final stores = StoresFixture(scope: s, withMargin: true);
   final tax = TaxFixture();
   await pumpShell(
     t,
