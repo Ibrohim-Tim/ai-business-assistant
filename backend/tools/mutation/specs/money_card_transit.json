@@ -1,0 +1,94 @@
+{
+  "name": "money_card_transit",
+  "title": "Движение денег: оплаты картами, ещё не на счёте, отдельным полем",
+  "lang": "go",
+  "cwd": "backend",
+  "git_init": true,
+  "test": "go test ./internal/reports -run 'Money' -count=1 -timeout 600s",
+  "mutants": [
+    {
+      "id": "MT1",
+      "title": "деньги в пути снова в «прочих движениях»",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "case models.WithdrawalOtherMovement:\n\t\t\tother += m.AmountKopecks\n\t\tcase models.WithdrawalCardTransit:\n\t\t\ttransit += m.AmountKopecks",
+          "new": "case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:\n\t\t\tother += m.AmountKopecks\n\t\tcase models.WithdrawalCashNotBooked + \"~\":\n\t\t\ttransit += m.AmountKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT2",
+      "title": "деньги в пути не входят в расшифровку остатка",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "(profit + netOther + transit - cash)",
+          "new": "(profit + netOther - cash)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT3",
+      "title": "знак денег в пути в расшифровке обратный",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "(profit + netOther + transit - cash)",
+          "new": "(profit + netOther - transit - cash)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT4",
+      "title": "поле денег в пути не заполняется",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "&withdrawals, &cash, &netOther, &transit",
+          "new": "&withdrawals, &cash, &netOther, new(int64)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT5",
+      "title": "деньги в пути считаются изъятием",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "withdrawals := cash + owner\n",
+          "new": "withdrawals := cash + owner + transit\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT6",
+      "title": "деньги в пути не суммируются",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "case models.WithdrawalCardTransit:\n\t\t\ttransit += m.AmountKopecks",
+          "new": "case models.WithdrawalCardTransit:\n\t\t\ttransit = m.AmountKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MT7",
+      "title": "деньги в пути попадают в выплаты кассы",
+      "file": "backend/internal/reports/money_flow.go",
+      "edits": [
+        {
+          "old": "withdrawals := cash + owner\n",
+          "new": "withdrawals := cash + owner + transit\n",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

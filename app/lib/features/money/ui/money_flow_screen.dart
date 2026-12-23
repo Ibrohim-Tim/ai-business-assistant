@@ -77,7 +77,10 @@ class _FlowBody extends StatelessWidget {
     );
     final expected = data.profit == null
         ? null
-        : data.profit! + (data.other ?? 0) - (data.cash ?? 0);
+        : data.profit! +
+              (data.other ?? 0) +
+              (data.cardTransit ?? 0) -
+              (data.cash ?? 0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -135,6 +138,13 @@ class _FlowBody extends StatelessWidget {
               data.other,
               signed: true,
             ),
+            if (data.cardTransit case final n? when n != 0)
+              moneyRow(
+                context,
+                'Оплаты картами, ещё не на счёте',
+                n,
+                signed: true,
+              ),
             moneyRow(
               context,
               'Ушло в кассу',

@@ -236,6 +236,7 @@ class MoneyFixture {
     MoneyCase kind = MoneyCase.gap,
     int? receiptsWindow = 252000000,
     int? withdrawals = 450000,
+    Map<String, dynamic>? flow,
   }) {
     when(() => api.forecast(any())).thenAnswer((call) async {
       final horizon = call.positionalArguments.single as int;
@@ -251,7 +252,7 @@ class MoneyFixture {
     });
     when(() => api.flow(any())).thenAnswer((call) async {
       periods.add(call.positionalArguments.single as String);
-      return MoneyFlow.fromJson(moneyFlowJson);
+      return MoneyFlow.fromJson(flow ?? moneyFlowJson);
     });
   }
 

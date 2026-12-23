@@ -1,0 +1,94 @@
+{
+ "name": "money_card_transit_ui",
+ "title": "Движение денег (приложение): строка оплат картами, ещё не на счёте",
+ "lang": "dart",
+ "cwd": "app",
+ "git_init": false,
+ "test": "flutter test --no-pub test/features/money",
+ "mutants": [
+  {
+   "id": "MU1",
+   "title": "ожидаемое изменение без денег в пути",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "(data.other ?? 0) +\n              (data.cardTransit ?? 0) -",
+     "new": "(data.other ?? 0) -",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU2",
+   "title": "деньги в пути вычитаются из ожидаемого",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "(data.cardTransit ?? 0) -",
+     "new": "-(data.cardTransit ?? 0) -",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU3",
+   "title": "строка денег в пути показывается и при нуле",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "if (data.cardTransit case final n? when n != 0)",
+     "new": "if (data.cardTransit case final n?)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU4",
+   "title": "строка денег в пути показывает прочие движения",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "'Оплаты картами, ещё не на счёте',\n                n,",
+     "new": "'Оплаты картами, ещё не на счёте',\n                data.other,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU5",
+   "title": "поле разбирается из чужого ключа",
+   "file": "app/lib/features/money/data/money_models.dart",
+   "edits": [
+    {
+     "old": "json['card_transit_kopecks']",
+     "new": "json['other_movements_kopecks']",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU6",
+   "title": "строка денег в пути без знака",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "'Оплаты картами, ещё не на счёте',\n                n,\n                signed: true,",
+     "new": "'Оплаты картами, ещё не на счёте',\n                n,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "MU7",
+   "title": "подпись строки изменена",
+   "file": "app/lib/features/money/ui/money_flow_screen.dart",
+   "edits": [
+    {
+     "old": "'Оплаты картами, ещё не на счёте'",
+     "new": "'Оплаты картами'",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -24,11 +24,14 @@ type MoneyFlowReport struct {
 	WithdrawalsKopecks    *int64      `json:"withdrawals_kopecks"`
 	CashGrowthKopecks     *int64      `json:"cash_growth_kopecks"`
 	OtherMovementsKopecks *int64      `json:"other_movements_kopecks"`
-	ChangeKopecks         *int64      `json:"change_kopecks"`
-	UnexplainedKopecks    *int64      `json:"unexplained_kopecks"`
-	ReceivablesKopecks    *int64      `json:"receivables_kopecks"`
-	PayablesKopecks       *int64      `json:"payables_kopecks"`
-	Message               string      `json:"message,omitempty"`
+	// CardTransitKopecks — оплаты картами, уже проданные, но ещё не поступившие на расчётный счёт: изменение «денег в пути» (57) за период, со
+	// знаком. Не входит в «прочие движения» и не даёт «разницы без расшифровки».
+	CardTransitKopecks *int64 `json:"card_transit_kopecks"`
+	ChangeKopecks      *int64 `json:"change_kopecks"`
+	UnexplainedKopecks *int64 `json:"unexplained_kopecks"`
+	ReceivablesKopecks *int64 `json:"receivables_kopecks"`
+	PayablesKopecks    *int64 `json:"payables_kopecks"`
+	Message            string `json:"message,omitempty"`
 }
 
 func (s *Service) MoneyFlow(ctx context.Context, id uuid.UUID, period string) (MoneyFlowReport, error) {
@@ -152,22 +155,24 @@ func (s *Service) flowAccounting(ctx context.Context, id uuid.UUID, p Period, r 
 	if err := s.DB.WithContext(ctx).Where("client_id = ? AND month BETWEEN ? AND ?", id, p.From, monthStart(p.To)).Find(&movements).Error; err != nil {
 		return err
 	}
-	var cash, owner, other int64
+	var cash, owner, other, transit int64
 	for _, m := range movements {
 		switch m.Kind {
 		case models.WithdrawalCashNotBooked:
 			cash += m.AmountKopecks
 		case models.WithdrawalOwnerPayout:
 			owner += m.AmountKopecks
-		case models.WithdrawalOtherMovement, models.WithdrawalCardTransit:
+		case models.WithdrawalOtherMovement:
 			other += m.AmountKopecks
+		case models.WithdrawalCardTransit:
+			transit += m.AmountKopecks
 		}
 	}
 	withdrawals := cash + owner
 	netOther := other - owner
-	r.WithdrawalsKopecks, r.CashGrowthKopecks, r.OtherMovementsKopecks = &withdrawals, &cash, &netOther
+	r.WithdrawalsKopecks, r.CashGrowthKopecks, r.OtherMovementsKopecks, r.CardTransitKopecks = &withdrawals, &cash, &netOther, &transit
 	if r.ChangeKopecks != nil {
-		residual := *r.ChangeKopecks - (profit + netOther - cash)
+		residual := *r.ChangeKopecks - (profit + netOther + transit - cash)
 		r.UnexplainedKopecks = &residual
 	}
 	return nil

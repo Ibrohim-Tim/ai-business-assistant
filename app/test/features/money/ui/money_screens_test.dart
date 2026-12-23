@@ -857,6 +857,48 @@ void main() {
       },
     );
 
+    testWidgets(
+      'оплаты картами, ещё не на счёте: своя строка и часть ожидаемого изменения остатка',
+      (t) async {
+        // прибыль +40 000, в пути +20 000, ушло в кассу −10 000: ожидаемое изменение +50 000
+        final fixture = MoneyFixture(
+          flow: {
+            ...moneyFlowJson,
+            'card_transit_kopecks': 2000000,
+            'change_kopecks': 5000000,
+          },
+        );
+        await openMoney(t, fixture: fixture);
+        await tapVisible(t, find.byKey(const Key('money-open-flow')));
+        expect(
+          row(t, 'Оплаты картами, ещё не на счёте').value,
+          '+20${nb}000$nb₽',
+        );
+        expect(row(t, 'Ожидаемое изменение остатка').value, '+50${nb}000$nb₽');
+        // деньги в пути не смешаны с выплатами собственнику, займами и взносами
+        expect(row(t, 'Выплаты собственнику, займы, взносы').value, '0$nb₽');
+      },
+    );
+
+    testWidgets(
+      'оплаты картами в пути: нуль и старый ответ без поля не показываются',
+      (t) async {
+        for (final flow in [
+          {...moneyFlowJson, 'card_transit_kopecks': 0},
+          {...moneyFlowJson}..remove('card_transit_kopecks'),
+        ]) {
+          await openMoney(t, fixture: MoneyFixture(flow: flow));
+          await tapVisible(t, find.byKey(const Key('money-open-flow')));
+          expect(find.text('Оплаты картами, ещё не на счёте'), findsNothing);
+          expect(
+            row(t, 'Ожидаемое изменение остатка').value,
+            '+30${nb}000$nb₽',
+          );
+          await t.pumpWidget(const SizedBox());
+        }
+      },
+    );
+
     testWidgets('ссылки на «Расходы» и «Контроль учёта»', (t) async {
       await openMoney(t);
       await tapVisible(t, find.byKey(const Key('money-open-flow')));

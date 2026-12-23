@@ -163,6 +163,7 @@ class MoneyFlow {
       change = json['change_kopecks'] as int?,
       profit = json['profit_kopecks'] as int?,
       other = json['other_movements_kopecks'] as int?,
+      cardTransit = json['card_transit_kopecks'] as int?,
       cash = json['cash_growth_kopecks'] as int?,
       unexplained = json['unexplained_kopecks'] as int?,
       receivables = json['receivables_kopecks'] as int?,
@@ -183,6 +184,8 @@ class MoneyFlow {
       change,
       profit,
       other,
+      /// Оплаты картами, ещё не поступившие на расчётный счёт (изменение «денег в пути» за период); `null` у старого ответа сервера.
+      cardTransit,
       cash,
       unexplained,
       receivables,

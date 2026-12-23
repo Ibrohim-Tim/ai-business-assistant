@@ -98,6 +98,12 @@ void main() {
     expect(f.partial, isTrue);
     expect(f.from, CalendarDate(2026, 9, 1));
     expect(f.unexplained, 0);
+    expect(f.cardTransit, isNull, reason: 'старый ответ без поля');
+    expect(
+      MoneyFlow.fromJson({...moneyFlowJson, 'card_transit_kopecks': -2500})
+          .cardTransit,
+      -2500,
+    );
     final empty = MoneyFlow.fromJson({
       'as_of': null,
       'message': 'Данных пока нет',
