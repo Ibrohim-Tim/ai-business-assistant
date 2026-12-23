@@ -96,10 +96,22 @@ void main() {
                 progress(line);
               }
             } else {
-              final first = message.split('\n').first;
+              final lines = message.split('\n');
+              final first = lines.first;
               progress(
                 'FAIL $screen: $rule: ${first.length > 160 ? first.substring(0, 160) : first}',
               );
+              // какие именно узлы не прошли (подпись и размер), до шести строк: по первой строке не видно, что чинить
+              for (final line
+                  in lines
+                      .skip(1)
+                      .map((l) => l.trim())
+                      .where((l) => l.isNotEmpty)
+                      .take(6)) {
+                progress(
+                  'INFO $screen: $rule: узел: ${line.length > 220 ? line.substring(0, 220) : line}',
+                );
+              }
             }
           } on Object catch (error) {
             progress(
