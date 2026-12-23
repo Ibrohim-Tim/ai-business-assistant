@@ -22,10 +22,12 @@ import (
 //   - reports/expenses_overview.go: `MIN(date)` для режима «Всё»: дата платежа не зависит от категории;
 //   - stores/service.go: суммы долей по магазинам и сотрудникам; дата берётся из строки платежа или дохода, сумма из доли, а
 //     категория по магазину читается через EffectiveExpensesSQL (`stores/service.go` строка с `GROUP BY x.category`);
+//   - demoenrich/margin.go: выдуманная свёртка продаж строится по датам и суммам долей дохода магазинов, категории в ней нет;
 //   - control/findings.go: «прирост кассы» сравнивает кассу с выручкой компании за окно в месяцах: берёт сумму `incomes` по компании
 //     без деления на магазины (как и `reports.IncomeWindow`, окно у неё в днях, а у правила в месяцах).
 var rawReadAllowed = map[string]int{
 	"internal/control/findings.go":          1, // incomes: сумма по компании за окно в месяцах
+	"internal/demoenrich/margin.go":         1, // incomes: дата и сумма доли магазина для выдуманной свёртки продаж, категории нет
 	"internal/reports/expense_category.go":  3, // определение подзапроса, expenseTable, incomeTable
 	"internal/reports/expenses_category.go": 1, // список статей для выбора
 	"internal/reports/expenses_overview.go": 1, // MIN(date) для «Всё»
