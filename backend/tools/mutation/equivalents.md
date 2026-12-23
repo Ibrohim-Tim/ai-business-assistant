@@ -556,3 +556,6 @@
 
 <!-- mutate:hook_budget 2026-12-23 -->
 **хук коммита: сумма лимитов шагов меньше таймаута хука (2026-12-23), единый раннер `mutate.py`, копия вне репозитория:** прочие 10 (убито 10).
+
+<!-- mutate:client_rules_91 2026-12-23 -->
+**Блок 2: правила клиента на пути счёта 91 и подсказки «Прочее» (2026-12-23), единый раннер `mutate.py`, копия вне репозитория:** Go 18 (убито 18). С первого прогона выжили O8 (пробелы по краям статьи), O14 (нулевая сумма) и O18 (вертикальная черта в названии), а O15 не компилировался (лишний импорт `strings`); закрыты тестами `TestOtherArticlesMergeKeysThatDifferOnlyByEdgeSpaces`, `TestOtherSuggestionsSkipArticlesWithoutPositiveAmount`, `TestRulesSuggestEscapesTheTableSeparatorInAnOtherArticle` и переписанным O15; перепрогон O8, O14, O15, O18: убиты.

@@ -91,6 +91,9 @@ type Result struct {
 	Unrecognized map[string]int64
 	// UnrecognizedCount — число платежей по тем же ключам (для rules-suggest: статья, встретившаяся один раз, не повод для правила).
 	UnrecognizedCount map[string]int
+	// OtherArticles и OtherCount: статьи счёта 91, попавшие в «Прочее» (платёж, число платежей); подсказки rules-suggest.
+	OtherArticles map[string]int64
+	OtherCount    map[string]int
 	// TaxCredit: остаток по кредиту (Кт минус Дт) счетов 68 и 69 по полному коду на отсечку.
 	TaxCredit map[string]int64
 	// Amortization: начисленная амортизация в окне (Дт расходов, Кт 02): не платёж, в базу не грузится.
@@ -218,7 +221,7 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{},
 		docVAT: map[string]*docVAT{}, transit: map[string]*transitPool{}}
 	g.prepare(sorted)
-	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, UnrecognizedCount: map[string]int{}, Entries: len(sorted)}
+	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, UnrecognizedCount: map[string]int{}, OtherArticles: map[string]int64{}, OtherCount: map[string]int{}, Entries: len(sorted)}
 	g.res.DuplicateEntries, g.res.DuplicateAmount = countDuplicates(sorted)
 	g.f60 = &fifo{g: g, cps: map[string]*cpState{}}
 	g.f62 = &fifo{g: g, income: true, cps: map[string]*cpState{}}
@@ -389,6 +392,19 @@ func (g *engine) excl(d time.Time, cls string, effect int64) {
 		return
 	}
 	g.res.Excluded = append(g.res.Excluded, Excl{Date: d, Class: cls, Effect: effect})
+}
+
+// other запоминает статью счёта 91, ушедшую в «Прочее» (для rules-suggest); пустая статья получает причину в скобках.
+func (g *engine) other(d time.Time, article string, amt int64) {
+	if !g.inWindow(d) {
+		return
+	}
+	key := strings.TrimSpace(article)
+	if key == "" {
+		key = "(статья не указана, счёт 91)"
+	}
+	g.res.OtherArticles[key] += amt
+	g.res.OtherCount[key]++
 }
 
 func (g *engine) unrec(d time.Time, key string, amt int64) {
@@ -632,10 +648,17 @@ func (g *engine) directOut(e Entry, d string, a int64) {
 	case "71", "76":
 		g.flow(day, false, CatCheck, a, "direct", refOf(e, ""))
 	case "91":
-		// прочие расходы: банковские услуги и эквайринг (статья счёта 91) выделены в свою категорию, остальное «Прочее»
-		cat := categoryByText(g.o.Rules, e.Sub('d', 0))
-		if cat != CatBank {
-			cat = CatOther
+		// прочие расходы: правило клиента задаёт любую категорию, из общих правил на этом счёте действует только «Банк и эквайринг»,
+		// остальное «Прочее» (статья попадает в подсказки rules-suggest)
+		text := e.Sub('d', 0)
+		cat := CatOther
+		if c := g.o.Rules.ExpenseCategory(text); c != "" {
+			cat = c
+		} else if CategoryByText(text) == CatBank {
+			cat = CatBank
+		}
+		if cat == CatOther {
+			g.other(day, text, a)
 		}
 		g.flow(day, false, cat, a, "direct", refOf(e, ""))
 	case "70":

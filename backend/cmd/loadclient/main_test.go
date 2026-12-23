@@ -959,6 +959,51 @@ func TestRulesSuggestWritesCandidatesToAPrivateFileAndPrintsOnlyCounts(t *testin
 	}
 }
 
+func TestRulesSuggestListsAccount91ArticlesThatFellIntoOther(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, append(bookWithFuel(),
+		entry(21, "2026-01-15", "91.02", "51", 20000, "Подарки партнёрам", ""),
+		entry(22, "2026-01-16", "91.02", "51", 20000, "Подарки партнёрам", ""),
+		entry(23, "2026-01-17", "91.02", "51", 5000, "Банковское обслуживание", "")))
+	code, out, errOut := suggest(t, e, "--min-count", "2")
+	if code != 0 || !strings.Contains(out, "«Прочее» (счёт 91): 1, на сумму 400 ₽") || strings.Contains(out, "Подарки") {
+		t.Fatalf("вывод: %d %q %q", code, out, errOut)
+	}
+	text := mustRead(t, filepath.Join(e.dir, "rules_suggest.md"))
+	i := strings.Index(text, "## Прочее (счёт 91)")
+	if i < 0 || !strings.Contains(text[i:], "| Подарки партнёрам | 2 | 400 |") || strings.Contains(text[i:], "Банковское") {
+		t.Errorf("раздел «Прочее»: %q", text)
+	}
+	if strings.Contains(text[:i], "Подарки") {
+		t.Errorf("статья счёта 91 не должна попадать в раздел «Требует проверки»: %q", text)
+	}
+	// после правила клиента статья из подсказок уходит
+	rules := `{"version":1,"categories":[{"name":"Подарки"}],"expense_articles":[{"contains":"подарки","category":"Подарки"}]}`
+	if err := os.WriteFile(filepath.Join(e.dir, "categories.json"), []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ = suggest(t, e, "--min-count", "2"); code != 0 || !strings.Contains(out, "«Прочее» (счёт 91): 0") {
+		t.Errorf("с правилом: %d %q", code, out)
+	}
+}
+
+func TestRulesSuggestEscapesTheTableSeparatorInAnOtherArticle(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, append(bookWithFuel(),
+		entry(21, "2026-01-15", "91.02", "51", 20000, "Подарки | партнёрам", ""),
+		entry(22, "2026-01-16", "91.02", "51", 20000, "Подарки | партнёрам", "")))
+	if code, out, errOut := suggest(t, e, "--min-count", "2"); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errOut)
+	}
+	text := mustRead(t, filepath.Join(e.dir, "rules_suggest.md"))
+	i := strings.Index(text, "## Прочее (счёт 91)")
+	if i < 0 || !strings.Contains(text[i:], "| Подарки / партнёрам | 2 | 400 |") || strings.Contains(text[i:], "Подарки | партнёрам") {
+		t.Errorf("вертикальная черта в названии статьи не должна рвать таблицу: %q", text[i:])
+	}
+}
+
 func TestRulesSuggestRefusesBadArguments(t *testing.T) {
 	e := setup(t)
 	e.newClient(t)

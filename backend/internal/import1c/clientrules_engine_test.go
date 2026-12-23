@@ -222,3 +222,111 @@ func TestSuggestionsWithEqualAmountsAreOrderedByKey(t *testing.T) {
 		t.Errorf("порядок: %s, ожидалось Г,А,Б,В (сумма по убыванию, при равенстве ключ по возрастанию)", got)
 	}
 }
+
+// Счёт 91 (прочие расходы): правило клиента задаёт любую категорию, общие правила на этом счёте знают только банк; остальное «Прочее»
+// и попадает в подсказки.
+func otherBook() []Entry {
+	return book(
+		ent{date: "2022-12-31", dt: "51", kt: "000", kop: rub(100000)},
+		ent{date: "2023-02-01", dt: "91.02", kt: "51", kop: rub(11), sd: [3]string{"Сувениры для гостей"}},
+		ent{date: "2023-02-02", dt: "91.02", kt: "51", kop: rub(13), sd: [3]string{"Сувениры для гостей"}},
+		ent{date: "2023-02-03", dt: "91.02", kt: "51", kop: rub(17), sd: [3]string{"Банковское обслуживание"}},
+		ent{date: "2023-02-04", dt: "91.02", kt: "51", kop: rub(19), sd: [3]string{"Реклама в газете"}},
+		ent{date: "2023-02-05", dt: "91.02", kt: "51", kop: rub(23)},
+	)
+}
+
+func TestAccount91WithoutRulesKeepsOnlyTheBankAndListsTheRestAsOther(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	r := mustRun(t, otherBook(), o)
+	ex := sumsByCategory(r, false)
+	if ex[CatBank] != rub(17) || ex[CatOther] != rub(11+13+19+23) {
+		t.Fatalf("расходы счёта 91 без правил: %v", ex)
+	}
+	if got := r.OtherArticles["Сувениры для гостей"]; got != rub(24) || r.OtherCount["Сувениры для гостей"] != 2 {
+		t.Errorf("сувениры: сумма %d, платежей %d", got, r.OtherCount["Сувениры для гостей"])
+	}
+	if _, ok := r.OtherArticles["Банковское обслуживание"]; ok {
+		t.Error("банк не «Прочее»: в подсказки не идёт")
+	}
+	if r.OtherArticles["(статья не указана, счёт 91)"] != rub(23) {
+		t.Errorf("платёж без статьи: %v", r.OtherArticles)
+	}
+}
+
+func TestAccount91ClientRuleSetsAnyCategoryAndTakesTheArticleOutOfOther(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	o.Rules = mustParse(t, `{"version":1,"categories":[{"name":"Подарки"}],
+	 "expense_articles":[{"contains":"сувениры","category":"Подарки"},{"contains":"банковское","category":"Подарки"}]}`)
+	r := mustRun(t, otherBook(), o)
+	ex := sumsByCategory(r, false)
+	if ex["Подарки"] != rub(11+13+17) {
+		t.Errorf("правило клиента на счёте 91: %v", ex)
+	}
+	// правило клиента сильнее общего правила банка
+	if ex[CatBank] != 0 {
+		t.Errorf("банк по общему правилу не должен перебивать правило клиента: %v", ex)
+	}
+	if _, ok := r.OtherArticles["Сувениры для гостей"]; ok {
+		t.Error("статья с правилом не должна оставаться в подсказках «Прочее»")
+	}
+	if ex[CatOther] != rub(19+23) {
+		t.Errorf("остальное по-прежнему «Прочее»: %v", ex)
+	}
+}
+
+func TestOtherSuggestionsRankByAmountSkipRareAndReasonKeys(t *testing.T) {
+	r := mustRun(t, otherBook(), func() Options { o := testOpts; o.ShiftYears = 0; return o }())
+	got := OtherSuggestions(r, 2)
+	if len(got) != 1 || got[0].Key != "Сувениры для гостей" || got[0].Count != 2 || got[0].Amount != rub(24) {
+		t.Fatalf("при пороге 2: %+v", got)
+	}
+	for _, s := range OtherSuggestions(r, 1) {
+		if strings.HasPrefix(s.Key, "(") {
+			t.Errorf("причина в скобках не статья: %q", s.Key)
+		}
+	}
+	if n := len(OtherSuggestions(r, 1)); n != 2 {
+		t.Errorf("при пороге 1 две статьи (сувениры и реклама), получено %d", n)
+	}
+}
+
+func TestOtherArticlesOutsideTheWindowAreNotListed(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	o.WindowStart = Day(2023, 2, 4)
+	r := mustRun(t, otherBook(), o)
+	if _, ok := r.OtherArticles["Сувениры для гостей"]; ok {
+		t.Errorf("платежи до начала окна не входят в подсказки: %v", r.OtherArticles)
+	}
+	if r.OtherArticles["Реклама в газете"] != rub(19) {
+		t.Errorf("платёж в окне должен остаться: %v", r.OtherArticles)
+	}
+}
+
+// Ключ статьи: пробелы по краям не делают из одной статьи две; статья с нулевой или отрицательной суммой подсказкой не бывает.
+func TestOtherArticlesMergeKeysThatDifferOnlyByEdgeSpaces(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	r := mustRun(t, book(
+		ent{date: "2022-12-31", dt: "51", kt: "000", kop: rub(100000)},
+		ent{date: "2023-02-01", dt: "91.02", kt: "51", kop: rub(11), sd: [3]string{"  Подарки партнёрам "}},
+		ent{date: "2023-02-02", dt: "91.02", kt: "51", kop: rub(13), sd: [3]string{"Подарки партнёрам"}},
+	), o)
+	if len(r.OtherArticles) != 1 || r.OtherArticles["Подарки партнёрам"] != rub(24) || r.OtherCount["Подарки партнёрам"] != 2 {
+		t.Errorf("одна статья с двумя платежами: %v %v", r.OtherArticles, r.OtherCount)
+	}
+}
+
+func TestOtherSuggestionsSkipArticlesWithoutPositiveAmount(t *testing.T) {
+	r := &Result{
+		OtherArticles: map[string]int64{"Нулевая": 0, "Минусовая": -rub(5), "Обычная": rub(7)},
+		OtherCount:    map[string]int{"Нулевая": 3, "Минусовая": 3, "Обычная": 3},
+	}
+	got := OtherSuggestions(r, 1)
+	if len(got) != 1 || got[0].Key != "Обычная" {
+		t.Errorf("только статья с положительной суммой: %+v", got)
+	}
+}

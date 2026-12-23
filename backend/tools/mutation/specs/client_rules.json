@@ -368,12 +368,12 @@
   },
   {
    "id": "EG5",
-   "title": "счёт 91: статья без правил клиента",
+   "title": "счёт 91: правила клиента не читаются, любая статья идёт по общим правилам",
    "file": "backend/internal/import1c/engine.go",
    "edits": [
     {
-     "old": "cat := categoryByText(g.o.Rules, e.Sub('d', 0))",
-     "new": "cat := CategoryByText(e.Sub('d', 0))",
+     "old": "if c := g.o.Rules.ExpenseCategory(text); c != \"\" {",
+     "new": "if c := CategoryByText(text); c != \"\" {",
      "count": 1
     }
    ]
@@ -756,8 +756,8 @@
    "file": "backend/cmd/loadclient/suggest.go",
    "edits": [
     {
-     "old": "say(out, \"кандидатов: %d, на сумму %s ₽; файл: %s\\n\", len(list), import1c.Rubles(total), strings.Replace(dest, expand(\"~/\"), \"~/\", 1))",
-     "new": "say(out, \"кандидатов: %d, на сумму %s ₽; файл: %s\\n%s\", len(list), import1c.Rubles(total), strings.Replace(dest, expand(\"~/\"), \"~/\", 1), b.String())",
+     "old": "say(out, \"кандидатов: %d, на сумму %s ₽; «Прочее» (счёт 91): %d, на сумму %s ₽; файл: %s\\n\", len(list), import1c.Rubles(total), len(other), import1c.Rubles(totalOther), strings.Replace(dest, expand(\"~/\"), \"~/\", 1))",
+     "new": "say(out, \"кандидатов: %d, на сумму %s ₽; «Прочее» (счёт 91): %d, на сумму %s ₽; файл: %s\\n%s\", len(list), import1c.Rubles(total), len(other), import1c.Rubles(totalOther), strings.Replace(dest, expand(\"~/\"), \"~/\", 1), b.String())",
      "count": 1
     }
    ]

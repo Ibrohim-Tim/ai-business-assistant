@@ -78,18 +78,27 @@ func runSuggest(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	list := import1c.Suggestions(res, *min)
+	list, other := import1c.Suggestions(res, *min), import1c.OtherSuggestions(res, *min)
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Подсказки правил категорий (%s)\n\nФайл личный: названия статей клиента, в репозиторий не попадает. Правила в файл категорий добавляем вручную.\n\n", time.Now().Format("2006-01-02"))
-	fmt.Fprintf(&b, "Правила клиента: %s. Статьи с числом платежей не меньше %d, по убыванию суммы.\n\n| Статья | Платежей | Сумма, ₽ |\n|---|---|---|\n", rulesWord(rules), *min)
-	var total int64
-	for _, s := range list {
-		fmt.Fprintf(&b, "| %s | %d | %s |\n", strings.ReplaceAll(s.Key, "|", "/"), s.Count, import1c.Rubles(s.Amount))
-		total += s.Amount
-	}
+	fmt.Fprintf(&b, "Правила клиента: %s. Статьи с числом платежей не меньше %d, по убыванию суммы.\n\n## Требует проверки\n\n", rulesWord(rules), *min)
+	total := suggestTable(&b, list)
+	fmt.Fprintf(&b, "\n## Прочее (счёт 91)\n\nСтатьи прочих расходов, которым не нашлось правила: на этом счёте общие правила знают только банк и эквайринг, остальное можно назвать правилом клиента.\n\n")
+	totalOther := suggestTable(&b, other)
 	if err := writePrivate(dest, b.String()); err != nil {
 		return fail("подсказки не записаны")
 	}
-	say(out, "кандидатов: %d, на сумму %s ₽; файл: %s\n", len(list), import1c.Rubles(total), strings.Replace(dest, expand("~/"), "~/", 1))
+	say(out, "кандидатов: %d, на сумму %s ₽; «Прочее» (счёт 91): %d, на сумму %s ₽; файл: %s\n", len(list), import1c.Rubles(total), len(other), import1c.Rubles(totalOther), strings.Replace(dest, expand("~/"), "~/", 1))
 	return 0
+}
+
+// suggestTable пишет таблицу кандидатов и возвращает их общую сумму.
+func suggestTable(b *strings.Builder, list []import1c.Suggestion) int64 {
+	fmt.Fprint(b, "| Статья | Платежей | Сумма, ₽ |\n|---|---|---|\n")
+	var total int64
+	for _, s := range list {
+		fmt.Fprintf(b, "| %s | %d | %s |\n", strings.ReplaceAll(s.Key, "|", "/"), s.Count, import1c.Rubles(s.Amount))
+		total += s.Amount
+	}
+	return total
 }

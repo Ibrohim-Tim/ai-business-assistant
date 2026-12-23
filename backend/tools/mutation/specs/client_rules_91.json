@@ -1,0 +1,226 @@
+{
+ "name": "client_rules_91",
+ "title": "Блок 2: правила клиента на пути счёта 91 и подсказки «Прочее»",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/import1c -run 'Account91|OtherSuggestions|OtherArticles|ClientRule' -count=1 -timeout 600s && go test ./cmd/loadclient -run 'RulesSuggest' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "O1",
+   "title": "правило клиента на пути 91 не действует",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if c := g.o.Rules.ExpenseCategory(text); c != \"\" {",
+     "new": "if c := \"\"; c != \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O2",
+   "title": "правило клиента даёт только «Банк»: любая категория теряется",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "cat = c\n\t\t} else if",
+     "new": "cat = CatOther\n\t\t} else if",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O3",
+   "title": "банк и эквайринг на 91 перестали выделяться",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "} else if CategoryByText(text) == CatBank {",
+     "new": "} else if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O4",
+   "title": "любая статья 91 считается банком",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "} else if CategoryByText(text) == CatBank {",
+     "new": "} else if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O5",
+   "title": "статья не уходит в подсказки «Прочее»",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat == CatOther {\n\t\t\tg.other(day, text, a)",
+     "new": "if false {\n\t\t\tg.other(day, text, a)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O6",
+   "title": "в подсказки «Прочее» попадают и статьи с правилом",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat == CatOther {\n\t\t\tg.other(day, text, a)",
+     "new": "if true {\n\t\t\tg.other(day, text, a)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O7",
+   "title": "other считает платежи вне окна",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "func (g *engine) other(d time.Time, article string, amt int64) {\n\tif !g.inWindow(d) {",
+     "new": "func (g *engine) other(d time.Time, article string, amt int64) {\n\tif false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O8",
+   "title": "other не обрезает пробелы в ключе",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "key := strings.TrimSpace(article)",
+     "new": "key := article",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O9",
+   "title": "пустая статья теряется, а не получает причину",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if key == \"\" {\n\t\tkey = \"(статья не указана, счёт 91)\"",
+     "new": "if key == \"\" {\n\t\tkey = \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O10",
+   "title": "сумма платежа не накапливается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.res.OtherArticles[key] += amt",
+     "new": "g.res.OtherArticles[key] = amt",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O11",
+   "title": "число платежей не растёт",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.res.OtherCount[key]++",
+     "new": "g.res.OtherCount[key] += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O12",
+   "title": "в подсказки идёт Unrecognized вместо OtherArticles",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "return suggestionsOf(r.OtherArticles, r.OtherCount, minCount)",
+     "new": "return suggestionsOf(r.Unrecognized, r.UnrecognizedCount, minCount)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O13",
+   "title": "порог числа платежей игнорируется",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "n >= minCount && v > 0",
+     "new": "n >= 0 && v > 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O14",
+   "title": "статьи с нулевой суммой попадают в подсказки",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "n >= minCount && v > 0",
+     "new": "n >= minCount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O15",
+   "title": "причины в скобках попадают в подсказки",
+   "file": "backend/internal/import1c/shares.go",
+   "edits": [
+    {
+     "old": "n >= minCount && v > 0 && !strings.HasPrefix(k, \"(\")",
+     "new": "n >= minCount && v > 0 && (strings.HasPrefix(k, \"(\") || true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O16",
+   "title": "в файл не пишется раздел «Прочее»",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "list, other := import1c.Suggestions(res, *min), import1c.OtherSuggestions(res, *min)",
+     "new": "list, other := import1c.Suggestions(res, *min), []import1c.Suggestion(nil)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O17",
+   "title": "сумма «Прочее» в выводе берётся из первой таблицы",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "totalOther := suggestTable(&b, other)",
+     "new": "totalOther := total; suggestTable(&b, other)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O18",
+   "title": "разделитель в названии статьи не экранируется",
+   "file": "backend/cmd/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "strings.ReplaceAll(s.Key, \"|\", \"/\")",
+     "new": "s.Key",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

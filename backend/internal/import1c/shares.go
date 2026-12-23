@@ -62,9 +62,18 @@ type Suggestion struct {
 // Suggestions — нераспознанные статьи по убыванию суммы (при равенстве по ключу), у которых платежей не меньше minCount. Это кандидаты в
 // правила клиента; названия лежат только в личном файле, который пишет вызывающий.
 func Suggestions(r *Result, minCount int) []Suggestion {
+	return suggestionsOf(r.Unrecognized, r.UnrecognizedCount, minCount)
+}
+
+// OtherSuggestions — статьи счёта 91, ушедшие в «Прочее» (общие правила на этом счёте знают только банк), в том же порядке и с тем же порогом.
+func OtherSuggestions(r *Result, minCount int) []Suggestion {
+	return suggestionsOf(r.OtherArticles, r.OtherCount, minCount)
+}
+
+func suggestionsOf(sums map[string]int64, counts map[string]int, minCount int) []Suggestion {
 	var out []Suggestion
-	for k, v := range r.Unrecognized {
-		if n := r.UnrecognizedCount[k]; n >= minCount && v > 0 && !strings.HasPrefix(k, "(") {
+	for k, v := range sums {
+		if n := counts[k]; n >= minCount && v > 0 && !strings.HasPrefix(k, "(") {
 			out = append(out, Suggestion{Key: k, Count: n, Amount: v})
 		}
 	}
