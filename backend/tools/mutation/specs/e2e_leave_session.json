@@ -1,0 +1,93 @@
+{
+ "name": "e2e_leave_session",
+ "title": "Слой 1–5: упавший слой выходит из сессии, токен не остаётся (e2eLayer, leaveSession)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/integration_support/e2e_leave_session_guard_test.dart test/app/money_loader_guard_test.dart",
+ "mutants": [
+  {
+   "id": "LS1",
+   "title": "выход после падения не вызывается",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "    await e.leaveSession();\n    rethrow;",
+     "new": "    rethrow;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS2",
+   "title": "выход идёт до диагностики",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "    await e.diagnose('слой $layer');\n    await e.leaveSession();",
+     "new": "    await e.leaveSession();\n    await e.diagnose('слой $layer');",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS3",
+   "title": "ошибка слоя не пробрасывается",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "    await e.leaveSession();\n    rethrow;",
+     "new": "    await e.leaveSession();",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS4",
+   "title": "выход без ограничения по времени",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "logoutIfLoggedIn().timeout(const Duration(seconds: 40))",
+     "new": "logoutIfLoggedIn()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS5",
+   "title": "ошибка выхода подменяет причину падения",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "    } on Object {\n      progress(\n        'WARN после падения слоя выйти не удалось: токен отзовёт запускатель',\n      );\n    }",
+     "new": "    } on Object {\n      progress(\n        'WARN после падения слоя выйти не удалось: токен отзовёт запускатель',\n      );\n      rethrow;\n    }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS6",
+   "title": "ошибка выхода не пишется в журнал",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "      progress(\n        'WARN после падения слоя выйти не удалось: токен отзовёт запускатель',\n      );\n",
+     "new": "      // молча\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "LS7",
+   "title": "выход вызывается и на успешном слое",
+   "file": "app/integration_test/support/e2e_support.dart",
+   "edits": [
+    {
+     "old": "      await body(e);\n    });",
+     "new": "      await body(e);\n      await e.leaveSession();\n    });",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
