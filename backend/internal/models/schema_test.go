@@ -381,12 +381,16 @@ func TestCheckConstraintDefinitions(t *testing.T) {
 	db := testutil.NewDB(t)
 
 	want := map[string]string{
-		"activation_codes.chk_activation_codes_label": "CHECK (((label)::text ~ '[^[:space:]]'::text))",
-		"auth_tokens.chk_auth_tokens_expiry":          "CHECK ((expires_at <= absolute_expires_at))",
-		"clients.chk_clients_kind":                    "CHECK (((kind)::text = ANY ((ARRAY['real'::character varying, 'demo'::character varying, 'pilot'::character varying])::text[])))",
-		"db_identity.chk_db_identity_single":          "CHECK ((id = 1))",
-		"db_identity.chk_db_identity_role":            "CHECK (((role)::text = ANY ((ARRAY['dev'::character varying, 'pilot'::character varying, 'rehearsal'::character varying, 'prod'::character varying])::text[])))",
-		"load_runs.chk_load_runs_sha":                 "CHECK ((length((ledger_sha)::text) = 64))",
+		"activation_codes.chk_activation_codes_label":      "CHECK (((label)::text ~ '[^[:space:]]'::text))",
+		"auth_tokens.chk_auth_tokens_expiry":               "CHECK ((expires_at <= absolute_expires_at))",
+		"clients.chk_clients_kind":                         "CHECK (((kind)::text = ANY ((ARRAY['real'::character varying, 'demo'::character varying, 'pilot'::character varying])::text[])))",
+		"db_identity.chk_db_identity_single":               "CHECK ((id = 1))",
+		"db_identity.chk_db_identity_role":                 "CHECK (((role)::text = ANY ((ARRAY['dev'::character varying, 'pilot'::character varying, 'rehearsal'::character varying, 'prod'::character varying])::text[])))",
+		"load_runs.chk_load_runs_sha":                      "CHECK ((length((ledger_sha)::text) = 64))",
+		"store_margin_days.chk_store_margin_lines":         "CHECK ((lines >= 0))",
+		"store_margin_days.chk_store_margin_loss_lines":    "CHECK ((loss_lines >= 0))",
+		"store_margin_days.chk_store_margin_no_cost_lines": "CHECK ((no_cost_lines >= 0))",
+		"store_margin_days.chk_store_margin_suspect_lines": "CHECK ((suspect_lines >= 0))",
 	}
 	var rows []struct{ Tbl, Name, Def string }
 	err := db.Raw(`SELECT c.conrelid::regclass::text AS tbl, c.conname AS name, pg_get_constraintdef(c.oid) AS def

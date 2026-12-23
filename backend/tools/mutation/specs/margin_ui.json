@@ -1,0 +1,298 @@
+{
+  "name": "margin_ui",
+  "title": "Валовая прибыль (приложение): модели, форматы, карточки «Магазины» и «Магазин»",
+  "lang": "dart",
+  "cwd": "app",
+  "git_init": false,
+  "test": "flutter test --no-pub test/features/stores test/core/format/percent_tenths_test.dart",
+  "mutants": [
+    {
+      "id": "MU1",
+      "title": "покрытие из одного дня не отличается",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "if (from == to) return",
+          "new": "if (from != to) return",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU2",
+      "title": "покрытие: год у начала показывается всегда",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "final start = from.year == to.year",
+          "new": "final start = from.year != to.year",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU3",
+      "title": "проценты: нет базы не обрабатывается",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "final margin = v.marginBps == null\n      ? 'нет данных'\n      : formatPercentTenthsBps(v.marginBps!);",
+          "new": "final margin = v.marginBps == null\n      ? formatPercentTenthsBps(v.marginBps ?? 0)\n      : formatPercentTenthsBps(v.marginBps!);",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU4",
+      "title": "число строк: формы слова перепутаны",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "'строка', 'строки', 'строк')",
+          "new": "'строка', 'строк', 'строки')",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU5",
+      "title": "находка «выше цены»: не сказано, что входит в прибыль",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "(входят в прибыль)',",
+          "new": "(не входят в прибыль)',",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU6",
+      "title": "находка «ошибка»: не сказано, что не входит в прибыль",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "(не входят в прибыль)',\n        _ =>",
+          "new": "(входят в прибыль)',\n        _ =>",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU7",
+      "title": "незнакомая находка пропадает",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "_ => 'Замечание по себестоимости: ${_lines(f.lines)}',",
+          "new": "_ => '',",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU8",
+      "title": "продажи без себестоимости показываются всегда в строке магазина",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "if (v.noCostRevenue > 0)\n    'Продажи",
+          "new": "if (v.noCostRevenue >= 0)\n    'Продажи",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU9",
+      "title": "карточка магазина показывает продажи без себестоимости всегда",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "if (v.noCostRevenue > 0)\n          DetailValueRow(",
+          "new": "if (v.noCostRevenue >= 0)\n          DetailValueRow(",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU10",
+      "title": "итог набора не отличает один магазин",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "data.filtered ? 'Итого по магазину' : 'Итого по компании'",
+          "new": "'Итого по компании'",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU11",
+      "title": "строка магазина без данных не пропускается",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "        if (s.margin != null) s,",
+          "new": "        s,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU12",
+      "title": "прибыль магазина не скрывается",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "value: context.maskedRubles(s.margin!.grossProfit),",
+          "new": "value: formatWholeRubles(s.margin!.grossProfit),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU13",
+      "title": "месяцы от старых к новым",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "data.marginMonths.reversed",
+          "new": "data.marginMonths",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU14",
+      "title": "название месяца со строчной буквы",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "${name[0].toUpperCase()}${name.substring(1)}",
+          "new": "${name[0]}${name.substring(1)}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU15",
+      "title": "метка «тест» у карточки магазина убрана",
+      "file": "app/lib/features/stores/ui/margin_cards.dart",
+      "edits": [
+        {
+          "old": "        Text(testNote, style: muted),\n      ],\n    );\n  }\n}\n\n/// «2026-03»",
+          "new": "      ],\n    );\n  }\n}\n\n/// «2026-03»",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU16",
+      "title": "«Магазины»: карточка скрыта при наличии данных",
+      "file": "app/lib/features/stores/ui/stores_screens.dart",
+      "edits": [
+        {
+          "old": "if (data.margin != null) ...[\n          const SizedBox(height: cardGap),\n          MarginOverviewCard(data: data),",
+          "new": "if (data.margin == null) ...[\n          const SizedBox(height: cardGap),\n          MarginOverviewCard(data: data),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU17",
+      "title": "«Магазин»: карточка скрыта при наличии данных",
+      "file": "app/lib/features/stores/ui/stores_screens.dart",
+      "edits": [
+        {
+          "old": "if (data.margin != null) ...[\n          const SizedBox(height: cardGap),\n          MarginStoreCard(data: data),",
+          "new": "if (data.margin == null) ...[\n          const SizedBox(height: cardGap),\n          MarginStoreCard(data: data),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU18",
+      "title": "процент: половина десятой не округляется",
+      "file": "app/lib/core/format/money.dart",
+      "edits": [
+        {
+          "old": "(bps.abs() + 5) ~/ 10",
+          "new": "(bps.abs() + 4) ~/ 10",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU19",
+      "title": "процент: минус у нуля",
+      "file": "app/lib/core/format/money.dart",
+      "edits": [
+        {
+          "old": "bps < 0 && tenths != 0 ? _minus : ''",
+          "new": "bps < 0 ? _minus : ''",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU20",
+      "title": "процент: сотые вместо десятых",
+      "file": "app/lib/core/format/money.dart",
+      "edits": [
+        {
+          "old": "${tenths % 10}%'",
+          "new": "${tenths % 100}%'",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU21",
+      "title": "разбор: нет процента читается нулём",
+      "file": "app/lib/features/stores/data/stores_models.dart",
+      "edits": [
+        {
+          "old": "marginBps = json['margin_bps'] as int?,",
+          "new": "marginBps = json['margin_bps'] as int? ?? 0,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU22",
+      "title": "разбор: прибыль берётся из себестоимости",
+      "file": "app/lib/features/stores/data/stores_models.dart",
+      "edits": [
+        {
+          "old": "grossProfit = json['gross_profit_kopecks'] as int? ?? 0,",
+          "new": "grossProfit = json['cost_kopecks'] as int? ?? 0,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU23",
+      "title": "разбор: пустой margin даёт пустой блок",
+      "file": "app/lib/features/stores/data/stores_models.dart",
+      "edits": [
+        {
+          "old": "value == null ? null : MarginView.fromJson(value as Map<String, dynamic>);",
+          "new": "value == null ? MarginView.fromJson({}) : MarginView.fromJson(value as Map<String, dynamic>);",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MU24",
+      "title": "разбор: месяцы карточки не читаются",
+      "file": "app/lib/features/stores/data/stores_models.dart",
+      "edits": [
+        {
+          "old": "marginMonths = _list(json['margin_months'], MarginMonth.fromJson),",
+          "new": "marginMonths = const [],",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

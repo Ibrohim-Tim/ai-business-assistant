@@ -45,6 +45,19 @@ func TestPrintProfile(t *testing.T) {
 	}
 }
 
+func TestPrintMargin(t *testing.T) {
+	var b strings.Builder
+	printMargin(&b, demoenrich.Report{MarginDays: 1200})
+	if got := b.String(); got != "Свёртка продаж с себестоимостью (валовая прибыль): добавлена (дней магазинов: 1200).\n" {
+		t.Errorf("добавлено: %q", got)
+	}
+	b.Reset()
+	printMargin(&b, demoenrich.Report{})
+	if got := b.String(); got != "Свёртка продаж с себестоимостью (валовая прибыль): уже есть.\n" {
+		t.Errorf("уже есть: %q", got)
+	}
+}
+
 func TestPrintBreakdown(t *testing.T) {
 	var b strings.Builder
 	printBreakdown(&b, demoenrich.Report{BreakdownRows: 365})

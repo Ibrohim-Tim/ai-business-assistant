@@ -93,15 +93,80 @@ Map<String, Object?> _row(
   'employees': employees,
 };
 
+/// Валовая прибыль (выдуманные числа): [bump] сдвигает выручку, чтобы у магазинов были разные значения.
+Map<String, Object?> marginJson({
+  int revenue = 500000000,
+  int cost = 215000000,
+  int noCost = 12000000,
+  int suspect = 0,
+  List<Map<String, Object?>> findings = const [],
+  bool coverage = true,
+}) {
+  final profit = revenue - cost;
+  return {
+    'revenue_costed_kopecks': revenue,
+    'cost_kopecks': cost,
+    'gross_profit_kopecks': profit,
+    'margin_bps': revenue > 0 ? (profit * 10000 / revenue).round() : null,
+    'markup_bps': cost > 0 ? (profit * 10000 / cost).round() : null,
+    'no_cost_revenue_kopecks': noCost,
+    'suspect_revenue_kopecks': suspect,
+    'findings': findings,
+    'from': coverage ? '2026-01-01' : null,
+    'to': coverage ? '2026-06-26' : null,
+  };
+}
+
 Map<String, Object?> overviewJson(
   String range, {
   Set<String> storeIds = const {},
+  bool withMargin = false,
+  Set<String> marginStores = const {},
 }) {
   final filtered = storeIds.isNotEmpty;
   final rows = [
-    _row(_s1, 600000000, 450000000, 6),
-    _row(_s2, 400000000, 380000000, 0),
+    {
+      ..._row(_s1, 600000000, 450000000, 6),
+      'margin':
+          withMargin && (marginStores.isEmpty || marginStores.contains(s1Id))
+          ? marginJson(
+              revenue: 500000000,
+              cost: 215000000,
+              noCost: 12000000,
+              findings: [
+                {
+                  'kind': 'cost_above_price',
+                  'lines': 3,
+                  'amount_kopecks': 1240000,
+                },
+              ],
+            )
+          : null,
+    },
+    {
+      ..._row(_s2, 400000000, 380000000, 0),
+      'margin':
+          withMargin && (marginStores.isEmpty || marginStores.contains(s2Id))
+          ? marginJson(
+              revenue: 300000000,
+              cost: 150000000,
+              noCost: 0,
+              suspect: 500000,
+              findings: [
+                {
+                  'kind': 'cost_probable_error',
+                  'lines': 1,
+                  'amount_kopecks': 4000000,
+                },
+              ],
+            )
+          : null,
+    },
   ].where((r) => !filtered || storeIds.contains(r['id'])).toList();
+  final margins = [
+    for (final r in rows)
+      if (r['margin'] != null) r['margin']! as Map<String, Object?>,
+  ];
   final revenue = rows.fold<int>(
     0,
     (s, r) => s + (r['revenue_kopecks']! as int),
@@ -152,11 +217,40 @@ Map<String, Object?> overviewJson(
       'profit_kopecks': revenue - expenses - shared,
     },
     'filtered': filtered,
+    'margin': margins.isEmpty
+        ? null
+        : marginJson(
+            revenue: margins.fold<int>(
+              0,
+              (s, m) => s + (m['revenue_costed_kopecks']! as int),
+            ),
+            cost: margins.fold<int>(
+              0,
+              (s, m) => s + (m['cost_kopecks']! as int),
+            ),
+            noCost: margins.fold<int>(
+              0,
+              (s, m) => s + (m['no_cost_revenue_kopecks']! as int),
+            ),
+            suspect: margins.fold<int>(
+              0,
+              (s, m) => s + (m['suspect_revenue_kopecks']! as int),
+            ),
+            findings: [
+              for (final m in margins)
+                ...(m['findings']! as List<Map<String, Object?>>),
+            ],
+          ),
     'origin': 'test',
   };
 }
 
-Map<String, Object?> storeJson(String id, String range) => {
+Map<String, Object?> storeJson(
+  String id,
+  String range, {
+  bool withMargin = false,
+  int cardNoCost = 12000000,
+}) => {
   'as_of': '2026-12-14',
   'store': id == s1Id ? _s1 : _s2,
   'range': range,
@@ -170,6 +264,36 @@ Map<String, Object?> storeJson(String id, String range) => {
   'profit_kopecks': 150000000,
   // закрытый магазин на конец периода без сотрудников: выручки на сотрудника нет
   'employees': id == s1Id ? 6 : 0,
+  'margin': withMargin
+      ? marginJson(
+          noCost: cardNoCost,
+          findings: [
+            {'kind': 'cost_above_price', 'lines': 1, 'amount_kopecks': 200000},
+          ],
+        )
+      : null,
+  'margin_months': withMargin
+      ? [
+          {
+            'month': '2026-02',
+            ...marginJson(
+              revenue: 200000000,
+              cost: 90000000,
+              noCost: 0,
+              coverage: false,
+            ),
+          },
+          {
+            'month': '2026-03',
+            ...marginJson(
+              revenue: 300000000,
+              cost: 125000000,
+              noCost: 12000000,
+              coverage: false,
+            ),
+          },
+        ]
+      : <Object?>[],
   'categories': [
     {
       'category': 'Закупка товара',
@@ -288,8 +412,14 @@ Map<String, Object?> employeesJson({
 
 /// Подставной сервер «Магазинов»: ответы собраны так же, как у сервера; фильтр магазина читается из [scope], как это делает слой запросов.
 class StoresFixture {
-  StoresFixture({bool hasSplit = true, int storeCount = 2, StoreScope? scope})
-    : scope = scope ?? StoreScope() {
+  StoresFixture({
+    bool hasSplit = true,
+    int storeCount = 2,
+    StoreScope? scope,
+    bool withMargin = false,
+    int cardNoCost = 12000000,
+    Set<String> marginStores = const {},
+  }) : scope = scope ?? StoreScope() {
     when(() => api.dimensions()).thenAnswer((_) async {
       dimensionsCalls++;
       return Dimensions.fromJson(
@@ -302,14 +432,21 @@ class StoresFixture {
           final storeIds = call.namedArguments[#storeIds] as String?;
           overviews.add((range, storeIds));
           return StoresOverview.fromJson(
-            overviewJson(range, storeIds: parseStoreIds(storeIds)),
+            overviewJson(
+              range,
+              storeIds: parseStoreIds(storeIds),
+              withMargin: withMargin,
+              marginStores: marginStores,
+            ),
           );
         });
     when(() => api.store(any(), any())).thenAnswer((call) async {
       final id = call.positionalArguments[0] as String;
       final range = call.positionalArguments[1] as String;
       cards.add((id, range));
-      return StoreCard.fromJson(storeJson(id, range));
+      return StoreCard.fromJson(
+        storeJson(id, range, withMargin: withMargin, cardNoCost: cardNoCost),
+      );
     });
     when(
       () => api.employees(

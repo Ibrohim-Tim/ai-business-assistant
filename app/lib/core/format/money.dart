@@ -62,3 +62,11 @@ String formatPercentBps(int bps) {
   final whole = (bps.abs() + 50) ~/ 100;
   return '${bps < 0 && whole != 0 ? _minus : ''}$whole%';
 }
+
+/// Доля в процентах с одним знаком после запятой из сотых долей процента: «56,7%», «−2,5%», «0,0%». Только целочисленная арифметика,
+/// половина округляется от нуля; знак не ставится, если округлённое значение нулевое.
+String formatPercentTenthsBps(int bps) {
+  final tenths = (bps.abs() + 5) ~/ 10;
+  final sign = bps < 0 && tenths != 0 ? _minus : '';
+  return '$sign${tenths ~/ 10},${tenths % 10}%';
+}

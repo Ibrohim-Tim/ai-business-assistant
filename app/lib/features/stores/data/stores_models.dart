@@ -68,19 +68,83 @@ class Dimensions {
   }
 }
 
+/// Находка по строкам продаж: вид, число строк и сумма. Незнакомый вид показывается общей строкой (сервер может добавить новые).
+class MarginFinding {
+  MarginFinding.fromJson(Map<String, dynamic> json)
+    : kind = json['kind'] as String? ?? '',
+      lines = json['lines'] as int? ?? 0,
+      amount = json['amount_kopecks'] as int? ?? 0;
+
+  /// Себестоимость строк выше их цены: строки в марже, сумма это превышение.
+  static const String costAbovePrice = 'cost_above_price';
+
+  /// Себестоимость в несколько раз выше цены: строки не в марже, сумма это их себестоимость.
+  static const String costProbableError = 'cost_probable_error';
+
+  final String kind;
+  final int lines;
+  final int amount;
+}
+
+/// Валовая прибыль за период (магазина, набора магазинов или месяца). Проценты считает сервер (сотые доли процента), `null`, когда
+/// базы для процента нет; приложение ничего не пересчитывает. Выручка без себестоимости и выручка вероятных ошибок в прибыль не входят.
+class MarginView {
+  MarginView.fromJson(Map<String, dynamic> json)
+    : revenueCosted = json['revenue_costed_kopecks'] as int? ?? 0,
+      cost = json['cost_kopecks'] as int? ?? 0,
+      grossProfit = json['gross_profit_kopecks'] as int? ?? 0,
+      marginBps = json['margin_bps'] as int?,
+      markupBps = json['markup_bps'] as int?,
+      noCostRevenue = json['no_cost_revenue_kopecks'] as int? ?? 0,
+      suspectRevenue = json['suspect_revenue_kopecks'] as int? ?? 0,
+      findings = _list(json['findings'], MarginFinding.fromJson),
+      from = _date(json['from']),
+      to = _date(json['to']);
+
+  final int revenueCosted;
+  final int cost;
+  final int grossProfit;
+  final int? marginBps;
+  final int? markupBps;
+  final int noCostRevenue;
+  final int suspectRevenue;
+  final List<MarginFinding> findings;
+
+  /// Покрытие: первый и последний день, за которые есть продажи с себестоимостью (у месяца не заданы).
+  final CalendarDate? from;
+  final CalendarDate? to;
+}
+
+class MarginMonth {
+  MarginMonth.fromJson(Map<String, dynamic> json)
+    : month = json['month'] as String,
+      view = MarginView.fromJson(json);
+
+  /// «2026-03».
+  final String month;
+  final MarginView view;
+}
+
+MarginView? _margin(Object? value) =>
+    value == null ? null : MarginView.fromJson(value as Map<String, dynamic>);
+
 class StoreRow {
   StoreRow.fromJson(Map<String, dynamic> json)
     : info = StoreInfo.fromJson(json),
       revenue = json['revenue_kopecks'] as int,
       expenses = json['expenses_kopecks'] as int,
       profit = json['profit_kopecks'] as int,
-      employees = json['employees'] as int;
+      employees = json['employees'] as int,
+      margin = _margin(json['margin']);
 
   final StoreInfo info;
   final int revenue;
   final int expenses;
   final int profit;
   final int employees;
+
+  /// Валовая прибыль магазина за период; `null`, если продаж с себестоимостью в периоде нет.
+  final MarginView? margin;
 }
 
 class MonthPart {
@@ -125,6 +189,7 @@ class StoresOverview {
           (json['total'] as Map<String, dynamic>?)?['profit_kopecks'] as int? ??
           0,
       filtered = json['filtered'] as bool? ?? false,
+      margin = _margin(json['margin']),
       message = json['message'] as String?;
 
   final CalendarDate? asOf;
@@ -141,6 +206,9 @@ class StoresOverview {
   final int totalExpenses;
   final int totalProfit;
   final bool filtered;
+
+  /// Валовая прибыль выбранного набора магазинов; `null`: данных о себестоимости нет, блок скрыт.
+  final MarginView? margin;
   final String? message;
 }
 
@@ -167,6 +235,8 @@ class StoreCard {
       expenses = json['expenses_kopecks'] as int? ?? 0,
       profit = json['profit_kopecks'] as int? ?? 0,
       employees = json['employees'] as int? ?? 0,
+      margin = _margin(json['margin']),
+      marginMonths = _list(json['margin_months'], MarginMonth.fromJson),
       categories = _list(json['categories'], StoreCategory.fromJson),
       perM2 = _compare(json, 'revenue_per_m2_kopecks'),
       avgPerM2 = _compare(json, 'avg_revenue_per_m2_kopecks'),
@@ -183,6 +253,10 @@ class StoreCard {
   final int expenses;
   final int profit;
   final int employees;
+
+  /// Валовая прибыль магазина за период и по месяцам (по возрастанию); `null` и пустой список: данных о себестоимости нет.
+  final MarginView? margin;
+  final List<MarginMonth> marginMonths;
   final List<StoreCategory> categories;
   final int perM2;
   final int avgPerM2;

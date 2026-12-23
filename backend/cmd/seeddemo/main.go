@@ -60,6 +60,7 @@ func main() {
 		printEnrich(os.Stdout, rep)
 		printProfile(os.Stdout, rep)
 		printBreakdown(os.Stdout, rep)
+		printMargin(os.Stdout, rep)
 		return
 	}
 
@@ -83,6 +84,7 @@ func main() {
 	printEnrich(os.Stdout, rep)
 	printProfile(os.Stdout, rep)
 	printBreakdown(os.Stdout, rep)
+	printMargin(os.Stdout, rep)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
 	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
 }
@@ -105,6 +107,15 @@ func printEnrich(w io.Writer, rep demoenrich.Report) {
 		split = "построена"
 	}
 	_, _ = fmt.Fprintf(w, "Налоговый профиль: %s. Разбивка по магазинам: %s (магазинов: %d).\n", tax, split, rep.Stores)
+}
+
+// printMargin — отдельная строка про выдуманную свёртку продаж с себестоимостью (валовая прибыль).
+func printMargin(w io.Writer, rep demoenrich.Report) {
+	if rep.MarginDays > 0 {
+		_, _ = fmt.Fprintf(w, "Свёртка продаж с себестоимостью (валовая прибыль): добавлена (дней магазинов: %d).\n", rep.MarginDays)
+	} else {
+		_, _ = fmt.Fprintln(w, "Свёртка продаж с себестоимостью (валовая прибыль): уже есть.")
+	}
 }
 
 // printBreakdown — отдельная строка про состав остатка (строку про налоговый профиль и разбивку не меняет).

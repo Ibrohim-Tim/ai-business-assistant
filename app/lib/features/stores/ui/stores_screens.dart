@@ -16,6 +16,7 @@ import '../../money/bloc/money_cubit.dart';
 import '../../money/ui/money_screen.dart' show MoneyEmpty;
 import '../bloc/stores_cubits.dart';
 import '../data/stores_models.dart';
+import 'margin_cards.dart';
 import 'store_filter.dart';
 import '../../../app/section_view.dart';
 
@@ -144,6 +145,10 @@ class _StoresBody extends StatelessWidget {
               ),
           ],
         ),
+        if (data.margin != null) ...[
+          const SizedBox(height: cardGap),
+          MarginOverviewCard(data: data),
+        ],
         const SizedBox(height: cardGap),
         DetailCard(
           title: data.filtered ? 'Итог по магазину' : 'Итог по компании',
@@ -436,6 +441,10 @@ class _StoreBody extends StatelessWidget {
             DetailValueRow(label: 'Сотрудников', value: '${data.employees}'),
           ],
         ),
+        if (data.margin != null) ...[
+          const SizedBox(height: cardGap),
+          MarginStoreCard(data: data),
+        ],
         const SizedBox(height: cardGap),
         DetailCard(
           title: 'Расходы по статьям',

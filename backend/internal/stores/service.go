@@ -149,6 +149,8 @@ type StoreRow struct {
 	ExpensesKopecks int64 `json:"expenses_kopecks"`
 	ProfitKopecks   int64 `json:"profit_kopecks"`
 	Employees       int   `json:"employees"`
+	// Margin — валовая прибыль магазина за окно; null, если свёртки продаж с себестоимостью в окне нет.
+	Margin *MarginView `json:"margin"`
 }
 
 // StoreMonth — выручка месяца по магазинам для столбцов.
@@ -187,9 +189,11 @@ type OverviewReport struct {
 	SharedExpensesKopecks int64  `json:"shared_expenses_kopecks"`
 	Total                 Totals `json:"total"`
 	// Filtered — выбран один магазин: список, столбцы и итог только по нему, склад и офис не показываются.
-	Filtered bool   `json:"filtered"`
-	Origin   string `json:"origin"`
-	Message  string `json:"message,omitempty"`
+	Filtered bool `json:"filtered"`
+	// Margin — валовая прибыль выбранного набора магазинов за окно (сумма строк Stores.Margin); null, если свёртки в окне нет ни у одного магазина.
+	Margin  *MarginView `json:"margin"`
+	Origin  string      `json:"origin"`
+	Message string      `json:"message,omitempty"`
 }
 
 const originTest = "test"
@@ -283,6 +287,9 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		out.SharedExpensesKopecks = 0
 	}
 	out.Total.ProfitKopecks = out.Total.RevenueKopecks - out.Total.ExpensesKopecks
+	if err := s.attachMargin(ctx, clientID, w.From, w.To, &out); err != nil {
+		return out, err
+	}
 
 	// столбцы: месяцы окна (у месяца — двенадцать последних месяцев до него включительно)
 	from := w.From
@@ -353,27 +360,30 @@ type Compare struct {
 
 // StoreReport — GET /v1/stores/store: карточка магазина.
 type StoreReport struct {
-	AsOf            *Date          `json:"as_of"`
-	Store           StoreView      `json:"store"`
-	Range           string         `json:"range"`
-	Period          string         `json:"period"`
-	Label           string         `json:"label"`
-	From            *Date          `json:"from"`
-	To              *Date          `json:"to"`
-	Partial         bool           `json:"partial"`
-	RevenueKopecks  int64          `json:"revenue_kopecks"`
-	ExpensesKopecks int64          `json:"expenses_kopecks"`
-	ProfitKopecks   int64          `json:"profit_kopecks"`
-	Employees       int            `json:"employees"`
-	Categories      []CategoryLine `json:"categories"`
-	Compare         Compare        `json:"compare"`
-	Origin          string         `json:"origin"`
-	Message         string         `json:"message,omitempty"`
+	AsOf            *Date     `json:"as_of"`
+	Store           StoreView `json:"store"`
+	Range           string    `json:"range"`
+	Period          string    `json:"period"`
+	Label           string    `json:"label"`
+	From            *Date     `json:"from"`
+	To              *Date     `json:"to"`
+	Partial         bool      `json:"partial"`
+	RevenueKopecks  int64     `json:"revenue_kopecks"`
+	ExpensesKopecks int64     `json:"expenses_kopecks"`
+	ProfitKopecks   int64     `json:"profit_kopecks"`
+	Employees       int       `json:"employees"`
+	// Margin — валовая прибыль магазина за окно, MarginMonths — по месяцам окна; null и пустой список, если свёртки продаж с себестоимостью нет.
+	Margin       *MarginView    `json:"margin"`
+	MarginMonths []MarginMonth  `json:"margin_months"`
+	Categories   []CategoryLine `json:"categories"`
+	Compare      Compare        `json:"compare"`
+	Origin       string         `json:"origin"`
+	Message      string         `json:"message,omitempty"`
 }
 
 // Store — карточка магазина за период; категории те же эффективные, что на экране «Расходы» (с решениями пользователя).
 func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, period string) (StoreReport, error) {
-	out := StoreReport{Categories: []CategoryLine{}, Origin: originTest}
+	out := StoreReport{Categories: []CategoryLine{}, MarginMonths: []MarginMonth{}, Origin: originTest}
 	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil {
 		return out, err
 	} else if !on {
@@ -406,8 +416,18 @@ func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, p
 	}
 	if row, ok := totalsFor(storeID); ok {
 		out.RevenueKopecks, out.ExpensesKopecks, out.ProfitKopecks, out.Employees = row.RevenueKopecks, row.ExpensesKopecks, row.ProfitKopecks, row.Employees
+		out.Margin = row.Margin
 	}
 	from, to := ov.From.Time(), ov.To.Time()
+	if out.Margin != nil {
+		monthsFrom := from
+		if rng == "" || rng == reports.RangeMonth {
+			monthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)
+		}
+		if out.MarginMonths, err = s.marginMonths(ctx, clientID, storeID, monthsFrom, to); err != nil {
+			return out, err
+		}
+	}
 	var lines []struct {
 		Category string
 		Amount   int64

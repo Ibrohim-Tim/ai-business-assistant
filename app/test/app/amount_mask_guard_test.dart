@@ -139,7 +139,7 @@ void main() {
       money: MoneyFixture().api,
       tax: taxFixture.api,
       messages: taxFixture.messages,
-      stores: StoresFixture().api,
+      stores: StoresFixture(withMargin: true).api,
       settings: SettingsCubit(
         MemorySettingsStore(),
         AppSettings(hideAmounts: hide),

@@ -1,0 +1,346 @@
+{
+  "name": "margin_stores",
+  "title": "Валовая прибыль: отчёты магазинов и демо-посев",
+  "lang": "go",
+  "cwd": "backend",
+  "git_init": true,
+  "test": "go test ./internal/stores ./internal/demoenrich ./cmd/seeddemo -run 'Margin|StoreCard|DemoLines|CostShare|SpecialLines|PrintMargin' -count=1 -timeout 900s",
+  "mutants": [
+    {
+      "id": "MS1",
+      "title": "находка «выше цены» всегда",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "if d.LossLines > 0 {",
+          "new": "if d.LossLines >= 0 {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS2",
+      "title": "сумма ошибки берёт выручку",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "AmountKopecks: d.CostSuspectKopecks})",
+          "new": "AmountKopecks: d.RevenueSuspectKopecks})",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS3",
+      "title": "продажи без себестоимости берут выручку ошибок",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "NoCostRevenueKopecks: d.RevenueNoCostKopecks,",
+          "new": "NoCostRevenueKopecks: d.RevenueSuspectKopecks,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS4",
+      "title": "окно: первый день не входит",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "AND date >= ? AND date <= ? GROUP BY store_id",
+          "new": "AND date > ? AND date <= ? GROUP BY store_id",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS5",
+      "title": "окно: последний день не входит",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "AND date >= ? AND date <= ? GROUP BY store_id",
+          "new": "AND date >= ? AND date < ? GROUP BY store_id",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS6",
+      "title": "по месяцам: первый день не входит",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "AND date >= ? AND date <= ? GROUP BY 1 ORDER BY 1",
+          "new": "AND date > ? AND date <= ? GROUP BY 1 ORDER BY 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS7",
+      "title": "по месяцам: последний день не входит",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "AND date >= ? AND date <= ? GROUP BY 1 ORDER BY 1",
+          "new": "AND date >= ? AND date < ? GROUP BY 1 ORDER BY 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS8",
+      "title": "месяцы идут от новых к старым",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "GROUP BY 1 ORDER BY 1`",
+          "new": "GROUP BY 1 ORDER BY 1 DESC`",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS9",
+      "title": "итог не складывает магазины",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "total = total.Add(a.day())",
+          "new": "_ = total",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS10",
+      "title": "начало покрытия берёт самый поздний",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "f.Before(*first)",
+          "new": "f.After(*first)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS11",
+      "title": "конец покрытия берёт самый ранний",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "l.After(*last)",
+          "new": "l.Before(*last)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS12",
+      "title": "карточка не берёт маржу строки",
+      "file": "backend/internal/stores/service.go",
+      "edits": [
+        {
+          "old": "\t\tout.Margin = row.Margin\n",
+          "new": "\t\t_ = row\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS13",
+      "title": "месяцы окна месяца не уходят назад",
+      "file": "backend/internal/stores/service.go",
+      "edits": [
+        {
+          "old": "\t\tif rng == \"\" || rng == reports.RangeMonth {\n\t\t\tmonthsFrom",
+          "new": "\t\tif false {\n\t\t\tmonthsFrom",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS14",
+      "title": "месяцы окна месяца уходят на десять месяцев",
+      "file": "backend/internal/stores/service.go",
+      "edits": [
+        {
+          "old": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)",
+          "new": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -10, 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS15",
+      "title": "месяцы окна месяца уходят на двенадцать месяцев",
+      "file": "backend/internal/stores/service.go",
+      "edits": [
+        {
+          "old": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)",
+          "new": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -12, 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MS16",
+      "title": "свёртка берёт чужого клиента",
+      "file": "backend/internal/stores/margin.go",
+      "edits": [
+        {
+          "old": "FROM store_margin_days WHERE client_id = ? AND date",
+          "new": "FROM store_margin_days WHERE client_id <> ? AND date",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD1",
+      "title": "демо: последняя строка не забирает остаток",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "\t\tif i == n-1 {\n\t\t\tr = left\n\t\t}",
+          "new": "\t\tif false {\n\t\t\tr = left\n\t\t}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD2",
+      "title": "демо: доля третьего магазина другая",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "{46, 52, 58, 49}",
+          "new": "{46, 52, 59, 49}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD3",
+      "title": "демо: каждая строка без себестоимости",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "%40 == 0",
+          "new": "%1 == 0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD4",
+      "title": "демо: строка «выше цены» не создаётся",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "lines[0].RevenueKopecks * 14 / 10",
+          "new": "lines[0].RevenueKopecks * 4 / 10",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD5",
+      "title": "демо: вероятная ошибка не создаётся",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "lines[n-1].RevenueKopecks * 7",
+          "new": "lines[n-1].RevenueKopecks * 4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD6",
+      "title": "демо: повторный посев дублирует",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "\tif have > 0 {",
+          "new": "\tif have > 1000000 {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD7",
+      "title": "демо: происхождение «распределено»",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "Origin: models.OriginInvented})",
+          "new": "Origin: models.OriginAllocated})",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD8",
+      "title": "демо: строк в дне слишком много",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "%4)",
+          "new": "%40)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD9",
+      "title": "демо: доли за пределом списка не берут последнюю",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "if storeIdx >= len(baseCostShare) {",
+          "new": "if storeIdx > len(baseCostShare) {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD10",
+      "title": "демо: нулевой день делится на строки",
+      "file": "backend/internal/demoenrich/margin.go",
+      "edits": [
+        {
+          "old": "\tif revenue <= 0 {",
+          "new": "\tif revenue < 0 {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD11",
+      "title": "демо: отчёт не называет число дней",
+      "file": "backend/internal/demoenrich/enrich.go",
+      "edits": [
+        {
+          "old": "\t\trep.MarginDays = days",
+          "new": "\t\trep.MarginDays = 0 * days",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MD12",
+      "title": "демо: строка вывода всегда «добавлена»",
+      "file": "backend/cmd/seeddemo/main.go",
+      "edits": [
+        {
+          "old": "if rep.MarginDays > 0 {",
+          "new": "if rep.MarginDays >= 0 {",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import (
 	"assistant-backend/internal/clientprofile"
 	"assistant-backend/internal/demodata"
 	"assistant-backend/internal/dimensions"
+	"assistant-backend/internal/margin"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/stores"
 )
@@ -47,6 +48,8 @@ type Report struct {
 	SplitAdded bool
 	// Stores — число магазинов у клиента после запуска.
 	Stores int
+	// MarginDays — число дней магазинов, которым добавлена свёртка продаж с себестоимостью (валовая прибыль); 0: свёртка уже была.
+	MarginDays int
 	// BreakdownRows — число снимков остатка, которым добавлен состав (расчётный счёт и деньги в пути); 0: состав уже был у всех.
 	BreakdownRows int
 }
@@ -103,6 +106,12 @@ func Enrich(db *gorm.DB) (Report, error) {
 			have = int64(len(res.Stores))
 		}
 		rep.Stores = int(have)
+
+		days, err := addMargin(tx, clientID, margin.Default())
+		if err != nil {
+			return fmt.Errorf("свёртка продаж для валовой прибыли: %w", err)
+		}
+		rep.MarginDays = days
 
 		n, err := addBalanceBreakdown(tx, clientID)
 		if err != nil {

@@ -398,7 +398,12 @@ final List<Scenario> scenarios = [
     ('Сотрудники', employeesPath),
   ])
     Scenario(title, (t, b) async {
-      await _shell(t, b, tab: 'Ещё', stores: StoresFixture().api);
+      await _shell(
+        t,
+        b,
+        tab: 'Ещё',
+        stores: StoresFixture(withMargin: true).api,
+      );
       GoRouter.of(t.element(find.byType(Scaffold).first)).go(path);
       await t.pumpAndSettle();
       expect(find.text(title), findsWidgets);

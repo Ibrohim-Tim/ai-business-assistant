@@ -1,0 +1,346 @@
+{
+  "name": "margin_core",
+  "title": "Валовая прибыль: расчётное ядро internal/margin",
+  "lang": "go",
+  "cwd": "backend",
+  "git_init": true,
+  "test": "go test ./internal/margin -count=1 -timeout 300s",
+  "mutants": [
+    {
+      "id": "MC1",
+      "title": "порог по умолчанию 4",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "DefaultSuspectFactor int64 = 5",
+          "new": "DefaultSuspectFactor int64 = 4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC2",
+      "title": "нижняя граница порога 1",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "MinSuspectFactor     int64 = 2",
+          "new": "MinSuspectFactor     int64 = 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC3",
+      "title": "верхняя граница порога 100000",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "MaxSuspectFactor     int64 = 1000",
+          "new": "MaxSuspectFactor     int64 = 100000",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC4",
+      "title": "порог: нижняя граница не включена",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "t.SuspectFactor < MinSuspectFactor ||",
+          "new": "t.SuspectFactor <= MinSuspectFactor ||",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC5",
+      "title": "порог: верхняя граница не включена",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "|| t.SuspectFactor > MaxSuspectFactor",
+          "new": "|| t.SuspectFactor >= MaxSuspectFactor",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC6",
+      "title": "класс: нулевая и отрицательная себестоимость обе «без себестоимости»",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\tcase c == 0:\n\t\treturn NoCost",
+          "new": "\tcase c <= 0:\n\t\treturn NoCost",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC7",
+      "title": "класс: отрицательная себестоимость при положительной выручке не ошибка",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\tcase c < 0:\n\t\t\treturn Suspect",
+          "new": "\t\tcase c < -1<<60:\n\t\t\treturn Suspect",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC8",
+      "title": "класс: ровно K раз выше уже ошибка",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "case c > t.SuspectFactor*r:",
+          "new": "case c >= t.SuspectFactor*r:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC9",
+      "title": "класс: себестоимость равна выручке уже «выше цены»",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\tcase c > r:\n\t\t\treturn Loss",
+          "new": "\t\tcase c >= r:\n\t\t\treturn Loss",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC10",
+      "title": "класс: возврат считается ошибкой",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\tif c < 0 {\n\t\t\treturn Costed\n\t\t}\n\t\treturn Suspect",
+          "new": "\t\tif c < 0 {\n\t\t\treturn Suspect\n\t\t}\n\t\treturn Suspect",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC11",
+      "title": "класс: положительная себестоимость при нулевой выручке не ошибка",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\t\treturn Costed\n\t\t}\n\t\treturn Suspect\n\t}\n}",
+          "new": "\t\t\treturn Costed\n\t\t}\n\t\treturn Costed\n\t}\n}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC12",
+      "title": "в марже только обычные строки",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "return c == Costed || c == Loss",
+          "new": "return c == Costed",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC13",
+      "title": "в марже и вероятные ошибки",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "return c == Costed || c == Loss",
+          "new": "return c == Costed || c == Loss || c == Suspect",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC14",
+      "title": "строки не считаются",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\td.Lines++\n",
+          "new": "\t\t_ = d\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC15",
+      "title": "выручка без себестоимости берёт себестоимость",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "d.RevenueNoCostKopecks += l.RevenueKopecks",
+          "new": "d.RevenueNoCostKopecks += l.CostKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC16",
+      "title": "себестоимость ошибок берёт выручку",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "d.CostSuspectKopecks += l.CostKopecks",
+          "new": "d.CostSuspectKopecks += l.RevenueKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC17",
+      "title": "превышение себестоимости не вычитает выручку",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "d.LossKopecks += l.CostKopecks - l.RevenueKopecks",
+          "new": "d.LossKopecks += l.CostKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC18",
+      "title": "строки «выше цены» не считаются",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "\t\t\t\td.LossLines++\n",
+          "new": "\t\t\t\t_ = d\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC19",
+      "title": "сложение теряет превышение",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "LossKopecks:           d.LossKopecks + o.LossKopecks,",
+          "new": "LossKopecks:           d.LossKopecks,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC20",
+      "title": "сложение теряет число ошибок",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "SuspectLines:          d.SuspectLines + o.SuspectLines,",
+          "new": "SuspectLines:          d.SuspectLines,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC21",
+      "title": "выручка трёх классов без ошибок",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "return d.RevenueCostedKopecks + d.RevenueNoCostKopecks + d.RevenueSuspectKopecks",
+          "new": "return d.RevenueCostedKopecks + d.RevenueNoCostKopecks",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC22",
+      "title": "валовая прибыль складывает",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "return d.RevenueCostedKopecks - d.CostKopecks }",
+          "new": "return d.RevenueCostedKopecks + d.CostKopecks }",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC23",
+      "title": "маржа от себестоимости",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "bps(d.GrossProfitKopecks(), d.RevenueCostedKopecks)",
+          "new": "bps(d.GrossProfitKopecks(), d.CostKopecks)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC24",
+      "title": "наценка от выручки",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "bps(d.GrossProfitKopecks(), d.CostKopecks) }\n\n// bps",
+          "new": "bps(d.GrossProfitKopecks(), d.RevenueCostedKopecks) }\n\n// bps",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC25",
+      "title": "округление отбрасывает остаток",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "v = (n + den/2) / den",
+          "new": "v = n / den",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC26",
+      "title": "отрицательное округляется к нулю",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "v = -((-n + den/2) / den)",
+          "new": "v = -(-n / den)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC27",
+      "title": "нулевой знаменатель допускается",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "if den <= 0 {\n\t\treturn nil",
+          "new": "if den < 0 {\n\t\treturn nil",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "MC28",
+      "title": "отрицательный знаменатель допускается",
+      "file": "backend/internal/margin/margin.go",
+      "edits": [
+        {
+          "old": "if den <= 0 {\n\t\treturn nil",
+          "new": "if den == 0 {\n\t\treturn nil",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
