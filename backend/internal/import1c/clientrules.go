@@ -21,12 +21,15 @@ import (
 //	  "version": 1,
 //	  "categories":        [{"name": "Топливо", "deductible": "yes"}],
 //	  "expense_articles":  [{"contains": "бензин", "category": "Топливо"}],
-//	  "income_activities": [{"contains": "товар", "category": "Розничная торговля"}]
+//	  "income_activities": [{"contains": "товар", "category": "Розничная торговля"}],
+//	  "supplier_advances": "Авансы поставщикам"
 //	}
 //
 // `categories` — новые категории расходов (стандартные заводить нельзя) с признаком учёта `yes`, `no` или `ask` (по умолчанию `no`).
 // `expense_articles` — подстрока названия статьи затрат (или договора у общих статей) и категория: стандартная или новая из этого же файла.
 // `income_activities` — подстрока вида деятельности (субконто счёта 90) и категория дохода из закрытого списка (IncRetail, IncRent, IncOther).
+// `supplier_advances` (необязательно) — категория, в которую идут непогашенные на отсечку авансы поставщикам (платёж без документа-основания, поставки
+// ещё нет); без неё они остаются в «Требует проверки». Категория стандартная (не «Требует проверки») или объявленная в `categories`.
 // Подстроки сравниваются как NormName: без регистра, пробелов и кавычек, ё как е. Порядок правил важен (первое совпадение).
 const (
 	rulesVersion = 1
@@ -60,6 +63,7 @@ type ClientRules struct {
 	Categories       []RuleCategory `json:"categories"`
 	ExpenseArticles  []TextRule     `json:"expense_articles"`
 	IncomeActivities []TextRule     `json:"income_activities"`
+	SupplierAdvances string         `json:"supplier_advances"`
 
 	// SHA — sha256 байтов файла (64 символа).
 	SHA string `json:"-"`
@@ -127,6 +131,10 @@ func ParseRules(data []byte) (*ClientRules, error) {
 			return nil, rulesErr("правило статьи %d: категория не стандартная и не объявлена в categories", i+1)
 		}
 	}
+	r.SupplierAdvances = strings.TrimSpace(r.SupplierAdvances)
+	if r.SupplierAdvances == CatCheck || (r.SupplierAdvances != "" && !known[r.SupplierAdvances]) {
+		return nil, rulesErr("supplier_advances: категория не стандартная и не объявлена в categories")
+	}
 	for i := range r.IncomeActivities {
 		t := &r.IncomeActivities[i]
 		if err := t.prepare("правило дохода", i+1); err != nil {
@@ -187,6 +195,14 @@ func (r *ClientRules) ExpenseCategory(text string) string {
 		}
 	}
 	return ""
+}
+
+// AdvanceCategory — категория непогашенных авансов поставщикам: из файла правил или «Требует проверки» (нил-получатель безопасен).
+func (r *ClientRules) AdvanceCategory() string {
+	if r == nil || r.SupplierAdvances == "" {
+		return CatCheck
+	}
+	return r.SupplierAdvances
 }
 
 // IncomeCategory возвращает категорию дохода по правилам клиента или "".

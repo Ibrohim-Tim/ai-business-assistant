@@ -1,0 +1,154 @@
+{
+ "name": "client_rules_advances",
+ "title": "Блок 2: категория непогашенных авансов поставщикам в файле правил клиента",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/import1c -run 'SupplierAdvance|OpenSupplierAdvance|ParseRules|ClientRules' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "A1",
+   "title": "категория авансов всегда «Требует проверки»",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\treturn r.SupplierAdvances\n}",
+     "new": "\treturn CatCheck\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "title": "пустое поле даёт пустую категорию",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r == nil || r.SupplierAdvances == \"\" {",
+     "new": "if r == nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "title": "нил-получатель не защищён",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r == nil || r.SupplierAdvances == \"\" {",
+     "new": "if r.SupplierAdvances == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A4",
+   "title": "категория авансов «Требует проверки» допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r.SupplierAdvances == CatCheck || (r.SupplierAdvances != \"\" && !known[r.SupplierAdvances]) {",
+     "new": "if r.SupplierAdvances != \"\" && !known[r.SupplierAdvances] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A5",
+   "title": "неизвестная категория авансов допустима",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r.SupplierAdvances == CatCheck || (r.SupplierAdvances != \"\" && !known[r.SupplierAdvances]) {",
+     "new": "if r.SupplierAdvances == CatCheck {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A6",
+   "title": "пробелы вокруг названия не обрезаются",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "r.SupplierAdvances = strings.TrimSpace(r.SupplierAdvances)",
+     "new": "_ = strings.TrimSpace",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A7",
+   "title": "проверка категории авансов отключена",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if r.SupplierAdvances == CatCheck || (r.SupplierAdvances != \"\" && !known[r.SupplierAdvances]) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A8",
+   "title": "движок кладёт авансы в «Требует проверки» всегда",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "cat := f.g.o.Rules.AdvanceCategory()",
+     "new": "cat := CatCheck",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A9",
+   "title": "подсказка об авансе пишется и при своей категории",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat == CatCheck {\n\t\t\t\t\t\t\tf.g.unrec(ad.date, \"аванс поставщику без счёта\", ad.amt)",
+     "new": "if true {\n\t\t\t\t\t\t\tf.g.unrec(ad.date, \"аванс поставщику без счёта\", ad.amt)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A10",
+   "title": "подсказка об авансе не пишется никогда",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if cat == CatCheck {\n\t\t\t\t\t\t\tf.g.unrec(ad.date, \"аванс поставщику без счёта\", ad.amt)",
+     "new": "if false {\n\t\t\t\t\t\t\tf.g.unrec(ad.date, \"аванс поставщику без счёта\", ad.amt)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A11",
+   "title": "сведения об авансе пропадают при своей категории",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "g.res.AdvancePaid[key] += ad.amt",
+     "new": "if cat0 := f.g.o.Rules.AdvanceCategory(); cat0 == CatCheck {\n\t\t\t\t\t\tg.res.AdvancePaid[key] += ad.amt\n\t\t\t\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A12",
+   "title": "в файле правил не разбирается поле supplier_advances",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "\tSupplierAdvances string         `json:\"supplier_advances\"`",
+     "new": "\tSupplierAdvances string         `json:\"-\"`",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -330,3 +330,43 @@ func TestOtherSuggestionsSkipArticlesWithoutPositiveAmount(t *testing.T) {
 		t.Errorf("только статья с положительной суммой: %+v", got)
 	}
 }
+
+// Авансы поставщикам без счёта на отсечку: без правила «Требует проверки» с подсказкой, с правилом клиента своя категория без подсказки.
+func advanceBook() []Entry {
+	return book(
+		ent{date: "2022-12-31", dt: "51", kt: "000", kop: rub(100000)},
+		ent{date: "2023-02-01", dt: "60.01", kt: "51", kop: rub(300), sd: [3]string{supB, "Д", "С2"}, doc: "Списание с расчетного счета 21 от 01.02.2023"},
+		ent{date: "2023-02-03", dt: "44.01", kt: "51", kop: rub(30), sd: [3]string{"Аренда"}, doc: "Списание с расчетного счета 22 от 03.02.2023"},
+	)
+}
+
+func TestOpenSupplierAdvanceStaysInTheCheckCategoryWithoutTheRule(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	r := mustRun(t, advanceBook(), o)
+	ex := sumsByCategory(r, false)
+	if ex[CatCheck] != rub(300) || r.Unrecognized["аванс поставщику без счёта"] != rub(300) {
+		t.Errorf("без правила: %v %v", ex, r.Unrecognized)
+	}
+}
+
+func TestOpenSupplierAdvanceGoesToTheClientCategoryAndLeavesTheSuggestions(t *testing.T) {
+	o := testOpts
+	o.ShiftYears = 0
+	o.Rules = mustParse(t, `{"version":1,"categories":[{"name":"Авансы поставщикам"}],"supplier_advances":"Авансы поставщикам"}`)
+	r := mustRun(t, advanceBook(), o)
+	ex := sumsByCategory(r, false)
+	if ex["Авансы поставщикам"] != rub(300) || ex[CatCheck] != 0 || ex[CatRent] != rub(30) {
+		t.Errorf("с правилом: %v", ex)
+	}
+	if _, ok := r.Unrecognized["аванс поставщику без счёта"]; ok {
+		t.Errorf("аванс с категорией клиента не должен попадать в подсказки: %v", r.Unrecognized)
+	}
+	var paid int64
+	for _, v := range r.AdvancePaid {
+		paid += v
+	}
+	if paid != rub(300) {
+		t.Errorf("сведения об авансе не должны исчезнуть: %v", r.AdvancePaid)
+	}
+}

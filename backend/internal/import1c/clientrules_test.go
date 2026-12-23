@@ -219,3 +219,26 @@ func TestReadRulesMissingFileMeansNoRules(t *testing.T) {
 		t.Errorf("плохой файл: %v", err)
 	}
 }
+
+// Категория непогашенных авансов поставщикам: стандартная или объявленная в файле, но не «Требует проверки»; нет поля — «Требует проверки».
+func TestSupplierAdvancesCategoryIsParsedAndChecked(t *testing.T) {
+	var none *ClientRules
+	if none.AdvanceCategory() != CatCheck || mustParse(t, goodRules).AdvanceCategory() != CatCheck {
+		t.Errorf("без поля авансы остаются в %q", CatCheck)
+	}
+	declared := mustParse(t, `{"version":1,"categories":[{"name":"Авансы"}],"supplier_advances":"  Авансы "}`)
+	if declared.AdvanceCategory() != "Авансы" {
+		t.Errorf("объявленная категория: %q", declared.AdvanceCategory())
+	}
+	if std := mustParse(t, `{"version":1,"supplier_advances":"`+CatGoods+`"}`); std.AdvanceCategory() != CatGoods {
+		t.Errorf("стандартная категория: %q", std.AdvanceCategory())
+	}
+	for name, text := range map[string]string{
+		"неизвестная категория": `{"version":1,"supplier_advances":"Нет такой"}`,
+		"требует проверки":      `{"version":1,"supplier_advances":"` + CatCheck + `"}`,
+	} {
+		if _, err := ParseRules([]byte(text)); err == nil || strings.Contains(err.Error(), "Нет такой") {
+			t.Errorf("%s: ожидался отказ без значения из файла: %v", name, err)
+		}
+	}
+}

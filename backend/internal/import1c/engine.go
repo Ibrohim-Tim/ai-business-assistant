@@ -942,8 +942,11 @@ func (g *engine) finish() {
 					} else if f.income {
 						f.g.flow(ad.date, true, IncOther, ad.amt, "advance", ad.ref)
 					} else {
-						f.g.flow(ad.date, false, CatCheck, ad.amt, "advance", ad.ref)
-						f.g.unrec(ad.date, "аванс поставщику без счёта", ad.amt)
+						cat := f.g.o.Rules.AdvanceCategory()
+						f.g.flow(ad.date, false, cat, ad.amt, "advance", ad.ref)
+						if cat == CatCheck {
+							f.g.unrec(ad.date, "аванс поставщику без счёта", ad.amt)
+						}
 					}
 				}
 				if f.income {
