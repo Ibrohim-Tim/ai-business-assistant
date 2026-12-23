@@ -1,0 +1,168 @@
+{
+ "name": "income_demo",
+ "title": "Второй выдуманный демо-клиент на УСН «доходы» (seeddemo --income-client)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/demoenrich -run 'SeedIncomeClient|IncomeClient' -count=1 -timeout 600s && go test ./internal/demodata -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "IC1",
+   "title": "второй демо получает режим «доходы минус расходы»",
+   "file": "backend/internal/demodata/generate.go",
+   "edits": [
+    {
+     "old": "g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncome, RateBps: IncomeRateBps, MinTaxBps: 0}}",
+     "new": "g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncomeExpense, RateBps: IncomeRateBps, MinTaxBps: 0}}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC2",
+   "title": "у второго демо появляется минимальный налог",
+   "file": "backend/internal/demodata/generate.go",
+   "edits": [
+    {
+     "old": "RateBps: IncomeRateBps, MinTaxBps: 0}}\n\t} else",
+     "new": "RateBps: IncomeRateBps, MinTaxBps: 100}}\n\t} else",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC3",
+   "title": "ставка второго демо берётся от первого",
+   "file": "backend/internal/demodata/generate.go",
+   "edits": [
+    {
+     "old": "{Regime: models.TaxRegimeUSNIncome, RateBps: IncomeRateBps, MinTaxBps: 0}}\n\t} else",
+     "new": "{Regime: models.TaxRegimeUSNIncome, RateBps: models.DefaultTaxRateBps, MinTaxBps: 0}}\n\t} else",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC4",
+   "title": "аванс УСН второго демо считается как у первого (без своей ставки)",
+   "file": "backend/internal/demodata/generate.go",
+   "edits": [
+    {
+     "old": "line, err := tax.NewTimeline([]tax.ProfilePeriod{{From: StartDate, Regime: models.TaxRegimeUSNIncome, RateBps: IncomeRateBps}})",
+     "new": "line, err := tax.NewTimeline([]tax.ProfilePeriod{{From: StartDate, Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps}})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC5",
+   "title": "профиль налога второго демо затирается при повторе",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "clause.OnConflict{DoNothing: true}",
+     "new": "clause.OnConflict{UpdateAll: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC6",
+   "title": "налоговый профиль пишется с режимом «доходы минус расходы»",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "Regime: models.TaxRegimeUSNIncome, RateBps: demodata.IncomeRateBps, MinTaxBps: 0}",
+     "new": "Regime: models.TaxRegimeUSNIncomeExpense, RateBps: demodata.IncomeRateBps, MinTaxBps: 0}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC7",
+   "title": "у второго демо вид бизнеса «розница» (появятся магазины)",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "const IncomeBusinessKind = models.BusinessServices",
+     "new": "const IncomeBusinessKind = models.BusinessRetail",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC8",
+   "title": "второй демо плательщик НДС",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "vat := false",
+     "new": "vat := true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC9",
+   "title": "настоящий клиент с этим именем не отвергается",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {",
+     "new": "if false {",
+     "count": 1
+    }
+   ],
+   "equivalent": "настоящий клиент с этим именем отвергается раньше: demodata.SeedAs вызывает findOrCreateClient, который возвращает ErrNotDemoClient для kind real, и SeedIncomeClient выходит с этой ошибкой до транзакции; повторная проверка внутри транзакции защитная (гонка с переименованием), свойство держит TestSeedIncomeClientRefusesARealClientWithThatName"
+  },
+  {
+   "id": "IC10",
+   "title": "при пустом клиенте ошибки нет",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "if len(found) == 0 {\n\t\t\treturn ErrNoDemo",
+     "new": "if len(found) == 0 {\n\t\t\treturn nil",
+     "count": 1
+    }
+   ],
+   "equivalent": "после SeedAs клиент с этим именем существует (создан или найден), пустой результат возможен только при удалении клиента между двумя действиями одной команды; условие защитное, закрепить его без гонки нельзя"
+  },
+  {
+   "id": "IC11",
+   "title": "данные второго демо перезаписываются при повторе",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "demodata.GenerateIncome(), false)",
+     "new": "demodata.GenerateIncome(), true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC12",
+   "title": "профиль добавлен считается всегда",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "rep.TaxProfileAdded = rep.Seeded || res.RowsAffected == 1",
+     "new": "rep.TaxProfileAdded = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IC13",
+   "title": "второй демо сеется под именем первого",
+   "file": "backend/internal/demoenrich/income.go",
+   "edits": [
+    {
+     "old": "demodata.SeedAs(db, demodata.IncomeClientName, demodata.IncomeClientIndustry",
+     "new": "demodata.SeedAs(db, demodata.ClientName, demodata.IncomeClientIndustry",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

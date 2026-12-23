@@ -28,6 +28,13 @@ import (
 const (
 	ClientName     = "ООО «Тёплый Дом» (демо)"
 	ClientIndustry = "Ремонт и отделка помещений"
+
+	// IncomeClientName — второй выдуманный демо-клиент на УСН «доходы» (экран «Налоги» без расходов и минимального налога); данные те же, что
+	// у первого, налоговый профиль другой. Посев: seeddemo --income-client.
+	IncomeClientName     = "ИП Ветрова (демо, УСН «доходы»)"
+	IncomeClientIndustry = "Ремонт и отделка помещений"
+	// IncomeRateBps — ставка УСН «доходы» второго демо-клиента: 6%.
+	IncomeRateBps = 600
 )
 
 // Категории расходов.
@@ -116,11 +123,18 @@ type generator struct {
 	rng *rand.Rand
 	ds  Dataset
 	seq int
+	// regime — налоговый режим профиля (usn_income_expense или usn_income)
+	regime string
 }
 
 // Generate строит весь датасет. Результат детерминирован.
-func Generate() Dataset {
-	g := &generator{rng: rand.New(rand.NewSource(seed))}
+func Generate() Dataset { return generate(models.TaxRegimeUSNIncomeExpense) }
+
+// GenerateIncome — тот же датасет, но налоговый профиль УСН «доходы» (6%): сумма аванса УСН за девять месяцев считается по этому профилю.
+func GenerateIncome() Dataset { return generate(models.TaxRegimeUSNIncome) }
+
+func generate(regime string) Dataset {
+	g := &generator{rng: rand.New(rand.NewSource(seed)), regime: regime}
 
 	for m := StartDate; !m.After(AnchorToday); m = m.AddDate(0, 1, 0) {
 		g.month(m)
@@ -348,7 +362,11 @@ func (g *generator) payables() {
 // Аванс УСН за 9 месяцев — то, что считает экран «Расчёт УСН» по профилю демо-клиента (5% и минимальный налог 1%): налог за 9 месяцев
 // нарастающим итогом минус налог за полугодие, округлён до тысячи рублей. Сумма и экран «Налоги» сходятся по построению.
 func (g *generator) deadlines() {
-	g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}}
+	if g.regime == models.TaxRegimeUSNIncome {
+		g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncome, RateBps: IncomeRateBps, MinTaxBps: 0}}
+	} else {
+		g.ds.TaxProfiles = []models.TaxProfile{{Regime: models.TaxRegimeUSNIncomeExpense, RateBps: models.DefaultTaxRateBps, MinTaxBps: models.DefaultMinTaxBps}}
+	}
 	usn := rub(int64(math.Round(float64(g.usnAdvanceNineMonths())/100/1000)) * 1000)
 	enp := rub(200_000)
 
@@ -373,6 +391,13 @@ func (g *generator) deadlines() {
 // usnAdvanceNineMonths — оценка аванса УСН за девять месяцев 2026 года по доходам и расходам демо-клиента и профилю демо (пакет tax).
 func (g *generator) usnAdvanceNineMonths() int64 {
 	b := tax.Book{Profile: tax.DefaultProfile(), AsOf: AnchorToday}
+	if g.regime == models.TaxRegimeUSNIncome {
+		line, err := tax.NewTimeline([]tax.ProfilePeriod{{From: StartDate, Regime: models.TaxRegimeUSNIncome, RateBps: IncomeRateBps}})
+		if err != nil {
+			panic(err) // один период: ошибки быть не может
+		}
+		b.Periods = line
+	}
 	for _, in := range g.ds.Incomes {
 		b.Incomes = append(b.Incomes, tax.Income{Date: in.Date, Amount: in.AmountKopecks})
 	}

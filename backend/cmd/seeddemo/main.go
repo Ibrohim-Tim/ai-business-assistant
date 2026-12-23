@@ -6,6 +6,8 @@
 // явно отказывается. С --reset данные демо-клиента пересоздаются (вместе с разбивкой по магазинам); коды
 // активации и токены при этом не сбрасываются. С --enrich у существующего демо-клиента добавляется недостающее (налоговый профиль,
 // магазины с долями продаж и расходов), ничего не удаляется и не дублируется, повторный запуск ничего не меняет (internal/demoenrich).
+// С --income-client создаётся (или дополняется) второй выдуманный демо-клиент на УСН «доходы» (экран «Налоги» без расходов и минимального
+// налога); первого демо-клиента команда не касается, повтор ничего не меняет.
 // После первой записи и после --reset разбивка добавляется сразу. Код активации выдаётся отдельно:
 // issuecode --client <uuid> --label директор --code-fd 3 (клиента по имени issuecode не выбирает и сам не создаёт).
 package main
@@ -27,10 +29,14 @@ import (
 func main() {
 	reset := flag.Bool("reset", false, "пересоздать данные демо-клиента, если они уже есть")
 	enrich := flag.Bool("enrich", false, "добавить у существующего демо-клиента недостающее (налоговый профиль, магазины), ничего не удаляя")
+	incomeClient := flag.Bool("income-client", false, "создать или дополнить второго выдуманного демо-клиента на УСН «доходы» (первого не трогает)")
 	allowRemote := flag.Bool("allow-remote", false, "разрешить запись в базу на нелокальном хосте")
 	flag.Parse()
 	if *enrich && *reset {
 		log.Fatal("--enrich и --reset вместе не используются: --reset сам пересоздаёт данные вместе с разбивкой")
+	}
+	if *incomeClient && (*enrich || *reset) {
+		log.Fatal("--income-client не сочетается с --enrich и --reset: он работает только со вторым демо-клиентом")
 	}
 
 	cfg, err := config.Load()
@@ -50,6 +56,15 @@ func main() {
 	}
 	if err := db.Migrate(gormDB); err != nil {
 		log.Fatalf("не удалось выполнить миграции: %v", err)
+	}
+
+	if *incomeClient {
+		rep, err := demoenrich.SeedIncomeClient(gormDB)
+		if err != nil {
+			log.Fatalf("второй демо-клиент: %v", err)
+		}
+		printIncomeClient(os.Stdout, rep)
+		return
 	}
 
 	if *enrich {
@@ -125,4 +140,18 @@ func printBreakdown(w io.Writer, rep demoenrich.Report) {
 	} else {
 		_, _ = fmt.Fprintln(w, "Состав остатка (счёт и деньги в пути): уже есть.")
 	}
+}
+
+// printIncomeClient — что сделано со вторым демо-клиентом (id не печатается: его узнают командой из app/README.md, «Выдача кода активации»).
+func printIncomeClient(w io.Writer, rep demoenrich.IncomeReport) {
+	word := func(added bool, yes string) string {
+		if added {
+			return yes
+		}
+		return "уже был"
+	}
+	_, _ = fmt.Fprintf(w, "Второй демо-клиент %q (УСН «доходы», %d,%d%%).\n", demodata.IncomeClientName, demodata.IncomeRateBps/100, demodata.IncomeRateBps%100)
+	_, _ = fmt.Fprintf(w, "Данные: %s.\n", word(rep.Seeded, "записаны"))
+	_, _ = fmt.Fprintf(w, "Налоговый профиль: %s.\n", word(rep.TaxProfileAdded, "добавлен"))
+	_, _ = fmt.Fprintf(w, "Профиль клиента: %s.\n", word(rep.ClientProfileAdded, "добавлен"))
 }

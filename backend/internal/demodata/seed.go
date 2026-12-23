@@ -66,10 +66,15 @@ func CountsOf(ds Dataset) Counts {
 // данных (activation_codes и auth_tokens не трогаются — выданные коды и токены
 // продолжают работать), затем датасет записывается заново.
 func Seed(db *gorm.DB, ds Dataset, reset bool) (Counts, error) {
+	return SeedAs(db, ClientName, ClientIndustry, ds, reset)
+}
+
+// SeedAs — то же для клиента с другим именем (второй демо-клиент): клиент ищется по имени и создаётся с видом «демо».
+func SeedAs(db *gorm.DB, name, industry string, ds Dataset, reset bool) (Counts, error) {
 	var result Counts
 
 	err := db.Transaction(func(tx *gorm.DB) error {
-		client, err := findOrCreateClient(tx)
+		client, err := findOrCreateClient(tx, name, industry)
 		if err != nil {
 			return err
 		}
@@ -108,9 +113,9 @@ func Seed(db *gorm.DB, ds Dataset, reset bool) (Counts, error) {
 // findOrCreateClient ищет клиента по уникальному имени. Find + Limit вместо
 // First: "не найден" — штатный исход, а не ошибка, и в транзакции Postgres
 // не нужно различать ErrRecordNotFound.
-func findOrCreateClient(tx *gorm.DB) (models.Client, error) {
+func findOrCreateClient(tx *gorm.DB, name, industry string) (models.Client, error) {
 	var found []models.Client
-	if err := tx.Where("name = ?", ClientName).Limit(1).Find(&found).Error; err != nil {
+	if err := tx.Where("name = ?", name).Limit(1).Find(&found).Error; err != nil {
 		return models.Client{}, err
 	}
 	if len(found) == 1 {
@@ -120,7 +125,7 @@ func findOrCreateClient(tx *gorm.DB) (models.Client, error) {
 		return found[0], nil
 	}
 
-	client := models.Client{Name: ClientName, Industry: ClientIndustry, Kind: models.ClientKindDemo}
+	client := models.Client{Name: name, Industry: industry, Kind: models.ClientKindDemo}
 	if err := tx.Create(&client).Error; err != nil {
 		return models.Client{}, err
 	}
