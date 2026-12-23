@@ -497,8 +497,13 @@ class StoresTaxDriver extends UiPackDriver {
 
   /// «Ещё» → «Налоги»: ближайший платёж, УСН по периодам, оценка за год; период открывается, «К уплате» равна строке списка. Если [storeSelected]
   /// истинно, перед шагом на «Магазинах» выбран не весь набор: налоги по компании и от плашки не зависят.
-  Future<void> walkTax(DemoFacts f, {bool storeSelected = false}) async {
-    final t = f.tax;
+  Future<void> walkTax(DemoFacts f, {bool storeSelected = false}) =>
+      walkTaxOf(f.tax, storeSelected: storeSelected);
+
+  /// «Налоги» по ответу [t]: те же шаги для любого режима. У «доходов» ([TaxOverview.incomeOnly]) дополнительно: подпись блока без
+  /// «минус принимаемые расходы» и без минимального налога, у периода нет шагов про расходы и минимальный налог, а налог равен ставке
+  /// от доходов нарастающим итогом (округление половины вверх до копейки), без минимального налога. Налог не зависит от расходов.
+  Future<void> walkTaxOf(TaxOverview t, {bool storeSelected = false}) async {
     final where = storeSelected ? ' (выбран не весь набор магазинов)' : '';
     await tap(key('open-tax'), name: 'строка «Налоги» в «Ещё»$where');
     await show(key('tax-open-calendar'), name: 'кнопка календаря');
@@ -511,6 +516,45 @@ class StoresTaxDriver extends UiPackDriver {
       }
     }
     await show(find.text('УСН за ${t.year} год'), name: 'блок УСН');
+    if (t.incomeOnly) {
+      await show(
+        find.text(
+          'Нарастающим итогом с 1 января. Ставка ${formatRate(t.rateBps)} от доходов.',
+        ),
+        name: 'подпись блока УСН «доходы»',
+      );
+      expect(
+        find.text(
+          'Нарастающим итогом с 1 января. Ставка ${formatRate(t.rateBps)} от доходов минус принимаемые расходы, минимальный налог ${formatRate(t.minTaxBps)} от доходов.',
+        ),
+        findsNothing,
+        reason:
+            'у «доходов» в подписи блока нет расходов и минимального налога$where',
+      );
+      for (final q in t.quarters.where(
+        (q) => q.status != TaxPeriodStatus.future,
+      )) {
+        expect(q.minTax, 0, reason: 'минимальный налог у «доходов»: ${q.key}');
+        expect(
+          q.minApplies,
+          isFalse,
+          reason: 'минимальный налог применён: ${q.key}',
+        );
+        expect(
+          q.tax,
+          (q.income * t.rateBps + 5000) ~/ 10000,
+          reason: 'налог ${q.key} равен ставке от доходов нарастающим итогом',
+        );
+        expect(q.toPay, q.tax, reason: 'к уплате ${q.key} равно налогу');
+      }
+    } else {
+      await show(
+        find.text(
+          'Нарастающим итогом с 1 января. Ставка ${formatRate(t.rateBps)} от доходов минус принимаемые расходы, минимальный налог ${formatRate(t.minTaxBps)} от доходов.',
+        ),
+        name: 'подпись блока УСН «доходы минус расходы»',
+      );
+    }
     for (final q in t.quarters) {
       final row = key('tax-period-${q.key}');
       await show(row, name: 'период ${q.key}');
@@ -544,6 +588,27 @@ class StoresTaxDriver extends UiPackDriver {
       contains(_r(open.toPay)),
       reason: 'расчёт УСН за ${open.key} равен строке списка$where',
     );
+    if (t.incomeOnly) {
+      await show(
+        find.text('2. Налог ${formatRate(t.rateBps)} от доходов'),
+        name: 'шаг «Налог» у «доходов»',
+      );
+      expect(
+        find.textContaining('Минимальный налог'),
+        findsNothing,
+        reason: 'у «доходов» в расчёте нет минимального налога$where',
+      );
+      expect(
+        find.text('2. Расходы по учёту'),
+        findsNothing,
+        reason: 'у «доходов» расходы налог не уменьшают$where',
+      );
+    } else {
+      await show(
+        find.text('2. Расходы по учёту'),
+        name: 'шаг «Расходы по учёту»',
+      );
+    }
     expect(tester.takeException(), isNull);
     await back();
     await show(key('tax-open-calendar'));

@@ -205,6 +205,12 @@ preflight_pub() {
 command -v python3 >/dev/null 2>&1 || { echo "    ОСТАНОВКА: не найден python3 в PATH: он нужен для проверки базы"; exit 1; }
 python3 "$HERE/tools/preflight_env.py" db "$REPO/backend/.env" || exit $?
 DEMO_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" demo-id "$DEMO_CLIENT_FILE")" || exit $?
+# Необязательный второй выдуманный демо-клиент на УСН «доходы» (seeddemo --income-client): строка DEMO_INCOME_CLIENT_ID в том же файле. Нет
+# строки: его шаг слоя 1 пропускается и это видно в итоге слоя. Он обязан отличаться от первого: токены и коды считаются по клиентам отдельно.
+INCOME_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" income-id "$DEMO_CLIENT_FILE")" || exit $?
+if [ -n "$INCOME_CLIENT_ID" ] && [ "$INCOME_CLIENT_ID" = "$DEMO_CLIENT_ID" ]; then
+  echo "    ОСТАНОВКА: DEMO_INCOME_CLIENT_ID совпадает с DEMO_CLIENT_ID: второй демо-клиент должен быть другим"; exit 5
+fi
 
 # ================================================================ Ночной прогон (--overnight)
 # Стоит ПОСЛЕ проверки базы и id клиента (родитель тоже ничего не делает до них, а ошибка в аргументах или в базе видна сразу, до ухода на ночь).
@@ -318,6 +324,30 @@ in_list() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
 new_token_ids() { local id; for id in $(active_demo_token_ids); do in_list "$BEFORE_TOKENS" "$id" || echo "$id"; done; }
 new_code_ids()  { local id; for id in $(unused_demo_code_ids);  do in_list "$BEFORE_CODES"  "$id" || echo "$id"; done; }
 
+# Токены и коды второго демо-клиента (слой 1, УСН «доходы»): тот же приём, что выше, но по его id; снимок берётся перед шагом, отзыв после него
+# и в cleanup. Первого клиента эти функции не трогают.
+INCOME_TAKEN=0; INCOME_BEFORE_TOKENS=""; INCOME_BEFORE_CODES=""
+income_active_token_ids() { "$T/tokens" list --client "$INCOME_CLIENT_ID" 2>/dev/null | demo_filter | ids_active; }
+income_unused_code_ids()  { "$T/tokens" codes --client "$INCOME_CLIENT_ID" 2>/dev/null | demo_filter | ids_all; }
+income_take_snapshot() {
+  local tl cl
+  tl="$("$T/tokens" list --client "$INCOME_CLIENT_ID" 2>/dev/null)" || return 1
+  cl="$("$T/tokens" codes --client "$INCOME_CLIENT_ID" 2>/dev/null)" || return 1
+  INCOME_BEFORE_TOKENS="$(printf '%s\n' "$tl" | demo_filter | ids_active | tr '\n' ' ')"
+  INCOME_BEFORE_CODES="$(printf '%s\n' "$cl" | demo_filter | ids_all | tr '\n' ' ')"
+  INCOME_TAKEN=1
+}
+income_new_token_ids() { local id; for id in $(income_active_token_ids); do in_list "$INCOME_BEFORE_TOKENS" "$id" || echo "$id"; done; }
+income_new_code_ids()  { local id; for id in $(income_unused_code_ids);  do in_list "$INCOME_BEFORE_CODES"  "$id" || echo "$id"; done; }
+# Отзывает токены второго клиента, появившиеся после снимка, и его неиспользованные коды; печатает число отозванных токенов.
+income_revoke_new() {
+  local id n=0
+  [ "$INCOME_TAKEN" = "1" ] || { echo 0; return 0; }
+  for id in $(income_new_token_ids); do "$T/tokens" revoke "$id" >/dev/null 2>&1 && n=$((n + 1)); done
+  for id in $(income_new_code_ids); do "$T/tokens" revoke-code "$id" >/dev/null 2>&1; done
+  echo "$n"
+}
+
 # ---------------------------------------------------------------- сервер (pid в файле: управляется и агентом)
 start_server() {
   ( cd "$REPO/backend" && exec env LLM_API_KEY= LLM_PROJECT= "$T/server" >> "$SERVER_LOG" 2>&1 ) &
@@ -381,6 +411,20 @@ issue_code_to() {
   code=""
 }
 
+# Код второму демо-клиенту в файл $1 (600), по явному id DEMO_INCOME_CLIENT_ID: команда обязана подтвердить тот же id. Код не печатается.
+issue_income_code_to() {
+  local code printed
+  code="$("$T/issuecode" --client "$INCOME_CLIENT_ID" --label "$ROLE_LABEL" --first-name "$FIRST_NAME" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>/dev/null)" || { rm -f "$T/issue.out"; return 1; }
+  printed="$(awk '/^client_id:/ {print $2}' "$T/issue.out" | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1)"
+  rm -f "$T/issue.out"
+  [ "$printed" = "$INCOME_CLIENT_ID" ] || { code=""; return 1; }
+  printf '%s\n' "$printed" > "$T/income_client_id"
+  [ -n "$code" ] || return 1
+  printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
+  printf '%s' "$code" > "$1"; chmod 600 "$1"
+  code=""
+}
+
 # Обмен кода из файла $1 на токен; токен пишется в файл заголовков $2 (600). Выход 0, если обмен удался.
 exchange_to_header() {
   local code tok
@@ -401,7 +445,8 @@ exchange_to_header() {
 # клиентов скрипт не трогает (команда меняет одну колонку одной строки). Вывод команды не содержит секретов.
 msk_date() { TZ=Europe/Moscow date -v"$1" +%Y-%m-%d; }   # BSD date (macOS): msk_date +30d, msk_date -1d
 set_demo_subscription() {
-  local id; id="$(cat "$T/demo_client_id" 2>/dev/null)"
+  # $2 — файл с id клиента, который подтвердил issuecode (по умолчанию первый демо-клиент; второй — $T/income_client_id)
+  local f="${2:-$T/demo_client_id}" id; id="$(cat "$f" 2>/dev/null)"
   [ -n "$id" ] || { echo "    нет client_id демо-клиента (issuecode его не напечатал)"; return 1; }
   "$T/subscription" set --client "$id" --until "$1" > "$T/subscription.out" 2>&1 \
     || { echo "    не удалось выставить подписку демо-клиента (subscription set, код $?)"; sed 's/^/      /' "$T/subscription.out"; return 1; }
@@ -775,7 +820,7 @@ agent_exec() {
     facts)
       # Готовые ответы API демо-клиента (собраны до слоя, значений в журнал запускателя они не попадают): только имена из списка
       case "$a1" in
-        dimensions|stores_overview|stores_part|store_first|employees|tax_overview) ;;
+        dimensions|stores_overview|stores_part|store_first|employees|tax_overview|tax_income) ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       [ -s "$T/facts_$a1.json" ] || { echo "fail: фактов нет"; return 0; }
@@ -1047,6 +1092,54 @@ revoke_new_tokens() {
   echo "$n"
 }
 
+# Слой 1, дополнение: «Налоги» второго выдуманного демо-клиента на УСН «доходы» (income_tax_test.dart, масштаб 1.0). Эталон — ответ
+# /v1/tax/overview этого клиента (свой код и токен, сразу отзывается через logout), приложение входит другим кодом. Возврат: 0 прошёл,
+# 99 пропущен (DEMO_INCOME_CLIENT_ID не задан), иначе упал (причина в INCOME_WHY). Запросы этого шага в счётчики слоя 1 не входят: они
+# сняты до него. Подписка выставляется только клиенту, id которого подтвердил issuecode для DEMO_INCOME_CLIENT_ID.
+INCOME_WHY=""
+income_layer() {
+  INCOME_WHY=""
+  if [ -z "$INCOME_CLIENT_ID" ]; then
+    echo "    УСН «доходы» (второй демо-клиент): пропущено, в demo_client.env нет DEMO_INCOME_CLIENT_ID (создать клиента: cd backend && go run ./cmd/seeddemo --income-client)"
+    return 99
+  fi
+  income_take_snapshot || { INCOME_WHY="не удалось снять снимок токенов второго демо-клиента (tokens завершился с ошибкой: клиента нет в базе?)"; echo "    $INCOME_WHY"; return 1; }
+  issue_income_code_to "$T/code_income_ref" || { INCOME_WHY="не выдан код второму демо-клиенту (id не тот или клиента нет)"; echo "    $INCOME_WHY"; return 1; }
+  exchange_to_header "$T/code_income_ref" "$T/hdr_income" || { rm -f "$T/code_income_ref"; INCOME_WHY="обмен кода второго демо-клиента на токен не удался"; echo "    $INCOME_WHY"; return 1; }
+  rm -f "$T/code_income_ref"
+  set_demo_subscription "$(msk_date +30d)" "$T/income_client_id" \
+    || { rm -f "$T/hdr_income"; INCOME_WHY="не удалось выставить подписку второму демо-клиенту (subscription set)"; echo "    $INCOME_WHY"; return 1; }
+  local k
+  k="$(curl -s -m 15 -o "$T/facts_tax_income.json" -w '%{http_code}' -H @"$T/hdr_income" "$BASE/v1/tax/overview")"
+  curl -s -m 15 -X POST -o /dev/null -H @"$T/hdr_income" "$BASE/v1/auth/logout"
+  rm -f "$T/hdr_income"
+  if [ "$k" != "200" ]; then INCOME_WHY="«Налоги» второго демо-клиента: код ответа $k вместо 200"; echo "    $INCOME_WHY"; return 1; fi
+  python3 -I - "$T/facts_tax_income.json" <<'PY' || { INCOME_WHY="ответ «Налогов» второго демо-клиента не режим «доходы» или без периодов с суммой"; echo "    $INCOME_WHY"; return 1; }
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    assert d["profile"]["regime"] == "usn_income" and d["profile"]["min_tax_bps"] == 0
+    assert any(q["status"] != "future" for q in d["quarters"])
+except Exception:
+    sys.exit(1)
+PY
+  issue_income_code_to "$T/code_income" || { INCOME_WHY="не выдан второй код второму демо-клиенту"; echo "    $INCOME_WHY"; return 1; }
+  run_drive e2e_income income_tax_test.dart income "$T/code_income" large; local rc=$?
+  show_progress e2e_income
+  local left; left="$(income_revoke_new)"
+  if [ "$rc" != "0" ]; then
+    INCOME_WHY="второй демо-клиент (УСН «доходы»): $(drive_reason e2e_income "$rc")"
+    echo "    прогон УСН «доходы»: УПАЛ ($(drive_reason e2e_income "$rc"))"; show_failure e2e_income
+    return 1
+  fi
+  if [ "$left" != "0" ]; then
+    INCOME_WHY="второй демо-клиент: после «Выйти» остались активные токены ($left), «Выйти» не отозвал токен приложения"
+    echo "    $INCOME_WHY"; return 1
+  fi
+  echo "    прогон УСН «доходы» (второй демо-клиент): прошёл, после «Выйти» новых активных токенов нет"
+  return 0
+}
+
 cleanup() {
   say "Очистка"
   agent_stop 2>/dev/null
@@ -1061,6 +1154,12 @@ cleanup() {
     for id in $(new_code_ids); do
       "$T/tokens" revoke-code "$id" >/dev/null 2>&1 && echo "    отозван неиспользованный код $id"
     done
+  fi
+  # второй демо-клиент (УСН «доходы»): его токены и неиспользованные коды, появившиеся после снимка, отзываются так же
+  if [ "$INCOME_TAKEN" = "1" ] && [ -x "$T/tokens" ]; then
+    local iid
+    for iid in $(income_new_token_ids); do "$T/tokens" revoke "$iid" >/dev/null 2>&1 && echo "    отозван токен второго демо-клиента $iid"; done
+    for iid in $(income_new_code_ids); do "$T/tokens" revoke-code "$iid" >/dev/null 2>&1 && echo "    отозван неиспользованный код второго демо-клиента $iid"; done
   fi
   # Подписка демо-клиента возвращается всегда, если сценарий её просрочил и не вернул (иначе следующие слои и ручные
   # проверки упёрлись бы в «Оплата истекла»); пишется тот же демо-клиент той же командой.
@@ -1223,9 +1322,19 @@ if [ "$RUN1" = "1" ]; then
     echo "    вопросов к чату за оба прогона: $d_chat, с ответом 200: $d_chat_ok (ожидается ровно $LAYER1_CHAT: чип и вопрос набором при 1.0, вопрос набором при 2.0, чип и вопрос набором при максимуме)"
     echo "    запросов графиков за оба прогона (получено/ожидалось):$CH_GOT: открытие вкладки на вход по одному на метрику (остаток и метрика детали по правилу карточки «Обзора» грузит «Обзор», вкладка их не повторяет), balance и cashflow ещё по одному на каждое из $LAYER1_CHART_SWITCHES переключений периода, expenses_by_category ещё $LAYER1_CHART_DETAIL_REQUESTS (прошлый месяц в детали расходов), cashflow ещё по одному и expenses_by_category по два на каждую из $LAYER1_FILTER_CHANGES смен набора магазинов, receivables_debtors 0 (контракт отдельно проверен при получении эталона); остальные детали запросов не дают"
   fi
+  # второй демо-клиент на УСН «доходы»: свой вход и «Налоги»; идёт после проверки счётчиков выше (запросы этого шага в них не входят)
+  INCOME_NOTE=""
+  if [ "$L1_PASS" = "1" ]; then
+    income_layer; INC_RC=$?
+    case "$INC_RC" in
+      0)  INCOME_NOTE="; «Налоги» на УСН «доходы» (второй демо-клиент) прошли" ;;
+      99) INCOME_NOTE="; «Налоги» на УСН «доходы»: ПРОПУЩЕНО, нет DEMO_INCOME_CLIENT_ID" ;;
+      *)  L1_PASS=0; L1_WHY="$INCOME_WHY" ;;
+    esac
+  fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then
-      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES, вопросов к чату $LAYER1_CHAT, графиков по метрикам$CH_GOT"
+      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES, вопросов к чату $LAYER1_CHAT, графиков по метрикам$CH_GOT$INCOME_NOTE"
     else
       set_result 1 "УПАЛ" "$L1_WHY"
     fi

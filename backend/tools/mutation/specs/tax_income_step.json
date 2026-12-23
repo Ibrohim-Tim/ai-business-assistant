@@ -1,0 +1,145 @@
+{
+ "name": "tax_income_step",
+ "title": "Слой 1: шаг «Налоги» на УСН «доходы» (walkTaxOf), охрана от прохода мимо",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/integration_support/stores_tax_driver_test.dart",
+ "mutants": [
+  {
+   "id": "IW1",
+   "title": "подпись блока «доходы» не проверяется",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "'Нарастающим итогом с 1 января. Ставка ${formatRate(t.rateBps)} от доходов.',\n        ),\n        name: 'подпись блока УСН «доходы»',",
+     "new": "'Нарастающим итогом с 1 января.',\n        ),\n        name: 'подпись блока УСН «доходы»',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW2",
+   "title": "подпись с расходами допустима у «доходов»",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "        findsNothing,\n        reason:\n            'у «доходов» в подписи блока нет расходов и минимального налога$where',",
+     "new": "        isNotNull,\n        reason:\n            'у «доходов» в подписи блока нет расходов и минимального налога$where',",
+     "count": 1
+    }
+   ],
+   "equivalent": "проверка отсутствия подписи «доходов минус расходы» защитная: приложение показывает ровно одну подпись блока, а положительная проверка подписи «доходов» (IW1) уже падает на экране с другой; экран с обеими подписями фикстурами не получить"
+  },
+  {
+   "id": "IW3",
+   "title": "минимальный налог периода не проверяется",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "expect(q.minTax, 0, reason: 'минимальный налог у «доходов»: ${q.key}');",
+     "new": "expect(0, 0, reason: 'минимальный налог у «доходов»: ${q.key}');",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW4",
+   "title": "применённый минимальный налог не проверяется",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "          q.minApplies,\n          isFalse,",
+     "new": "          true,\n          isTrue,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW5",
+   "title": "налог периода не сверяется со ставкой",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "          q.tax,\n          (q.income * t.rateBps + 5000) ~/ 10000,",
+     "new": "          q.tax,\n          q.tax,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW6",
+   "title": "округление налога вниз вместо половины вверх",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "(q.income * t.rateBps + 5000) ~/ 10000",
+     "new": "(q.income * t.rateBps) ~/ 10000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW7",
+   "title": "«к уплате» не сверяется с налогом",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "expect(q.toPay, q.tax, reason: 'к уплате ${q.key} равно налогу');",
+     "new": "expect(q.toPay, q.toPay, reason: 'к уплате ${q.key} равно налогу');",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW8",
+   "title": "режим «доходы» разбирается как «доходы минус расходы» (первая ветка)",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "    await show(find.text('УСН за ${t.year} год'), name: 'блок УСН');\n    if (t.incomeOnly) {",
+     "new": "    await show(find.text('УСН за ${t.year} год'), name: 'блок УСН');\n    if (false) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IW9",
+   "title": "шаг «Налог» расчёта «доходов» не проверяется",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "        find.text('2. Налог ${formatRate(t.rateBps)} от доходов'),\n        name: 'шаг «Налог» у «доходов»',",
+     "new": "        find.textContaining('2.'),\n        name: 'шаг «Налог» у «доходов»',",
+     "count": 1
+    }
+   ],
+   "equivalent": "точный текст шага «2. Налог X от доходов» сверяется с экраном расчёта, который строит фикстура из того же режима; расхождения между шагом и экраном без правки самого экрана не воспроизвести, в живом слое 1 проверка сверяет с настоящим приложением"
+  },
+  {
+   "id": "IW10",
+   "title": "минимальный налог в расчёте «доходов» допустим",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "        find.textContaining('Минимальный налог'),\n        findsNothing,",
+     "new": "        find.textContaining('Минимальный налог'),\n        isNotNull,",
+     "count": 1
+    }
+   ],
+   "equivalent": "отсутствие «Минимальный налог» на экране расчёта «доходов» защитное: экран расчёта строится из одного режима, и показ шага «2. Налог … от доходов» исключает показ экрана «доходы минус расходы»; в живом слое 1 проверка сверяет с настоящим приложением"
+  },
+  {
+   "id": "IW11",
+   "title": "расходы в расчёте «доходов» допустимы",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "        find.text('2. Расходы по учёту'),\n        findsNothing,\n        reason: 'у «доходов» расходы налог не уменьшают$where',",
+     "new": "        find.text('2. Расходы по учёту'),\n        isNotNull,\n        reason: 'у «доходов» расходы налог не уменьшают$where',",
+     "count": 1
+    }
+   ],
+   "equivalent": "отсутствие шага «2. Расходы по учёту» на экране расчёта «доходов» защитное по тем же причинам, что IW10"
+  }
+ ]
+}

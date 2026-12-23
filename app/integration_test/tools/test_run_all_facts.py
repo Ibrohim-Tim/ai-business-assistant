@@ -33,7 +33,8 @@ class Facts(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(demo_facts.NAMES))
         m = re.search(r"    facts\)\n.*?case \"\$a1\" in\n\s+([a-z_|]+\)) ;;", self.sh, re.S)
         self.assertIsNotNone(m, 'в хосте нет команды facts')
-        self.assertEqual(sorted(m.group(1).rstrip(')').split('|')), sorted(names))
+        # хост отдаёт ещё один файл: «Налоги» второго демо-клиента (УСН «доходы»), его читает только income_tax_test.dart
+        self.assertEqual(sorted(m.group(1).rstrip(')').split('|')), sorted(names + ['tax_income']))
 
     def test_every_name_has_a_fetch_into_its_file(self):
         for n in self.dart_names():

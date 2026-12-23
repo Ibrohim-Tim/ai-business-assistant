@@ -342,19 +342,20 @@ class TaxFixture {
     bool overpaid = false,
     bool vat = false,
     int? toPay,
+    void Function(Map<String, Object?> json)? spoilOverview,
   }) {
     when(() => api.overview()).thenAnswer((_) async {
       overviewCalls++;
-      return TaxOverview.fromJson(
-        taxOverviewJson(
-          empty: empty,
-          future: future,
-          minApplies: minApplies,
-          noExtra: noExtra,
-          income: income,
-          overpaid: overpaid,
-        ),
+      final json = taxOverviewJson(
+        empty: empty,
+        future: future,
+        minApplies: minApplies,
+        noExtra: noExtra,
+        income: income,
+        overpaid: overpaid,
       );
+      spoilOverview?.call(json);
+      return TaxOverview.fromJson(json);
     });
     when(() => api.usn(any())).thenAnswer((call) async {
       final period = call.positionalArguments.single as String;

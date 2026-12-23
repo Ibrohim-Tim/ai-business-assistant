@@ -1,0 +1,237 @@
+{
+ "name": "income_runner",
+ "title": "Слой 1: запускатель шага «Налоги» на УСН «доходы» и разбор DEMO_INCOME_CLIENT_ID",
+ "lang": "generic",
+ "cwd": ".",
+ "test": "cd app/integration_test/tools && python3 -m unittest test_run_all_income test_preflight_env test_run_all_subscription test_run_all_tokens test_run_all_facts",
+ "mutants": [
+  {
+   "id": "IP1",
+   "title": "нет файла — остановка вместо пропуска",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "    if not os.path.isfile(path):\n        return EXIT_OK, \"\"\n    try:\n        values = parse_env_file(path)\n    except (OSError, UnicodeDecodeError):\n        return EXIT_BAD_DEMO_ID, \"файл с id демо-клиента не читается\"\n    raw = values.get(\"DEMO_INCOME_CLIENT_ID\"",
+     "new": "    if not os.path.isfile(path):\n        return EXIT_BAD_DEMO_ID, \"нет файла\"\n    try:\n        values = parse_env_file(path)\n    except (OSError, UnicodeDecodeError):\n        return EXIT_BAD_DEMO_ID, \"файл с id демо-клиента не читается\"\n    raw = values.get(\"DEMO_INCOME_CLIENT_ID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IP2",
+   "title": "пустая строка — остановка вместо пропуска",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "    if not raw:\n        return EXIT_OK, \"\"\n    if not UUID_RE.match(raw):\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "new": "    if not raw:\n        return EXIT_BAD_DEMO_ID, \"\"\n    if not UUID_RE.match(raw):\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IP3",
+   "title": "не UUID принимается",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "    if not UUID_RE.match(raw):\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "new": "    if False:\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IP4",
+   "title": "шаблон из нулей принимается",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "    if raw == NIL_UUID:\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "new": "    if False:\n        return EXIT_BAD_DEMO_ID, \"DEMO_INCOME",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IP5",
+   "title": "id не приводится к нижнему регистру",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "    return EXIT_OK, raw.lower()\n\n\n# ---------------------------------------------------------------- пилот",
+     "new": "    return EXIT_OK, raw\n\n\n# ---------------------------------------------------------------- пилот",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IP6",
+   "title": "берётся строка первого демо-клиента",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "values.get(\"DEMO_INCOME_CLIENT_ID\", \"\")",
+     "new": "values.get(\"DEMO_CLIENT_ID\", \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR1",
+   "title": "второй клиент может совпасть с первым",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "if [ -n \"$INCOME_CLIENT_ID\" ] && [ \"$INCOME_CLIENT_ID\" = \"$DEMO_CLIENT_ID\" ]; then",
+     "new": "if false; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR2",
+   "title": "без id шаг не пропускается, а продолжается",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "if [ -z \"$INCOME_CLIENT_ID\" ]; then\n    echo \"    УСН «доходы» (второй демо-клиент): пропущено",
+     "new": "if false; then\n    echo \"    УСН «доходы» (второй демо-клиент): пропущено",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR3",
+   "title": "падение шага «доходов» не роняет слой 1",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "      *)  L1_PASS=0; L1_WHY=\"$INCOME_WHY\" ;;",
+     "new": "      *)  : ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR4",
+   "title": "шаг «доходов» идёт и при красном слое 1",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "  if [ \"$L1_PASS\" = \"1\" ]; then\n    income_layer; INC_RC=$?",
+     "new": "  if true; then\n    income_layer; INC_RC=$?",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR5",
+   "title": "оставшийся токен после «Выйти» не роняет шаг",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "  if [ \"$left\" != \"0\" ]; then\n    INCOME_WHY=\"второй демо-клиент: после",
+     "new": "  if false; then\n    INCOME_WHY=\"второй демо-клиент: после",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR6",
+   "title": "код второму клиенту выдаётся без сверки id",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "  [ \"$printed\" = \"$INCOME_CLIENT_ID\" ] || { code=\"\"; return 1; }",
+     "new": "  true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR7",
+   "title": "подписка выставляется первому клиенту",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "set_demo_subscription \"$(msk_date +30d)\" \"$T/income_client_id\"",
+     "new": "set_demo_subscription \"$(msk_date +30d)\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR8",
+   "title": "эталон не проверяет режим «доходы»",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "assert d[\"profile\"][\"regime\"] == \"usn_income\" and d[\"profile\"][\"min_tax_bps\"] == 0",
+     "new": "assert True",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR9",
+   "title": "ответ эталона любой код считается успешным",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "if [ \"$k\" != \"200\" ]; then INCOME_WHY",
+     "new": "if false; then INCOME_WHY",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR10",
+   "title": "cleanup не отзывает токены второго клиента",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "    for iid in $(income_new_token_ids); do \"$T/tokens\" revoke \"$iid\"",
+     "new": "    for iid in $(echo); do \"$T/tokens\" revoke \"$iid\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR11",
+   "title": "токены второго клиента после шага не отзываются",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "  for id in $(income_new_token_ids); do \"$T/tokens\" revoke \"$id\" >/dev/null 2>&1 && n=$((n + 1)); done",
+     "new": "  for id in $(echo); do \"$T/tokens\" revoke \"$id\" >/dev/null 2>&1 && n=$((n + 1)); done",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR12",
+   "title": "в белом списке хоста нет tax_income",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "tax_overview|tax_income) ;;",
+     "new": "tax_overview) ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "IR13",
+   "title": "второй клиент запускается с другим размером шрифта",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "income \"$T/code_income\" large",
+     "new": "income \"$T/code_income\" normal",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

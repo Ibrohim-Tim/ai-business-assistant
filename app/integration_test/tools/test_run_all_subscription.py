@@ -39,13 +39,15 @@ class SubscriptionInRunAll(unittest.TestCase):
         self.assertIn(' set --client "$id" --until "$1"', call)
         # id берётся только из файла, который пишет issue_code_to, когда issuecode подтвердил заданный DEMO_CLIENT_ID
         text = code_lines(script_text())
-        self.assertRegex(text, r'id="\$\(cat "\$T/demo_client_id"')
+        self.assertRegex(text, r'id="\$\(cat "\$f"')
+        self.assertIn('local f="${2:-$T/demo_client_id}"', text)  # по умолчанию первый демо-клиент; второй передаёт файл, который пишет issue_income_code_to
+        self.assertIn('[ "$printed" = "$INCOME_CLIENT_ID" ]', text)
         self.assertIn('[ "$printed" = "$DEMO_CLIENT_ID" ]', text)
         # каждый --client в скрипте несёт явный id: подписка берёт $id, остальные команды DEMO_CLIENT_ID
         values = re.findall(r'--client\s+("[^"]+")', text)
         self.assertTrue(values)
         for v in values:
-            self.assertIn(v, ('"$id"', '"$DEMO_CLIENT_ID"'))
+            self.assertIn(v, ('"$id"', '"$DEMO_CLIENT_ID"', '"$INCOME_CLIENT_ID"'))
 
     def test_no_clear_and_no_other_clients(self):
         text = code_lines(script_text())
