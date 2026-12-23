@@ -1,12 +1,15 @@
 // loadclient — загрузка данных настоящего клиента из книги проводок 1С (docs/design/real-client-loader.md, шаги 2–3).
 //
 //	loadclient init   --expect-role ROLE --name … --industry … --business-kind K --tax-regime R --rate-bps N [--min-tax-bps N] [--vat payer|not_payer|unknown] --accounting cash|accrual
-//	loadclient load   --expect-role ROLE --client UUID [--confirm КОД] [--accept-diff] [--allow-older] [--dry-run] [--no-backup-check] …
+//	loadclient load   --expect-role ROLE --client UUID --closed-through ГГГГ-ММ [--confirm КОД] [--accept-diff] [--allow-older] [--dry-run] [--no-backup-check] …
 //	loadclient status --expect-role ROLE --client UUID
+//	loadclient migrate --expect-role ROLE   (обновляет схему базы до моделей; для prod отказ, схема боевой базы меняется при выкладке)
 //
 // База берётся из LOADER_DATABASE_URL (переменная окружения или файл ~/ClientData/work/loader.env, права 600); DATABASE_URL рабочей базы не читается.
 // Загрузчик пишет только в базу с записанной ролью из loadclient.AllowedRoles (сейчас только rehearsal: боевая запись не включена), клиент задаётся
-// только UUID. Сдвига дат и тестовой разбивки по магазинам нет. В выводе и журнале нет названий, имён и сумм: счётчики, месяцы и UUID. Коды
+// только UUID. `--closed-through` обязателен и ничего не угадывается: сверка закрытия счёта 90 (С8) идёт только по месяцам до него, остальные месяцы
+// загружаются, пишутся в `load_runs` и перечисляются в выводе как несверенные. Перед записью проверяется схема базы (отставшая даёт отказ с
+// подсказкой `loadclient migrate`). Сдвига дат и тестовой разбивки по магазинам нет. В выводе и журнале нет названий, имён и сумм: счётчики, месяцы и UUID. Коды
 // возврата: 0 готово (в том числе «уже загружено»), 1 отказ защиты или контроля, 2 ошибка запуска.
 package main
 
@@ -196,7 +199,7 @@ func refuse(errw io.Writer, err error) int {
 	say(errw, "отказ: %s\n", sanitize(err))
 	if errors.Is(err, loadclient.ErrConfirmRequired) || errors.Is(err, loadclient.ErrOlderCutoff) || errors.Is(err, loadclient.ErrDiffTooBig) ||
 		errors.Is(err, loadclient.ErrRoleNotAllowed) || errors.Is(err, loadclient.ErrBadDatabase) || errors.Is(err, loadclient.ErrNoBackup) ||
-		errors.Is(err, loadclient.ErrNotRealClient) || errors.Is(err, loadclient.ErrClientNotFound) || errors.Is(err, loadclient.ErrNoTaxProfile) ||
+		errors.Is(err, loadclient.ErrNotRealClient) || errors.Is(err, loadclient.ErrSchemaOutdated) || errors.Is(err, loadclient.ErrMigrateProd) || errors.Is(err, loadclient.ErrClientNotFound) || errors.Is(err, loadclient.ErrNoTaxProfile) ||
 		errors.Is(err, dbidentity.ErrRoleMismatch) || errors.Is(err, dbidentity.ErrNoIdentity) || errors.Is(err, dbidentity.ErrBadRole) {
 		return 1
 	}
@@ -214,7 +217,7 @@ func parseClient(raw string, errw io.Writer) (uuid.UUID, bool) {
 
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		say(errw, "использование: loadclient init|load|status --expect-role ROLE …\n")
+		say(errw, "использование: loadclient init|load|status|migrate --expect-role ROLE …\n")
 		return 2
 	}
 	switch args[0] {
@@ -224,8 +227,10 @@ func run(args []string, out, errw io.Writer) int {
 		return runLoad(args[1:], out, errw)
 	case "status":
 		return runStatus(args[1:], out, errw)
+	case "migrate":
+		return runMigrate(args[1:], out, errw)
 	}
-	say(errw, "неизвестная команда %q: init, load или status\n", args[0])
+	say(errw, "неизвестная команда %q: init, load, status или migrate\n", args[0])
 	return 2
 }
 
@@ -272,6 +277,9 @@ func runInit(args []string, out, errw io.Writer) int {
 		return code
 	}
 	defer s.close()
+	if err := loadclient.CheckSchema(s.gorm); err != nil {
+		return refuse(errw, err)
+	}
 	var id uuid.UUID
 	err := s.gorm.Transaction(func(tx *gorm.DB) error {
 		cl := models.Client{Name: strings.TrimSpace(*name), Industry: *industry, Kind: models.ClientKindReal}
@@ -295,6 +303,33 @@ func runInit(args []string, out, errw io.Writer) int {
 	return 0
 }
 
+// runMigrate обновляет схему базы репетиции до моделей приложения. Это отдельная команда: init, load и status схему не меняют, а при отставшей схеме
+// отказывают. Боевую базу (роль prod) команда не обновляет.
+func runMigrate(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	c := addCommon(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *c.expectRole == models.DBRoleProd {
+		return refuse(errw, loadclient.ErrMigrateProd)
+	}
+	s, code := open(c, repoRoot(), errw)
+	if s == nil {
+		return code
+	}
+	defer s.close()
+	if err := loadclient.MigrateSchema(s.gorm, *c.expectRole); err != nil {
+		return refuse(errw, err)
+	}
+	if err := loadclient.CheckSchema(s.gorm); err != nil {
+		return refuse(errw, err)
+	}
+	say(out, "база: %s на %s, роль %s: схема обновлена до моделей приложения\n", s.name, s.host, *c.expectRole)
+	return 0
+}
+
 func runStatus(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -312,6 +347,9 @@ func runStatus(args []string, out, errw io.Writer) int {
 		return code
 	}
 	defer s.close()
+	if err := loadclient.CheckSchema(s.gorm); err != nil {
+		return refuse(errw, err)
+	}
 	st, err := loadclient.StatusOf(s.gorm, id)
 	if err != nil {
 		return refuse(errw, err)
@@ -324,6 +362,9 @@ func runStatus(args []string, out, errw io.Writer) int {
 	}
 	for _, r := range st.Runs {
 		say(out, "загрузка %s: отсечка %s, книга sha256 %s…, %s\n", r.CreatedAt.Format("2006-01-02 15:04"), r.Cutoff.Format("2006-01-02"), r.LedgerSHA[:12], r.Summary)
+		if r.UnverifiedMonths != "" {
+			say(out, "  не сверено по С8 (закрыто по %s): %s\n", r.ClosedThrough, strings.ReplaceAll(r.UnverifiedMonths, ",", ", "))
+		}
 	}
 	return 0
 }

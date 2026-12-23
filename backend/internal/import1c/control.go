@@ -34,9 +34,11 @@ func Rub(k int64) string {
 // ControlResult — итоги контроля С6–С8.
 type ControlResult struct {
 	Findings []Finding
-	Compared map[string]int      // сколько значений сравнено по проверкам
-	Info     []string            // строки сводки без признака сбоя (мост «начисление и касса»)
-	Accrual  map[string][3]int64 // год окна -> {выручка 90.01, результат 90 по оборотам, результат 90→99}
+	Compared map[string]int // сколько значений сравнено по проверкам
+	Info     []string       // строки сводки без признака сбоя (мост «начисление и касса»)
+	// Unverified — месяцы окна, по которым С8 не сверялась (после Options.ClosedThrough); пусто, если ClosedThrough не задан.
+	Unverified []string
+	Accrual    map[string][3]int64 // год окна -> {выручка 90.01, результат 90 по оборотам, результат 90→99}
 }
 
 func (c *ControlResult) cmp(check, key string, got, want int64, note string) {
@@ -65,7 +67,41 @@ func Control(entries []Entry, o Options, res *Result, al *Aliases, db Rows) Cont
 	c.withdrawals(db)
 	c.debts(live, res, al, db)
 	c.accounting(live, o, db)
+	c.Unverified = UnverifiedMonths(o)
 	return c
+}
+
+// ValidateClosedThrough проверяет «ГГГГ-ММ» последнего закрытого месяца: формат верный и месяц целиком не позже отсечки (месяц, который ещё идёт, закрытым
+// быть не может). Пустое значение допустимо только для кода, который не задаёт его вовсе (пилот и эталоны).
+func ValidateClosedThrough(o Options) error {
+	t, err := time.Parse("2006-01", o.ClosedThrough)
+	if err != nil {
+		return fmt.Errorf("последний закрытый месяц: нужен формат ГГГГ-ММ")
+	}
+	if t.AddDate(0, 1, -1).After(o.Cutoff) {
+		return fmt.Errorf("последний закрытый месяц %s кончается позже отсечки %s", o.ClosedThrough, o.Cutoff.Format("2006-01-02"))
+	}
+	return nil
+}
+
+// UnverifiedMonths — месяцы окна после последнего закрытого и до месяца отсечки включительно («ГГГГ-ММ» по возрастанию). Без ClosedThrough пусто.
+func UnverifiedMonths(o Options) []string {
+	if o.ClosedThrough == "" {
+		return nil
+	}
+	closed, err := time.Parse("2006-01", o.ClosedThrough)
+	if err != nil {
+		return nil
+	}
+	first := closed.AddDate(0, 1, 0)
+	if ws := time.Date(o.WindowStart.Year(), o.WindowStart.Month(), 1, 0, 0, 0, 0, time.UTC); first.Before(ws) {
+		first = ws
+	}
+	var out []string
+	for m := first; !m.After(o.Cutoff); m = m.AddDate(0, 1, 0) {
+		out = append(out, m.Format("2006-01"))
+	}
+	return out
 }
 
 // С6: остаток считается прямой суммой по всем проводкам до конца каждого дня, а не накоплением по отсортированным дням, как в движке.
@@ -346,7 +382,7 @@ func (c *ControlResult) accounting(live []Entry, o Options, db Rows) {
 		y := m[:4]
 		cur := c.Accrual[y]
 		cur[0] += a.rev
-		if lastFull(m) {
+		if lastFull(m) && (o.ClosedThrough == "" || m <= o.ClosedThrough) {
 			cur[1] += a.rev + a.cost
 			cur[2] += a.closed
 			c.cmp("С8 счёт 90: результат оборотов и закрытие 90→99", m, a.closed, a.rev+a.cost, "")

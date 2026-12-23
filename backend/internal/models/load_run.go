@@ -16,4 +16,8 @@ type LoadRun struct {
 	LedgerSHA string    `gorm:"type:varchar(64);not null;check:chk_load_runs_sha,length(ledger_sha) = 64" json:"-"`
 	Cutoff    time.Time `gorm:"type:date;not null" json:"-"`
 	Summary   string    `gorm:"type:varchar(500);not null" json:"-"`
+	// ClosedThrough — «ГГГГ-ММ» последнего месяца, закрытого бухгалтером (задаёт владелец явным флагом), и UnverifiedMonths — месяцы окна после него через
+	// запятую, по которым сверка закрытия счёта 90 не выполнялась. Данные этих месяцев загружены, но не сверены.
+	ClosedThrough    string `gorm:"type:varchar(7);not null;default:''" json:"-"`
+	UnverifiedMonths string `gorm:"type:text;not null;default:''" json:"-"`
 }

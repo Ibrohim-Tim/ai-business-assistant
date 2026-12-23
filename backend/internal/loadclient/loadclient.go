@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	appdb "assistant-backend/internal/db"
 	"assistant-backend/internal/dbidentity"
 	"assistant-backend/internal/import1c"
 	"assistant-backend/internal/models"
@@ -44,7 +45,61 @@ var (
 	ErrNoBackup        = errors.New("loadclient: нет свежей резервной копии базы")
 	ErrBackupLocked    = errors.New("loadclient: проверку резервной копии для этой роли базы отключить нельзя")
 	ErrNoCutoff        = errors.New("loadclient: не задана отсечка")
+	ErrSchemaOutdated  = errors.New("loadclient: схема базы отстала от приложения")
+	ErrMigrateProd     = errors.New("loadclient: схему боевой базы этот загрузчик не обновляет")
 )
+
+// CheckSchema сверяет таблицы и столбцы базы с моделями приложения (по information_schema, одним запросом) и до любой записи отказывает с перечнем
+// недостающего. Проверяются таблицы и столбцы, не индексы и ограничения. Обновление схемы это отдельная команда (MigrateSchema).
+func CheckSchema(db *gorm.DB) error {
+	var rows []struct{ TableName, ColumnName string }
+	if err := db.Raw("SELECT table_name AS table_name, column_name AS column_name FROM information_schema.columns WHERE table_schema = current_schema()").Scan(&rows).Error; err != nil {
+		return err
+	}
+	have := map[string]map[string]bool{}
+	for _, r := range rows {
+		if have[r.TableName] == nil {
+			have[r.TableName] = map[string]bool{}
+		}
+		have[r.TableName][r.ColumnName] = true
+	}
+	var missing []string
+	for _, m := range models.AllModels() {
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(m); err != nil {
+			return err
+		}
+		cols, ok := have[stmt.Schema.Table]
+		if !ok {
+			missing = append(missing, stmt.Schema.Table+" (таблицы нет)")
+			continue
+		}
+		for _, n := range stmt.Schema.DBNames {
+			if !cols[n] {
+				missing = append(missing, stmt.Schema.Table+"."+n)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	shown := missing
+	if len(shown) > 8 {
+		shown = shown[:8]
+	}
+	return fmt.Errorf("%w: не хватает %s (всего %d); выполните loadclient migrate", ErrSchemaOutdated, strings.Join(shown, ", "), len(missing))
+}
+
+// MigrateSchema обновляет схему базы до моделей приложения (AutoMigrate). Боевую роль не трогает: схема prod меняется при выкладке, не загрузчиком.
+func MigrateSchema(db *gorm.DB, role string) error {
+	if role == models.DBRoleProd {
+		return ErrMigrateProd
+	}
+	if err := CheckRole(db, role); err != nil {
+		return err
+	}
+	return appdb.Migrate(db)
+}
 
 // CheckDatabaseName отвергает базы, в которые загрузчик не пишет ни при какой роли: рабочую (демо), пилота, тестовые и служебные.
 func CheckDatabaseName(name string) error {
@@ -217,6 +272,10 @@ type Input struct {
 	// Verify вызывается внутри транзакции после записи (контроль по базе); ошибка откатывает загрузку.
 	Verify func(tx *gorm.DB, stored import1c.Rows) error
 
+	// ClosedThrough — «ГГГГ-ММ» последнего закрытого месяца и UnverifiedMonths — месяцы после него (import1c.UnverifiedMonths); оба пишутся в журнал загрузки.
+	ClosedThrough    string
+	UnverifiedMonths []string
+
 	Confirm    string // код подтверждения замены
 	AcceptDiff bool
 	AllowOlder bool
@@ -303,7 +362,11 @@ func Run(db *gorm.DB, in Input) (Outcome, error) {
 			}
 		}
 		summary := fmt.Sprintf("заменено строк %d, записано %d; отсечка %s", out.Replaced, counts.Total(), in.Cutoff.Format("2006-01-02"))
-		return tx.Create(&models.LoadRun{ClientID: in.ClientID, LedgerSHA: in.LedgerSHA, Cutoff: in.Cutoff, Summary: summary}).Error
+		if len(in.UnverifiedMonths) > 0 {
+			summary += fmt.Sprintf("; закрыто по %s, не сверено месяцев %d", in.ClosedThrough, len(in.UnverifiedMonths))
+		}
+		return tx.Create(&models.LoadRun{ClientID: in.ClientID, LedgerSHA: in.LedgerSHA, Cutoff: in.Cutoff, Summary: summary,
+			ClosedThrough: in.ClosedThrough, UnverifiedMonths: strings.Join(in.UnverifiedMonths, ",")}).Error
 	})
 	return out, err
 }

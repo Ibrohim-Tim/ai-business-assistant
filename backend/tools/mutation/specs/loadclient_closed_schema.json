@@ -1,0 +1,406 @@
+{
+  "name": "loadclient_closed_schema",
+  "title": "Блок 2: loadclient, закрытый месяц С8, непроверенные месяцы, проверка и обновление схемы",
+  "lang": "go",
+  "cwd": "backend",
+  "git_init": true,
+  "test": "go test ./internal/loadclient ./cmd/loadclient -count=1 -timeout 600s && go test ./internal/import1c -count=1 -timeout 600s",
+  "mutants": [
+    {
+      "id": "CT1",
+      "title": "load: месяц не обязателен",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "if strings.TrimSpace(*closedThrough) == \"\" {",
+          "new": "if false {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT2",
+      "title": "load: формат и граница месяца не проверяются",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "if err := import1c.ValidateClosedThrough(opts); err != nil {",
+          "new": "if err := import1c.ValidateClosedThrough(opts); err != nil && false {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT3",
+      "title": "load: месяц не попадает в параметры контроля",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "Cutoff: last, ClosedThrough: strings.TrimSpace(*closedThrough)}",
+          "new": "Cutoff: last}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT4",
+      "title": "load: несверенные месяцы не уходят в журнал",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "ClosedThrough: opts.ClosedThrough, UnverifiedMonths: unverified,",
+          "new": "ClosedThrough: opts.ClosedThrough,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT5",
+      "title": "load: закрытый месяц не уходит в журнал",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "ClosedThrough: opts.ClosedThrough, UnverifiedMonths: unverified,",
+          "new": "UnverifiedMonths: unverified,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT6",
+      "title": "load: схема базы не проверяется",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "if err := loadclient.CheckSchema(s.gorm); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tif _, err := loadclient.CheckClient",
+          "new": "if _, err := loadclient.CheckClient",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT7",
+      "title": "вывод: месяцы не названы",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "say(out, \"НЕ СВЕРЕНО (загружено без сверки закрытия счёта 90): %s\\n\", strings.Join(unverified, \", \"))",
+          "new": "say(out, \"НЕ СВЕРЕНО (загружено без сверки закрытия счёта 90): %s\\n\", \"\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT8",
+      "title": "вывод: строки о несверенных месяцах нет",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "if len(unverified) > 0 {\n\t\tsay(out, \"НЕ СВЕРЕНО",
+          "new": "if len(unverified) > 99 {\n\t\tsay(out, \"НЕ СВЕРЕНО",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT9",
+      "title": "отчёт загрузки: месяцы не названы",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "opts.ClosedThrough, monthsOrNone(unverified))",
+          "new": "opts.ClosedThrough, \"нет\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT10",
+      "title": "пробный прогон не печатает несверенные месяцы",
+      "file": "backend/cmd/loadclient/load.go",
+      "edits": [
+        {
+          "old": "outcome.Replaced, outcome.Counts.Total(), outcome.Counts)\n\t\tsayUnverified(out, opts.ClosedThrough, unverified)",
+          "new": "outcome.Replaced, outcome.Counts.Total(), outcome.Counts)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT11",
+      "title": "status: схема не проверяется",
+      "file": "backend/cmd/loadclient/main.go",
+      "edits": [
+        {
+          "old": "if err := loadclient.CheckSchema(s.gorm); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tst, err :=",
+          "new": "st, err :=",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT12",
+      "title": "init: схема не проверяется",
+      "file": "backend/cmd/loadclient/main.go",
+      "edits": [
+        {
+          "old": "if err := loadclient.CheckSchema(s.gorm); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tvar id uuid.UUID",
+          "new": "var id uuid.UUID",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT13",
+      "title": "migrate: отдельного отказа для prod нет",
+      "file": "backend/cmd/loadclient/main.go",
+      "edits": [
+        {
+          "old": "if *c.expectRole == models.DBRoleProd {\n\t\treturn refuse(errw, loadclient.ErrMigrateProd)\n\t}\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT14",
+      "title": "status: несверенные месяцы не показаны",
+      "file": "backend/cmd/loadclient/main.go",
+      "edits": [
+        {
+          "old": "if r.UnverifiedMonths != \"\" {",
+          "new": "if false {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT15",
+      "title": "отказ по схеме даёт код 2 вместо 1",
+      "file": "backend/cmd/loadclient/main.go",
+      "edits": [
+        {
+          "old": "errors.Is(err, loadclient.ErrSchemaOutdated) || ",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT16",
+      "title": "CheckSchema: столбцы не сверяются",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if !cols[n] {",
+          "new": "if len(cols) < 0 && !cols[n] {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT17",
+      "title": "CheckSchema: таблицы не сверяются",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if !ok {\n\t\t\tmissing",
+          "new": "if !ok && len(missing) < 0 {\n\t\t\tmissing",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT18",
+      "title": "CheckSchema: смотрит не ту схему",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "table_schema = current_schema()",
+          "new": "table_schema = 'public'",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT19",
+      "title": "CheckSchema: перечень недостающего не обрезается",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if len(shown) > 8 {",
+          "new": "if len(shown) > 800 {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT20",
+      "title": "MigrateSchema: prod не отвергается отдельной ошибкой",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if role == models.DBRoleProd {\n\t\treturn ErrMigrateProd\n\t}\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT21",
+      "title": "MigrateSchema: роль базы не сверяется",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if err := CheckRole(db, role); err != nil {\n\t\treturn err\n\t}\n\treturn appdb.Migrate(db)",
+          "new": "return appdb.Migrate(db)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT22",
+      "title": "журнал: краткая запись не говорит о несверенных месяцах",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "if len(in.UnverifiedMonths) > 0 {\n\t\t\tsummary +=",
+          "new": "if false {\n\t\t\tsummary +=",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT23",
+      "title": "журнал: месяцы через запятую с пробелом",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "strings.Join(in.UnverifiedMonths, \",\")",
+          "new": "strings.Join(in.UnverifiedMonths, \", \")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT24",
+      "title": "журнал: закрытый месяц не пишется",
+      "file": "backend/internal/loadclient/loadclient.go",
+      "edits": [
+        {
+          "old": "ClosedThrough: in.ClosedThrough, UnverifiedMonths:",
+          "new": "UnverifiedMonths:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT25",
+      "title": "С8: ограничение закрытым месяцем снято",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "if lastFull(m) && (o.ClosedThrough == \"\" || m <= o.ClosedThrough) {",
+          "new": "if lastFull(m) {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT26",
+      "title": "С8: закрытый месяц сам не сверяется",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "m <= o.ClosedThrough",
+          "new": "m < o.ClosedThrough",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT27",
+      "title": "С8: сверяются месяцы после закрытого",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "m <= o.ClosedThrough",
+          "new": "m >= o.ClosedThrough",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT28",
+      "title": "С8: список несверенных месяцев не заполняется",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "c.Unverified = UnverifiedMonths(o)\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT29",
+      "title": "несверенные: закрытый месяц попадает в список",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "first := closed.AddDate(0, 1, 0)",
+          "new": "first := closed",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT30",
+      "title": "несверенные: месяц отсечки не входит",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "for m := first; !m.After(o.Cutoff); m = m.AddDate(0, 1, 0) {",
+          "new": "for m := first; m.Before(o.Cutoff); m = m.AddDate(0, 1, 0) {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT31",
+      "title": "несверенные: начало окна не учитывается",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "first.Before(ws)",
+          "new": "false",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT32",
+      "title": "проверка месяца: граница на конец месяца сдвинута",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "if t.AddDate(0, 1, -1).After(o.Cutoff) {\n\t\treturn fmt.Errorf(\"последний",
+          "new": "if t.AddDate(0, 1, 0).After(o.Cutoff) {\n\t\treturn fmt.Errorf(\"последний",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CT33",
+      "title": "проверка месяца: неполный месяц допускается",
+      "file": "backend/internal/import1c/control.go",
+      "edits": [
+        {
+          "old": "if t.AddDate(0, 1, -1).After(o.Cutoff) {\n\t\treturn fmt.Errorf(\"последний",
+          "new": "if t.AddDate(0, 1, -1).After(o.Cutoff) && len(o.ClosedThrough) > 7 {\n\t\treturn fmt.Errorf(\"последний",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

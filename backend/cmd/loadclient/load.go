@@ -28,6 +28,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 	reportPath := fs.String("report", "", "куда записать отчёт загрузки (по умолчанию <dir>/load_report.md)")
 	windowStr := fs.String("window-start", "", "первый день окна ГГГГ-ММ-ДД (по умолчанию 1 января года первой проводки)")
 	cutoffStr := fs.String("cutoff", "", "последний день окна ГГГГ-ММ-ДД (по умолчанию дата последней проводки книги)")
+	closedThrough := fs.String("closed-through", "", "последний месяц ГГГГ-ММ, закрытый бухгалтером (обязателен): сверка С8 только до него, остальные месяцы грузятся и перечисляются как не сверенные")
 	debtTerm := fs.Int("debt-term-days", 14, "срок оплаты долгов по умолчанию, дней")
 	confirm := fs.String("confirm", "", "код подтверждения замены данных (первые 8 символов UUID клиента)")
 	acceptDiff := fs.Bool("accept-diff", false, "принять изменение закрытых месяцев больше 1% после проверки")
@@ -78,6 +79,9 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return code
 	}
 	defer s.close()
+	if err := loadclient.CheckSchema(s.gorm); err != nil {
+		return refuse(errw, err)
+	}
 	if _, err := loadclient.CheckClient(s.gorm, id); err != nil {
 		return refuse(errw, err)
 	}
@@ -90,6 +94,9 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return 1
 	}
 
+	if strings.TrimSpace(*closedThrough) == "" {
+		return fail("нужен --closed-through ГГГГ-ММ: последний месяц, закрытый бухгалтером (сверка С8 идёт только до него; угадывать месяц загрузчик не будет)")
+	}
 	entries, sha, err := import1c.ReadLedger(ledger)
 	if err != nil {
 		return fail("%v", err)
@@ -109,7 +116,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 			last = e.Day
 		}
 	}
-	opts := import1c.Options{ShiftYears: 0, DebtTermDays: *debtTerm, WindowStart: import1c.Day(first.Year(), 1, 1), Cutoff: last}
+	opts := import1c.Options{ShiftYears: 0, DebtTermDays: *debtTerm, WindowStart: import1c.Day(first.Year(), 1, 1), Cutoff: last, ClosedThrough: strings.TrimSpace(*closedThrough)}
 	if *windowStr != "" {
 		d, err := time.Parse("2006-01-02", *windowStr)
 		if err != nil {
@@ -124,6 +131,10 @@ func runLoad(args []string, out, errw io.Writer) int {
 		}
 		opts.Cutoff = d
 	}
+	if err := import1c.ValidateClosedThrough(opts); err != nil {
+		return fail("--closed-through: %v", err)
+	}
+	unverified := import1c.UnverifiedMonths(opts)
 	res, err := import1c.Run(entries, opts)
 	if err != nil {
 		return fail("%v", err)
@@ -143,6 +154,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 	var control import1c.ControlResult
 	outcome, err := loadclient.Run(s.gorm, loadclient.Input{
 		ClientID: id, Rows: rows, LedgerSHA: sha, Cutoff: opts.Cutoff,
+		ClosedThrough: opts.ClosedThrough, UnverifiedMonths: unverified,
 		Confirm: *confirm, AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry,
 		Verify: func(tx *gorm.DB, stored import1c.Rows) error {
 			control = controlFn(entries, opts, res, al, stored)
@@ -173,13 +185,15 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return 0
 	case outcome.DryRun:
 		say(out, "пробный прогон, в базу не писалось: заменяется строк %d, будет записано %d (%s)\n", outcome.Replaced, outcome.Counts.Total(), outcome.Counts)
+		sayUnverified(out, opts.ClosedThrough, unverified)
 		for _, d := range outcome.Diffs {
 			say(out, "закрытый месяц %s, %s: изменение %d%% (нужен --accept-diff)\n", d.Month, d.Kind, d.Percent)
 		}
 		return 0
 	}
-	text := fmt.Sprintf("# Отчёт загрузки клиента %s\n\n- книга: %d строк, sha256 %s\n- окно: %s … %s (без сдвига дат)\n- заменено строк: %d, записано: %s\n- контроль: расхождений %d\n",
-		id.String()[:8], len(entries), sha, opts.WindowStart.Format("2006-01-02"), opts.Cutoff.Format("2006-01-02"), outcome.Replaced, outcome.Counts, len(control.Findings))
+	text := fmt.Sprintf("# Отчёт загрузки клиента %s\n\n- книга: %d строк, sha256 %s\n- окно: %s … %s (без сдвига дат)\n- заменено строк: %d, записано: %s\n- контроль: расхождений %d\n- закрыто бухгалтером по %s; месяцы, по которым закрытие счёта 90 не сверялось: %s\n",
+		id.String()[:8], len(entries), sha, opts.WindowStart.Format("2006-01-02"), opts.Cutoff.Format("2006-01-02"), outcome.Replaced, outcome.Counts, len(control.Findings),
+		opts.ClosedThrough, monthsOrNone(unverified))
 	if err := writePrivate(report, text); err != nil {
 		return fail("отчёт загрузки не записан")
 	}
@@ -187,8 +201,24 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return fail("%v", err)
 	}
 	say(out, "записано: %s; заменено строк %d\n", outcome.Counts, outcome.Replaced)
+	sayUnverified(out, opts.ClosedThrough, unverified)
 	say(out, "as_of данных: %s; отчёт: %s\n", import1c.AsOf(opts).Format("2006-01-02"), strings.Replace(report, expand("~/"), "~/", 1))
 	return 0
+}
+
+func monthsOrNone(m []string) string {
+	if len(m) == 0 {
+		return "нет"
+	}
+	return strings.Join(m, ", ")
+}
+
+// sayUnverified печатает месяцы, загруженные без сверки С8: владелец видит, что они не проверены.
+func sayUnverified(out io.Writer, closedThrough string, unverified []string) {
+	say(out, "сверка С8 выполнена по %s включительно\n", closedThrough)
+	if len(unverified) > 0 {
+		say(out, "НЕ СВЕРЕНО (загружено без сверки закрытия счёта 90): %s\n", strings.Join(unverified, ", "))
+	}
 }
 
 func writePrivate(path, text string) error {

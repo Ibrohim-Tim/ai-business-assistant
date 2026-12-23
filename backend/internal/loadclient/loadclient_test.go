@@ -642,3 +642,129 @@ func TestStatusShowsOnlyThisClientsRuns(t *testing.T) {
 		t.Errorf("журнал клиента Б: %d", len(st.Runs))
 	}
 }
+
+func TestRunWritesTheClosedMonthAndTheUnverifiedMonthsToTheJournal(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	in := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 4, 30),
+		ClosedThrough: "2026-02", UnverifiedMonths: []string{"2026-03", "2026-04"}}
+	if _, err := loadclient.Run(db, in); err != nil {
+		t.Fatal(err)
+	}
+	var runs []models.LoadRun
+	if err := db.Where("client_id = ?", c.ID).Find(&runs).Error; err != nil || len(runs) != 1 {
+		t.Fatalf("журнал: %v %v", runs, err)
+	}
+	if runs[0].ClosedThrough != "2026-02" || runs[0].UnverifiedMonths != "2026-03,2026-04" {
+		t.Errorf("в журнале: %q и %q", runs[0].ClosedThrough, runs[0].UnverifiedMonths)
+	}
+	if !strings.Contains(runs[0].Summary, "2026-02") || !strings.Contains(runs[0].Summary, "не сверено месяцев 2") {
+		t.Errorf("краткая запись не говорит о несверенных месяцах: %q", runs[0].Summary)
+	}
+}
+
+func TestRunWithAllMonthsVerifiedLeavesTheUnverifiedFieldEmpty(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	if _, err := loadclient.Run(db, loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('b'), Cutoff: day(2026, 2, 28), ClosedThrough: "2026-02"}); err != nil {
+		t.Fatal(err)
+	}
+	var run models.LoadRun
+	if err := db.Where("client_id = ?", c.ID).First(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+	if run.UnverifiedMonths != "" || strings.Contains(run.Summary, "не сверено") || run.ClosedThrough != "2026-02" {
+		t.Errorf("все месяцы сверены, а в журнале %q, %q, %q", run.ClosedThrough, run.UnverifiedMonths, run.Summary)
+	}
+}
+
+func TestCheckSchemaPassesOnAMigratedDatabase(t *testing.T) {
+	if err := loadclient.CheckSchema(newDB(t)); err != nil {
+		t.Errorf("свежая схема: %v", err)
+	}
+}
+
+func TestCheckSchemaNamesWhatIsMissing(t *testing.T) {
+	db := newDB(t)
+	for _, q := range []string{"ALTER TABLE incomes DROP COLUMN vat_kopecks", "ALTER TABLE load_runs DROP COLUMN closed_through", "DROP TABLE db_identity"} {
+		if err := db.Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := loadclient.CheckSchema(db)
+	if !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Fatalf("ожидался отказ по схеме: %v", err)
+	}
+	for _, want := range []string{"incomes.vat_kopecks", "load_runs.closed_through", "db_identity (таблицы нет)", "loadclient migrate"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("в отказе нет %q: %v", want, err)
+		}
+	}
+}
+
+func TestCheckSchemaCutsALongListButCountsAll(t *testing.T) {
+	db := newDB(t)
+	dropped := []string{"load_runs", "db_identity", "deadlines", "cash_withdrawals", "data_facts", "balance_snapshots", "store_margin_days",
+		"income_allocations", "expense_allocations", "employees", "departments", "stores"}
+	if err := db.Exec("DROP TABLE " + strings.Join(dropped, ", ") + " CASCADE").Error; err != nil {
+		t.Fatal(err)
+	}
+	err := loadclient.CheckSchema(db)
+	if !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Fatalf("%v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "(всего 12)") {
+		t.Errorf("общее число недостающих (12) должно быть названо: %v", msg)
+	}
+	if got := strings.Count(msg, "(таблицы нет)"); got != 8 {
+		t.Errorf("в перечне должно быть ровно 8 из 12 недостающих, названо %d: %v", got, msg)
+	}
+	if !strings.Contains(msg, "loadclient migrate") {
+		t.Errorf("подсказки про migrate нет: %v", msg)
+	}
+}
+
+func TestMigrateSchemaRepairsARehearsalDatabaseAndNeverTouchesProd(t *testing.T) {
+	db := newDB(t)
+	if _, err := dbidentity.Init(db, models.DBRoleRehearsal); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE incomes DROP COLUMN vat_kopecks").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := loadclient.CheckSchema(db); !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Fatalf("схема должна отставать: %v", err)
+	}
+	if err := loadclient.MigrateSchema(db, models.DBRoleProd); !errors.Is(err, loadclient.ErrMigrateProd) {
+		t.Errorf("боевую роль загрузчик не мигрирует: %v", err)
+	}
+	if err := loadclient.CheckSchema(db); !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Errorf("отказ по prod не должен менять схему: %v", err)
+	}
+	if err := loadclient.MigrateSchema(db, models.DBRoleDev); !errors.Is(err, loadclient.ErrRoleNotAllowed) {
+		t.Errorf("роль dev: %v", err)
+	}
+	if err := loadclient.MigrateSchema(db, models.DBRoleRehearsal); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadclient.CheckSchema(db); err != nil {
+		t.Errorf("после migrate схема должна быть полной: %v", err)
+	}
+}
+
+func TestMigrateSchemaRefusesADatabaseWithAnotherRole(t *testing.T) {
+	db := newDB(t)
+	if _, err := dbidentity.Init(db, models.DBRoleProd); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE incomes DROP COLUMN vat_kopecks").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := loadclient.MigrateSchema(db, models.DBRoleRehearsal); !errors.Is(err, dbidentity.ErrRoleMismatch) {
+		t.Errorf("база с ролью prod при ожидании rehearsal: %v", err)
+	}
+	if err := loadclient.CheckSchema(db); !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Errorf("схема не должна измениться: %v", err)
+	}
+}

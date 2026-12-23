@@ -128,9 +128,34 @@ func (e *env) newClient(t *testing.T, args ...string) uuid.UUID {
 	return c.ID
 }
 
+// defaultClosedThrough — последний полностью прошедший месяц отсечки из аргументов (или 2026-01 для книги теста): тесты, которые не проверяют сам флаг,
+// получают его автоматически; настоящий загрузчик без флага отказывает (TestLoadRequiresAnExplicitClosedMonth).
+func defaultClosedThrough(args []string) string {
+	cut := "2026-01-31"
+	for i, a := range args {
+		if a == "--cutoff" && i+1 < len(args) {
+			cut = args[i+1]
+		}
+		if a == "--closed-through" {
+			return ""
+		}
+	}
+	d, err := time.Parse("2006-01-02", cut)
+	if err != nil {
+		return "2026-01"
+	}
+	if d.AddDate(0, 0, 1).Day() == 1 {
+		return d.Format("2006-01")
+	}
+	return d.AddDate(0, -1, 0).Format("2006-01")
+}
+
 func (e *env) load(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	full := append([]string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--no-backup-check", "--today", "2026-02-05"}, args...)
+	if ct := defaultClosedThrough(args); ct != "" {
+		full = append(full, "--closed-through", ct)
+	}
 	var out, errOut bytes.Buffer
 	code := run(full, &out, &errOut)
 	return code, out.String(), errOut.String()
@@ -259,7 +284,7 @@ func TestLoadRefusesWithoutAFreshBackupUnlessSkippedOnRehearsal(t *testing.T) {
 	writeBook(t, e.dir, book())
 	empty := t.TempDir()
 	run1 := func(extra ...string) (int, string) {
-		args := append([]string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--backup-dir", empty, "--today", "2026-02-05"}, extra...)
+		args := append([]string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--backup-dir", empty, "--today", "2026-02-05", "--closed-through", "2026-01"}, extra...)
 		var out, errOut bytes.Buffer
 		return run(args, &out, &errOut), errOut.String()
 	}
@@ -530,7 +555,7 @@ func TestDryRunNeedsNoBackupButARealLoadDoes(t *testing.T) {
 	e.newClient(t)
 	writeBook(t, e.dir, book())
 	empty := t.TempDir()
-	base := []string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--backup-dir", empty, "--today", "2026-02-05"}
+	base := []string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--backup-dir", empty, "--today", "2026-02-05", "--closed-through", "2026-01"}
 	var out, errOut bytes.Buffer
 	if code := run(append(append([]string{}, base...), "--dry-run"), &out, &errOut); code != 0 {
 		t.Errorf("пробный прогон без копии: %d %s", code, errOut.String())
@@ -561,5 +586,181 @@ func TestTheDatabaseLoggerOfTheLoaderIsSilent(t *testing.T) {
 	defer s.close()
 	if s.gorm.Logger != logger.Discard {
 		t.Error("журнал GORM у загрузчика должен быть выключен: он печатает значения запросов")
+	}
+}
+
+// bookWithAnUnclosedFebruary — книга, в которой февраль не закрыт бухгалтером: есть выручка по 90.01, но нет закрытия 90→99.
+func bookWithAnUnclosedFebruary() []import1c.Entry {
+	return book(entry(8, "2026-02-10", "50.01", "90.01.1", 1000000, "", "Розничная торговля"))
+}
+
+func countIncomes(t *testing.T, e *env) int64 {
+	t.Helper()
+	var n int64
+	if err := e.db.Model(&models.Income{}).Where("client_id = ?", e.client).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestLoadRequiresAnExplicitClosedMonth(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, book())
+	args := []string{"load", "--expect-role", "rehearsal", "--client", e.client.String(), "--dir", e.dir, "--no-backup-check", "--today", "2026-02-05"}
+	for _, extra := range [][]string{nil, {"--dry-run"}, {"--closed-through", " "}} {
+		var out, errOut bytes.Buffer
+		code := run(append(append([]string{}, args...), extra...), &out, &errOut)
+		if code != 2 || !strings.Contains(errOut.String(), "--closed-through") || !strings.Contains(errOut.String(), "закрытый бухгалтером") {
+			t.Errorf("без месяца %v: код %d, %s", extra, code, errOut.String())
+		}
+	}
+	if n := countIncomes(t, e); n != 0 {
+		t.Errorf("без флага записано строк: %d", n)
+	}
+}
+
+func TestLoadRejectsABadClosedMonthWithoutWriting(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, book())
+	for _, bad := range []string{"2026-1", "январь", "2026-01-31", "2026-02", "2027-01"} {
+		code, _, msg := e.load(t, "--closed-through", bad)
+		if code != 2 || !strings.Contains(msg, "--closed-through") {
+			t.Errorf("месяц %q: код %d, %s", bad, code, msg)
+		}
+	}
+	if n := countIncomes(t, e); n != 0 {
+		t.Errorf("записано строк: %d", n)
+	}
+}
+
+func TestUnclosedMonthsAreLoadedListedAndRecorded(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithAnUnclosedFebruary())
+	// Февраль объявлен закрытым, но закрытия в книге нет: контроль обязан отказать.
+	if code, _, msg := e.load(t, "--cutoff", "2026-02-28", "--closed-through", "2026-02"); code != 1 || !strings.Contains(msg, "контроль") {
+		t.Fatalf("закрытый по заявлению февраль без закрытия 90→99: код %d, %s", code, msg)
+	}
+	if n := countIncomes(t, e); n != 0 {
+		t.Fatalf("при отказе контроля записано строк: %d", n)
+	}
+	// Закрыт только январь: февраль загружается, но перечисляется как не сверенный.
+	code, out, msg := e.load(t, "--cutoff", "2026-02-28", "--closed-through", "2026-01")
+	if code != 0 {
+		t.Fatalf("загрузка: код %d, %s", code, msg)
+	}
+	if !strings.Contains(out, "НЕ СВЕРЕНО") || !strings.Contains(out, "2026-02") || !strings.Contains(out, "по 2026-01 включительно") {
+		t.Errorf("в выводе нет перечня несверенных месяцев:\n%s", out)
+	}
+	if n := countIncomes(t, e); n == 0 {
+		t.Error("несверенный месяц должен быть загружен")
+	}
+	var run models.LoadRun
+	if err := e.db.Where("client_id = ?", e.client).First(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+	if run.ClosedThrough != "2026-01" || run.UnverifiedMonths != "2026-02" {
+		t.Errorf("в журнале загрузок: %q и %q", run.ClosedThrough, run.UnverifiedMonths)
+	}
+	rep, err := os.ReadFile(filepath.Join(e.dir, "load_report.md"))
+	if err != nil || !strings.Contains(string(rep), "закрытие счёта 90 не сверялось: 2026-02") || !strings.Contains(string(rep), "закрыто бухгалтером по 2026-01") {
+		t.Errorf("в отчёте загрузки нет несверенных месяцев: %v\n%s", err, rep)
+	}
+	var sOut, sErr bytes.Buffer
+	if code := run0(t, []string{"status", "--expect-role", "rehearsal", "--client", e.client.String()}, &sOut, &sErr); code != 0 || !strings.Contains(sOut.String(), "не сверено по С8 (закрыто по 2026-01): 2026-02") {
+		t.Errorf("status: %d\n%s%s", code, sOut.String(), sErr.String())
+	}
+}
+
+func TestDryRunListsTheUnverifiedMonthsToo(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithAnUnclosedFebruary())
+	code, out, msg := e.load(t, "--cutoff", "2026-02-28", "--closed-through", "2026-01", "--dry-run")
+	if code != 0 || !strings.Contains(out, "НЕ СВЕРЕНО") || !strings.Contains(out, "2026-02") {
+		t.Errorf("пробный прогон: %d\n%s%s", code, out, msg)
+	}
+	if n := countIncomes(t, e); n != 0 {
+		t.Errorf("пробный прогон записал строк: %d", n)
+	}
+}
+
+func TestAllClosedMonthsPrintNoUnverifiedLine(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, book())
+	code, out, msg := e.load(t)
+	if code != 0 || strings.Contains(out, "НЕ СВЕРЕНО") || !strings.Contains(out, "по 2026-01 включительно") {
+		t.Errorf("все месяцы сверены: %d\n%s%s", code, out, msg)
+	}
+}
+
+// run0 — вызов run с выводом в переданные буферы.
+func run0(t *testing.T, args []string, out, errOut *bytes.Buffer) int {
+	t.Helper()
+	return run(args, out, errOut)
+}
+
+func TestOutdatedSchemaRefusesEveryCommandUntilMigrate(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, book())
+	if err := e.db.Exec("ALTER TABLE incomes DROP COLUMN vat_kopecks").Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, _, msg := e.load(t); code != 1 || !strings.Contains(msg, "incomes.vat_kopecks") || !strings.Contains(msg, "loadclient migrate") {
+		t.Errorf("load при отставшей схеме: %d %s", code, msg)
+	}
+	var sOut, sErr bytes.Buffer
+	if code := run0(t, []string{"status", "--expect-role", "rehearsal", "--client", e.client.String()}, &sOut, &sErr); code != 1 || !strings.Contains(sErr.String(), "migrate") {
+		t.Errorf("status при отставшей схеме: %d %s", code, sErr.String())
+	}
+	var iOut, iErr bytes.Buffer
+	if code := run0(t, []string{"init", "--expect-role", "rehearsal", "--name", "Клиент Б", "--business-kind", "retail", "--tax-regime", "usn_income", "--rate-bps", "600", "--accounting", "cash"}, &iOut, &iErr); code != 1 {
+		t.Errorf("init при отставшей схеме: %d %s", code, iErr.String())
+	}
+	var n int64
+	e.db.Model(&models.Client{}).Where("name = ?", "Клиент Б").Count(&n)
+	if n != 0 {
+		t.Error("init при отставшей схеме создал клиента")
+	}
+	var mOut, mErr bytes.Buffer
+	if code := run0(t, []string{"migrate", "--expect-role", "rehearsal"}, &mOut, &mErr); code != 0 || !strings.Contains(mOut.String(), "схема обновлена") {
+		t.Fatalf("migrate: %d %s %s", code, mOut.String(), mErr.String())
+	}
+	if code, _, msg := e.load(t); code != 0 {
+		t.Errorf("после migrate загрузка: %d %s", code, msg)
+	}
+}
+
+func TestMigrateIsNotForProdAndNeedsTheRightRole(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	if err := e.db.Exec("ALTER TABLE incomes DROP COLUMN vat_kopecks").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{models.DBRoleProd, models.DBRoleDev, models.DBRolePilot, ""} {
+		var out, errOut bytes.Buffer
+		if code := run0(t, []string{"migrate", "--expect-role", role}, &out, &errOut); code != 1 {
+			t.Errorf("migrate для роли %q: код %d %s", role, code, errOut.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	run0(t, []string{"migrate", "--expect-role", "prod"}, &out, &errOut)
+	if !strings.Contains(errOut.String(), "боевой") {
+		t.Errorf("отказ для prod должен быть понятным: %s", errOut.String())
+	}
+	if err := loadclient.CheckSchema(e.db); err == nil {
+		t.Error("отказы не должны были менять схему")
+	}
+	// база с другой ролью: migrate для rehearsal не пишет
+	if err := e.db.Exec("UPDATE db_identity SET role = ?", models.DBRoleProd).Error; err != nil {
+		t.Fatal(err)
+	}
+	var o2, e2 bytes.Buffer
+	if code := run0(t, []string{"migrate", "--expect-role", "rehearsal"}, &o2, &e2); code != 1 {
+		t.Errorf("база с ролью prod: %d %s", code, e2.String())
 	}
 }
