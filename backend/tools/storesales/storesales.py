@@ -10,6 +10,9 @@
 Выход (`sales.jsonl`, права 600, вне репозитория): первая строка `meta`, затем по строке на позицию дня (`line`) или на день (`day`, у отчёта
 «только по дням»). Названий позиций, складов и контрагентов в выходе нет; в stdout и stderr только счётчики.
 
+`check --input отчёт.xlsx` делает тот же разбор и те же проверки, но ничего не пишет: в stdout только счётчики (раскладка, детализация, дни,
+строки, период, строки с себестоимостью и без неё, возвраты, пустые дни внутри периода), в stderr только причина без значений из файла.
+
 Коды выхода: 0 разбор выполнен, 2 неверные аргументы или пути, 3 файл не разобран или нарушено тождество.
 """
 import argparse
@@ -245,6 +248,31 @@ def build(rows):
     return meta, out
 
 
+GAP_DAYS = 3  # серия пустых дней внутри периода от этой длины; равна loadclient.SalesGapDays
+
+
+def summarize(meta, lines):
+    """Счётчики для `check`: только числа, ни одного значения из файла кроме границ периода."""
+    first = datetime.date.fromisoformat(meta["first_day"])
+    last = datetime.date.fromisoformat(meta["last_day"])
+    present = {x["day"] for x in lines}
+    span = (last - first).days + 1
+    empty = longest = run = series = 0
+    for i in range(span):
+        if (first + datetime.timedelta(days=i)).isoformat() in present:
+            run = 0
+            continue
+        empty += 1
+        run += 1
+        longest = max(longest, run)
+        if run == GAP_DAYS:
+            series += 1
+    return {"with_cost": sum(1 for x in lines if x["cost_kopecks"] is not None),
+            "without_cost": sum(1 for x in lines if x["cost_kopecks"] is None),
+            "returns": sum(1 for x in lines if x["revenue_kopecks"] < 0 or x["qty_milli"] < 0),
+            "empty_days": empty, "longest_gap": longest, "gap_series": series}
+
+
 # ------------------------------------------------------------------ файлы и пути -------------------------------------------------
 
 def repo_root():
@@ -309,6 +337,8 @@ def main(argv=None, out=None, err=None):
     p = sub.add_parser("parse", help="разобрать отчёт продаж в sales.jsonl")
     p.add_argument("--input", required=True)
     p.add_argument("--out", required=True)
+    c = sub.add_parser("check", help="разобрать отчёт и проверить тождества без записи файлов: на экран только счётчики")
+    c.add_argument("--input", required=True)
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -319,13 +349,24 @@ def main(argv=None, out=None, err=None):
     if not a.input.lower().endswith(".xlsx"):
         err.write("нужен файл .xlsx\n")
         return 2
-    if not check_paths([a.input, a.out], err):
+    if not check_paths([a.input] + ([a.out] if a.cmd == "parse" else []), err):
         return 2
     try:
         meta, lines = build(read_rows(a.input))
     except FileError as e:
         err.write("файл не разобран: %s\n" % e)
         return 3
+    except ImportError:
+        err.write("нужен openpyxl (окружение profile1c)\n")
+        return 2
+    if a.cmd == "check":
+        c = summarize(meta, lines)
+        out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
+            meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
+        out.write("строк с себестоимостью=%d без себестоимости=%d возвратных=%d пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
+            c["with_cost"], c["without_cost"], c["returns"], c["empty_days"], c["longest_gap"], GAP_DAYS, c["gap_series"]))
+        out.write("тождества файла выполнены, файлов не записано\n")
+        return 0
     text = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in [meta] + lines)
     write_private(a.out, text)
     out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (

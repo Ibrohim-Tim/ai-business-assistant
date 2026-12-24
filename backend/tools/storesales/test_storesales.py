@@ -437,6 +437,90 @@ class Command(unittest.TestCase):
             self.run_cli(["parse", "--input", src, "--out", dst])
             self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(dst)).st_mode), 0o700)
 
+    def test_check_prints_only_counters_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "in.xlsx")
+            g.save(src, small(), layout="A", warehouse="Склад Секретный")
+            before = sorted(os.listdir(t))
+            code, out, err = self.run_cli(["check", "--input", src])
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(sorted(os.listdir(t)), before)
+            self.assertIn("раскладка=A детализация=item дней=2 строк=5 период=2026-03-03…2026-03-04", out)
+            self.assertIn("строк с себестоимостью=4 без себестоимости=1 возвратных=1 пустых дней внутри периода=0, самая длинная серия=0, серий от 3 дней=0", out)
+            self.assertIn("тождества файла выполнены, файлов не записано", out)
+            for secret in ("Товар", "Секретный", "200.5", "1000"):
+                self.assertNotIn(secret, out + err)
+
+    def test_check_counts_gaps_inside_the_period(self):
+        days = [g.Day(datetime.date(2026, 3, d), [g.item("Товар 1", 1, "100.00", "40.00")]) for d in (1, 2, 6, 9)]
+        meta, lines = s.build(rows_of(days))
+        c = s.summarize(meta, lines)
+        self.assertEqual((c["empty_days"], c["longest_gap"], c["gap_series"]), (5, 3, 1))
+        self.assertEqual((c["with_cost"], c["without_cost"], c["returns"]), (4, 0, 0))
+        # серия из двух дней серией не считается, из четырёх считается один раз
+        two = [g.Day(datetime.date(2026, 3, d), [g.item("Товар 1", 1, "100.00", "40.00")]) for d in (1, 4)]
+        c = s.summarize(*s.build(rows_of(two)))
+        self.assertEqual((c["empty_days"], c["longest_gap"], c["gap_series"]), (2, 2, 0))
+        four = [g.Day(datetime.date(2026, 3, d), [g.item("Товар 1", 1, "100.00", "40.00")]) for d in (1, 6)]
+        c = s.summarize(*s.build(rows_of(four)))
+        self.assertEqual((c["empty_days"], c["longest_gap"], c["gap_series"]), (4, 4, 1))
+        self.assertEqual(s.GAP_DAYS, 3)
+
+    def test_check_counts_returns_by_revenue_or_quantity(self):
+        meta = {"first_day": "2026-03-01", "last_day": "2026-03-01"}
+        lines = [{"day": "2026-03-01", "qty_milli": -1000, "revenue_kopecks": 100, "cost_kopecks": 5},
+                 {"day": "2026-03-01", "qty_milli": 1000, "revenue_kopecks": -100, "cost_kopecks": None},
+                 {"day": "2026-03-01", "qty_milli": 1000, "revenue_kopecks": 0, "cost_kopecks": 0}]
+        c = s.summarize(meta, lines)
+        self.assertEqual((c["returns"], c["with_cost"], c["without_cost"]), (2, 2, 1))
+
+    def test_check_broken_file_gives_code_3_and_names_no_values(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "in.xlsx")
+            g.save(src, small(), layout="B", faults=("total",))
+            code, out, err = self.run_cli(["check", "--input", src])
+            self.assertEqual((code, out), (3, ""))
+            self.assertIn("файл не разобран", err)
+            self.assertIn("тождество", err)
+            self.assertNotIn("Товар", err)
+
+    def test_check_usage_errors_and_repository_paths_give_code_2(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(self.run_cli(["check", "--input", os.path.join(t, "no.xlsx")])[0], 2)
+            txt = os.path.join(t, "a.txt")
+            open(txt, "w").close()
+            self.assertEqual(self.run_cli(["check", "--input", txt])[0], 2)
+            self.assertEqual(self.run_cli(["check"])[0], 2)
+            src = os.path.join(t, "in.xlsx")
+            g.save(src, small())
+            self.assertEqual(self.run_cli(["check", "--input", src, "--out", os.path.join(t, "x")])[0], 2)
+        root = s.repo_root()
+        inside_in = os.path.join(root, "backend", "tools", "storesales", "zz_in.xlsx")
+        g.save(inside_in, small())
+        try:
+            code, _, err = self.run_cli(["check", "--input", inside_in])
+        finally:
+            os.remove(inside_in)
+        self.assertEqual(code, 2)
+        self.assertIn("внутри репозитория", err)
+
+    def test_missing_openpyxl_gives_code_2_with_a_hint(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "in.xlsx")
+            g.save(src, small())
+            original = s.read_rows
+
+            def no_openpyxl(_path):
+                raise ImportError("openpyxl")
+            s.read_rows = no_openpyxl
+            try:
+                for argv in (["check", "--input", src], ["parse", "--input", src, "--out", os.path.join(t, "o.jsonl")]):
+                    code, out, err = self.run_cli(argv)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertIn("нужен openpyxl", err)
+            finally:
+                s.read_rows = original
+
     def test_prefix_of_the_repository_path_is_not_inside(self):
         root = s.repo_root()
         self.assertFalse(s.inside(root + "-other/file", root))
