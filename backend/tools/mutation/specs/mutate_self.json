@@ -391,48 +391,48 @@
   },
   {
    "id": "S33",
-   "title": "временный кэш не создаётся никогда",
+   "title": "кэш мутаций не используется никогда",
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
-     "new": "if True:",
+     "old": "    if os.environ.get(\"MUTATION_KEEP_GOCACHE\"):\n        return _run_group(spec, root, only, log, keep, tmp_base, None)",
+     "new": "    if True:\n        return _run_group(spec, root, only, log, keep, tmp_base, None)",
      "count": 1
     }
    ]
   },
   {
    "id": "S34",
-   "title": "временный кэш создаётся и при флаге MUTATION_KEEP_GOCACHE",
+   "title": "кэш мутаций используется и при флаге MUTATION_KEEP_GOCACHE",
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
-     "new": "if os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
+     "old": "    if os.environ.get(\"MUTATION_KEEP_GOCACHE\"):",
+     "new": "    if False:",
      "count": 1
     }
    ]
   },
   {
    "id": "S35",
-   "title": "кэш обёртки вкладывается во второй",
+   "title": "подрезка до начала прогона не выполняется",
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\") or os.path.basename(os.environ.get(\"GOCACHE\", \"\").rstrip(\"/\")).startswith(GOCACHE_PREFIX):",
-     "new": "if os.environ.get(\"MUTATION_KEEP_GOCACHE\"):",
+     "old": "        guard_trim(guard, log)\n        return _run_group(spec, root, only, log, keep, tmp_base, guard)",
+     "new": "        return _run_group(spec, root, only, log, keep, tmp_base, guard)",
      "count": 1
     }
    ]
   },
   {
    "id": "S36",
-   "title": "каталог кэша не удаляется",
+   "title": "подрезка в конце прогона не выполняется",
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "        shutil.rmtree(cache, ignore_errors=True)\n",
-     "new": "        pass\n",
+     "old": "        guard_trim(guard, log)\n        guard.close()",
+     "new": "        guard.close()",
      "count": 1
     }
    ]
@@ -443,8 +443,8 @@
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "            os.environ[\"GOCACHE\"] = previous\n",
-     "new": "            pass\n",
+     "old": "            os.environ[\"GOCACHE\"] = previous",
+     "new": "            pass",
      "count": 1
     }
    ]
@@ -455,8 +455,8 @@
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "    os.environ[\"GOCACHE\"] = cache\n    try:",
-     "new": "    try:",
+     "old": "    os.environ[\"GOCACHE\"] = guard.path",
+     "new": "    pass",
      "count": 1
     }
    ]
@@ -467,20 +467,92 @@
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "общий кэш не используется\")\n        return 2, []",
-     "new": "общий кэш не используется\")\n        return _run_group(spec, root, only, log, keep, tmp_base)",
+     "old": "прогон не начат, общий кэш не используется\" % exc)\n        return 2, []",
+     "new": "прогон не начат, общий кэш не используется\" % exc)\n        return _run_group(spec, root, only, log, keep, tmp_base, None)",
      "count": 1
     }
    ]
   },
   {
    "id": "S40",
-   "title": "кэш создаётся вне каталога временных файлов раннера",
+   "title": "замок кэша не отпускается",
    "file": "backend/tools/mutation/mutate.py",
    "edits": [
     {
-     "old": "cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX, dir=tmp_base)",
-     "new": "cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX)",
+     "old": "        guard_trim(guard, log)\n        guard.close()",
+     "new": "        guard_trim(guard, log)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S41",
+   "title": "подрезка по числу мутантов: условие обратное",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "len(results) % TRIM_EVERY == 0",
+     "new": "len(results) % TRIM_EVERY != 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S42",
+   "title": "подрезка в ходе прогона не выполняется",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "            if guard is not None and len(results) % TRIM_EVERY == 0:\n                guard_trim(guard, log)\n",
+     "new": "            pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S43",
+   "title": "подрезка в ходе прогона и без кэша",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "if guard is not None and len(results) % TRIM_EVERY == 0:",
+     "new": "if len(results) % TRIM_EVERY == 0:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S44",
+   "title": "пропущенная подрезка не попадает в журнал",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "        log(\"кэш сборки Go: подрезка пропущена, его сейчас использует другой прогон\")",
+     "new": "        pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S45",
+   "title": "удалённое при подрезке не попадает в журнал",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "    elif result[0] != result[1]:",
+     "new": "    elif False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S46",
+   "title": "сбой подрезки не перехватывается",
+   "file": "backend/tools/mutation/mutate.py",
+   "edits": [
+    {
+     "old": "    except OSError as exc:\n        log(\"кэш сборки Go: подрезка не удалась",
+     "new": "    except KeyError as exc:\n        log(\"кэш сборки Go: подрезка не удалась",
      "count": 1
     }
    ]

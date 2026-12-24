@@ -30,6 +30,8 @@ import sys
 import tempfile
 import time
 
+import gocache
+
 KILLED, SURVIVED, EQUIVALENT, INVALID, TIMEOUT = "убит", "выжил", "эквивалент", "не компилируется", "таймаут"
 
 # Что отличает языки: как узнать, что мутант не собирается, и как отличить «тесты поймали» от «упало что-то ещё».
@@ -434,36 +436,53 @@ def classify(res):
     return res["status"]
 
 
-GOCACHE_PREFIX = "mutation-gocache."
+TRIM_EVERY = 10  # мутантов между проверками размера кэша сборки
 
 
 def run_group(spec, root, only=None, log=say, keep=False, tmp_base=None):
     """Весь прогон. Возвращает (код выхода, список результатов). Рабочее дерево root не меняется.
 
-    Прогон идёт с временным кэшем сборки Go: каждый мутант пересобирает пакеты, и общий кэш (`go env GOCACHE`) от мутаций разрастался до
-    десятков ГиБ. Каталог создаётся в начале, виден командам тестов через GOCACHE и удаляется в конце при любом исходе (успех, ошибка,
-    прерывание). Не создаётся, если задано MUTATION_KEEP_GOCACHE или GOCACHE уже указывает на временный кэш обёртки with_gocache.sh;
-    общий кэш не трогается. Нельзя создать каталог: прогон не начинается (код 2), на общий кэш раннер не откатывается."""
-    if os.environ.get("MUTATION_KEEP_GOCACHE") or os.path.basename(os.environ.get("GOCACHE", "").rstrip("/")).startswith(GOCACHE_PREFIX):
-        return _run_group(spec, root, only, log, keep, tmp_base)
+    Прогон идёт с постоянным отдельным кэшем сборки Go (gocache.py): каждый мутант пересобирает пакеты, и общий кэш
+    (`go env GOCACHE`) от мутаций разрастался до десятков ГиБ. Каталог свой у мутаций, вне репозитория; размер ограничен
+    (MUTATION_GOCACHE_MAX_GB), лишнее самое старое удаляется в начале, каждые TRIM_EVERY мутантов и в конце при любом исходе.
+    GOCACHE вызывающего на время прогона заменяется и потом возвращается. Не используется с MUTATION_KEEP_GOCACHE (кэш
+    вызывающего остаётся как есть). Нельзя подготовить каталог или неверен лимит: прогон не начинается (код 2), на общий кэш
+    раннер не откатывается."""
+    if os.environ.get("MUTATION_KEEP_GOCACHE"):
+        return _run_group(spec, root, only, log, keep, tmp_base, None)
     try:
-        cache = tempfile.mkdtemp(prefix=GOCACHE_PREFIX, dir=tmp_base)
-    except OSError:
-        log("ОШИБКА: временный кэш сборки Go не создан (каталог временных файлов недоступен): прогон не начат, общий кэш не используется")
+        guard = gocache.Guard()
+    except gocache.CacheError as exc:
+        log("ОШИБКА: кэш сборки Go мутаций не подготовлен: %s; прогон не начат, общий кэш не используется" % exc)
         return 2, []
     previous = os.environ.get("GOCACHE")
-    os.environ["GOCACHE"] = cache
+    os.environ["GOCACHE"] = guard.path
     try:
-        return _run_group(spec, root, only, log, keep, tmp_base)
+        guard_trim(guard, log)
+        return _run_group(spec, root, only, log, keep, tmp_base, guard)
     finally:
         if previous is None:
             os.environ.pop("GOCACHE", None)
         else:
             os.environ["GOCACHE"] = previous
-        shutil.rmtree(cache, ignore_errors=True)
+        guard_trim(guard, log)
+        guard.close()
 
 
-def _run_group(spec, root, only, log, keep, tmp_base):
+def guard_trim(guard, log):
+    """Подрезка кэша с записью в журнал только тогда, когда что-то удалено или подрезка пропущена."""
+    try:
+        result = guard.trim()
+    except OSError as exc:
+        log("кэш сборки Go: подрезка не удалась (%s)" % (exc.strerror or exc))
+        return
+    if result is None:
+        log("кэш сборки Go: подрезка пропущена, его сейчас использует другой прогон")
+    elif result[0] != result[1]:
+        log("кэш сборки Go: %d МиБ → %d МиБ (лимит %d МиБ)" % (result[0] // gocache.MIB, result[1] // gocache.MIB, guard.limit // gocache.MIB))
+
+
+def _run_group(spec, root, only, log, keep, tmp_base, guard):
     mutants = [m for m in spec["mutants"] if only is None or m["id"] in only]
     watched = sorted({m["file"] for m in mutants})
     before = {f: digest(os.path.join(root, f)) for f in watched}
@@ -510,6 +529,8 @@ def _run_group(spec, root, only, log, keep, tmp_base):
                 res["stale"] = True
             results.append(res)
             log(format_line(res))
+            if guard is not None and len(results) % TRIM_EVERY == 0:
+                guard_trim(guard, log)
     except KeyboardInterrupt:
         log("прервано: рабочее дерево не менялось, копия удалена")
         return 130, results

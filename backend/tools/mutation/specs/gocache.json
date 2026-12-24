@@ -1,0 +1,430 @@
+{
+ "name": "gocache",
+ "title": "Постоянный кэш сборки Go для мутаций (gocache.py)",
+ "lang": "python",
+ "cwd": "backend/tools/mutation",
+ "test": "python3 -W ignore -m unittest lib.test_gocache",
+ "mutants": [
+  {
+   "id": "G1",
+   "title": "лимит по умолчанию 50 ГиБ",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "DEFAULT_MAX_GB = 5.0",
+     "new": "DEFAULT_MAX_GB = 50.0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "title": "подрезка до самого лимита, а не до трёх четвертей",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "TRIM_TO = 0.75",
+     "new": "TRIM_TO = 1.0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G3",
+   "title": "подрезка до половины лимита",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "TRIM_TO = 0.75",
+     "new": "TRIM_TO = 0.5",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "title": "каталог по умолчанию без ai-assistant",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "\".cache\", \"ai-assistant\", \"mutation-gocache\"",
+     "new": "\".cache\", \"mutation-gocache\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "title": "тильда в заданном каталоге не раскрывается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "os.path.abspath(os.path.expanduser(value))",
+     "new": "os.path.abspath(value)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "title": "пустая переменная каталога считается заданной",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "    if value:\n        return os.path.abspath",
+     "new": "    if value is not None:\n        return os.path.abspath",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G7",
+   "title": "нулевой лимит принимается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if not value > 0 or",
+     "new": "if value < 0 or",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G8",
+   "title": "бесконечный лимит принимается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": " or value == float(\"inf\"):",
+     "new": ":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G9",
+   "title": "лимит в МиБ вместо ГиБ",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "return int(value * GIB)",
+     "new": "return int(value * MIB)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "title": "не каталог (файл) принимается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if not stat.S_ISDIR(st.st_mode):",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G11",
+   "title": "каталог чужого пользователя принимается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if st.st_uid != os.getuid():",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "title": "открытые права не сужаются",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if stat.S_IMODE(st.st_mode) != 0o700:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G13",
+   "title": "права нового каталога не выставляются явно",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "            os.makedirs(path, mode=0o700)\n            os.chmod(path, 0o700)",
+     "new": "            os.makedirs(path, mode=0o700)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G14",
+   "title": "замок на любой глубине не считается файлом кэша",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if current == path and entry.name == LOCK_NAME:",
+     "new": "if entry.name == LOCK_NAME:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G15",
+   "title": "замок корня считается файлом кэша",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if current == path and entry.name == LOCK_NAME:",
+     "new": "if False:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G16",
+   "title": "кэш ровно в пределе лимита подрезается",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if total <= limit:\n        return before, total",
+     "new": "if total < limit:\n        return before, total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G17",
+   "title": "подрезка не останавливается на цели, а идёт дальше на один файл",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "if total <= target:",
+     "new": "if total < target:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G18",
+   "title": "сначала удаляются самые новые",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "for _mtime, file_size, file_path in sorted(files):",
+     "new": "for _mtime, file_size, file_path in sorted(files, reverse=True):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G19",
+   "title": "размер не уменьшается после удаления",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "            total -= file_size\n",
+     "new": "            pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G20",
+   "title": "сбой удаления останавливает подрезку",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        except OSError:\n            continue\n    _remove_empty_dirs(path)",
+     "new": "        except OSError:\n            break\n    _remove_empty_dirs(path)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G21",
+   "title": "пустые подкаталоги не убираются",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "    _remove_empty_dirs(path)\n    return before, total",
+     "new": "    return before, total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G22",
+   "title": "пустой корень каталога удаляется",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        if current == path:\n            continue\n        try:\n            os.rmdir(current)",
+     "new": "        try:\n            os.rmdir(current)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G23",
+   "title": "замок кэша открывается с широкими правами",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "os.O_RDWR | os.O_CREAT, 0o600)",
+     "new": "os.O_RDWR | os.O_CREAT, 0o666)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G24",
+   "title": "кэш ровно в пределе лимита подрезается (Guard)",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        if before <= self.limit:\n            return before, before",
+     "new": "        if before < self.limit:\n            return before, before",
+     "count": 1
+    }
+   ],
+   "equivalent": "при размере ровно в лимит trim_unlocked сам возвращает тот же результат (было равно стало, ничего не удалено): ранний возврат в Guard.trim только избавляет от смены замка и повторного обхода каталога, когда подрезать нечего; наблюдаемый результат тот же"
+  },
+  {
+   "id": "G25",
+   "title": "подрезка не уважает чужой общий замок",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+     "new": "fcntl.flock(self.fd, fcntl.LOCK_SH | fcntl.LOCK_NB)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G26",
+   "title": "при чужом замке подрезка всё равно идёт",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "            fcntl.flock(self.fd, fcntl.LOCK_SH)\n            return None\n        try:",
+     "new": "            fcntl.flock(self.fd, fcntl.LOCK_SH)\n        try:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G27",
+   "title": "общий замок не возвращается после подрезки",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        finally:\n            fcntl.flock(self.fd, fcntl.LOCK_SH)",
+     "new": "        finally:\n            fcntl.flock(self.fd, fcntl.LOCK_UN)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G28",
+   "title": "закрытый Guard подрезает",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        if self.fd is None:\n            return None\n        before",
+     "new": "        before",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G29",
+   "title": "замок не отпускается при закрытии",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        if self.fd is not None:\n            try:\n                os.close(self.fd)",
+     "new": "        if self.fd is None:\n            try:\n                os.close(self.fd)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G30",
+   "title": "контекст не закрывает Guard",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "    finally:\n        guard.close()",
+     "new": "    finally:\n        pass",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G31",
+   "title": "неверная команда не даёт код 2",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "        sys.stderr.write(\"использование: gocache.py path|trim|size\\n\")\n        return 2",
+     "new": "        sys.stderr.write(\"использование: gocache.py path|trim|size\\n\")\n        return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G32",
+   "title": "path не проверяет лимит",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "            path = prepare(cache_dir())\n            max_bytes()\n",
+     "new": "            path = prepare(cache_dir())\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G33",
+   "title": "size печатает КиБ",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "size(prepare(cache_dir())) // MIB",
+     "new": "size(prepare(cache_dir())) // 1024",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G34",
+   "title": "в отчёте подрезки лимит в КиБ",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "(result[0] // MIB, result[1] // MIB, guard.limit // MIB)",
+     "new": "(result[0] // MIB, result[1] // MIB, guard.limit // 1024)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G35",
+   "title": "ошибка кэша даёт код 0",
+   "file": "backend/tools/mutation/gocache.py",
+   "edits": [
+    {
+     "old": "    except CacheError as exc:\n        sys.stderr.write(\"ОШИБКА: %s\\n\" % exc)\n        return 2",
+     "new": "    except CacheError as exc:\n        sys.stderr.write(\"ОШИБКА: %s\\n\" % exc)\n        return 0",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

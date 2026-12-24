@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Тесты единого раннера мутаций (mutate.py) на выдуманных проектах во временных каталогах: ни Go-модуль, ни Flutter-приложение
 репозитория не трогаются. Запуск: python3 -m unittest discover -s backend/tools/mutation/lib -p 'test_*.py'"""
+import fcntl
 import io
 import json
 import os
@@ -17,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MUT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, MUT)
 sys.path.insert(0, HERE)
+import gocache  # noqa: E402
 import mutate  # noqa: E402
 import export_spec  # noqa: E402
 
@@ -102,6 +104,10 @@ class TempCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="mutate-test-tmp-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.cache_dir = os.path.join(self.tmp, "gocache-of-the-test")
+        patcher = mock.patch.dict(os.environ, {"MUTATION_GOCACHE_DIR": self.cache_dir})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.repos = []
 
     def repo(self, files, **kw):
@@ -342,17 +348,22 @@ class RunPython(TempCase):
         self.assertEqual(results[0]["final"], "убит")
 
 
-class TemporaryGoCache(TempCase):
-    """Прогон идёт с временным кэшем сборки Go, который удаляется; общий кэш и окружение вызывающего не меняются."""
+class PersistentGoCache(TempCase):
+    """Прогон идёт с постоянным отдельным кэшем сборки Go ограниченного размера; общий кэш и окружение вызывающего не меняются."""
 
     PROBE = {"probe.py": "import os, sys\nwith open(sys.argv[1], 'w') as f:\n    f.write(os.environ.get('GOCACHE', ''))\n"}
+    # каждый запуск тестов кладёт в кэш 30 КиБ (лимит в тестах ниже 21 КиБ): так видно, когда и сколько подрезано
+    BULKY = {"probe.py": "import os, sys\nwith open(sys.argv[1], 'w') as f:\n    f.write(os.environ.get('GOCACHE', ''))\n"
+                         "d = os.path.join(os.environ['GOCACHE'], 'ab')\nos.makedirs(d, exist_ok=True)\n"
+                         "import time\nwith open(os.path.join(d, 'f%d' % (time.time() * 1000000)), 'wb') as f:\n    f.write(b'x' * 30000)\n"}
+    TINY_LIMIT = "0.00002"  # ГиБ, около 21 КиБ
 
-    def go(self, extra_env=None, **kw):
-        root = self.repo(dict(PY_FILES, **self.PROBE))
+    def go(self, extra_env=None, probe=None, mutants=1, **kw):
+        root = self.repo(dict(PY_FILES, **(probe or self.PROBE)))
         self.root = root
         seen = os.path.join(self.tmp, "seen.txt")
-        spec_path = spec_of(root, test="python3 test_calc.py && python3 probe.py %s" % seen,
-                            mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
+        spec_path = spec_of(root, test="python3 probe.py %s && python3 test_calc.py" % seen,
+                            mutants=[mutant("K%d" % i, "calc.py", "a + b", "a - b") for i in range(1, mutants + 1)])
         env = dict(os.environ)
         env.pop("GOCACHE", None)
         env.pop("MUTATION_KEEP_GOCACHE", None)
@@ -362,48 +373,123 @@ class TemporaryGoCache(TempCase):
             after = os.environ.get("GOCACHE")
         return code, results, log, slurp(seen) if os.path.exists(seen) else None, after
 
-    def caches(self):
-        return [d for d in os.listdir(self.tmp) if d.startswith(mutate.GOCACHE_PREFIX)]
+    def cache_files(self):
+        return [os.path.join(d, n) for d, _, names in os.walk(self.cache_dir) for n in names if n != ".lock"]
 
-    def test_the_command_sees_a_fresh_cache_inside_the_temp_base_and_it_is_gone_after(self):
+    def trimmed_lines(self, log):
+        return [l for l in log.lines if l.startswith("кэш сборки Go:") and "→" in l]
+
+    def test_the_command_sees_the_persistent_cache_and_it_stays_after_the_run(self):
         code, results, log, seen, after = self.go()
-        self.assertTrue(seen.startswith(self.tmp + os.sep) and os.path.basename(seen).startswith(mutate.GOCACHE_PREFIX), seen)
-        self.assertEqual(self.caches(), [])
+        self.assertEqual(seen, self.cache_dir)
+        self.assertTrue(os.path.isdir(self.cache_dir))
+        self.assertEqual(oct(os.stat(self.cache_dir).st_mode & 0o777), "0o700")
         self.assertIsNone(after, "окружение вызывающего восстановлено")
 
-    def test_the_cache_is_removed_when_the_run_stops_on_a_red_baseline(self):
-        root = self.repo(dict(PY_FILES, **{"test_calc.py": "assert False\n"}))
+    def test_the_cache_is_kept_between_runs(self):
+        self.go(probe=self.BULKY)
+        first = set(self.cache_files())
+        self.go(probe=self.BULKY)
+        self.assertTrue(first and first <= set(self.cache_files()), "второй прогон не стирает кэш первого")
+
+    def test_the_cache_is_trimmed_to_the_limit_at_the_end(self):
+        self.go(probe=self.BULKY, mutants=1, extra_env={"MUTATION_GOCACHE_MAX_GB": self.TINY_LIMIT})
+        self.assertLessEqual(sum(os.path.getsize(f) for f in self.cache_files()), 21474)
+
+    def test_the_cache_is_checked_every_few_mutants_not_only_at_the_end(self):
+        with mock.patch.object(mutate, "TRIM_EVERY", 1):
+            code, results, log, seen, after = self.go(probe=self.BULKY, mutants=3, extra_env={"MUTATION_GOCACHE_MAX_GB": self.TINY_LIMIT})
+        self.assertEqual(len(self.trimmed_lines(log)), 3, log.text)
+        position = [i for i, l in enumerate(log.lines) if "→" in l]
+        last_result = max(i for i, l in enumerate(log.lines) if l.startswith(("УБИТ", "ВЫЖИЛ")))
+        self.assertLess(position[0], last_result, "первая подрезка до последнего мутанта")
+
+    def test_the_interval_counts_mutants_and_the_end_trim_still_runs(self):
+        with mock.patch.object(mutate, "TRIM_EVERY", 2):
+            code, results, log, seen, after = self.go(probe=self.BULKY, mutants=3, extra_env={"MUTATION_GOCACHE_MAX_GB": self.TINY_LIMIT})
+        lines = [i for i, l in enumerate(log.lines) if "→" in l]
+        self.assertEqual(len(lines), 2, log.text)
+        done = [i for i, l in enumerate(log.lines) if l.startswith(("УБИТ", "ВЫЖИЛ"))]
+        self.assertEqual(sum(1 for i in lines if i < done[-1]), 1, "в середине прогона одна подрезка, после второго мутанта")
+        self.assertGreater(lines[0], done[1])
+        self.assertLess(lines[0], done[2])
+
+    def test_a_cache_under_the_limit_is_left_alone_and_nothing_is_logged(self):
+        code, results, log, seen, after = self.go(probe=self.BULKY, extra_env={"MUTATION_GOCACHE_MAX_GB": "1"})
+        self.assertEqual(self.trimmed_lines(log), [])
+        self.assertGreaterEqual(len(self.cache_files()), 1)
+
+    def test_a_cache_over_the_limit_is_trimmed_before_the_baseline_starts(self):
+        os.makedirs(os.path.join(self.cache_dir, "ab"))
+        for i in range(3):
+            path = os.path.join(self.cache_dir, "ab", "old%d" % i)
+            spit(path, "x" * 30000)
+            os.utime(path, (1000 + i, 1000 + i))
+        code, results, log, seen, after = self.go(extra_env={"MUTATION_GOCACHE_MAX_GB": self.TINY_LIMIT})
+        first = [i for i, l in enumerate(log.lines) if "→" in l]
+        start = [i for i, l in enumerate(log.lines) if l.startswith("копия рабочего дерева")]
+        self.assertEqual(len(first), 1, log.text)
+        self.assertLess(first[0], start[0], "подрезка до копии рабочего дерева и базового прогона")
+
+    def test_a_failing_trim_is_reported_and_the_run_goes_on(self):
+        with mock.patch.object(gocache.Guard, "trim", side_effect=OSError(5, "ошибка диска")):
+            code, results, log, seen, after = self.go()
+        self.assertEqual(code, 0)
+        self.assertIn("подрезка не удалась", log.text)
+        self.assertEqual([r["final"] for r in results], ["убит"])
+
+    def test_the_trim_interval_does_not_break_a_run_with_the_keep_flag(self):
+        with mock.patch.object(mutate, "TRIM_EVERY", 1):
+            code, results, log, seen, after = self.go(mutants=2, extra_env={"MUTATION_KEEP_GOCACHE": "1"})
+        self.assertEqual((code, len(results)), (0, 2))
+
+    def test_the_cache_is_trimmed_when_the_run_stops_on_a_red_baseline(self):
+        root = self.repo(dict(PY_FILES, **{"test_calc.py": "import os\nfrom pathlib import Path\nd = Path(os.environ['GOCACHE']) / 'cd'\n"
+                                                              "d.mkdir(exist_ok=True)\n(d / 'big').write_bytes(b'x' * 30000)\nassert False\n"}))
         spec_path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
         env = {k: v for k, v in os.environ.items() if k not in ("GOCACHE", "MUTATION_KEEP_GOCACHE")}
+        env["MUTATION_GOCACHE_MAX_GB"] = self.TINY_LIMIT
         with mock.patch.dict(os.environ, env, clear=True):
-            run(root, spec_path, tmp_base=self.tmp)
-        self.assertEqual(self.caches(), [])
+            code, results, log = run(root, spec_path, tmp_base=self.tmp)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.cache_files(), [])
+
+    def test_the_lock_is_released_after_the_run(self):
+        self.go()
+        with gocache.held(self.cache_dir, 1) as g:
+            fd = os.open(os.path.join(self.cache_dir, ".lock"), os.O_RDWR)
+            self.addCleanup(os.close, fd)
+            g.close()
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_another_run_using_the_cache_defers_the_trim_and_nothing_is_deleted(self):
+        other = gocache.Guard(self.cache_dir, 10)
+        self.addCleanup(other.close)
+        code, results, log, seen, after = self.go(probe=self.BULKY, extra_env={"MUTATION_GOCACHE_MAX_GB": self.TINY_LIMIT})
+        self.assertIn("подрезка пропущена", log.text)
+        self.assertGreaterEqual(len(self.cache_files()), 1)
 
     def test_the_callers_cache_is_put_back(self):
         code, results, log, seen, after = self.go(extra_env={"GOCACHE": "/nonexistent/shared-cache"})
         self.assertEqual(after, "/nonexistent/shared-cache")
-        self.assertTrue(os.path.basename(seen).startswith(mutate.GOCACHE_PREFIX), seen)
+        self.assertEqual(seen, self.cache_dir)
 
     def test_the_keep_flag_leaves_the_environment_alone_and_creates_nothing(self):
         code, results, log, seen, after = self.go(extra_env={"MUTATION_KEEP_GOCACHE": "1", "GOCACHE": "/nonexistent/shared-cache"})
         self.assertEqual(seen, "/nonexistent/shared-cache")
-        self.assertEqual(self.caches(), [])
+        self.assertFalse(os.path.exists(self.cache_dir))
 
-    def test_a_cache_of_the_wrapper_is_not_nested(self):
-        wrapper = os.path.join(self.tmp, mutate.GOCACHE_PREFIX + "abc123")
-        os.makedirs(wrapper)
-        code, results, log, seen, after = self.go(extra_env={"GOCACHE": wrapper})
-        self.assertEqual(seen, wrapper)
-        self.assertEqual(self.caches(), [os.path.basename(wrapper)], "обёртка удаляет свой каталог сама, раннер его не трогает")
+    def test_a_cache_dir_that_cannot_be_prepared_stops_the_run_instead_of_using_the_shared_cache(self):
+        blocker = os.path.join(self.tmp, "file")
+        spit(blocker, "x")
+        code, results, log, seen, after = self.go(extra_env={"MUTATION_GOCACHE_DIR": os.path.join(blocker, "cache")})
+        self.assertEqual((code, results, seen), (2, [], None))
+        self.assertIn("не подготовлен", log.text)
 
-    def test_an_unwritable_temp_base_stops_the_run_instead_of_using_the_shared_cache(self):
-        root = self.repo(PY_FILES)
-        spec_path = spec_of(root, mutants=[mutant("K1", "calc.py", "a + b", "a - b")])
-        env = {k: v for k, v in os.environ.items() if k not in ("GOCACHE", "MUTATION_KEEP_GOCACHE")}
-        with mock.patch.dict(os.environ, env, clear=True):
-            code, results, log = run(root, spec_path, tmp_base=os.path.join(self.tmp, "no", "such", "dir"))
-        self.assertEqual((code, results), (2, []))
-        self.assertIn("кэш сборки Go не создан", log.text)
+    def test_a_wrong_limit_stops_the_run(self):
+        code, results, log, seen, after = self.go(extra_env={"MUTATION_GOCACHE_MAX_GB": "много"})
+        self.assertEqual((code, results, seen), (2, [], None))
+        self.assertIn("MUTATION_GOCACHE_MAX_GB", log.text)
 
 
 class Criteria(TempCase):

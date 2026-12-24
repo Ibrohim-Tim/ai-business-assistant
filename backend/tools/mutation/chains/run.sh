@@ -3,9 +3,9 @@
 # Перед группой проверяется место на диске (меньше 6 ГиБ: go clean -cache). Логи: $MUTATION_WORK/logs/<метка>_<группа>.log,
 # маркер готовности: $MUTATION_WORK/logs/<метка>_done.log. Метка: переменная CHAIN (по умолчанию дата и время).
 # ONLY_FILE=<суффикс пути> оставляет в каждой группе мутантов только этого файла (lib/only_file.py).
-# Кэш сборки Go на время цепочки временный (gocache.sh) и удаляется в конце: общий кэш не раздувается.
+# Кэш сборки Go цепочки постоянный отдельный (gocache.sh) и подрезается в конце до лимита: общий кэш не раздувается.
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-. "$HERE/gocache.sh"  # временный GOCACHE на цепочку, удаляется в конце (MUTATION_KEEP_GOCACHE=1 — общий кэш)
+. "$HERE/gocache.sh"  # постоянный кэш мутаций, подрезается в конце (MUTATION_KEEP_GOCACHE=1 — без него)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel)
 WORK=${MUTATION_WORK:-$HERE/work}
 CHAIN=${CHAIN:-$(date +%Y%m%d_%H%M)}
