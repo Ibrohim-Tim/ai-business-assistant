@@ -377,7 +377,7 @@ jobs:
   # Тесты Python-инструментов, которым нужен openpyxl (разбор выгрузок 1С): на ubuntu, без macOS. Идут на каждый push и pull request:
   # тесты на синтетических xlsx, реальных данных и секретов нет.
   pytools:
-    name: Python-инструменты (profile1c, import1c)
+    name: Python-инструменты (profile1c, import1c, storesales)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -392,10 +392,11 @@ jobs:
       - name: pip install openpyxl
         run: pip install -r backend/tools/profile1c/requirements.txt
 
-      - name: Тесты profile1c и import1c
+      - name: Тесты profile1c, import1c и storesales
         run: |
           python3 -m unittest discover -s backend/tools/profile1c -p 'test_*.py'
           python3 -m unittest discover -s backend/tools/import1c -p 'test_*.py'
+          python3 -m unittest discover -s backend/tools/storesales -p 'test_*.py'
 
   # Одна проверка для правила защиты ветки: пропущенное macOS-задание (нет изменений в отслеживаемых каталогах) её не роняет,
   # упавшее, отменённое или не отработавшее любое другое — роняет. Без always() пропуск зависимости пропустил бы и это задание.

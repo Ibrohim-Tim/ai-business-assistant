@@ -90,7 +90,7 @@ class Fake(unittest.TestCase):
         self.write('app/ios/Runner/AppDelegate.swift', '// swift\n')
         self.write('app/integration_test/run_all.sh', '#!/usr/bin/env bash\necho hi\n')
         for d in ('app/integration_test/tools', 'app/tools', 'backend/tools/secretscan', 'backend/tools/asklive',
-                  'backend/tools/mutation/lib', 'backend/tools/profile1c', 'backend/tools/import1c', 'scripts'):
+                  'backend/tools/mutation/lib', 'backend/tools/profile1c', 'backend/tools/import1c', 'backend/tools/storesales', 'scripts'):
             self.write(d + '/test_ok.py', passing)
         self.write('.gitignore', 'backend/.env\n')
         git(self.work, 'add', '-A')
@@ -436,7 +436,7 @@ class CiYmlParity(unittest.TestCase):
     def test_unittest_directories_of_the_scripts_job_equal_those_of_ci_local(self):
         in_ci = set(re.findall(r"unittest discover -s (\S+) -p 'test_\*\.py'", self.ci_yml()))
         # профильные тесты (profile1c, import1c) идут в отдельном задании pytools и в ci_local отдельным шагом pyxlsx
-        in_ci -= {'backend/tools/profile1c', 'backend/tools/import1c'}
+        in_ci -= {'backend/tools/profile1c', 'backend/tools/import1c', 'backend/tools/storesales'}
         with open(SCRIPT, encoding='utf-8') as f:
             m = re.search(r'for d in (scripts [^;]+); do', f.read())
         self.assertIsNotNone(m)

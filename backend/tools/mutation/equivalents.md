@@ -582,3 +582,7 @@
 
 <!-- mutate:mutate_self 2026-12-23 -->
 **Единый раннер мутаций (mutate.py) (2026-12-23), единый раннер `mutate.py`, копия вне репозитория:** Python 40 (убито 40).
+
+<!-- mutate:storesales_gen 2026-12-24 -->
+**Генератор синтетических отчётов продаж магазинной базы (gen_synthetic.py) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Python 20 (убито 18, эквивалентов 2).
+Эквиваленты (2): **G10** `backend/tools/storesales/gen_synthetic.py`: цена в строке дня: строки дня пишутся с price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому `None if (day_row or price is None)` и `None if price is None` дают одно значение; свойство «у строки дня цены нет» закреплено тестом test_layout_a_header_and_totals. **G11** `backend/tools/storesales/gen_synthetic.py`: единица в строке дня: вызов для строк дня всегда передаёт unit=None (`_write_row(..., None, s, None, day_row=True)`), поэтому `unit` и `None if day_row else unit` дают одно значение; ветка оставлена как защита от вызова с единицей, свойство «у строки дня раскладки Б единицы нет» закреплено тестом test_layout_b_header_and_unit_column.

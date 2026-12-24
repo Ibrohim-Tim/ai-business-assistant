@@ -1,0 +1,154 @@
+# -*- coding: utf-8 -*-
+"""Генератор синтетических отчётов «Продажи товаров» магазинной базы (выдуманные данные, настоящих значений здесь нет).
+
+Две раскладки одной и той же информации (проект: `docs/design/store-sales-loader.md`, раздел 3):
+  * «A»: шапка в две строки (группа «Продажи»: цена, сумма без скидки, скидка, сумма), «Наценка» в рублях, итог в строке «Итого»;
+  * «Б»: шапка в первой колонке («Склад», «День», «Номенклатура» и «Ед.»), «Наценка» в процентах к себестоимости, итог в строке склада.
+Иерархия «склад → день → позиция»; у отчёта «только по дням» строк позиций нет.
+
+Положения ячеек придуманы по описанию шапок образцов; настоящие файлы проверяются при первом прогоне и при расхождении разборщик
+подгоняется под них под теми же тестами. Все числа Decimal, по построению тождества файла выполнены; `faults` ломает одно тождество
+для тестов разборщика.
+"""
+import datetime
+import random
+from decimal import Decimal, ROUND_HALF_UP
+from collections import namedtuple
+
+import openpyxl
+
+CENT = Decimal("0.01")
+Item = namedtuple("Item", "name unit qty revenue cost discount")
+Day = namedtuple("Day", "date items")
+
+LAYOUTS = ("A", "B")
+FAULTS = ("item_sum", "day_sum", "total", "markup", "gross")
+
+
+def q(x):
+    return Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def item(name, qty, revenue, cost, unit="шт", discount="0"):
+    """Позиция дня; себестоимость None это пустая ячейка."""
+    return Item(name, unit, Decimal(str(qty)), q(revenue), None if cost is None else q(cost), q(discount))
+
+
+def synthetic_days(seed=1, start=datetime.date(2026, 3, 1), n_days=10, n_items=6, zero_cost_rate=0.1, loss_rate=0.05,
+                   suspect_rate=0.02, return_rate=0.04, skip_every=0):
+    """Детерминированный набор дней: обычные позиции, нули себестоимости, «себестоимость выше цены», «в 5 раз выше», возвраты."""
+    rnd = random.Random(seed)
+    out = []
+    for i in range(n_days):
+        d = start + datetime.timedelta(days=i)
+        if skip_every and (i + 1) % skip_every == 0:
+            continue
+        items = []
+        for k in range(1, n_items + 1):
+            qty = Decimal(rnd.randint(1, 9))
+            price = Decimal(rnd.randint(30, 900))
+            rev = q(qty * price)
+            cost = q(rev * Decimal(rnd.randint(35, 80)) / 100)
+            x = rnd.random()
+            if x < zero_cost_rate:
+                cost = None
+            elif x < zero_cost_rate + loss_rate:
+                cost = q(rev * Decimal("1.4"))
+            elif x < zero_cost_rate + loss_rate + suspect_rate:
+                cost = q(rev * 7)
+            elif x < zero_cost_rate + loss_rate + suspect_rate + return_rate:
+                qty, rev = -qty, -rev
+                cost = None if cost is None else -cost
+            disc = q(rev * Decimal("0.05")) if rnd.random() < 0.2 and rev > 0 else Decimal("0.00")
+            items.append(Item("Товар %d" % k, "шт", qty, rev, cost, disc))
+        out.append(Day(d, items))
+    return out
+
+
+def sums(items):
+    """Итоги набора позиций: количество, сумма без скидки, скидка, выручка, себестоимость (пустая считается нулём)."""
+    qty = sum((i.qty for i in items), Decimal(0))
+    disc = sum((i.discount for i in items), Decimal(0))
+    rev = sum((i.revenue for i in items), Decimal(0))
+    cost = sum((i.cost or Decimal(0) for i in items), Decimal(0))
+    return qty, rev + disc, disc, rev, cost
+
+
+def markup_pct(rev, cost):
+    """Процент наценки к себестоимости (раскладка Б); у нулевой себестоимости ячейка пустая."""
+    if cost == 0:
+        return None
+    return float(((rev - cost) / cost * 100).quantize(CENT, rounding=ROUND_HALF_UP))
+
+
+def _num(x):
+    return None if x is None else float(x)
+
+
+def _day_cell(date, as_excel):
+    return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime("%d.%m.%Y")
+
+
+def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1", date_as_excel=False, faults=()):
+    """Книга Excel с отчётом; `faults` из FAULTS ломает ровно одно тождество (для тестов разборщика)."""
+    if layout not in LAYOUTS or granularity not in ("item", "day"):
+        raise ValueError("раскладка A или B, детализация item или day")
+    for f in faults:
+        if f not in FAULTS:
+            raise ValueError("неизвестный дефект: " + f)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Отчёт"
+    all_items = [i for d in days for i in d.items]
+    t = list(sums(all_items))
+    t_rev = t[3] + (Decimal("1.00") if "total" in faults else Decimal(0))  # дефект только в ячейке выручки итога
+    if layout == "A":
+        first = days[0].date.strftime("%d.%m.%Y") if days else ""
+        last = days[-1].date.strftime("%d.%m.%Y") if days else ""
+        ws.append(["Продажи товаров"])
+        ws.append(["Период: %s - %s" % (first, last)])
+        ws.append([])
+        ws.append(["Отбор: нет"])
+        ws.append([])
+        ws.append(["Период, день", "Количество", "Продажи", None, None, None, "Себестоимость", "Наценка"])
+        ws.append([None, None, "Цена", "Сумма (без ск.)", "Скидка", "Сумма", None, None])
+        ws.append(["Итого", _num(t[0]), None, _num(t[1]), _num(t[2]), _num(t_rev), _num(t[4]), _num(t[3] - t[4])])
+        ws.append([warehouse, _num(t[0]), None, _num(t[1]), _num(t[2]), _num(t_rev), _num(t[4]), _num(t[3] - t[4])])
+    else:
+        ws.append(["Склад", None, "Количество", "Сумма без скидки", "Скидка", "Сумма", "Себестоимость", "Наценка"])
+        ws.append(["День"])
+        ws.append(["Номенклатура", "Ед."])
+        ws.append([warehouse, None, _num(t[0]), _num(t[1]), _num(t[2]), _num(t_rev), _num(t[4]), markup_pct(t[3], t[4])])
+    for di, d in enumerate(days):
+        s = list(sums(d.items))
+        shift = Decimal("0.01") if ("day_sum" in faults and di == 0) else Decimal(0)
+        _write_row(ws, layout, _day_cell(d.date, date_as_excel), None, s, None, day_row=True, rev_shift=shift)
+        if granularity == "day":
+            continue
+        for ii, it in enumerate(d.items):
+            s = list(sums([it]))
+            price = (it.revenue / it.qty) if it.qty != 0 else None
+            shift = Decimal("0.50") if ("item_sum" in faults and di == 0 and ii == 0) else Decimal(0)
+            if "gross" in faults and di == 0 and ii == 1:
+                s[1] = s[1] + Decimal("3.00")
+            _write_row(ws, layout, it.name, it.unit, s, price, day_row=False, cost_empty=it.cost is None, rev_shift=shift,
+                       fault_markup=("markup" in faults and di == 0 and ii == 0))
+    return wb
+
+
+def _write_row(ws, layout, label, unit, s, price, day_row, cost_empty=False, fault_markup=False, rev_shift=Decimal(0)):
+    qty, gross, disc, rev, cost = s
+    if layout == "A":
+        mk = None if cost_empty else _num(rev - cost + (Decimal("5.00") if fault_markup else 0))
+        ws.append([label, _num(qty), None if (day_row or price is None) else _num(q(price)), _num(gross), _num(disc), _num(rev + rev_shift),
+                   None if cost_empty else _num(cost), mk])
+    else:
+        pct = None if cost_empty else markup_pct(rev, cost)
+        if fault_markup and pct is not None:
+            pct += 7.0
+        ws.append([label, None if day_row else unit, _num(qty), _num(gross), _num(disc), _num(rev + rev_shift),
+                   None if cost_empty else _num(cost), pct])
+
+
+def save(path, days, **kw):
+    build_workbook(days, **kw).save(path)

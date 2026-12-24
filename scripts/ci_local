@@ -67,7 +67,7 @@ step_title() {
     gofmt) echo "gofmt -l (пусто)" ;; govet) echo "go vet" ;; gobuild) echo "go build" ;; golint) echo "golangci-lint" ;;
     gotest) echo "go test (PostgreSQL)" ;; flpub) echo "flutter pub get" ;; flanalyze) echo "flutter analyze" ;;
     fshards) echo "части тестов Flutter (охрана)" ;; golden) echo "эталонные сценарии (охрана)" ;; fltest) echo "flutter test" ;; secretscan) echo "secretscan (диапазон и индекс)" ;; extrafiles) echo "лишние файлы в диффе" ;;
-    pytests) echo "Python-тесты (скрипты и инструменты)" ;; pyxlsx) echo "Python-тесты profile1c, import1c" ;;
+    pytests) echo "Python-тесты (скрипты и инструменты)" ;; pyxlsx) echo "Python-тесты profile1c, import1c, storesales" ;;
     bashn) echo "bash -n" ;; swiftparse) echo "swiftc -parse" ;;
   esac
 }
@@ -79,7 +79,7 @@ step_wanted() {
     golden) touched '^(backend/internal/golden/|scripts/golden_check)' ;;
     secretscan|extrafiles) return 0 ;;
     pytests) touched '^(scripts/|app/integration_test/|app/tools/|backend/tools/(secretscan|asklive|mutation)/)' ;;
-    pyxlsx) touched '^backend/tools/(profile1c|import1c)/' ;;
+    pyxlsx) touched '^backend/tools/(profile1c|import1c|storesales)/' ;;
     bashn) touched '^(scripts/|app/integration_test/.*\.sh$|\.github/)' ;;
     swiftparse) touched '^app/ios/.*\.swift$' ;;
   esac
@@ -242,7 +242,7 @@ else add_result pytests "не затронуто" "0" ""; fi
 
 if step_wanted pyxlsx; then
   if "$PY" -c 'import openpyxl' >/dev/null 2>&1; then
-    xl_run() { "$PY" -m unittest discover -s backend/tools/profile1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/import1c -p 'test_*.py'; }
+    xl_run() { "$PY" -m unittest discover -s backend/tools/profile1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/import1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/storesales -p 'test_*.py'; }
     run_step pyxlsx . xl_run
   else
     skip_step pyxlsx "нет openpyxl (pip install -r backend/tools/profile1c/requirements.txt в отдельное окружение; CI_LOCAL_PYTHON=путь к его python)"
