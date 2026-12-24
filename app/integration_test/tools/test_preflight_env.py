@@ -446,7 +446,7 @@ class ScriptSource(unittest.TestCase):
             calls = [l for l in code.splitlines() if '$T/issuecode"' in l and "go build" not in l]
             self.assertTrue(calls, name)
             for l in calls:
-                self.assertRegex(l, r'--client "\$(DEMO|INCOME)_CLIENT_ID"', name)
+                self.assertRegex(l, r'--client "\$(DEMO|INCOME|SALES)_CLIENT_ID"', name)
                 self.assertNotIn("--name", l, name)
             self.assertNotIn("CLIENT_NAME", code, name)
             self.assertNotIn("--name", code, name)
@@ -463,7 +463,7 @@ class ScriptSource(unittest.TestCase):
         for name in ("run_all.sh", "run_on_phone.sh"):
             for l in script_code(name).splitlines():
                 if ('$T/tokens" list' in l or '$T/tokens" codes' in l):
-                    self.assertRegex(l, r'--client "\$(DEMO|INCOME)_CLIENT_ID"', "%s: %s" % (name, l))
+                    self.assertRegex(l, r'--client "\$(DEMO|INCOME|SALES)_CLIENT_ID"', "%s: %s" % (name, l))
 
     def test_the_database_check_is_the_first_thing_that_runs(self):
         run_all = script_code("run_all.sh")

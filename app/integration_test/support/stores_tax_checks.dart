@@ -193,8 +193,12 @@ class StoresTaxDriver extends UiPackDriver {
 
   /// Блок «Валовая прибыль» на «Магазинах»: у обогащённого демо свёртка продаж есть (`seeddemo --enrich`), поэтому блок обязателен. Прибыль и
   /// проценты каждого магазина и итога равны ответу API, прибыль итога равна сумме магазинов и «выручка с себестоимостью − себестоимость».
-  Future<void> expectMarginOverview(DemoFacts f) async {
-    final m = f.overview.margin;
+  Future<void> expectMarginOverview(DemoFacts f) =>
+      expectMarginOverviewOf(f.overview);
+
+  /// То же по ответу «Магазинов» [overview] (для клиента без обогащённого демо, например в режиме продаж баз).
+  Future<void> expectMarginOverviewOf(StoresOverview overview) async {
+    final m = overview.margin;
     expect(
       m,
       isNotNull,
@@ -208,7 +212,7 @@ class StoresTaxDriver extends UiPackDriver {
     );
     var sum = 0;
     var rows = 0;
-    for (final s in f.overview.stores) {
+    for (final s in overview.stores) {
       final v = s.margin;
       if (v == null) continue;
       rows++;
@@ -233,7 +237,7 @@ class StoresTaxDriver extends UiPackDriver {
       greaterThan(0),
       reason: 'хотя бы у одного магазина есть маржа',
     );
-    if (rows == f.overview.stores.length) {
+    if (rows == overview.stores.length) {
       expect(
         sum,
         m.grossProfit,

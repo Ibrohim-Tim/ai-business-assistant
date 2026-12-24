@@ -1,0 +1,366 @@
+{
+ "name": "sales_step",
+ "title": "Слой 1: шаги «Магазины», карточка магазина, «Контроль» и «Качество данных» в режиме продаж баз (SalesStoresDriver)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/integration_support/sales_stores_driver_test.dart",
+ "mutants": [
+  {
+   "id": "W1",
+   "title": "режим продаж эталона не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    expect(\n      f.overview.salesBased,\n      isTrue,\n      reason: 'эталон: клиент в режиме продаж (method = sales)',\n    );\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W2",
+   "title": "в эталоне не нужен магазин с «Данные до»",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    expect(\n      rows.any((s) => s.dataUntil != null),\n      isTrue,",
+     "new": "    expect(\n      rows.any((s) => s.dataUntil != null),\n      anything,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W3",
+   "title": "сумма выручки магазинов не равна итогу",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "      rows.fold<int>(0, (s, r) => s + r.revenue),\n      f.overview.totalRevenue,",
+     "new": "      f.overview.totalRevenue,\n      f.overview.totalRevenue,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W4",
+   "title": "выручка строки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "        contains(_r(s.revenue)),\n        reason: 'выручка ${s.info.code}: $texts',",
+     "new": "        anything,\n        reason: 'выручка ${s.info.code}: $texts',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W5",
+   "title": "название магазина не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(texts, contains(s.info.name), reason: 'название ${s.info.code}');",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "название магазина проверяется ещё и в строке валовой прибыли того же магазина (expectMarginOverviewOf, «название ${код}»), поэтому подмена названия роняет шаг и без этой проверки"
+  },
+  {
+   "id": "W6",
+   "title": "у режима продаж допускаются расходы и прибыль",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "              t.startsWith('Расходы') ||\n              t.startsWith('Прибыль') ||\n              t.contains('сотрудников'),",
+     "new": "              t.startsWith('Расходы') &&\n              t.startsWith('Прибыль') &&\n              t.contains('сотрудников'),",
+     "count": 1
+    }
+   ],
+   "equivalent": "защитная проверка отсутствия, дублирующая подпись способа расчёта и проверки строк: приложение при method = sales расходы, прибыль, сотрудников, склад и офис не рисует (lib), поэтому ни одним ответом сервера её не нарушить, а приложение без режима продаж ловит соседняя проверка; шаги без этой проверки отличаются только сообщением"
+  },
+  {
+   "id": "W7",
+   "title": "«Данные до» строки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "          contains(dataUntilNote(s.dataUntil!)),\n          reason: 'данные до: $texts',\n        );\n      } else {",
+     "new": "          anything,\n          reason: 'данные до: $texts',\n        );\n      } else {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W8",
+   "title": "подпись способа расчёта не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "      find.text(salesNote),\n      findsOneWidget,\n      reason: 'подпись способа расчёта',",
+     "new": "      find.text(salesNote),\n      anything,\n      reason: 'подпись способа расчёта',",
+     "count": 1
+    }
+   ],
+   "equivalent": "дублирует проверки отсутствия расходов и прибыли в строках: приложение не в режиме продаж ловится ими (тест «приложение не в режиме продаж не проходит»), подпись способа расчёта показывается только в режиме продаж"
+  },
+  {
+   "id": "W9",
+   "title": "итог по компании допускается",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(find.text('Итог по компании'), findsNothing);",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "защитная проверка отсутствия, дублирующая подпись способа расчёта и проверки строк: приложение при method = sales расходы, прибыль, сотрудников, склад и офис не рисует (lib), поэтому ни одним ответом сервера её не нарушить, а приложение без режима продаж ловит соседняя проверка; шаги без этой проверки отличаются только сообщением"
+  },
+  {
+   "id": "W10",
+   "title": "склад и офис допускаются в итоге",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(total, isNot(contains('Склад и офис')));",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "защитная проверка отсутствия, дублирующая подпись способа расчёта и проверки строк: приложение при method = sales расходы, прибыль, сотрудников, склад и офис не рисует (lib), поэтому ни одним ответом сервера её не нарушить, а приложение без режима продаж ловит соседняя проверка; шаги без этой проверки отличаются только сообщением"
+  },
+  {
+   "id": "W11",
+   "title": "итог выручки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "      contains(_r(f.overview.totalRevenue)),\n      reason: 'итог: $total',",
+     "new": "      anything,\n      reason: 'итог: $total',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W12",
+   "title": "валовая прибыль «Магазинов» не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    await expectMarginOverviewOf(f.overview);\n    expect(tester.takeException(), isNull);\n  }\n\n  /// Карточка",
+     "new": "    expect(tester.takeException(), isNull);\n  }\n\n  /// Карточка",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W13",
+   "title": "режим продаж карточки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(c.salesBased, isTrue, reason: 'эталон карточки: режим продаж');",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W14",
+   "title": "«Данные до» карточки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "      contains(dataUntilNote(c.dataUntil!)),\n      reason: 'данные до: $texts',\n    );\n    expect(texts, contains('Выручка'));",
+     "new": "      anything,\n      reason: 'данные до: $texts',\n    );\n    expect(texts, contains('Выручка'));",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W15",
+   "title": "выручка карточки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(texts, contains(_r(c.revenue)), reason: 'выручка: $texts');",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W16",
+   "title": "расходы на карточке допускаются",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(texts, isNot(contains('Расходы')));",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "защитная проверка отсутствия, дублирующая подпись способа расчёта и проверки строк: приложение при method = sales расходы, прибыль, сотрудников, склад и офис не рисует (lib), поэтому ни одним ответом сервера её не нарушить, а приложение без режима продаж ловит соседняя проверка; шаги без этой проверки отличаются только сообщением"
+  },
+  {
+   "id": "W17",
+   "title": "прибыль на карточке допускается",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(texts, isNot(contains('Прибыль')));",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "защитная проверка отсутствия, дублирующая подпись способа расчёта и проверки строк: приложение при method = sales расходы, прибыль, сотрудников, склад и офис не рисует (lib), поэтому ни одним ответом сервера её не нарушить, а приложение без режима продаж ловит соседняя проверка; шаги без этой проверки отличаются только сообщением"
+  },
+  {
+   "id": "W18",
+   "title": "валовая прибыль карточки не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    await expectMarginCard(c);\n    expect(tester.takeException(), isNull);\n    await back();\n    await show(key('stores-bars')",
+     "new": "    expect(tester.takeException(), isNull);\n    await back();\n    await show(key('stores-bars')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W19",
+   "title": "находки сверок продаж не требуются",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    expect(\n      sales,\n      isNotEmpty,\n      reason: 'эталон: у демо есть находки сверок продаж',\n    );",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "при пустом списке находок `sales.first` ниже бросает StateError, проверка нужна для понятного сообщения; тест «эталон без находок сверок продаж не проходит» падает и без неё"
+  },
+  {
+   "id": "W20",
+   "title": "заголовок находки в списке не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(texts, contains(x.title), reason: 'заголовок ${x.id}: $texts');",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W21",
+   "title": "главное число находки в списке не проверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "        contains(x.headline),\n        reason: 'главное число ${x.id}: $texts',",
+     "new": "        anything,\n        reason: 'главное число ${x.id}: $texts',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W22",
+   "title": "факты находки не сверяются",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "        contains(fact.value),\n        reason: 'значение факта «${fact.label}»: $facts',",
+     "new": "        anything,\n        reason: 'значение факта «${fact.label}»: $facts',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W23",
+   "title": "вопрос бухгалтеру не сверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "        matching: find.text(full.question),\n      ),\n      findsOneWidget,",
+     "new": "        matching: find.text(full.question),\n      ),\n      anything,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W24",
+   "title": "пояснение проверки качества не сверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "        contains(c.detail),\n        reason: 'пояснение «${c.id}»: $checks',",
+     "new": "        anything,\n        reason: 'пояснение «${c.id}»: $checks',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W25",
+   "title": "подпись проверки качества не сверяется",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(checks, contains(c.label), reason: 'проверка «${c.id}»: $checks');",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W26",
+   "title": "проверки качества продаж не требуются",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "    expect(\n      f.salesChecks,\n      isNotEmpty,\n      reason: 'эталон: у демо есть проверки продаж',\n    );",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W27",
+   "title": "находка целиком не та, что в списке",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(full.key, first.key, reason: 'находка целиком та же, что в списке');",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "находка целиком, не совпавшая с первой в списке, ловится сверкой подписей и значений фактов с экраном (тот же тест подменяет порядок находок)"
+  },
+  {
+   "id": "W28",
+   "title": "число находок целиком не сверяется со списком",
+   "file": "app/integration_test/support/sales_stores_checks.dart",
+   "edits": [
+    {
+     "old": "expect(f.details.length, sales.length, reason: 'находки целиком по списку');",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W29",
+   "title": "общая проверка «Валовой прибыли» не по ответу, а по первому магазину",
+   "file": "app/integration_test/support/stores_tax_checks.dart",
+   "edits": [
+    {
+     "old": "    for (final s in overview.stores) {\n      final v = s.margin;",
+     "new": "    for (final s in overview.stores.take(1)) {\n      final v = s.margin;",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

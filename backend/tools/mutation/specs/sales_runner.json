@@ -1,0 +1,273 @@
+{
+ "name": "sales_runner",
+ "title": "Слой 1: запускатель шага продаж баз магазинов (run_all.sh sales_layer) и разбор DEMO_SALES_CLIENT_ID",
+ "lang": "generic",
+ "cwd": ".",
+ "test": "cd app/integration_test/tools && python3 -m unittest test_run_all_sales test_preflight_env test_run_all_subscription test_run_all_tokens test_run_all_facts",
+ "mutants": [
+  {
+   "id": "P1",
+   "title": "id совпадает с первым демо",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "[ \"$SALES_CLIENT_ID\" = \"$DEMO_CLIENT_ID\" ] || ",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "id совпадает со вторым демо",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": " || [ \"$SALES_CLIENT_ID\" = \"$INCOME_CLIENT_ID\" ]; }; then",
+     "new": "; }; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "без id шаг считается прошедшим",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "создать клиента: cd backend && go run ./cmd/seeddemo --sales-client)\"\n    return 99",
+     "new": "создать клиента: cd backend && go run ./cmd/seeddemo --sales-client)\"\n    return 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "без находок шаг идёт дальше",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": " || [ \"$nf\" = \"0\" ]; then",
+     "new": "; then",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "находки берутся токеном первого клиента",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "-H @\"$T/hdr_sales\" \"$BASE/v1/control/findings\"",
+     "new": "-H @\"$T/hdr\" \"$BASE/v1/control/findings\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P6",
+   "title": "оставшиеся токены не проверяются",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "if [ \"$left\" != \"0\" ]; then\n    SALES_WHY=",
+     "new": "if false; then\n    SALES_WHY=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P7",
+   "title": "очистка отзывает токены второго клиента",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "for sid2 in $(sales_new_token_ids)",
+     "new": "for sid2 in $(income_new_token_ids)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P8",
+   "title": "пропуск не виден в итоге",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "$INCOME_NOTE$SALES_NOTE\"",
+     "new": "$INCOME_NOTE\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P9",
+   "title": "шаг идёт при упавших счётчиках",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "if [ \"$L1_PASS\" = \"1\" ]; then\n    sales_layer",
+     "new": "if true; then\n    sales_layer",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P10",
+   "title": "падение шага не роняет слой",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "*)  L1_PASS=0; L1_WHY=\"$SALES_WHY\" ;;",
+     "new": "*)  ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P11",
+   "title": "хост отдаёт любое число находок",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "sales_finding_[1-6]) ;;",
+     "new": "sales_finding_*) ;;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P12",
+   "title": "ключ находки не кодируется",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "print(urllib.parse.quote(f[\"key\"], safe=\"\"))",
+     "new": "print(f[\"key\"])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P13",
+   "title": "число находок не ограничено",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "\"sales_\")][:6]:",
+     "new": "\"sales_\")][:60]:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P14",
+   "title": "код выдаётся без сверки id",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "[ \"$printed\" = \"$SALES_CLIENT_ID\" ] || { code=\"\"; return 1; }",
+     "new": ":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P15",
+   "title": "токены ищутся у первого клиента",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "sales_active_token_ids() { \"$T/tokens\" list --client \"$SALES_CLIENT_ID\"",
+     "new": "sales_active_token_ids() { \"$T/tokens\" list --client \"$DEMO_CLIENT_ID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P16",
+   "title": "запускается шаг налогов вместо продаж",
+   "file": "app/integration_test/run_all.sh",
+   "edits": [
+    {
+     "old": "run_drive e2e_sales sales_stores_test.dart sales",
+     "new": "run_drive e2e_sales income_tax_test.dart sales",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P17",
+   "title": "нет файла — остановка вместо пропуска",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "def read_sales_id(path):\n    \"\"\"(код, сообщение или id). Необязательная строка DEMO_SALES_CLIENT_ID=<uuid> третьего демо-клиента (слой 1, «Магазины», карточка магазина и\n    «Контроль» в режиме продаж баз магазинов): нет файла или строки — (0, \"\"), шаг пропускается; есть, но не UUID или шаблон из нулей — код 5.\"\"\"\n    if not os.path.isfile(path):\n        return EXIT_OK, \"\"",
+     "new": "def read_sales_id(path):\n    \"\"\"x\"\"\"\n    if not os.path.isfile(path):\n        return EXIT_BAD_DEMO_ID, \"нет файла\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P18",
+   "title": "шаблон из нулей допускается",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "if raw == NIL_UUID:\n        return EXIT_BAD_DEMO_ID, \"DEMO_SALES_CLIENT_ID остался",
+     "new": "if False:\n        return EXIT_BAD_DEMO_ID, \"DEMO_SALES_CLIENT_ID остался",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P19",
+   "title": "не UUID допускается",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "if not UUID_RE.match(raw):\n        return EXIT_BAD_DEMO_ID, \"DEMO_SALES_CLIENT_ID должен",
+     "new": "if False:\n        return EXIT_BAD_DEMO_ID, \"DEMO_SALES_CLIENT_ID должен",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P20",
+   "title": "id не приводится к нижнему регистру",
+   "file": "app/integration_test/tools/preflight_env.py",
+   "edits": [
+    {
+     "old": "return EXIT_OK, raw.lower()\n\n\n# ----------------------------------------------------------------",
+     "new": "return EXIT_OK, raw\n\n\n# ----------------------------------------------------------------",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P21",
+   "title": "тест не выходит из приложения",
+   "file": "app/integration_test/sales_stores_test.dart",
+   "edits": [
+    {
+     "old": "          await e.logoutIfLoggedIn();\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P22",
+   "title": "тест не проверяет режим продаж у эталона",
+   "file": "app/integration_test/sales_stores_test.dart",
+   "edits": [
+    {
+     "old": "facts.overview.salesBased,\n            isTrue,",
+     "new": "facts.overview.salesBased,\n            anything,",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

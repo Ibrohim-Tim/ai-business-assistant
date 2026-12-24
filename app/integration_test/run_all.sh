@@ -211,6 +211,12 @@ INCOME_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" income-id "$DEMO_CLIE
 if [ -n "$INCOME_CLIENT_ID" ] && [ "$INCOME_CLIENT_ID" = "$DEMO_CLIENT_ID" ]; then
   echo "    ОСТАНОВКА: DEMO_INCOME_CLIENT_ID совпадает с DEMO_CLIENT_ID: второй демо-клиент должен быть другим"; exit 5
 fi
+# Необязательный третий выдуманный демо-клиент с продажами баз магазинов (seeddemo --sales-client): строка DEMO_SALES_CLIENT_ID. Нет строки: его
+# шаг слоя 1 («Магазины», карточка магазина, «Контроль» и «Качество данных» в режиме продаж) пропускается и это видно в итоге слоя.
+SALES_CLIENT_ID="$(python3 "$HERE/tools/preflight_env.py" sales-id "$DEMO_CLIENT_FILE")" || exit $?
+if [ -n "$SALES_CLIENT_ID" ] && { [ "$SALES_CLIENT_ID" = "$DEMO_CLIENT_ID" ] || [ "$SALES_CLIENT_ID" = "$INCOME_CLIENT_ID" ]; }; then
+  echo "    ОСТАНОВКА: DEMO_SALES_CLIENT_ID совпадает с id другого демо-клиента: третий демо-клиент должен быть отдельным"; exit 5
+fi
 
 # ================================================================ Ночной прогон (--overnight)
 # Стоит ПОСЛЕ проверки базы и id клиента (родитель тоже ничего не делает до них, а ошибка в аргументах или в базе видна сразу, до ухода на ночь).
@@ -348,6 +354,30 @@ income_revoke_new() {
   echo "$n"
 }
 
+# Токены и коды третьего демо-клиента (слой 1, продажи баз магазинов): тот же приём, что выше, но по его id; снимок берётся перед шагом, отзыв после него
+# и в cleanup. Первого клиента эти функции не трогают.
+SALES_TAKEN=0; SALES_BEFORE_TOKENS=""; SALES_BEFORE_CODES=""
+sales_active_token_ids() { "$T/tokens" list --client "$SALES_CLIENT_ID" 2>/dev/null | demo_filter | ids_active; }
+sales_unused_code_ids()  { "$T/tokens" codes --client "$SALES_CLIENT_ID" 2>/dev/null | demo_filter | ids_all; }
+sales_take_snapshot() {
+  local tl cl
+  tl="$("$T/tokens" list --client "$SALES_CLIENT_ID" 2>/dev/null)" || return 1
+  cl="$("$T/tokens" codes --client "$SALES_CLIENT_ID" 2>/dev/null)" || return 1
+  SALES_BEFORE_TOKENS="$(printf '%s\n' "$tl" | demo_filter | ids_active | tr '\n' ' ')"
+  SALES_BEFORE_CODES="$(printf '%s\n' "$cl" | demo_filter | ids_all | tr '\n' ' ')"
+  SALES_TAKEN=1
+}
+sales_new_token_ids() { local id; for id in $(sales_active_token_ids); do in_list "$SALES_BEFORE_TOKENS" "$id" || echo "$id"; done; }
+sales_new_code_ids()  { local id; for id in $(sales_unused_code_ids);  do in_list "$SALES_BEFORE_CODES"  "$id" || echo "$id"; done; }
+# Отзывает токены второго клиента, появившиеся после снимка, и его неиспользованные коды; печатает число отозванных токенов.
+sales_revoke_new() {
+  local id n=0
+  [ "$SALES_TAKEN" = "1" ] || { echo 0; return 0; }
+  for id in $(sales_new_token_ids); do "$T/tokens" revoke "$id" >/dev/null 2>&1 && n=$((n + 1)); done
+  for id in $(sales_new_code_ids); do "$T/tokens" revoke-code "$id" >/dev/null 2>&1; done
+  echo "$n"
+}
+
 # ---------------------------------------------------------------- сервер (pid в файле: управляется и агентом)
 start_server() {
   ( cd "$REPO/backend" && exec env LLM_API_KEY= LLM_PROJECT= "$T/server" >> "$SERVER_LOG" 2>&1 ) &
@@ -419,6 +449,20 @@ issue_income_code_to() {
   rm -f "$T/issue.out"
   [ "$printed" = "$INCOME_CLIENT_ID" ] || { code=""; return 1; }
   printf '%s\n' "$printed" > "$T/income_client_id"
+  [ -n "$code" ] || return 1
+  printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
+  printf '%s' "$code" > "$1"; chmod 600 "$1"
+  code=""
+}
+
+# Код третьему демо-клиенту в файл $1 (600), по явному id DEMO_SALES_CLIENT_ID: команда обязана подтвердить тот же id. Код не печатается.
+issue_sales_code_to() {
+  local code printed
+  code="$("$T/issuecode" --client "$SALES_CLIENT_ID" --label "$ROLE_LABEL" --first-name "$FIRST_NAME" --no-print-code --code-fd 3 3>&1 >"$T/issue.out" 2>/dev/null)" || { rm -f "$T/issue.out"; return 1; }
+  printed="$(awk '/^client_id:/ {print $2}' "$T/issue.out" | grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' | head -n 1)"
+  rm -f "$T/issue.out"
+  [ "$printed" = "$SALES_CLIENT_ID" ] || { code=""; return 1; }
+  printf '%s\n' "$printed" > "$T/sales_client_id"
   [ -n "$code" ] || return 1
   printf '%s\n%s\n' "$code" "$(printf '%s' "$code" | tr -d '-')" >> "$T/codes.all"
   printf '%s' "$code" > "$1"; chmod 600 "$1"
@@ -821,6 +865,7 @@ agent_exec() {
       # Готовые ответы API демо-клиента (собраны до слоя, значений в журнал запускателя они не попадают): только имена из списка
       case "$a1" in
         dimensions|stores_overview|stores_part|store_first|employees|tax_overview|tax_income) ;;
+        sales_overview|sales_store|sales_findings|sales_quality|sales_finding_[1-6]) ;;
         *) echo "fail: недопустимое имя"; return 0 ;;
       esac
       [ -s "$T/facts_$a1.json" ] || { echo "fail: фактов нет"; return 0; }
@@ -1140,6 +1185,80 @@ PY
   return 0
 }
 
+# Слой 1, дополнение: третий выдуманный демо-клиент с продажами баз магазинов (sales_stores_test.dart, масштаб 1.0): «Магазины» и карточка
+# магазина в режиме продаж («Данные до …», только выручка и валовая прибыль), находки сверок продаж в «Контроле» и проверки в «Качестве данных».
+# Эталон — ответы API этого клиента (свой код и токен, сразу отзывается через logout), приложение входит другим кодом. Возврат: 0 прошёл, 99
+# пропущен (DEMO_SALES_CLIENT_ID не задан), иначе упал (причина в SALES_WHY). Запросы этого шага в счётчики слоя 1 не входят: они сняты до него.
+# Подписка выставляется только клиенту, id которого подтвердил issuecode для DEMO_SALES_CLIENT_ID.
+SALES_WHY=""
+sales_layer() {
+  SALES_WHY=""
+  if [ -z "$SALES_CLIENT_ID" ]; then
+    echo "    продажи баз магазинов (третий демо-клиент): пропущено, в demo_client.env нет DEMO_SALES_CLIENT_ID (создать клиента: cd backend && go run ./cmd/seeddemo --sales-client)"
+    return 99
+  fi
+  sales_take_snapshot || { SALES_WHY="не удалось снять снимок токенов третьего демо-клиента (tokens завершился с ошибкой: клиента нет в базе?)"; echo "    $SALES_WHY"; return 1; }
+  issue_sales_code_to "$T/code_sales_ref" || { SALES_WHY="не выдан код третьему демо-клиенту (id не тот или клиента нет)"; echo "    $SALES_WHY"; return 1; }
+  exchange_to_header "$T/code_sales_ref" "$T/hdr_sales" || { rm -f "$T/code_sales_ref"; SALES_WHY="обмен кода третьего демо-клиента на токен не удался"; echo "    $SALES_WHY"; return 1; }
+  rm -f "$T/code_sales_ref"
+  set_demo_subscription "$(msk_date +30d)" "$T/sales_client_id" \
+    || { rm -f "$T/hdr_sales"; SALES_WHY="не удалось выставить подписку третьему демо-клиенту (subscription set)"; echo "    $SALES_WHY"; return 1; }
+  local k1 k2 k3 k4 sid nf i fk
+  k1="$(curl -s -m 15 -o "$T/facts_sales_overview.json" -w '%{http_code}' -H @"$T/hdr_sales" "$BASE/v1/stores/overview?range=year")"
+  k2="$(curl -s -m 15 -o "$T/facts_sales_findings.json" -w '%{http_code}' -H @"$T/hdr_sales" "$BASE/v1/control/findings")"
+  k3="$(curl -s -m 15 -o "$T/facts_sales_quality.json" -w '%{http_code}' -H @"$T/hdr_sales" "$BASE/v1/control/quality")"
+  sid="$(python3 -I - "$T/facts_sales_overview.json" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    rows = [r for r in d["stores"] if r.get("data_until")]
+    print(rows[0]["id"] if d.get("method") == "sales" and rows else "")
+except Exception:
+    print("")
+PY
+)"
+  k4="000"
+  if [ -n "$sid" ]; then
+    k4="$(curl -s -m 15 -o "$T/facts_sales_store.json" -w '%{http_code}' -H @"$T/hdr_sales" "$BASE/v1/stores/store?id=$sid&range=year")"
+  fi
+  # находки сверок продаж целиком: ключ берётся из списка и уходит в запрос закодированным (в ключе есть «|»)
+  nf=0
+  for fk in $(python3 -I - "$T/facts_sales_findings.json" <<'PY'
+import json, sys, urllib.parse
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    for f in [f for f in d["findings"] if f["id"].startswith("sales_")][:6]:
+        print(urllib.parse.quote(f["key"], safe=""))
+except Exception:
+    pass
+PY
+  ); do
+    nf=$((nf + 1))
+    [ "$(curl -s -m 15 -o "$T/facts_sales_finding_$nf.json" -w '%{http_code}' -H @"$T/hdr_sales" "$BASE/v1/control/finding?key=$fk")" = "200" ] || k4="bad"
+  done
+  curl -s -m 15 -X POST -o /dev/null -H @"$T/hdr_sales" "$BASE/v1/auth/logout"
+  rm -f "$T/hdr_sales"
+  echo "    продажи баз магазинов: коды ответов API: магазины $k1, находки $k2, качество данных $k3, карточка $k4; находок сверок продаж $nf"
+  if [ "$k1$k2$k3$k4" != "200200200200" ] || [ "$nf" = "0" ]; then
+    SALES_WHY="ответы третьего демо-клиента не 200, нет магазина с «Данные до …» или нет находок сверок продаж (создать клиента: seeddemo --sales-client)"; echo "    $SALES_WHY"; return 1
+  fi
+  issue_sales_code_to "$T/code_sales" || { SALES_WHY="не выдан второй код третьему демо-клиенту"; echo "    $SALES_WHY"; return 1; }
+  run_drive e2e_sales sales_stores_test.dart sales "$T/code_sales" large; local rc=$?
+  show_progress e2e_sales
+  local left; left="$(sales_revoke_new)"
+  if [ "$rc" != "0" ]; then
+    SALES_WHY="третий демо-клиент (продажи баз магазинов): $(drive_reason e2e_sales "$rc")"
+    echo "    прогон продаж баз магазинов: УПАЛ ($(drive_reason e2e_sales "$rc"))"; show_failure e2e_sales
+    return 1
+  fi
+  if [ "$left" != "0" ]; then
+    SALES_WHY="третий демо-клиент: после «Выйти» остались активные токены ($left), «Выйти» не отозвал токен приложения"
+    echo "    $SALES_WHY"; return 1
+  fi
+  echo "    прогон продаж баз магазинов (третий демо-клиент): прошёл, после «Выйти» новых активных токенов нет"
+  return 0
+}
+
 cleanup() {
   say "Очистка"
   agent_stop 2>/dev/null
@@ -1160,6 +1279,12 @@ cleanup() {
     local iid
     for iid in $(income_new_token_ids); do "$T/tokens" revoke "$iid" >/dev/null 2>&1 && echo "    отозван токен второго демо-клиента $iid"; done
     for iid in $(income_new_code_ids); do "$T/tokens" revoke-code "$iid" >/dev/null 2>&1 && echo "    отозван неиспользованный код второго демо-клиента $iid"; done
+  fi
+  # третий демо-клиент (продажи баз магазинов): так же
+  if [ "$SALES_TAKEN" = "1" ] && [ -x "$T/tokens" ]; then
+    local sid2
+    for sid2 in $(sales_new_token_ids); do "$T/tokens" revoke "$sid2" >/dev/null 2>&1 && echo "    отозван токен третьего демо-клиента $sid2"; done
+    for sid2 in $(sales_new_code_ids); do "$T/tokens" revoke-code "$sid2" >/dev/null 2>&1 && echo "    отозван неиспользованный код третьего демо-клиента $sid2"; done
   fi
   # Подписка демо-клиента возвращается всегда, если сценарий её просрочил и не вернул (иначе следующие слои и ручные
   # проверки упёрлись бы в «Оплата истекла»); пишется тот же демо-клиент той же командой.
@@ -1332,9 +1457,19 @@ if [ "$RUN1" = "1" ]; then
       *)  L1_PASS=0; L1_WHY="$INCOME_WHY" ;;
     esac
   fi
+  # третий демо-клиент с продажами баз магазинов: после «доходов», по тому же правилу (идёт только если счётчики сошлись)
+  SALES_NOTE=""
+  if [ "$L1_PASS" = "1" ]; then
+    sales_layer; SAL_RC=$?
+    case "$SAL_RC" in
+      0)  SALES_NOTE="; «Магазины», «Контроль» и «Качество данных» по продажам баз (третий демо-клиент) прошли" ;;
+      99) SALES_NOTE="; продажи баз магазинов: ПРОПУЩЕНО, нет DEMO_SALES_CLIENT_ID" ;;
+      *)  L1_PASS=0; L1_WHY="$SALES_WHY" ;;
+    esac
+  fi
   if [ "$WANT1" = "1" ]; then
     if [ "$L1_PASS" = "1" ]; then
-      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES, вопросов к чату $LAYER1_CHAT, графиков по метрикам$CH_GOT$INCOME_NOTE"
+      set_result 1 "прошёл" "обычный шрифт (1.0 и 2.0) и максимальный; запросов карточки и баланса по $LAYER1_EXPECTED, «Сроков» $LAYER1_DEADLINES, вопросов к чату $LAYER1_CHAT, графиков по метрикам$CH_GOT$INCOME_NOTE$SALES_NOTE"
     else
       set_result 1 "УПАЛ" "$L1_WHY"
     fi

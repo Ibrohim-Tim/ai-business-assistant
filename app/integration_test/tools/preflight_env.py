@@ -6,6 +6,7 @@
     preflight_env.py db [ENV_FILE]       DATABASE_URL указывает на локальную Docker-базу проекта
     preflight_env.py demo-id FILE        id демо-клиента из файла demo_client.env (печатает только id)
     preflight_env.py income-id FILE      необязательный id второго демо-клиента (УСН «доходы», DEMO_INCOME_CLIENT_ID): нет строки — пустой вывод
+    preflight_env.py sales-id FILE       необязательный id третьего демо-клиента (продажи баз магазинов, DEMO_SALES_CLIENT_ID): нет строки — пустой вывод
                                          и код 0; строка есть, но не UUID или шаблон из нулей — код 5
     preflight_env.py pilot FILE          режим --pilot у run_on_phone.sh: файл настроек пилота (pilot.env, права не шире 600): PILOT_DATABASE_URL
                                          указывает на локальную базу assistant_pilot (host localhost, 127.0.0.1 или ::1, port 5432), PILOT_CLIENT_ID
@@ -299,6 +300,25 @@ def read_income_id(path):
     return EXIT_OK, raw.lower()
 
 
+def read_sales_id(path):
+    """(код, сообщение или id). Необязательная строка DEMO_SALES_CLIENT_ID=<uuid> третьего демо-клиента (слой 1, «Магазины», карточка магазина и
+    «Контроль» в режиме продаж баз магазинов): нет файла или строки — (0, ""), шаг пропускается; есть, но не UUID или шаблон из нулей — код 5."""
+    if not os.path.isfile(path):
+        return EXIT_OK, ""
+    try:
+        values = parse_env_file(path)
+    except (OSError, UnicodeDecodeError):
+        return EXIT_BAD_DEMO_ID, "файл с id демо-клиента не читается"
+    raw = values.get("DEMO_SALES_CLIENT_ID", "").strip()
+    if not raw:
+        return EXIT_OK, ""
+    if not UUID_RE.match(raw):
+        return EXIT_BAD_DEMO_ID, "DEMO_SALES_CLIENT_ID должен быть UUID вида xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (или убрать строку: шаг продаж баз пропускается)"
+    if raw == NIL_UUID:
+        return EXIT_BAD_DEMO_ID, "DEMO_SALES_CLIENT_ID остался шаблоном из нулей (впишите настоящий id или уберите строку)"
+    return EXIT_OK, raw.lower()
+
+
 # ---------------------------------------------------------------- пилот (run_on_phone.sh --pilot)
 
 
@@ -376,6 +396,13 @@ def main(argv=None, environ=None, out=None, err=None):
         else:
             err.write("    ОСТАНОВКА: " + msg + "\n")
         return code
+    if cmd == "sales-id" and len(rest) == 1:
+        code, msg = read_sales_id(rest[0])
+        if code == EXIT_OK:
+            out.write(msg + "\n")
+        else:
+            err.write("    ОСТАНОВКА: " + msg + "\n")
+        return code
     if cmd in ("pilot", "pilot-client-id", "pilot-dsn", "pilot-password") and len(rest) == 1:
         code, msg, vals = read_pilot(rest[0])
         if code != EXIT_OK:
@@ -393,7 +420,7 @@ def main(argv=None, environ=None, out=None, err=None):
                 return 1
             out.write(pw + "\n")
         return EXIT_OK
-    err.write("неверное использование: preflight_env.py db [ENV_FILE] | demo-id FILE | income-id FILE | pilot FILE | pilot-client-id FILE | pilot-dsn FILE | pilot-password FILE\n")
+    err.write("неверное использование: preflight_env.py db [ENV_FILE] | demo-id FILE | income-id FILE | sales-id FILE | pilot FILE | pilot-client-id FILE | pilot-dsn FILE | pilot-password FILE\n")
     return EXIT_USAGE
 
 

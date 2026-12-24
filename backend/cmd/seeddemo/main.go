@@ -6,6 +6,8 @@
 // явно отказывается. С --reset данные демо-клиента пересоздаются (вместе с разбивкой по магазинам); коды
 // активации и токены при этом не сбрасываются. С --enrich у существующего демо-клиента добавляется недостающее (налоговый профиль,
 // магазины с долями продаж и расходов), ничего не удаляется и не дублируется, повторный запуск ничего не меняет (internal/demoenrich).
+// С --sales-client создаётся (или дополняется) третий выдуманный демо-клиент: розница из двух магазинов с продажами из баз, закрытым месяцем и
+// намеренными расхождениями с учётом для экранов «Магазины», «Контроль» и «Качество данных»; остальных клиентов команда не касается, повтор ничего не меняет.
 // С --income-client создаётся (или дополняется) второй выдуманный демо-клиент на УСН «доходы» (экран «Налоги» без расходов и минимального
 // налога); первого демо-клиента команда не касается, повтор ничего не меняет.
 // После первой записи и после --reset разбивка добавляется сразу. Код активации выдаётся отдельно:
@@ -30,13 +32,11 @@ func main() {
 	reset := flag.Bool("reset", false, "пересоздать данные демо-клиента, если они уже есть")
 	enrich := flag.Bool("enrich", false, "добавить у существующего демо-клиента недостающее (налоговый профиль, магазины), ничего не удаляя")
 	incomeClient := flag.Bool("income-client", false, "создать или дополнить второго выдуманного демо-клиента на УСН «доходы» (первого не трогает)")
+	salesClient := flag.Bool("sales-client", false, "создать или дополнить третьего выдуманного демо-клиента: розница из двух магазинов с продажами баз (первых двух не трогает)")
 	allowRemote := flag.Bool("allow-remote", false, "разрешить запись в базу на нелокальном хосте")
 	flag.Parse()
-	if *enrich && *reset {
-		log.Fatal("--enrich и --reset вместе не используются: --reset сам пересоздаёт данные вместе с разбивкой")
-	}
-	if *incomeClient && (*enrich || *reset) {
-		log.Fatal("--income-client не сочетается с --enrich и --reset: он работает только со вторым демо-клиентом")
+	if err := checkModes(*reset, *enrich, *incomeClient, *salesClient); err != nil {
+		log.Fatal(err)
 	}
 
 	cfg, err := config.Load()
@@ -56,6 +56,15 @@ func main() {
 	}
 	if err := db.Migrate(gormDB); err != nil {
 		log.Fatalf("не удалось выполнить миграции: %v", err)
+	}
+
+	if *salesClient {
+		rep, err := demoenrich.SeedSalesClient(gormDB)
+		if err != nil {
+			log.Fatalf("третий демо-клиент: %v", err)
+		}
+		printSalesClient(os.Stdout, rep)
+		return
 	}
 
 	if *incomeClient {
@@ -102,6 +111,20 @@ func main() {
 	printMargin(os.Stdout, rep)
 	fmt.Printf("«Сегодня» датасета: %s (данные до этой даты).\n", demodata.AnchorToday.Format("2006-01-02"))
 	fmt.Printf("Код активации выдаётся отдельно, по id клиента (issuecode --client <uuid>); id демо-клиента %q: app/README.md, «Выдача кода активации».\n", demodata.ClientName)
+}
+
+// checkModes — какие режимы запуска несовместимы: --reset сам пересоздаёт данные вместе с разбивкой, а клиентские режимы работают только со своим демо-клиентом.
+func checkModes(reset, enrich, incomeClient, salesClient bool) error {
+	if enrich && reset {
+		return errors.New("--enrich и --reset вместе не используются: --reset сам пересоздаёт данные вместе с разбивкой")
+	}
+	if incomeClient && (enrich || reset) {
+		return errors.New("--income-client не сочетается с --enrich и --reset: он работает только со вторым демо-клиентом")
+	}
+	if salesClient && (enrich || reset || incomeClient) {
+		return errors.New("--sales-client не сочетается с --enrich, --reset и --income-client: он работает только с третьим демо-клиентом")
+	}
+	return nil
 }
 
 // printProfile — отдельная строка про профиль клиента (строку про налоговый профиль и разбивку не меняет).
@@ -154,4 +177,22 @@ func printIncomeClient(w io.Writer, rep demoenrich.IncomeReport) {
 	_, _ = fmt.Fprintf(w, "Данные: %s.\n", word(rep.Seeded, "записаны"))
 	_, _ = fmt.Fprintf(w, "Налоговый профиль: %s.\n", word(rep.TaxProfileAdded, "добавлен"))
 	_, _ = fmt.Fprintf(w, "Профиль клиента: %s.\n", word(rep.ClientProfileAdded, "добавлен"))
+}
+
+// printSalesClient — что сделано с третьим демо-клиентом (id не печатается: его узнают командой из app/README.md, «Выдача кода активации»).
+func printSalesClient(w io.Writer, rep demoenrich.SalesReport) {
+	word := func(added bool, yes string) string {
+		if added {
+			return yes
+		}
+		return "уже был"
+	}
+	_, _ = fmt.Fprintf(w, "Третий демо-клиент %q (розница, два магазина из баз).\n", demoenrich.SalesClientName)
+	_, _ = fmt.Fprintf(w, "Данные: %s.\n", word(rep.Seeded, "записаны"))
+	_, _ = fmt.Fprintf(w, "Профиль клиента: %s.\n", word(rep.ProfileAdded, "добавлен"))
+	if rep.StoresAdded {
+		_, _ = fmt.Fprintf(w, "Магазины и продажи баз: записаны, дней продаж %d.\n", rep.Days)
+	} else {
+		_, _ = fmt.Fprintln(w, "Магазины и продажи баз: уже были.")
+	}
 }

@@ -464,9 +464,19 @@ class StoresFixture {
     int cardNoCost = 12000000,
     Set<String> marginStores = const {},
     bool sales = false,
+    String? salesDataUntil = '2026-06-20',
+    void Function(Map<String, Object?> json)? spoilOverview,
+    void Function(Map<String, Object?> json)? spoilStore,
   }) : scope = scope ?? StoreScope() {
-    Map<String, Object?> wrap(Map<String, Object?> j) =>
-        sales ? asSalesJson(j) : j;
+    Map<String, Object?> wrap(
+      Map<String, Object?> j, [
+      void Function(Map<String, Object?> json)? spoil,
+    ]) {
+      final out = sales ? asSalesJson(j, s2DataUntil: salesDataUntil) : j;
+      spoil?.call(out);
+      return out;
+    }
+
     when(() => api.dimensions()).thenAnswer((_) async {
       dimensionsCalls++;
       final j = dimensionsJson(hasSplit: hasSplit, storeCount: storeCount);
@@ -485,6 +495,7 @@ class StoresFixture {
                 withMargin: withMargin,
                 marginStores: marginStores,
               ),
+              spoilOverview,
             ),
           );
         });
@@ -495,6 +506,7 @@ class StoresFixture {
       return StoreCard.fromJson(
         wrap(
           storeJson(id, range, withMargin: withMargin, cardNoCost: cardNoCost),
+          spoilStore,
         ),
       );
     });

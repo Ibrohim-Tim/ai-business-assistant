@@ -94,8 +94,8 @@ class TokenTables(unittest.TestCase):
         text = script_text()
         for cmd in ("list", "codes"):
             for line in re.findall(r'"\$T/tokens" %s[^\n]*' % cmd, text):
-                # явный id: первого демо-клиента или второго (income_*-функции, слой 1 «Налоги» на УСН «доходы»), по имени клиент не выбирается
-                self.assertRegex(line, r'--client "\$(DEMO|INCOME)_CLIENT_ID"', line)
+                # явный id: первого демо-клиента, второго (income_*-функции, «Налоги» на УСН «доходы») или третьего (sales_*-функции, продажи баз магазинов), по имени клиент не выбирается
+                self.assertRegex(line, r'--client "\$(DEMO|INCOME|SALES)_CLIENT_ID"', line)
 
 
 class TokenBudget(unittest.TestCase):

@@ -1,0 +1,252 @@
+{
+ "name": "sales_demo",
+ "title": "Слой 1: третий демо-клиент с продажами баз (demoenrich.SeedSalesClient, seeddemo --sales-client)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/demoenrich ./cmd/seeddemo -count=1",
+ "mutants": [
+  {
+   "id": "G1",
+   "title": "закрытый месяц не тот",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "SalesClosedThrough = \"2026-08\"",
+     "new": "SalesClosedThrough = \"2026-03\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "title": "доля магазина А не 60",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "salesShareAPct    = 60 ",
+     "new": "salesShareAPct    = 50 ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G3",
+   "title": "месяц «Важно» без завышения",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "salesImportantBps = 10_200",
+     "new": "salesImportantBps = 10_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "title": "месяц «Внимание» без занижения",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "salesAttentionBps = 9_970 ",
+     "new": "salesAttentionBps = 10_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "title": "магазин Б не отстаёт",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "SalesStoreBLastDay = time.Date(2026, time.September, 10,",
+     "new": "SalesStoreBLastDay = time.Date(2026, time.December, 31,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "title": "настоящий клиент допускается",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "if found[0].Kind == models.ClientKindReal {",
+     "new": "if false {",
+     "count": 1
+    }
+   ],
+   "equivalent": "demodata.SeedAs отвергает настоящего клиента с этим именем раньше (ErrNotDemoClient, kind_test.go), проверка в транзакции вторая линия защиты на случай гонки между вызовами; свойство «настоящий клиент отвергается» закреплено TestSeedSalesClientRefusesARealClientOfTheSameName"
+  },
+  {
+   "id": "G7",
+   "title": "повтор пишет магазины заново",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "\t\tif have > 0 {\n\t\t\treturn nil\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G8",
+   "title": "магазины не из баз",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "Code: sp.code, Name: sp.name, OpenedOn: start, Origin: models.OriginSource}",
+     "new": "Code: sp.code, Name: sp.name, OpenedOn: start, Origin: models.OriginAllocated}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G9",
+   "title": "остаток дня не в первый день",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "if i == 0 {\n\t\t\t\t\tr += rest",
+     "new": "if i == 1 {\n\t\t\t\t\tr += rest",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "title": "доля Б без остатка до копейки",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "share = monthTotal[key] - monthTotal[key]*salesShareAPct/100 // остаток до копейки у Б",
+     "new": "share = monthTotal[key] * (100 - salesShareAPct) / 100",
+     "count": 1
+    }
+   ],
+   "equivalent": "выдуманные доходы записываются в целых рублях, выручка месяца кратна 100 копейкам и делится на 60 и 40 процентов без остатка: оба выражения (остаток до копейки у Б и 40% от месяца) дают одно число; выражение с остатком оставлено как защита для иных данных"
+  },
+  {
+   "id": "G11",
+   "title": "закрытый месяц не записан в журнал",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "Summary: \"демо: продажи магазинов\", ClosedThrough: SalesClosedThrough}",
+     "new": "Summary: \"демо: продажи магазинов\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "title": "источник не загружен",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "Status: models.SourceStatusLoaded}",
+     "new": "Status: \"failed\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G13",
+   "title": "себестоимость без подозрительной",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "CostKopecks: day.CostKopecks + day.CostSuspectKopecks, QtyMilli",
+     "new": "CostKopecks: day.CostKopecks, QtyMilli",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G14",
+   "title": "Б в последнем месяце идёт до конца",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "\t\t\tif sp.lastDay.Before(end) {\n\t\t\t\tdlast = sp.lastDay",
+     "new": "\t\t\tif false {\n\t\t\t\tdlast = sp.lastDay",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G15",
+   "title": "данные не помечены записанными",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "case err == nil:\n\t\trep.Seeded = true",
+     "new": "case err == nil:\n\t\trep.Seeded = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G16",
+   "title": "вид бизнеса не розница",
+   "file": "backend/internal/demoenrich/sales.go",
+   "edits": [
+    {
+     "old": "clientprofile.Seed(tx, found[0].ID, models.BusinessRetail,",
+     "new": "clientprofile.Seed(tx, found[0].ID, models.BusinessServices,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G17",
+   "title": "флаг продаж не отделён от --enrich",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if salesClient && (enrich || reset || incomeClient) {",
+     "new": "if salesClient && (reset || incomeClient) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G19",
+   "title": "флаг продаж не отделён от второго клиента",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if salesClient && (enrich || reset || incomeClient) {",
+     "new": "if salesClient && (enrich || reset) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G20",
+   "title": "--enrich вместе с --reset допускается",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if enrich && reset {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G21",
+   "title": "второй клиент не отделён от --reset",
+   "file": "backend/cmd/seeddemo/main.go",
+   "edits": [
+    {
+     "old": "if incomeClient && (enrich || reset) {",
+     "new": "if incomeClient && enrich {",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true
+}
