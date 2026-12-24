@@ -1,0 +1,361 @@
+{
+ "name": "sales_mode_stores",
+ "title": "Блок 6, шаг 3: выручка магазинов источника из продаж баз (stores.Service)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/stores -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "W1",
+   "title": "магазин источника не считается источником",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "if st.Origin == models.OriginSource {\n\t\t\treturn true",
+     "new": "if st.Origin != models.OriginSource {\n\t\t\treturn true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W2",
+   "title": "режим продаж никогда не включается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tif st.Origin == models.OriginSource {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false",
+     "new": "\t\tif st.Origin == models.OriginSource {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W3",
+   "title": "способ перепутан",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif salesMode(stores) {\n\t\treturn MethodSales\n\t}\n\treturn MethodAllocated",
+     "new": "\tif salesMode(stores) {\n\t\treturn MethodAllocated\n\t}\n\treturn MethodSales",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W4",
+   "title": "пустые источники не отсеиваются при продажах",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !salesMode(rows) {\n\t\treturn rows, nil",
+     "new": "\tif salesMode(rows) {\n\t\treturn rows, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W5",
+   "title": "отсев пустых источников через «или»",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "st.Origin == models.OriginSource && !has[st.ID]",
+     "new": "st.Origin == models.OriginSource || !has[st.ID]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W6",
+   "title": "отсев убирает магазины с данными",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "st.Origin == models.OriginSource && !has[st.ID]",
+     "new": "st.Origin == models.OriginSource && has[st.ID]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W7",
+   "title": "отсев пустых источников не вызывается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\trows, err = s.withoutEmptySources(ctx, clientID, rows)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W8",
+   "title": "начало окна выручки исключено",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "new": "WHERE client_id = ? AND day > ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W9",
+   "title": "конец окна выручки исключён",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "new": "WHERE client_id = ? AND day >= ? AND day < ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W10",
+   "title": "выручка источника без отбора по клиенту",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "new": "WHERE (client_id = ? OR true) AND day >= ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev)",
+     "count": 1
+    }
+   ],
+   "equivalent": "отбор по клиенту в запросе продаж: результат запроса группируется по store_id и дальше используется только через магазины этого клиента (loadStores отбирает их по client_id), поэтому строки чужих магазинов в ответ не попадают и итоги не меняются; отбор защитный (глубина защиты, индекс по клиенту и дню), изоляцию клиентов закрепляет TestSalesModeFilterAndIsolation"
+  },
+  {
+   "id": "W11",
+   "title": "столбцы месяцев из журнала при продажах",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif sales {\n\t\tmonthsSQL =",
+     "new": "\tif false {\n\t\tmonthsSQL =",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W12",
+   "title": "столбцы месяцев источника без отбора по клиенту",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY 1, 2 ORDER BY 1`",
+     "new": "WHERE (client_id = ? OR true) AND day >= ? AND day <= ? GROUP BY 1, 2 ORDER BY 1`",
+     "count": 1
+    }
+   ],
+   "equivalent": "отбор по клиенту в запросе продаж: результат запроса группируется по store_id и дальше используется только через магазины этого клиента (loadStores отбирает их по client_id), поэтому строки чужих магазинов в ответ не попадают и итоги не меняются; отбор защитный (глубина защиты, индекс по клиенту и дню), изоляцию клиентов закрепляет TestSalesModeFilterAndIsolation"
+  },
+  {
+   "id": "W13",
+   "title": "прибыль магазина при продажах не обнуляется",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\trow.ProfitKopecks = 0 // прибыли магазина в данных нет: расходов по магазину нет, показывать её нельзя\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W14",
+   "title": "прибыль итога при продажах не обнуляется",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !sales {\n\t\tout.Total.ProfitKopecks",
+     "new": "\tif true {\n\t\tout.Total.ProfitKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W15",
+   "title": "данные до показываются у магазина с данными до конца окна",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !ok || !last.Before(to) {\n\t\treturn nil",
+     "new": "\tif !ok || last.After(to) {\n\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W16",
+   "title": "данные до не показываются никогда",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !ok || !last.Before(to) {\n\t\treturn nil\n\t}\n\treturn datePtrOf(last)",
+     "new": "\tif !ok || !last.Before(to) {\n\t\treturn nil\n\t}\n\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W17",
+   "title": "магазин с данными в окне считается закончившим",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !ok || !last.Before(from) || st.OpenedOn.After(to) {",
+     "new": "\tif !ok || last.Before(from) || st.OpenedOn.After(to) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W18",
+   "title": "не открытый в окне магазин показывается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !ok || !last.Before(from) || st.OpenedOn.After(to) {",
+     "new": "\tif !ok || !last.Before(from) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W19",
+   "title": "закрытый магазин показывается всегда",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\treturn st.ClosedOn == nil || !st.ClosedOn.Before(from)",
+     "new": "\treturn true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W20",
+   "title": "закрытый магазин не показывается никогда",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\treturn st.ClosedOn == nil || !st.ClosedOn.Before(from)",
+     "new": "\treturn st.ClosedOn == nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W21",
+   "title": "магазин с данными, кончившимися до окна, скрывается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "&& (!sales || !dataEndedBefore(st, until, w.From, w.To)) {",
+     "new": "&& true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W22",
+   "title": "последний день продаж без учёта конца окна включительно",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day <= ? GROUP BY store_id`",
+     "new": "WHERE client_id = ? AND day < ? GROUP BY store_id`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W23",
+   "title": "последний день продаж без отбора по клиенту",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND day <= ? GROUP BY store_id`",
+     "new": "WHERE (client_id = ? OR true) AND day <= ? GROUP BY store_id`",
+     "count": 1
+    }
+   ],
+   "equivalent": "отбор по клиенту в запросе продаж: результат запроса группируется по store_id и дальше используется только через магазины этого клиента (loadStores отбирает их по client_id), поэтому строки чужих магазинов в ответ не попадают и итоги не меняются; отбор защитный (глубина защиты, индекс по клиенту и дню), изоляцию клиентов закрепляет TestSalesModeFilterAndIsolation"
+  },
+  {
+   "id": "W24",
+   "title": "карточка не определяет режим продаж",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tsales := salesMode(all)\n\tif sales {\n\t\tout.Method, out.Origin = MethodSales, originSales\n\t}\n\tout.Store",
+     "new": "\tsales := false\n\tif sales {\n\t\tout.Method, out.Origin = MethodSales, originSales\n\t}\n\tout.Store",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W25",
+   "title": "карточка читает расходы магазина источника",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif sales {\n\t\treturn out, nil // расходов по магазину в данных нет",
+     "new": "\tif false {\n\t\treturn out, nil // расходов по магазину в данных нет",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W26",
+   "title": "экран сотрудников при продажах открыт",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "if !dim.HasSplit || dim.Method == MethodSales {",
+     "new": "if !dim.HasSplit {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W27",
+   "title": "справочники не называют способ",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tout.HasSplit = true\n\tout.Method = methodOf(stores)",
+     "new": "\tout.HasSplit = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W28",
+   "title": "происхождение продаж названо тестом",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "const originSales = \"sales\"",
+     "new": "const originSales = \"test\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W29",
+   "title": "происхождение обзора при продажах остаётся тестовым",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tsales := salesMode(stores)\n\tif sales {\n\t\tout.Method, out.Origin = MethodSales, originSales\n\t}",
+     "new": "\tsales := salesMode(stores)\n\tif sales {\n\t\tout.Method = MethodSales\n\t}",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

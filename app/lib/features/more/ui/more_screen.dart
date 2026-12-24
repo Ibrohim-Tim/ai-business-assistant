@@ -149,12 +149,13 @@ class _MoreScreenState extends State<MoreScreen> {
                                   label: 'Магазины',
                                   onTap: () => context.push(storesPath),
                                 ),
-                                _ActionRow(
-                                  key: const Key('open-employees'),
-                                  icon: Icons.groups_outlined,
-                                  label: 'Сотрудники',
-                                  onTap: () => context.push(employeesPath),
-                                ),
+                                if (!dims.data!.salesBased)
+                                  _ActionRow(
+                                    key: const Key('open-employees'),
+                                    icon: Icons.groups_outlined,
+                                    label: 'Сотрудники',
+                                    onTap: () => context.push(employeesPath),
+                                  ),
                               ],
                             ),
                           ),

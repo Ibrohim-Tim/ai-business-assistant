@@ -92,7 +92,11 @@ class MarginOverviewCard extends StatelessWidget {
               key: Key('margin-${s.info.code}'),
               label: context.masked(s.info.name),
               value: context.maskedRubles(s.margin!.grossProfit),
-              notes: marginNotes(context, s.margin!, withTest: true),
+              notes: marginNotes(
+                context,
+                s.margin!,
+                withTest: !data.salesBased,
+              ),
             ),
           ),
         DetailValueRow(
@@ -169,7 +173,7 @@ class MarginStoreCard extends StatelessWidget {
             ),
         ],
         const SizedBox(height: 4),
-        Text(testNote, style: muted),
+        Text(data.salesBased ? salesNote : testNote, style: muted),
       ],
     );
   }

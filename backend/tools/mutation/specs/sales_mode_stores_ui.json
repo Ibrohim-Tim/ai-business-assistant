@@ -1,0 +1,297 @@
+{
+ "name": "sales_mode_stores_ui",
+ "title": "Dart: экраны «Магазины» и «Магазин» при выручке из продаж баз (method = sales)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/stores/ui/sales_screens_test.dart",
+ "mutants": [
+  {
+   "id": "A1",
+   "title": "способ «sales» не читается у обзора",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      salesBased = _isSales(json['method']),\n      period = json['period']",
+     "new": "      salesBased = false,\n      period = json['period']",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "title": "способ не читается у справочников",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      salesBased = _isSales(json['method']),\n      stores = _list(json['stores'], StoreInfo.fromJson),",
+     "new": "      salesBased = false,\n      stores = _list(json['stores'], StoreInfo.fromJson),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "title": "способ не читается у карточки",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      salesBased = _isSales(json['method']),\n      dataUntil = _date(json['data_until']),\n      partial",
+     "new": "      salesBased = false,\n      dataUntil = _date(json['data_until']),\n      partial",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A4",
+   "title": "любое непустое значение способа считается продажами",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "bool _isSales(Object? value) => value == salesMethod;",
+     "new": "bool _isSales(Object? value) => value != null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A5",
+   "title": "«данные до» строки не читается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      margin = _margin(json['margin']),\n      dataUntil = _date(json['data_until']);",
+     "new": "      margin = _margin(json['margin']),\n      dataUntil = null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A6",
+   "title": "«данные до» карточки не читается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      dataUntil = _date(json['data_until']),\n      partial",
+     "new": "      dataUntil = null,\n      partial",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A7",
+   "title": "у пустых справочников режим продаж",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "    : hasSplit = false,\n      salesBased = false,",
+     "new": "    : hasSplit = false,\n      salesBased = true,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A8",
+   "title": "подпись способа вместо «тест» не выбирается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "Text(data.salesBased ? salesNote : testNote, style: muted),\n          ],\n        ),\n        const SizedBox(height: cardGap),\n        DetailCard(\n          title: data.filtered ? 'Магазин'",
+     "new": "Text(testNote, style: muted),\n          ],\n        ),\n        const SizedBox(height: cardGap),\n        DetailCard(\n          title: data.filtered ? 'Магазин'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A9",
+   "title": "расходы и прибыль в строке при продажах",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "notes: data.salesBased\n                      ?",
+     "new": "notes: !data.salesBased\n                      ?",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A10",
+   "title": "«данные до» в строке не показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "if (s.dataUntil != null) dataUntilNote(s.dataUntil!),",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A11",
+   "title": "итог при продажах с расходами и прибылью",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (!data.salesBased) ...[\n              if (!data.filtered)",
+     "new": "            if (true) ...[\n              if (!data.filtered)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A12",
+   "title": "заголовок итога при продажах прежний",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "              : data.salesBased\n              ? 'Итог по магазинам'\n              : 'Итог по компании',",
+     "new": "              : 'Итог по компании',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A13",
+   "title": "метка «тест» в карточке при продажах",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (!data.salesBased)\n              Row(\n                children: [\n                  Flexible(child: Text(s.address, style: muted)),",
+     "new": "            if (true)\n              Row(\n                children: [\n                  Flexible(child: Text(s.address, style: muted)),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A14",
+   "title": "площадь в карточке при продажах",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "              data.salesBased\n                  ? _closedNote(s)\n                  : '${_closedNote(s)}, ${s.areaM2} м²',",
+     "new": "              '${_closedNote(s)}, ${s.areaM2} м²',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A15",
+   "title": "«данные до» в карточке не показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                if (data.salesBased && data.dataUntil != null)\n                  dataUntilNote(data.dataUntil!),",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A16",
+   "title": "расходы и сотрудники в карточке при продажах",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (!data.salesBased) ...[\n              DetailValueRow(\n                label: 'Расходы',",
+     "new": "            if (true) ...[\n              DetailValueRow(\n                label: 'Расходы',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A17",
+   "title": "подпись способа в карточке не показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (data.salesBased) ...[\n              const SizedBox(height: 4),\n              Text(salesNote, key: const Key('sales-note'), style: muted),\n            ],",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A18",
+   "title": "статьи и сравнение при продажах",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "        if (!data.salesBased) ...[\n          const SizedBox(height: cardGap),\n          DetailCard(\n            title: 'Расходы по статьям',",
+     "new": "        if (true) ...[\n          const SizedBox(height: cardGap),\n          DetailCard(\n            title: 'Расходы по статьям',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A19",
+   "title": "метка «тест» у валовой прибыли при продажах",
+   "file": "app/lib/features/stores/ui/margin_cards.dart",
+   "edits": [
+    {
+     "old": "withTest: !data.salesBased",
+     "new": "withTest: true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A20",
+   "title": "подпись под валовой прибылью карточки магазина прежняя",
+   "file": "app/lib/features/stores/ui/margin_cards.dart",
+   "edits": [
+    {
+     "old": "Text(data.salesBased ? salesNote : testNote, style: muted),",
+     "new": "Text(testNote, style: muted),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A21",
+   "title": "строка «Сотрудники» при продажах",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (!dims.data!.salesBased)",
+     "new": "if (true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A22",
+   "title": "строка «Сотрудники» не показывается никогда",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (!dims.data!.salesBased)",
+     "new": "if (false)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A23",
+   "title": "текст «данные до» без даты",
+   "file": "app/lib/features/stores/ui/store_filter.dart",
+   "edits": [
+    {
+     "old": "'Данные до ${formatLongDate(date)}'",
+     "new": "'Данные до'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A24",
+   "title": "текст подписи способа изменён",
+   "file": "app/lib/features/stores/ui/store_filter.dart",
+   "edits": [
+    {
+     "old": "'Выручка по продажам магазинов из их учётных баз, а не по деньгам на счёте.'",
+     "new": "'Выручка магазинов.'",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

@@ -118,7 +118,7 @@ class _StoresBody extends StatelessWidget {
               months: data.months,
             ),
             const SizedBox(height: 4),
-            Text(testNote, style: muted),
+            Text(data.salesBased ? salesNote : testNote, style: muted),
           ],
         ),
         const SizedBox(height: cardGap),
@@ -134,12 +134,17 @@ class _StoresBody extends StatelessWidget {
                   key: Key('store-${s.info.code}'),
                   label: context.masked(s.info.name),
                   value: context.maskedRubles(s.revenue),
-                  notes: [
-                    '${_closedNote(s.info)}, сотрудников: ${s.employees}',
-                    'Расходы ${context.maskedRubles(s.expenses)}',
-                    'Прибыль ${context.maskedRubles(s.profit)}',
-                    testLabel,
-                  ],
+                  notes: data.salesBased
+                      ? [
+                          _closedNote(s.info),
+                          if (s.dataUntil != null) dataUntilNote(s.dataUntil!),
+                        ]
+                      : [
+                          '${_closedNote(s.info)}, сотрудников: ${s.employees}',
+                          'Расходы ${context.maskedRubles(s.expenses)}',
+                          'Прибыль ${context.maskedRubles(s.profit)}',
+                          testLabel,
+                        ],
                   onOpen: () => context.push('$storePath?id=${s.info.id}'),
                 ),
               ),
@@ -151,28 +156,34 @@ class _StoresBody extends StatelessWidget {
         ],
         const SizedBox(height: cardGap),
         DetailCard(
-          title: data.filtered ? 'Итог по магазину' : 'Итог по компании',
+          title: data.filtered
+              ? 'Итог по магазину'
+              : data.salesBased
+              ? 'Итог по магазинам'
+              : 'Итог по компании',
           children: [
             DetailValueRow(
               label: 'Выручка',
               value: context.maskedRubles(data.totalRevenue),
             ),
-            if (!data.filtered)
+            if (!data.salesBased) ...[
+              if (!data.filtered)
+                DetailValueRow(
+                  label: 'Склад и офис',
+                  value: context.maskedRubles(data.shared),
+                  notes: const [
+                    'Расходы, которые не относятся к одному магазину',
+                  ],
+                ),
               DetailValueRow(
-                label: 'Склад и офис',
-                value: context.maskedRubles(data.shared),
-                notes: const [
-                  'Расходы, которые не относятся к одному магазину',
-                ],
+                label: 'Расходы',
+                value: context.maskedRubles(data.totalExpenses),
               ),
-            DetailValueRow(
-              label: 'Расходы',
-              value: context.maskedRubles(data.totalExpenses),
-            ),
-            DetailValueRow(
-              label: 'Прибыль',
-              value: context.maskedRubles(data.totalProfit),
-            ),
+              DetailValueRow(
+                label: 'Прибыль',
+                value: context.maskedRubles(data.totalProfit),
+              ),
+            ],
           ],
         ),
       ],
@@ -417,78 +428,96 @@ class _StoreBody extends StatelessWidget {
         DetailCard(
           title: data.label,
           children: [
-            Row(
-              children: [
-                Flexible(child: Text(s.address, style: muted)),
-                const SizedBox(width: 8),
-                const TestBadge(),
-              ],
+            if (!data.salesBased)
+              Row(
+                children: [
+                  Flexible(child: Text(s.address, style: muted)),
+                  const SizedBox(width: 8),
+                  const TestBadge(),
+                ],
+              ),
+            Text(
+              data.salesBased
+                  ? _closedNote(s)
+                  : '${_closedNote(s)}, ${s.areaM2} м²',
+              style: muted,
             ),
-            Text('${_closedNote(s)}, ${s.areaM2} м²', style: muted),
             const SizedBox(height: 8),
             DetailValueRow(
               label: 'Выручка',
               value: context.maskedRubles(data.revenue),
+              notes: [
+                if (data.salesBased && data.dataUntil != null)
+                  dataUntilNote(data.dataUntil!),
+              ],
             ),
-            DetailValueRow(
-              label: 'Расходы',
-              value: context.maskedRubles(data.expenses),
-            ),
-            DetailValueRow(
-              label: 'Прибыль',
-              value: context.maskedRubles(data.profit),
-            ),
-            DetailValueRow(label: 'Сотрудников', value: '${data.employees}'),
+            if (!data.salesBased) ...[
+              DetailValueRow(
+                label: 'Расходы',
+                value: context.maskedRubles(data.expenses),
+              ),
+              DetailValueRow(
+                label: 'Прибыль',
+                value: context.maskedRubles(data.profit),
+              ),
+              DetailValueRow(label: 'Сотрудников', value: '${data.employees}'),
+            ],
+            if (data.salesBased) ...[
+              const SizedBox(height: 4),
+              Text(salesNote, key: const Key('sales-note'), style: muted),
+            ],
           ],
         ),
         if (data.margin != null) ...[
           const SizedBox(height: cardGap),
           MarginStoreCard(data: data),
         ],
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Расходы по статьям',
-          children: [
-            if (data.categories.isEmpty)
-              const Text('Расходов в этом периоде нет.'),
-            for (final l in data.categories)
+        if (!data.salesBased) ...[
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Расходы по статьям',
+            children: [
+              if (data.categories.isEmpty)
+                const Text('Расходов в этом периоде нет.'),
+              for (final l in data.categories)
+                DetailValueRow(
+                  label: context.masked(l.category),
+                  value: context.maskedRubles(l.amount),
+                  notes: [
+                    '${(l.shareBps / 100).toStringAsFixed(1).replaceAll('.', ',')}% расходов магазина',
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: cardGap),
+          DetailCard(
+            title: 'Сравнение',
+            children: [
               DetailValueRow(
-                label: context.masked(l.category),
-                value: context.maskedRubles(l.amount),
+                key: const Key('store-per-m2'),
+                label: 'Выручка на м²',
+                value: context.maskedRubles(data.perM2),
                 notes: [
-                  '${(l.shareBps / 100).toStringAsFixed(1).replaceAll('.', ',')}% расходов магазина',
+                  if (data.storesInAverage > 0)
+                    'В среднем по магазинам ${context.maskedRubles(data.avgPerM2)}',
                 ],
               ),
-          ],
-        ),
-        const SizedBox(height: cardGap),
-        DetailCard(
-          title: 'Сравнение',
-          children: [
-            DetailValueRow(
-              key: const Key('store-per-m2'),
-              label: 'Выручка на м²',
-              value: context.maskedRubles(data.perM2),
-              notes: [
-                if (data.storesInAverage > 0)
-                  'В среднем по магазинам ${context.maskedRubles(data.avgPerM2)}',
-              ],
-            ),
-            DetailValueRow(
-              key: const Key('store-per-employee'),
-              label: 'Выручка на сотрудника',
-              value: data.employees > 0
-                  ? context.maskedRubles(data.perEmployee)
-                  : 'Нет данных',
-              notes: [
-                if (data.employees > 0 && data.avgPerEmployee > 0)
-                  'В среднем по магазинам ${context.maskedRubles(data.avgPerEmployee)}',
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(testNote, style: muted),
-          ],
-        ),
+              DetailValueRow(
+                key: const Key('store-per-employee'),
+                label: 'Выручка на сотрудника',
+                value: data.employees > 0
+                    ? context.maskedRubles(data.perEmployee)
+                    : 'Нет данных',
+                notes: [
+                  if (data.employees > 0 && data.avgPerEmployee > 0)
+                    'В среднем по магазинам ${context.maskedRubles(data.avgPerEmployee)}',
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(testNote, style: muted),
+            ],
+          ),
+        ],
       ],
     );
   }

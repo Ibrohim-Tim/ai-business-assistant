@@ -6,6 +6,7 @@ import '../../../app/brand/brand_motion.dart'
 import '../../../app/masked_text.dart';
 import '../../../app/brand_transitions.dart' show motionDuration;
 import '../../../app/theme.dart';
+import '../../../core/format/calendar_date.dart';
 import '../../../core/state/section.dart';
 import '../bloc/stores_cubits.dart';
 import '../data/stores_models.dart';
@@ -16,6 +17,14 @@ import 'store_plate.dart';
 const String testLabel = 'тест';
 const String testNote =
     'Разбивка по магазинам тестовая: суммы настоящие, делит их правило, названия выдуманы.';
+
+/// Подпись способа у клиента, чья выручка по магазинам взята из продаж баз магазинов (`method = sales`): расходов, прибыли и сотрудников по
+/// магазинам в данных нет, выручка не равна деньгам на счёте (разницу показывает сверка).
+const String salesNote =
+    'Выручка по продажам магазинов из их учётных баз, а не по деньгам на счёте.';
+
+/// «Данные до 20 июня 2026»: загруженные продажи магазина кончаются раньше конца периода.
+String dataUntilNote(CalendarDate date) => 'Данные до ${formatLongDate(date)}';
 
 /// Метка «тест» рядом с названием.
 class TestBadge extends StatelessWidget {

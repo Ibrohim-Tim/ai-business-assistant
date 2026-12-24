@@ -5,6 +5,12 @@ import '../../../core/network/json_read.dart';
 /// названия и ФИО выдуманы). Незнакомое значение читается как тестовое: безопаснее показать метку, чем скрыть.
 const String testOrigin = 'test';
 
+/// Способ получения выручки магазинов (`method`): «sales» — из продаж баз магазинов, расходов, прибыли, отделов и сотрудников по магазинам нет;
+/// всё остальное, в том числе незнакомое и отсутствующее значение, читается как разбивка правилом (с расходами и меткой «тест»).
+const String salesMethod = 'sales';
+
+bool _isSales(Object? value) => value == salesMethod;
+
 class StoreInfo {
   StoreInfo.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
@@ -45,15 +51,20 @@ class DepartmentInfo {
 class Dimensions {
   Dimensions.fromJson(Map<String, dynamic> json)
     : hasSplit = json['has_split'] as bool? ?? false,
+      salesBased = _isSales(json['method']),
       stores = _list(json['stores'], StoreInfo.fromJson),
       departments = _list(json['departments'], DepartmentInfo.fromJson);
 
   const Dimensions.empty()
     : hasSplit = false,
+      salesBased = false,
       stores = const [],
       departments = const [];
 
   final bool hasSplit;
+
+  /// Выручка магазинов из продаж баз: экран «Сотрудники» и расходы по магазинам не показываются.
+  final bool salesBased;
   final List<StoreInfo> stores;
   final List<DepartmentInfo> departments;
 
@@ -135,7 +146,8 @@ class StoreRow {
       expenses = json['expenses_kopecks'] as int,
       profit = json['profit_kopecks'] as int,
       employees = json['employees'] as int,
-      margin = _margin(json['margin']);
+      margin = _margin(json['margin']),
+      dataUntil = _date(json['data_until']);
 
   final StoreInfo info;
   final int revenue;
@@ -145,6 +157,9 @@ class StoreRow {
 
   /// Валовая прибыль магазина за период; `null`, если продаж с себестоимостью в периоде нет.
   final MarginView? margin;
+
+  /// Последний день загруженных продаж, если он раньше конца периода («данные до …»); `null`, когда данные доходят до конца периода.
+  final CalendarDate? dataUntil;
 }
 
 class MonthPart {
@@ -169,6 +184,7 @@ class StoresOverview {
   StoresOverview.fromJson(Map<String, dynamic> json)
     : asOf = _date(json['as_of']),
       hasSplit = json['has_split'] as bool? ?? false,
+      salesBased = _isSales(json['method']),
       period = json['period'] as String? ?? '',
       label = json['label'] as String? ?? '',
       from = _date(json['from']),
@@ -194,6 +210,9 @@ class StoresOverview {
 
   final CalendarDate? asOf;
   final bool hasSplit;
+
+  /// Выручка из продаж баз магазинов: расходы, прибыль, склад и офис, сотрудники не показываются, сверху подпись способа.
+  final bool salesBased;
   final String period;
   final String label;
   final CalendarDate? from;
@@ -230,6 +249,8 @@ class StoreCard {
           ? null
           : StoreInfo.fromJson(json['store'] as Map<String, dynamic>),
       label = json['label'] as String? ?? '',
+      salesBased = _isSales(json['method']),
+      dataUntil = _date(json['data_until']),
       partial = json['partial'] as bool? ?? false,
       revenue = json['revenue_kopecks'] as int? ?? 0,
       expenses = json['expenses_kopecks'] as int? ?? 0,
@@ -248,6 +269,10 @@ class StoreCard {
   final CalendarDate? asOf;
   final StoreInfo? store;
   final String label;
+
+  /// См. [StoresOverview.salesBased] и [StoreRow.dataUntil].
+  final bool salesBased;
+  final CalendarDate? dataUntil;
   final bool partial;
   final int revenue;
   final int expenses;

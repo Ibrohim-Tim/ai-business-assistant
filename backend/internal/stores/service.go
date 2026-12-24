@@ -69,7 +69,9 @@ type EmployeeView struct {
 
 // DimensionsReport — GET /v1/dimensions: у клиента без разбивки списки пустые и has_split false.
 type DimensionsReport struct {
-	HasSplit    bool             `json:"has_split"`
+	HasSplit bool `json:"has_split"`
+	// Method — «allocated» (разбивка правилом, расходы и сотрудники есть) или «sales» (продажи баз: только выручка и валовая прибыль).
+	Method      string           `json:"method"`
 	Stores      []StoreView      `json:"stores"`
 	Departments []DepartmentView `json:"departments"`
 	Employees   []EmployeeView   `json:"employees"`
@@ -104,6 +106,9 @@ func (s *Service) loadStores(ctx context.Context, clientID uuid.UUID) ([]models.
 		return rows, err
 	}
 	err := s.DB.WithContext(ctx).Where("client_id = ?", clientID).Order("code").Find(&rows).Error
+	if err == nil {
+		rows, err = s.withoutEmptySources(ctx, clientID, rows)
+	}
 	// S10 после S9: порядок по номеру, а не по строке
 	sort.SliceStable(rows, func(i, j int) bool {
 		return len(rows[i].Code) < len(rows[j].Code) || (len(rows[i].Code) == len(rows[j].Code) && rows[i].Code < rows[j].Code)
@@ -111,14 +116,63 @@ func (s *Service) loadStores(ctx context.Context, clientID uuid.UUID) ([]models.
 	return rows, err
 }
 
+// Способ получения выручки магазинов: делит строки журнала правило (разбивка пилота и демо) или она взята из продаж баз магазинов.
+const (
+	MethodAllocated = "allocated"
+	MethodSales     = "sales"
+)
+
+const originSales = "sales"
+
+// salesMode — у клиента магазины источника (заведены командой, выручка из продаж баз): расходов, прибыли, отделов и сотрудников по ним в данных нет.
+func salesMode(stores []models.Store) bool {
+	for _, st := range stores {
+		if st.Origin == models.OriginSource {
+			return true
+		}
+	}
+	return false
+}
+
+func methodOf(stores []models.Store) string {
+	if salesMode(stores) {
+		return MethodSales
+	}
+	return MethodAllocated
+}
+
+// withoutEmptySources убирает магазины источника, по которым не загружено ни одного дня продаж: магазин без данных не показывается (а не нулём).
+func (s *Service) withoutEmptySources(ctx context.Context, clientID uuid.UUID, rows []models.Store) ([]models.Store, error) {
+	if !salesMode(rows) {
+		return rows, nil
+	}
+	var have []uuid.UUID
+	if err := s.DB.WithContext(ctx).Raw(`SELECT DISTINCT store_id FROM sales_daily WHERE client_id = ?`, clientID).Scan(&have).Error; err != nil {
+		return nil, err
+	}
+	has := make(map[uuid.UUID]bool, len(have))
+	for _, id := range have {
+		has[id] = true
+	}
+	kept := rows[:0:0]
+	for _, st := range rows {
+		if st.Origin == models.OriginSource && !has[st.ID] {
+			continue
+		}
+		kept = append(kept, st)
+	}
+	return kept, nil
+}
+
 // Dimensions — справочники клиента.
 func (s *Service) Dimensions(ctx context.Context, clientID uuid.UUID) (DimensionsReport, error) {
-	out := DimensionsReport{Stores: []StoreView{}, Departments: []DepartmentView{}, Employees: []EmployeeView{}}
+	out := DimensionsReport{Method: MethodAllocated, Stores: []StoreView{}, Departments: []DepartmentView{}, Employees: []EmployeeView{}}
 	stores, err := s.loadStores(ctx, clientID)
 	if err != nil || len(stores) == 0 {
 		return out, err
 	}
 	out.HasSplit = true
+	out.Method = methodOf(stores)
 	for _, st := range stores {
 		out.Stores = append(out.Stores, storeViewOf(st))
 	}
@@ -151,6 +205,8 @@ type StoreRow struct {
 	Employees       int   `json:"employees"`
 	// Margin — валовая прибыль магазина за окно; null, если свёртки продаж с себестоимостью в окне нет.
 	Margin *MarginView `json:"margin"`
+	// DataUntil — последний день загруженных продаж магазина, если он раньше конца окна (данные кончаются раньше других); иначе null. Только при method = sales.
+	DataUntil *Date `json:"data_until"`
 }
 
 // StoreMonth — выручка месяца по магазинам для столбцов.
@@ -175,16 +231,18 @@ type Totals struct {
 // OverviewReport — GET /v1/stores/overview. Итоги компании равны настоящим: Σ выручки по магазинам = выручка периода, Σ расходов по магазинам и
 // общим подразделениям (склад и офис) = расходы периода.
 type OverviewReport struct {
-	AsOf     *Date        `json:"as_of"`
-	HasSplit bool         `json:"has_split"`
-	Range    string       `json:"range"`
-	Period   string       `json:"period"`
-	Label    string       `json:"label"`
-	From     *Date        `json:"from"`
-	To       *Date        `json:"to"`
-	Partial  bool         `json:"partial"`
-	Stores   []StoreRow   `json:"stores"`
-	Months   []StoreMonth `json:"months"`
+	AsOf     *Date `json:"as_of"`
+	HasSplit bool  `json:"has_split"`
+	// Method — «allocated» или «sales» (см. DimensionsReport). При «sales» расходы, прибыль, общие расходы и сотрудники равны нулю и не показываются.
+	Method  string       `json:"method"`
+	Range   string       `json:"range"`
+	Period  string       `json:"period"`
+	Label   string       `json:"label"`
+	From    *Date        `json:"from"`
+	To      *Date        `json:"to"`
+	Partial bool         `json:"partial"`
+	Stores  []StoreRow   `json:"stores"`
+	Months  []StoreMonth `json:"months"`
 	// Shared — расходы склада и офиса: они не принадлежат ни одному магазину и не входят в прибыль магазинов.
 	SharedExpensesKopecks int64  `json:"shared_expenses_kopecks"`
 	Total                 Totals `json:"total"`
@@ -206,10 +264,14 @@ type moneyRow struct {
 // Overview — список магазинов с выручкой, расходами и прибылью за период, выручка по месяцам по магазинам.
 // only — набор магазинов (пусто: все); набор, в который вошли все магазины клиента, то же, что «Все магазины».
 func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period string, only []uuid.UUID) (OverviewReport, error) {
-	out := OverviewReport{Stores: []StoreRow{}, Months: []StoreMonth{}, Origin: originTest}
+	out := OverviewReport{Method: MethodAllocated, Stores: []StoreRow{}, Months: []StoreMonth{}, Origin: originTest}
 	stores, err := s.loadStores(ctx, clientID)
 	if err != nil {
 		return out, err
+	}
+	sales := salesMode(stores)
+	if sales {
+		out.Method, out.Origin = MethodSales, originSales
 	}
 	w, ok, err := s.Reports.PeriodWindow(ctx, clientID, rng, period)
 	if err != nil {
@@ -245,17 +307,24 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	out.Filtered = len(pick) > 0
 
 	var rev, exp []moneyRow
-	if err := s.DB.WithContext(ctx).Raw(`SELECT a.store_id AS store_id, CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) AS amount FROM income_allocations a
+	if sales {
+		if err := s.DB.WithContext(ctx).Raw(`SELECT store_id AS store_id, CAST(COALESCE(SUM(revenue_kopecks),0) AS bigint) AS amount FROM sales_daily
+			WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY store_id`, clientID, w.From, w.To).Scan(&rev).Error; err != nil {
+			return out, err
+		}
+	} else {
+		if err := s.DB.WithContext(ctx).Raw(`SELECT a.store_id AS store_id, CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) AS amount FROM income_allocations a
 		JOIN incomes i ON i.id = a.income_id WHERE a.client_id = ? AND i.date >= ? AND i.date <= ? GROUP BY a.store_id`, clientID, w.From, w.To).Scan(&rev).Error; err != nil {
-		return out, err
-	}
-	if err := s.DB.WithContext(ctx).Raw(`SELECT a.store_id AS store_id, CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) AS amount FROM expense_allocations a
+			return out, err
+		}
+		if err := s.DB.WithContext(ctx).Raw(`SELECT a.store_id AS store_id, CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) AS amount FROM expense_allocations a
 		JOIN expenses x ON x.id = a.expense_id WHERE a.client_id = ? AND a.store_id IS NOT NULL AND x.date >= ? AND x.date <= ? GROUP BY a.store_id`, clientID, w.From, w.To).Scan(&exp).Error; err != nil {
-		return out, err
-	}
-	if err := s.DB.WithContext(ctx).Raw(`SELECT CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) FROM expense_allocations a
+			return out, err
+		}
+		if err := s.DB.WithContext(ctx).Raw(`SELECT CAST(COALESCE(SUM(a.amount_kopecks),0) AS bigint) FROM expense_allocations a
 		JOIN expenses x ON x.id = a.expense_id WHERE a.client_id = ? AND a.store_id IS NULL AND x.date >= ? AND x.date <= ?`, clientID, w.From, w.To).Scan(&out.SharedExpensesKopecks).Error; err != nil {
-		return out, err
+			return out, err
+		}
 	}
 	revBy, expBy := map[uuid.UUID]int64{}, map[uuid.UUID]int64{}
 	for _, r := range rev {
@@ -264,19 +333,29 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	for _, r := range exp {
 		expBy[r.StoreID] = r.Amount
 	}
-	staff, err := s.activeStaff(ctx, clientID, w.To)
-	if err != nil {
+	staff := map[uuid.UUID]int{}
+	until := map[uuid.UUID]time.Time{}
+	if sales {
+		if until, err = s.salesUntil(ctx, clientID, w.To); err != nil {
+			return out, err
+		}
+	} else if staff, err = s.activeStaff(ctx, clientID, w.To); err != nil {
 		return out, err
 	}
 	for _, st := range stores {
 		if len(pick) > 0 && !pick[st.ID] {
 			continue
 		}
-		// магазин без выручки и расходов в окне (ещё не открыт или уже закрыт до окна) в списке периода не показывается
-		if revBy[st.ID] == 0 && expBy[st.ID] == 0 {
+		// магазин без выручки и расходов в окне (ещё не открыт или уже закрыт до окна) в списке периода не показывается; магазин источника, у которого
+		// данные кончились до окна, а сам он работает, показывается с подписью «данные до …»
+		if revBy[st.ID] == 0 && expBy[st.ID] == 0 && (!sales || !dataEndedBefore(st, until, w.From, w.To)) {
 			continue
 		}
 		row := StoreRow{StoreView: storeViewOf(st), RevenueKopecks: revBy[st.ID], ExpensesKopecks: expBy[st.ID], ProfitKopecks: revBy[st.ID] - expBy[st.ID], Employees: staff[st.ID]}
+		if sales {
+			row.ProfitKopecks = 0 // прибыли магазина в данных нет: расходов по магазину нет, показывать её нельзя
+			row.DataUntil = dataUntilOf(until, st.ID, w.To)
+		}
 		out.Stores = append(out.Stores, row)
 		out.Total.RevenueKopecks += row.RevenueKopecks
 		out.Total.ExpensesKopecks += row.ExpensesKopecks
@@ -286,7 +365,9 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	} else {
 		out.SharedExpensesKopecks = 0
 	}
-	out.Total.ProfitKopecks = out.Total.RevenueKopecks - out.Total.ExpensesKopecks
+	if !sales {
+		out.Total.ProfitKopecks = out.Total.RevenueKopecks - out.Total.ExpensesKopecks
+	}
 	if err := s.attachMargin(ctx, clientID, w.From, w.To, &out); err != nil {
 		return out, err
 	}
@@ -301,8 +382,13 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		StoreID uuid.UUID
 		Amount  int64
 	}
-	if err := s.DB.WithContext(ctx).Raw(`SELECT to_char(i.date, 'YYYY-MM') AS month, a.store_id AS store_id, CAST(SUM(a.amount_kopecks) AS bigint) AS amount FROM income_allocations a
-		JOIN incomes i ON i.id = a.income_id WHERE a.client_id = ? AND i.date >= ? AND i.date <= ? GROUP BY 1, 2 ORDER BY 1`, clientID, from, w.To).Scan(&mrows).Error; err != nil {
+	monthsSQL := `SELECT to_char(i.date, 'YYYY-MM') AS month, a.store_id AS store_id, CAST(SUM(a.amount_kopecks) AS bigint) AS amount FROM income_allocations a
+		JOIN incomes i ON i.id = a.income_id WHERE a.client_id = ? AND i.date >= ? AND i.date <= ? GROUP BY 1, 2 ORDER BY 1`
+	if sales {
+		monthsSQL = `SELECT to_char(day, 'YYYY-MM') AS month, store_id AS store_id, CAST(SUM(revenue_kopecks) AS bigint) AS amount FROM sales_daily
+		WHERE client_id = ? AND day >= ? AND day <= ? GROUP BY 1, 2 ORDER BY 1`
+	}
+	if err := s.DB.WithContext(ctx).Raw(monthsSQL, clientID, from, w.To).Scan(&mrows).Error; err != nil {
 		return out, err
 	}
 	index := map[string]int{}
@@ -319,6 +405,41 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		out.Months[i].ByStore = append(out.Months[i].ByStore, StoreMonthPart{StoreID: m.StoreID, RevenueKopecks: m.Amount})
 	}
 	return out, nil
+}
+
+// salesUntil — последний день загруженных продаж по магазинам на конец окна включительно.
+func (s *Service) salesUntil(ctx context.Context, clientID uuid.UUID, to time.Time) (map[uuid.UUID]time.Time, error) {
+	var rows []struct {
+		StoreID uuid.UUID
+		Last    time.Time
+	}
+	if err := s.DB.WithContext(ctx).Raw(`SELECT store_id AS store_id, MAX(day) AS last FROM sales_daily WHERE client_id = ? AND day <= ? GROUP BY store_id`,
+		clientID, to).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]time.Time, len(rows))
+	for _, r := range rows {
+		out[r.StoreID] = r.Last
+	}
+	return out, nil
+}
+
+// dataUntilOf — последний день продаж магазина, если он раньше конца окна; иначе nil (данные доходят до конца окна или их нет).
+func dataUntilOf(until map[uuid.UUID]time.Time, id uuid.UUID, to time.Time) *Date {
+	last, ok := until[id]
+	if !ok || !last.Before(to) {
+		return nil
+	}
+	return datePtrOf(last)
+}
+
+// dataEndedBefore — у работающего в окне магазина данные кончились до начала окна: строка нужна, чтобы показать «данные до …», а не скрыть магазин.
+func dataEndedBefore(st models.Store, until map[uuid.UUID]time.Time, from, to time.Time) bool {
+	last, ok := until[st.ID]
+	if !ok || !last.Before(from) || st.OpenedOn.After(to) {
+		return false
+	}
+	return st.ClosedOn == nil || !st.ClosedOn.Before(from)
 }
 
 // activeStaff — число сотрудников магазинов на дату (в отделах магазинов).
@@ -360,7 +481,10 @@ type Compare struct {
 
 // StoreReport — GET /v1/stores/store: карточка магазина.
 type StoreReport struct {
-	AsOf            *Date     `json:"as_of"`
+	AsOf *Date `json:"as_of"`
+	// Method и DataUntil — как у OverviewReport и StoreRow.
+	Method          string    `json:"method"`
+	DataUntil       *Date     `json:"data_until"`
 	Store           StoreView `json:"store"`
 	Range           string    `json:"range"`
 	Period          string    `json:"period"`
@@ -383,18 +507,24 @@ type StoreReport struct {
 
 // Store — карточка магазина за период; категории те же эффективные, что на экране «Расходы» (с решениями пользователя).
 func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, period string) (StoreReport, error) {
-	out := StoreReport{Categories: []CategoryLine{}, MarginMonths: []MarginMonth{}, Origin: originTest}
-	if on, err := clientprofile.StoresEnabled(s.DB.WithContext(ctx), clientID); err != nil {
+	out := StoreReport{Method: MethodAllocated, Categories: []CategoryLine{}, MarginMonths: []MarginMonth{}, Origin: originTest}
+	all, err := s.loadStores(ctx, clientID)
+	if err != nil {
 		return out, err
-	} else if !on {
-		return out, ErrUnknownStore
 	}
 	var st models.Store
-	if err := s.DB.WithContext(ctx).Where("client_id = ? AND id = ?", clientID, storeID).First(&st).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return out, ErrUnknownStore
+	found := false
+	for _, c := range all {
+		if c.ID == storeID {
+			st, found = c, true
 		}
-		return out, err
+	}
+	if !found {
+		return out, ErrUnknownStore
+	}
+	sales := salesMode(all)
+	if sales {
+		out.Method, out.Origin = MethodSales, originSales
 	}
 	out.Store = storeViewOf(st)
 	ov, err := s.Overview(ctx, clientID, rng, period, nil)
@@ -416,7 +546,7 @@ func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, p
 	}
 	if row, ok := totalsFor(storeID); ok {
 		out.RevenueKopecks, out.ExpensesKopecks, out.ProfitKopecks, out.Employees = row.RevenueKopecks, row.ExpensesKopecks, row.ProfitKopecks, row.Employees
-		out.Margin = row.Margin
+		out.Margin, out.DataUntil = row.Margin, row.DataUntil
 	}
 	from, to := ov.From.Time(), ov.To.Time()
 	if out.Margin != nil {
@@ -427,6 +557,9 @@ func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, p
 		if out.MarginMonths, err = s.marginMonths(ctx, clientID, storeID, monthsFrom, to); err != nil {
 			return out, err
 		}
+	}
+	if sales {
+		return out, nil // расходов по магазину в данных нет: статей и сравнения на метр и сотрудника нет
 	}
 	var lines []struct {
 		Category string
@@ -524,7 +657,7 @@ func (s *Service) Employees(ctx context.Context, clientID uuid.UUID, q string, d
 	if err != nil {
 		return out, err
 	}
-	if !dim.HasSplit {
+	if !dim.HasSplit || dim.Method == MethodSales {
 		out.Message = "Разбивки по сотрудникам нет"
 		return out, nil
 	}

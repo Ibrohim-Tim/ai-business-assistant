@@ -410,6 +410,50 @@ Map<String, Object?> employeesJson({
   };
 }
 
+/// Ответ сервера у клиента, чья выручка по магазинам взята из продаж баз (`method = sales`): расходов, прибыли, сотрудников, склада и офиса,
+/// статей и сравнения нет; у второго магазина продажи кончаются раньше конца периода ([s2DataUntil]). Данные выдуманные.
+Map<String, Object?> asSalesJson(
+  Map<String, Object?> json, {
+  String? s2DataUntil = '2026-06-20',
+}) {
+  Map<String, Object?> row(Object? r) {
+    final m = Map<String, Object?>.from(r! as Map<String, Object?>);
+    m['expenses_kopecks'] = 0;
+    m['profit_kopecks'] = 0;
+    m['employees'] = 0;
+    m['data_until'] = m['id'] == s2Id ? s2DataUntil : null;
+    return m;
+  }
+
+  final out = {...json, 'method': 'sales', 'origin': 'sales'};
+  if (json.containsKey('stores') && json['stores'] is List) {
+    final isStoreList =
+        (json['stores']! as List).isNotEmpty &&
+        (json['stores']! as List).first is Map &&
+        ((json['stores']! as List).first as Map).containsKey('revenue_kopecks');
+    if (isStoreList) {
+      out['stores'] = [for (final r in json['stores']! as List) row(r)];
+      out['shared_expenses_kopecks'] = 0;
+      out['total'] = {
+        ...(json['total']! as Map<String, Object?>),
+        'expenses_kopecks': 0,
+        'profit_kopecks': 0,
+      };
+    }
+  }
+  if (json.containsKey('store') && json['store'] is Map) {
+    out['expenses_kopecks'] = 0;
+    out['profit_kopecks'] = 0;
+    out['employees'] = 0;
+    out['categories'] = <Object?>[];
+    out['compare'] = <String, Object?>{};
+    out['data_until'] = (json['store']! as Map)['id'] == s2Id
+        ? s2DataUntil
+        : null;
+  }
+  return out;
+}
+
 /// Подставной сервер «Магазинов»: ответы собраны так же, как у сервера; фильтр магазина читается из [scope], как это делает слой запросов.
 class StoresFixture {
   StoresFixture({
@@ -419,12 +463,14 @@ class StoresFixture {
     bool withMargin = false,
     int cardNoCost = 12000000,
     Set<String> marginStores = const {},
+    bool sales = false,
   }) : scope = scope ?? StoreScope() {
+    Map<String, Object?> wrap(Map<String, Object?> j) =>
+        sales ? asSalesJson(j) : j;
     when(() => api.dimensions()).thenAnswer((_) async {
       dimensionsCalls++;
-      return Dimensions.fromJson(
-        dimensionsJson(hasSplit: hasSplit, storeCount: storeCount),
-      );
+      final j = dimensionsJson(hasSplit: hasSplit, storeCount: storeCount);
+      return Dimensions.fromJson(sales ? {...j, 'method': 'sales'} : j);
     });
     when(() => api.overview(any(), storeIds: any(named: 'storeIds')))
         .thenAnswer((call) async {
@@ -432,11 +478,13 @@ class StoresFixture {
           final storeIds = call.namedArguments[#storeIds] as String?;
           overviews.add((range, storeIds));
           return StoresOverview.fromJson(
-            overviewJson(
-              range,
-              storeIds: parseStoreIds(storeIds),
-              withMargin: withMargin,
-              marginStores: marginStores,
+            wrap(
+              overviewJson(
+                range,
+                storeIds: parseStoreIds(storeIds),
+                withMargin: withMargin,
+                marginStores: marginStores,
+              ),
             ),
           );
         });
@@ -445,7 +493,9 @@ class StoresFixture {
       final range = call.positionalArguments[1] as String;
       cards.add((id, range));
       return StoreCard.fromJson(
-        storeJson(id, range, withMargin: withMargin, cardNoCost: cardNoCost),
+        wrap(
+          storeJson(id, range, withMargin: withMargin, cardNoCost: cardNoCost),
+        ),
       );
     });
     when(
