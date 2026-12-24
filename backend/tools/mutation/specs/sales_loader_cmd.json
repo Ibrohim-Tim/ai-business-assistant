@@ -1,0 +1,371 @@
+{
+ "name": "sales_loader_cmd",
+ "title": "Блок 6, шаг 4: команды stores add, sales-load, sales-status, sales-unload (cmd/loadclient)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./cmd/loadclient -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "C1",
+   "title": "подкоманда stores принимает не add",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "args[0] != \"add\"",
+     "new": "args[0] == \"add\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "название магазина печатается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "say(out, \"магазин %s создан (источник продаж), открыт %s; id %s\\n\", st.Code,",
+     "new": "say(out, \"магазин %s создан (источник продаж), открыт %s; id %s\\n\", st.Name,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "дата в другом формате",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "time.Parse(\"2006-01-02\", strings.TrimSpace(raw))",
+     "new": "time.Parse(\"02.01.2006\", strings.TrimSpace(raw))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "код магазина не обрезается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "loadclient.AddStore(s.gorm, id, strings.TrimSpace(*code), *name, d)",
+     "new": "loadclient.AddStore(s.gorm, id, *code, *name, d)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "пустой файл не отвергается отдельно",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "st.Size() == 0 || ",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "пустой файл всё равно отвергает разбор шапки (код 2); отдельная проверка лишь даёт понятное сообщение"
+  },
+  {
+   "id": "C6",
+   "title": "слишком большой файл допускается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "st.Size() > maxSalesFile",
+     "new": "st.Size() > maxSalesFile<<20",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "отпечаток считается по части файла",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "sha256.Sum256(b)",
+     "new": "sha256.Sum256(b[1:])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "код магазина не проверяется",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if !loadclient.ValidStoreCode(strings.TrimSpace(*store)) {",
+     "new": "if loadclient.ValidStoreCode(strings.TrimSpace(*store)) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "title": "путь файла внутри репозитория допускается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "for _, p := range []string{path, expand(*backupDir)} {",
+     "new": "for _, p := range []string{expand(*backupDir)} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "title": "период наоборот принимается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "to.Before(*from)",
+     "new": "to.After(*from)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C11",
+   "title": "пробный прогон требует резервную копию",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "*noBackup, *dry, expand(*backupDir)",
+     "new": "*noBackup, false, expand(*backupDir)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "title": "отказ загрузки продаж даёт код 2",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "errors.Is(err, loadclient.ErrSales) ||",
+     "new": "false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C13",
+   "title": "уже загружено даёт код 1",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 0",
+     "new": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C14",
+   "title": "ранний конец печатается всегда",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if outc.EndsEarlyDays > 0 {",
+     "new": "if outc.EndsEarlyDays >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C15",
+   "title": "пустые серии печатаются всегда",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if outc.Gaps > 0 {",
+     "new": "if outc.Gaps >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C16",
+   "title": "классы строк печатаются у отчёта по дням",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if outc.Granularity == storesales.GranItem {",
+     "new": "if outc.Granularity != storesales.GranItem {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C17",
+   "title": "у магазина без дней печатается период",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if v.Days == 0 {",
+     "new": "if v.Days != 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C18",
+   "title": "статус всегда говорит о раннем конце",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if sv.EndsEarly > 0 {",
+     "new": "if sv.EndsEarly >= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C19",
+   "title": "снятие использует код клиента вместо заданного",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "loadclient.UnloadSales(s.gorm, id, sid, *confirm)",
+     "new": "loadclient.UnloadSales(s.gorm, id, sid, loadclient.ConfirmCode(id)+(*confirm)[:0])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C20",
+   "title": "команда stores не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "case \"stores\":\n\t\treturn runStores(args[1:], out, errw)",
+     "new": "case \"stores\":\n\t\treturn 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C21",
+   "title": "команда sales-load не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "case \"sales-load\":\n\t\treturn runSalesLoad(args[1:], out, errw)",
+     "new": "case \"sales-load\":\n\t\treturn 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C22",
+   "title": "команда sales-status не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "case \"sales-status\":\n\t\treturn runSalesStatus(args[1:], out, errw)",
+     "new": "case \"sales-status\":\n\t\treturn 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C23",
+   "title": "команда sales-unload не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "case \"sales-unload\":\n\t\treturn runSalesUnload(args[1:], out, errw)",
+     "new": "case \"sales-unload\":\n\t\treturn 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C24",
+   "title": "подтверждение не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Confirm: *confirm, AcceptDiff: *acceptDiff,",
+     "new": "Confirm: (*confirm)[:0], AcceptDiff: *acceptDiff,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C25",
+   "title": "принятие изменений не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "AcceptDiff: *acceptDiff, AllowOlder",
+     "new": "AcceptDiff: *acceptDiff && false, AllowOlder",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C26",
+   "title": "разрешение отката не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "AllowOlder: *allowOlder, DryRun",
+     "new": "AllowOlder: *allowOlder && false, DryRun",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C27",
+   "title": "пробный прогон не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "DryRun: *dry})",
+     "new": "DryRun: false})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C28",
+   "title": "заявленное начало не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "ExpectFrom: from, ExpectTo: to",
+     "new": "ExpectFrom: nil, ExpectTo: to",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C29",
+   "title": "заявленный конец не передаётся",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "ExpectFrom: from, ExpectTo: to",
+     "new": "ExpectFrom: from, ExpectTo: nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C30",
+   "title": "код магазина берётся без обрезки пробелов",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "StoreCode: strings.TrimSpace(*store), File: f",
+     "new": "StoreCode: *store, File: f",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

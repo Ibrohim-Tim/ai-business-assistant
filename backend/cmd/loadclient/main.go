@@ -3,6 +3,7 @@
 //	loadclient init   --expect-role ROLE --name … --industry … --business-kind K --tax-regime R --rate-bps N [--min-tax-bps N] [--vat payer|not_payer|unknown] --accounting cash|accrual
 //	loadclient load   --expect-role ROLE --client UUID --closed-through ГГГГ-ММ [--confirm КОД] [--accept-diff] [--allow-older] [--dry-run] [--no-backup-check] …
 //	loadclient status --expect-role ROLE --client UUID
+//	loadclient stores add | sales-load | sales-status | sales-unload   (продажи магазинных баз, см. sales.go)
 //	loadclient migrate --expect-role ROLE   (обновляет схему базы до моделей; для prod отказ, схема боевой базы меняется при выкладке)
 //
 // База берётся из LOADER_DATABASE_URL (переменная окружения или файл ~/ClientData/work/loader.env, права 600); DATABASE_URL рабочей базы не читается.
@@ -199,7 +200,7 @@ func refuse(errw io.Writer, err error) int {
 	say(errw, "отказ: %s\n", sanitize(err))
 	if errors.Is(err, loadclient.ErrConfirmRequired) || errors.Is(err, loadclient.ErrOlderCutoff) || errors.Is(err, loadclient.ErrDiffTooBig) ||
 		errors.Is(err, loadclient.ErrRoleNotAllowed) || errors.Is(err, loadclient.ErrBadDatabase) || errors.Is(err, loadclient.ErrNoBackup) ||
-		errors.Is(err, loadclient.ErrNotRealClient) || errors.Is(err, loadclient.ErrSchemaOutdated) || errors.Is(err, loadclient.ErrMigrateProd) || errors.Is(err, loadclient.ErrClientNotFound) || errors.Is(err, loadclient.ErrNoTaxProfile) ||
+		errors.Is(err, loadclient.ErrNotRealClient) || errors.Is(err, loadclient.ErrSchemaOutdated) || errors.Is(err, loadclient.ErrMigrateProd) || errors.Is(err, loadclient.ErrClientNotFound) || errors.Is(err, loadclient.ErrNoTaxProfile) || errors.Is(err, loadclient.ErrSales) ||
 		errors.Is(err, dbidentity.ErrRoleMismatch) || errors.Is(err, dbidentity.ErrNoIdentity) || errors.Is(err, dbidentity.ErrBadRole) {
 		return 1
 	}
@@ -217,7 +218,7 @@ func parseClient(raw string, errw io.Writer) (uuid.UUID, bool) {
 
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		say(errw, "использование: loadclient init|load|status|migrate --expect-role ROLE …\n")
+		say(errw, "использование: loadclient init|load|status|migrate|stores|sales-load|sales-status|sales-unload --expect-role ROLE …\n")
 		return 2
 	}
 	switch args[0] {
@@ -231,8 +232,16 @@ func run(args []string, out, errw io.Writer) int {
 		return runMigrate(args[1:], out, errw)
 	case "rules-suggest":
 		return runSuggest(args[1:], out, errw)
+	case "stores":
+		return runStores(args[1:], out, errw)
+	case "sales-load":
+		return runSalesLoad(args[1:], out, errw)
+	case "sales-status":
+		return runSalesStatus(args[1:], out, errw)
+	case "sales-unload":
+		return runSalesUnload(args[1:], out, errw)
 	}
-	say(errw, "неизвестная команда %q: init, load, status, migrate или rules-suggest\n", args[0])
+	say(errw, "неизвестная команда %q: init, load, status, migrate, rules-suggest, stores, sales-load, sales-status или sales-unload\n", args[0])
 	return 2
 }
 

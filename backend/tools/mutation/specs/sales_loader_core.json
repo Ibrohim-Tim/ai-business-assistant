@@ -1,0 +1,854 @@
+{
+ "name": "sales_loader_core",
+ "title": "Блок 6, шаг 4: загрузка продаж магазинных баз (internal/loadclient/sales.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/loadclient -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "L1",
+   "title": "код магазина длиннее 16 допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "{0,15}$",
+     "new": "{0,16}$",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "код магазина короче 16 не допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "{0,15}$",
+     "new": "{0,14}$",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "код магазина принимает строчные буквы",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "^[A-Z][A-Z0-9]",
+     "new": "^[A-Za-z][A-Za-z0-9]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "название магазина не обрезается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "name = strings.TrimSpace(name)",
+     "new": "_ = strings.TrimSpace(name)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "название длиннее 255 допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "utf8.RuneCountInString(name) > 255",
+     "new": "utf8.RuneCountInString(name) > 256",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "название в 255 символов отвергается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "utf8.RuneCountInString(name) > 255",
+     "new": "utf8.RuneCountInString(name) > 254",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "управляющие символы в названии допускаются",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "strings.IndexFunc(name, unicode.IsControl) >= 0",
+     "new": "strings.IndexFunc(name, unicode.IsControl) >= 1<<30",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "дата открытия до 2000 допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "y < 2000",
+     "new": "y < 1999",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L9",
+   "title": "дата открытия после 2100 допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "y > 2100",
+     "new": "y > 2101",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "нулевая дата открытия не проверяется отдельно",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "openedOn.IsZero() || y < 2000",
+     "new": "y < 2000",
+     "count": 1
+    }
+   ],
+   "equivalent": "нулевое время это 1 год, его отвергает y < 2000; отдельная проверка нулевого значения только поясняет намерение"
+  },
+  {
+   "id": "L11",
+   "title": "магазины виду бизнеса без магазинов допускаются",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "} else if !on {",
+     "new": "} else if on {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "title": "магазины не из источника не мешают",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if h.Origin != models.OriginSource {",
+     "new": "if h.Origin == models.OriginSource {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "title": "повторный код магазина допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if h.Code == code {",
+     "new": "if h.Code != code {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L14",
+   "title": "новый магазин создаётся не как источник",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Origin: models.OriginSource}\n\t\treturn tx.Create(&st).Error",
+     "new": "Origin: \"\"}\n\t\treturn tx.Create(&st).Error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L15",
+   "title": "AddStore не проверяет клиента",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if _, err := CheckClient(tx, clientID); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif on, err",
+     "new": "if on, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L20",
+   "title": "LoadSales не проверяет отсутствие файла",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "in.File == nil || ",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L21",
+   "title": "пустой файл допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "len(in.File.Lines) == 0",
+     "new": "len(in.File.Lines) < 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L22",
+   "title": "отпечаток не 64 символа допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "len(in.SHA) != 64",
+     "new": "len(in.SHA) != 63",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L23",
+   "title": "порог по умолчанию подменяет заданный",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "th.SuspectFactor == 0",
+     "new": "th.SuspectFactor != 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L24",
+   "title": "порог вне диапазона допускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if err := th.Validate(); err != nil {",
+     "new": "if err := th.Validate(); err == nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L25",
+   "title": "классы строк считаются не у отчёта по позициям",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if file.Granularity == storesales.GranItem {\n\t\tres, err",
+     "new": "if file.Granularity != storesales.GranItem {\n\t\tres, err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L26",
+   "title": "серия из трёх пустых дней не считается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "g >= SalesGapDays",
+     "new": "g > SalesGapDays",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L27",
+   "title": "серия считается по разнице дат без вычета",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "/24) - 1",
+     "new": "/24) - 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L28",
+   "title": "наибольшая серия это последняя",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "longest = max(longest, g)",
+     "new": "longest = g",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L29",
+   "title": "ранний конец данных считается наоборот",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(*in.ExpectTo)",
+     "new": "file.LastDay.After(*in.ExpectTo)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L30",
+   "title": "ранний конец данных считается в половинных днях",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "out.EndsEarlyDays = int(in.ExpectTo.Sub(file.LastDay).Hours() / 24)",
+     "new": "out.EndsEarlyDays = int(in.ExpectTo.Sub(file.LastDay).Hours() / 48)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L31",
+   "title": "магазин ищется среди всех магазинов клиента",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND code = ? AND origin = ?\", in.ClientID, in.StoreCode, models.OriginSource)",
+     "new": "tx.Where(\"client_id = ? AND code = ?\", in.ClientID, in.StoreCode)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L32",
+   "title": "магазин ищется без клиента",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND code = ? AND origin = ?\", in.ClientID, in.StoreCode, models.OriginSource)",
+     "new": "tx.Where(\"code = ? AND origin = ?\", in.StoreCode, models.OriginSource)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L33",
+   "title": "замещённый файл считается уже загруженным",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.SHA256 == in.SHA && s.Status == models.SourceStatusLoaded",
+     "new": "s.SHA256 == in.SHA",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L34",
+   "title": "уже загружено при любом другом отпечатке",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.SHA256 == in.SHA && s.Status",
+     "new": "s.SHA256 != in.SHA && s.Status",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L35",
+   "title": "прежние дни берутся без верхней границы",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "AND day >= ? AND day <= ?\", store.ID, file.FirstDay, file.LastDay)",
+     "new": "AND day >= ?\", store.ID, file.FirstDay)",
+     "count": 1
+    }
+   ],
+   "equivalent": "прежние дни нужны только для поиска по дням файла (have[t.Day]); лишние дни после конца файла в карте не читаются, верхняя граница лишь сокращает чтение"
+  },
+  {
+   "id": "L36",
+   "title": "день с другой себестоимостью считается прежним",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "e.RevenueKopecks == t.RevenueKopecks && e.CostKopecks == t.CostKopecks && e.QtyMilli == t.QtyMilli",
+     "new": "e.RevenueKopecks == t.RevenueKopecks && e.QtyMilli == t.QtyMilli",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L37",
+   "title": "день с другим количеством считается прежним",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "e.RevenueKopecks == t.RevenueKopecks && e.CostKopecks == t.CostKopecks && e.QtyMilli == t.QtyMilli",
+     "new": "e.RevenueKopecks == t.RevenueKopecks && e.CostKopecks == t.CostKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L38",
+   "title": "день с другой выручкой считается прежним",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "e.RevenueKopecks == t.RevenueKopecks && e.CostKopecks == t.CostKopecks && e.QtyMilli == t.QtyMilli",
+     "new": "e.CostKopecks == t.CostKopecks && e.QtyMilli == t.QtyMilli",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L39",
+   "title": "процент изменения считается от нового значения",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "oldBy[m] += e.RevenueKopecks",
+     "new": "oldBy[m] += t.RevenueKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L40",
+   "title": "откат при той же последней дате",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(newest)",
+     "new": "!file.LastDay.After(newest)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L41",
+   "title": "откат без прежних источников",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "!newest.IsZero() && ",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "у нуля newest последняя дата файла не раньше него, условие Before ложно и без проверки IsZero"
+  },
+  {
+   "id": "L42",
+   "title": "откат разрешён без флага",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(newest) && !in.AllowOlder",
+     "new": "file.LastDay.Before(newest) && in.AllowOlder",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L43",
+   "title": "изменённые дни принимаются без флага",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "out.ChangedDays > 0 && !in.AcceptDiff",
+     "new": "out.ChangedDays > 0 && in.AcceptDiff",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L44",
+   "title": "подтверждение не сверяется с кодом клиента",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "in.Confirm != ConfirmCode(in.ClientID)",
+     "new": "in.Confirm == ConfirmCode(in.ClientID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L45",
+   "title": "подтверждение нужно и без изменённых дней",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "out.ChangedDays > 0 && in.Confirm",
+     "new": "in.Confirm",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L46",
+   "title": "пробный прогон пишет",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if in.DryRun {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L47",
+   "title": "прежняя запись замещённого файла остаётся",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if err := tx.Where(\"store_id = ? AND sha256 = ? AND status = ?\", store.ID, in.SHA, models.SourceStatusSuperseded).Delete(&models.DataSource{}).Error; err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L48",
+   "title": "число строк источника это число дней",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Lines: len(file.Lines), Days: len(totals)",
+     "new": "Lines: len(totals), Days: len(totals)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L49",
+   "title": "число дней источника это число строк",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Lines: len(file.Lines), Days: len(totals)",
+     "new": "Lines: len(file.Lines), Days: len(file.Lines)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L50",
+   "title": "заявленный период не записывается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "ExpectedFrom: in.ExpectFrom, ExpectedTo: in.ExpectTo, ",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L51",
+   "title": "роль источника не продажи",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Role: models.SourceRoleSales, ",
+     "new": "Role: \"ledger\", ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L52",
+   "title": "строк в дне всегда одна",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Lines: linesOf[t.Day]})",
+     "new": "Lines: 1})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L53",
+   "title": "строка маржи с происхождением придуманных данных",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "NoCostLines: d.NoCostLines, Origin: models.OriginSource, SourceID: &id})",
+     "new": "NoCostLines: d.NoCostLines, Origin: models.OriginInvented, SourceID: &id})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L54",
+   "title": "строка маржи без источника",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Origin: models.OriginSource, SourceID: &id})",
+     "new": "Origin: models.OriginSource, SourceID: func() *uuid.UUID { _ = id; return nil }()})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L55",
+   "title": "замещённый источник замещается повторно",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.Status != models.SourceStatusLoaded || s.FirstDay.Before(file.FirstDay)",
+     "new": "s.FirstDay.Before(file.FirstDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L56",
+   "title": "источник с более ранним началом замещается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.FirstDay.Before(file.FirstDay)",
+     "new": "s.FirstDay.After(file.FirstDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L57",
+   "title": "источник с более поздним концом замещается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.LastDay.After(file.LastDay)",
+     "new": "s.LastDay.Before(file.LastDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L58",
+   "title": "дни замещённого источника не переходят к новому",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Where(\"source_id = ?\", s.ID).Update(\"source_id\", src.ID).Error; err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif err := tx.Model(&models.StoreMarginDay{})",
+     "new": "Where(\"source_id = ?\", s.ID).Update(\"source_id\", s.ID).Error; err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif err := tx.Model(&models.StoreMarginDay{})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L59",
+   "title": "маржа замещённого источника не переходит к новому",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "tx.Model(&models.StoreMarginDay{}).Where(\"source_id = ?\", s.ID).Update(\"source_id\", src.ID)",
+     "new": "tx.Model(&models.StoreMarginDay{}).Where(\"source_id = ?\", s.ID).Update(\"source_id\", s.ID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L60",
+   "title": "замещённые источники не считаются",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "out.Superseded++",
+     "new": "out.Superseded += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L61",
+   "title": "процент изменения без округления вверх",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\tp++",
+     "new": "\t\t_ = p",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L62",
+   "title": "ноль прежней суммы даёт ноль процентов",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if base == 0 {\n\t\treturn 100",
+     "new": "if base == 0 {\n\t\treturn 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L63",
+   "title": "уменьшение суммы считается отрицательным",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tif delta < 0 {\n\t\tdelta = -delta\n\t}",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L64",
+   "title": "отрицательная прежняя сумма не берётся по модулю",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tif base < 0 {\n\t\tbase = -base\n\t}",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L65",
+   "title": "контроль числа дней сравнивает не то",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if got.N != int64(wantRows) {",
+     "new": "if got.N == int64(wantRows) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L66",
+   "title": "контроль сумм требует совпадения всех трёх лишь по одной",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "got.Rev != wantRev || got.Cost != wantCost || got.Qty != wantQty",
+     "new": "got.Rev != wantRev && got.Cost != wantCost && got.Qty != wantQty",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L67",
+   "title": "контроль классов не выполняется",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if !items {\n\t\treturn nil\n\t}",
+     "new": "if true {\n\t\treturn nil\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L68",
+   "title": "контроль классов сравнивает не с выручкой дней",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if classes != wantRev {",
+     "new": "if classes == wantRev {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L69",
+   "title": "статус показывает магазины любого происхождения",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource)",
+     "new": "db.Where(\"client_id = ?\", clientID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L70",
+   "title": "статус без отбора по клиенту",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource)",
+     "new": "db.Where(\"origin = ?\", models.OriginSource)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L71",
+   "title": "раньше заявленного показывается при равенстве",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "s.ExpectedTo != nil && s.LastDay.Before(*s.ExpectedTo)",
+     "new": "s.ExpectedTo != nil && !s.LastDay.After(*s.ExpectedTo)",
+     "count": 1
+    }
+   ],
+   "equivalent": "при равенстве дат разница равна нулю дней, поле EndsEarly остаётся 0 и без условия"
+  },
+  {
+   "id": "L72",
+   "title": "снятие источника чужого клиента",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"id = ? AND client_id = ?\", sourceID, clientID)",
+     "new": "tx.Where(\"id = ?\", sourceID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L73",
+   "title": "снятие без подтверждения",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if confirm != ConfirmCode(clientID) {",
+     "new": "if confirm == ConfirmCode(clientID) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L74",
+   "title": "число убранных дней не считается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "tx.Model(&models.SalesDaily{}).Where(\"source_id = ?\", sourceID).Count(&d)",
+     "new": "tx.Model(&models.SalesDaily{}).Where(\"source_id = ?\", sourceID).Count(&m)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
