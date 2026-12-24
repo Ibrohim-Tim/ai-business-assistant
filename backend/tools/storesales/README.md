@@ -4,6 +4,10 @@
 
 - `gen_synthetic.py`: генератор синтетических файлов двух раскладок (A и Б) в двух детализациях (по позициям и только по дням), с заведомо сломанными тождествами для тестов разборщика.
 - `test_gen_synthetic.py`: проверка формы файлов и их тождеств независимым чтением ячеек.
+- `storesales.py`: разборщик. `parse --input отчёт.xlsx --out sales.jsonl` определяет раскладку по шапке, проверяет тождества отчёта (сумма без скидки, наценка, цена, сумма позиций равна дню, сумма дней равна итогу) и пишет нормализованный файл: шапка `meta` и по строке на позицию или на день, суммы в копейках, количество в тысячных, себестоимость `null`, если ячейка пуста. Названий позиций и складов в файле нет. Выход вне репозитория, права 600, коды 0 (готово), 2 (путь или аргументы), 3 (файл не разобран); на экран только счётчики.
+- `test_storesales.py`: тесты разборщика, в том числе совпадение образцов `backend/internal/storesales/testdata` с тем, что пишет разборщик.
+
+Нормализованный файл читает Go-пакет `backend/internal/storesales` (строгий разбор, сверка шапки со строками, свёртка по дням через `margin`).
 
 ## Тесты
 
@@ -11,4 +15,4 @@
 ~/.venvs/profile1c/bin/python -m unittest discover -s backend/tools/storesales -p 'test_*.py'     # нужен openpyxl, как у profile1c
 ```
 
-Мутации: `python3 backend/tools/mutation/mutate.py backend/tools/mutation/specs/storesales_gen.json`. Тесты идут в задании `pytools` CI и в шаге `pyxlsx` `scripts/ci_local`.
+Мутации: `python3 backend/tools/mutation/mutate.py backend/tools/mutation/specs/storesales_gen.json` (генератор), `storesales_parse.json` (разборщик), `storesales_go.json` (Go-пакет). Тесты идут в задании `pytools` CI и в шаге `pyxlsx` `scripts/ci_local`.

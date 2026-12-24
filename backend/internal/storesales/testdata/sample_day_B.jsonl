@@ -1,0 +1,6 @@
+{"cost_kopecks": 4640804, "days": 5, "first_day": "2026-03-01", "granularity": "day", "last_day": "2026-03-06", "layout": "B", "lines": 5, "qty_milli": 71000, "revenue_kopecks": 3646100, "type": "meta", "version": 1}
+{"cost_kopecks": -206028, "day": "2026-03-01", "qty_milli": -5000, "revenue_kopecks": -267900, "type": "day"}
+{"cost_kopecks": 383527, "day": "2026-03-02", "qty_milli": 12000, "revenue_kopecks": 628500, "type": "day"}
+{"cost_kopecks": 166189, "day": "2026-03-03", "qty_milli": 12000, "revenue_kopecks": 422000, "type": "day"}
+{"cost_kopecks": 230116, "day": "2026-03-05", "qty_milli": 29000, "revenue_kopecks": 1645300, "type": "day"}
+{"cost_kopecks": 4067000, "day": "2026-03-06", "qty_milli": 23000, "revenue_kopecks": 1218200, "type": "day"}

@@ -1,0 +1,385 @@
+{
+ "name": "storesales_go",
+ "title": "Чтение файла продаж магазинной базы и свёртка по дням (internal/storesales)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/storesales -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "S1",
+   "title": "версия формата не проверяется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif m.Version != FormatVersion {\n\t\treturn nil, bad(\"версия формата\")\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "раскладка Б не принимается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "if m.Layout != \"A\" && m.Layout != \"B\" {",
+     "new": "if m.Layout != \"A\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "детализация по дням не принимается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "if m.Granularity != GranItem && m.Granularity != GranDay {",
+     "new": "if m.Granularity != GranItem {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "title": "период наоборот допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif last.Before(first) {",
+     "new": "\tif last.After(first) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "title": "в отчёте по дням ждётся тип line",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif m.Granularity == GranDay {\n\t\twant = \"day\"\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "title": "выручка может отсутствовать",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tif l.RevenueKopecks == nil {\n\t\t\treturn nil, bad(\"строка %d: нет выручки\", len(f.Lines)+2)\n\t\t}\n",
+     "new": "\t\tif l.RevenueKopecks == nil {\n\t\t\tzero := int64(0)\n\t\t\tl.RevenueKopecks = &zero\n\t\t}\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S9",
+   "title": "дни по убыванию допускаются",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tif d.Before(prev) {",
+     "new": "\t\tif d.After(prev) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "title": "повтор дня в отчёте по дням допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "m.Granularity == GranDay && days[d]",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "title": "нулевая себестоимость считается пустой",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tif l.CostKopecks != nil {\n\t\t\tln.CostKopecks, ln.HasCost = *l.CostKopecks, true",
+     "new": "\t\tif l.CostKopecks != nil && *l.CostKopecks != 0 {\n\t\t\tln.CostKopecks, ln.HasCost = *l.CostKopecks, true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "title": "количество не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tqty += ln.QtyMilli\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "title": "себестоимость не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tcost += ln.CostKopecks\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "title": "лишняя строка сверх шапки допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "if len(f.Lines) >= m.Lines {",
+     "new": "if len(f.Lines) > m.Lines {",
+     "count": 1
+    }
+   ],
+   "equivalent": "лишняя строка сверх шапки: при `>` вместо `>=` одна лишняя строка успевает добавиться, но затем итоговая проверка `len(f.Lines) != m.Lines` отвергает файл с тем же результатом; проверка в цикле защитная (не даёт срезу расти без предела при файле длиннее шапки) и по результату не отличима, свойство «строк больше шапки это ошибка» закреплено тестом TestReadRejects"
+  },
+  {
+   "id": "S15",
+   "title": "нехватка строк допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tcase len(f.Lines) != m.Lines:",
+     "new": "\tcase false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S16",
+   "title": "число дней не сверяется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tcase len(days) != m.Days:",
+     "new": "\tcase false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S17",
+   "title": "период шапки не сверяется с днями",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tcase !first.Equal(minDay(days)) || !last.Equal(maxDay(days)):",
+     "new": "\tcase false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S18",
+   "title": "суммы шапки сверяются через «и»",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tcase qty != m.QtyMilli || rev != m.RevenueKopecks || cost != m.CostKopecks:",
+     "new": "\tcase qty != m.QtyMilli && rev != m.RevenueKopecks && cost != m.CostKopecks:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S19",
+   "title": "лишнее после объекта допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif dec.More() {\n\t\treturn errors.New(\"лишнее после объекта\")\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S20",
+   "title": "неизвестные поля допускаются",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tdec.DisallowUnknownFields()\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S21",
+   "title": "неточная дата допускается",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": " || d.Format(\"2006-01-02\") != s",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "неточная дата: time.Parse с макетом 2006-01-02 принимает только каноническую запись (две цифры месяца и дня, существующий день), поэтому сравнение с обратным форматированием лишь защитное; свойство закреплено случаями «дата шапки» и «неверная дата строки» в TestReadRejects"
+  },
+  {
+   "id": "S22",
+   "title": "отчёт по дням сворачивается в маржу",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif f.Granularity != GranItem {\n\t\treturn nil, ErrDayOnly\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S23",
+   "title": "порог не проверяется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tif err := t.Validate(); err != nil {\n\t\treturn nil, err\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S24",
+   "title": "количество дня не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tr.QtyMilli += l.QtyMilli\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S25",
+   "title": "выручка дня не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tr.RevenueKopecks += l.RevenueKopecks\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S26",
+   "title": "выручка и себестоимость строки перепутаны",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "margin.Line{RevenueKopecks: l.RevenueKopecks, CostKopecks: l.CostKopecks}",
+     "new": "margin.Line{RevenueKopecks: l.CostKopecks, CostKopecks: l.RevenueKopecks}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S27",
+   "title": "дни свёртки по убыванию",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tsort.Slice(out, func(i, j int) bool { return out[i].Day.Before(out[j].Day) })",
+     "new": "\tsort.Slice(out, func(i, j int) bool { return out[i].Day.After(out[j].Day) })",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S28",
+   "title": "себестоимость итогов дня не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tt.CostKopecks += l.CostKopecks\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S29",
+   "title": "количество итогов дня не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tt.QtyMilli += l.QtyMilli\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S30",
+   "title": "итоги дней по убыванию",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tsort.Slice(res, func(i, j int) bool { return res[i].Day.Before(res[j].Day) })",
+     "new": "\tsort.Slice(res, func(i, j int) bool { return res[i].Day.After(res[j].Day) })",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S31",
+   "title": "выручка итогов дня не суммируется",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\t\tt.RevenueKopecks += l.RevenueKopecks\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S32",
+   "title": "предел длины строки снят",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": "\tmaxLine  = 1 << 20",
+     "new": "\tmaxLine  = 1 << 30",
+     "count": 1
+    }
+   ],
+   "equivalent": "предел длины строки: он только ограничивает память при мусорном файле; слишком длинная строка и без предела не проходит строгий разбор (неизвестное поле, ErrFormat), поэтому по результату оба случая неотличимы (ErrFormat), а меньший предел не действует вовсе: Scanner берёт большее из предела и начальной ёмкости буфера (64 КБ); проверка защитная и закреплена тестом TestTooLongLine"
+  },
+  {
+   "id": "S33",
+   "title": "шапка допускает другой тип",
+   "file": "backend/internal/storesales/storesales.go",
+   "edits": [
+    {
+     "old": " || m.Type != \"meta\"",
+     "new": "",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

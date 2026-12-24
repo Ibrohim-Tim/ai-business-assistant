@@ -152,3 +152,9 @@ def _write_row(ws, layout, label, unit, s, price, day_row, cost_empty=False, fau
 
 def save(path, days, **kw):
     build_workbook(days, **kw).save(path)
+
+
+def fixture_days():
+    """Фиксированный набор для образцов нормализованного файла в Go-тестах (`backend/internal/storesales/testdata`)."""
+    return synthetic_days(seed=11, start=datetime.date(2026, 3, 1), n_days=6, n_items=5, zero_cost_rate=0.2, loss_rate=0.15,
+                          suspect_rate=0.1, return_rate=0.1, skip_every=4)

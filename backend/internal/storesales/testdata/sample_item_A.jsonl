@@ -1,0 +1,26 @@
+{"cost_kopecks": 4640804, "days": 5, "first_day": "2026-03-01", "granularity": "item", "last_day": "2026-03-06", "layout": "A", "lines": 25, "qty_milli": 71000, "revenue_kopecks": 3646100, "type": "meta", "version": 1}
+{"cost_kopecks": -308736, "day": "2026-03-01", "qty_milli": -8000, "revenue_kopecks": -482400, "type": "line"}
+{"cost_kopecks": -58692, "day": "2026-03-01", "qty_milli": -4000, "revenue_kopecks": -87600, "type": "line"}
+{"cost_kopecks": 52920, "day": "2026-03-01", "qty_milli": 3000, "revenue_kopecks": 37800, "type": "line"}
+{"cost_kopecks": 38340, "day": "2026-03-01", "qty_milli": 1000, "revenue_kopecks": 63900, "type": "line"}
+{"cost_kopecks": 70140, "day": "2026-03-01", "qty_milli": 3000, "revenue_kopecks": 200400, "type": "line"}
+{"cost_kopecks": 11200, "day": "2026-03-02", "qty_milli": 1000, "revenue_kopecks": 22400, "type": "line"}
+{"cost_kopecks": 207792, "day": "2026-03-02", "qty_milli": 6000, "revenue_kopecks": 288600, "type": "line"}
+{"cost_kopecks": 94675, "day": "2026-03-02", "qty_milli": 5000, "revenue_kopecks": 270500, "type": "line"}
+{"cost_kopecks": 156100, "day": "2026-03-02", "qty_milli": 5000, "revenue_kopecks": 223000, "type": "line"}
+{"cost_kopecks": -86240, "day": "2026-03-02", "qty_milli": -5000, "revenue_kopecks": -176000, "type": "line"}
+{"cost_kopecks": 36080, "day": "2026-03-03", "qty_milli": 2000, "revenue_kopecks": 88000, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-03", "qty_milli": 1000, "revenue_kopecks": 89700, "type": "line"}
+{"cost_kopecks": 30149, "day": "2026-03-03", "qty_milli": 1000, "revenue_kopecks": 51100, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-03", "qty_milli": 2000, "revenue_kopecks": 121800, "type": "line"}
+{"cost_kopecks": 99960, "day": "2026-03-03", "qty_milli": 6000, "revenue_kopecks": 71400, "type": "line"}
+{"cost_kopecks": 16700, "day": "2026-03-05", "qty_milli": 2000, "revenue_kopecks": 33400, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-05", "qty_milli": 8000, "revenue_kopecks": 676800, "type": "line"}
+{"cost_kopecks": 207176, "day": "2026-03-05", "qty_milli": 8000, "revenue_kopecks": 440800, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-05", "qty_milli": 7000, "revenue_kopecks": 482300, "type": "line"}
+{"cost_kopecks": 6240, "day": "2026-03-05", "qty_milli": 4000, "revenue_kopecks": 12000, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-06", "qty_milli": 5000, "revenue_kopecks": 25000, "type": "line"}
+{"cost_kopecks": 20440, "day": "2026-03-06", "qty_milli": 2000, "revenue_kopecks": 14600, "type": "line"}
+{"cost_kopecks": 3696000, "day": "2026-03-06", "qty_milli": 6000, "revenue_kopecks": 528000, "type": "line"}
+{"cost_kopecks": 350560, "day": "2026-03-06", "qty_milli": 4000, "revenue_kopecks": 250400, "type": "line"}
+{"cost_kopecks": null, "day": "2026-03-06", "qty_milli": 6000, "revenue_kopecks": 400200, "type": "line"}
