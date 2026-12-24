@@ -27,6 +27,8 @@ const (
 	RuleNegativeBalance  = "negative_balance"
 	RuleDuplicateEntries = "duplicate_entries"
 	RuleReconGaps        = "recon_gaps"
+	RuleSalesRecon       = "sales_recon"
+	RuleSalesSourceGap   = "sales_source_gap"
 )
 
 // Пороги правил. Меняются здесь и в docs/design/control.md одновременно; настройка на клиента не предусмотрена.
@@ -66,6 +68,8 @@ var questions = map[string]string{
 	RuleNegativeBalance:  "Чем объясняется отрицательный остаток на эту дату: ошибкой в учёте, неразнесённой выпиской или кассовым разрывом?",
 	RuleDuplicateEntries: "Являются ли эти проводки дублями или это разные операции?",
 	RuleReconGaps:        "Чем объясняются расхождения со сверкой оборотной ведомости?",
+	RuleSalesRecon:       "Чем объясняется разница между продажами по кассовым базам магазинов и выручкой в учёте за этот месяц: сроками проведения документов, возвратами, отгрузками юрлицам или неполными данными?",
+	RuleSalesSourceGap:   "Почему продажи по базе этого магазина кончаются раньше, чем выручка в учёте: база выгружена не полностью или магазин не торговал?",
 }
 
 // Question — вопрос бухгалтеру для правила.
@@ -74,7 +78,7 @@ func Question(rule string) string { return questions[rule] }
 // Rules — все правила в порядке показа в документах и тестах.
 var Rules = []string{
 	RuleCashAccumulates, RuleOverduePayables, RuleUncategorized, RuleSupplierAdvances,
-	RuleOldReceivable, RuleNegativeBalance, RuleDuplicateEntries, RuleReconGaps,
+	RuleOldReceivable, RuleNegativeBalance, RuleDuplicateEntries, RuleReconGaps, RuleSalesRecon, RuleSalesSourceGap,
 }
 
 func importanceRank(i string) int {

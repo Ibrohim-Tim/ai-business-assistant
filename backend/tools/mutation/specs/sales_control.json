@@ -1,0 +1,468 @@
+{
+ "name": "sales_control",
+ "title": "Блок 6, шаг 6: находки sales_recon и sales_source_gap и проверки качества (internal/control)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/control -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "K1",
+   "title": "магазины другого происхождения участвуют",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource)",
+     "new": "Where(\"client_id = ?\", clientID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K2",
+   "title": "продажи другого клиента попадают в ряд",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "FROM sales_daily WHERE client_id = ?",
+     "new": "FROM sales_daily WHERE 1 = 1 OR client_id = ?",
+     "count": 1
+    }
+   ],
+   "equivalent": "строки sales_daily читаются по store_id магазинов клиента (map по StoreID): чужие строки не сопоставляются ни с одним магазином и отбрасываются; свойство закреплено тестом TestStoresOfOtherOriginsAndIncomesOfOtherClientsDoNotTakePartInTheReconciliation (другой клиент с теми же днями)"
+  },
+  {
+   "id": "K3",
+   "title": "вычитаются любые исключения, не только подтверждённые",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND state = ?`, clientID, models.ExclusionMatched)",
+     "new": "WHERE client_id = ? AND ? <> ''`, clientID, models.ExclusionMatched)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K4",
+   "title": "исключение вычитается дважды",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "out.Stores[i].Days[d] -= e.Amount",
+     "new": "out.Stores[i].Days[d] -= 2 * e.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K5",
+   "title": "исключение не вычитается",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "out.Stores[i].Days[d] -= e.Amount",
+     "new": "_ = e.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K6",
+   "title": "исключение дня без продаж создаёт день",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "\t\tif _, has := out.Stores[i].Days[d]; !has {\n\t\t\tcontinue\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K7",
+   "title": "учёт берёт чужого клиента",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "FROM incomes WHERE client_id = ? GROUP BY 1`, clientID",
+     "new": "FROM incomes WHERE 1 = 1 OR client_id = ? GROUP BY 1`, clientID",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K8",
+   "title": "последний закрытый месяц берётся самый ранний",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "ORDER BY created_at DESC LIMIT 1",
+     "new": "ORDER BY created_at ASC LIMIT 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K9",
+   "title": "закрытый месяц читается и из пустых записей",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "AND closed_through <> '' ORDER",
+     "new": "ORDER",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K10",
+   "title": "последний день учёта читается чужого клиента",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "SELECT MAX(date) AS last FROM incomes WHERE client_id = ?`, clientID",
+     "new": "SELECT MAX(date) AS last FROM incomes WHERE 1 = 1 OR client_id = ?`, clientID",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K11",
+   "title": "находки сверки без ограничения месяцев",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if len(diffs) > SalesReconMonths {",
+     "new": "if len(diffs) > 1000 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K12",
+   "title": "показываются самые старые месяцы",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "diffs = diffs[len(diffs)-SalesReconMonths:]",
+     "new": "diffs = diffs[:SalesReconMonths]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K13",
+   "title": "число месяцев находок другое",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "SalesReconMonths = 6",
+     "new": "SalesReconMonths = 5",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K14",
+   "title": "«Внимание» вместо «Важно»",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if m.Severity == salesrecon.SeverityImportant {\n\t\t\timp = Important\n\t\t}",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K15",
+   "title": "направление разницы перевёрнуто",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "direction := \"больше\"\n\t\tif m.DiffKopecks < 0 {\n\t\t\tdirection = \"меньше\"\n\t\t}",
+     "new": "direction := \"меньше\"\n\t\tif m.DiffKopecks < 0 {\n\t\t\tdirection = \"больше\"\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K16",
+   "title": "причина переноса дня не называется",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if m.Cause == salesrecon.CauseDayShift {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K17",
+   "title": "ключ находки без месяца",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "keyOf(RuleSalesRecon, \"network\", m.Month)",
+     "new": "keyOf(RuleSalesRecon, \"network\", \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K18",
+   "title": "находки сверки без вопроса бухгалтеру",
+   "file": "backend/internal/control/rules.go",
+   "edits": [
+    {
+     "old": "RuleSalesRecon:       \"Чем объясняется",
+     "new": "RuleSalesRecon:       \"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K19",
+   "title": "порог отставания 15 дней",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "SalesLagDays     = 14",
+     "new": "SalesLagDays     = 15",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K20",
+   "title": "порог отставания строгий",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if lag < SalesLagDays {",
+     "new": "if lag <= SalesLagDays {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K21",
+   "title": "закрытый магазин проверяется на отставание",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if last.IsZero() || s.ClosedOn != nil {",
+     "new": "if last.IsZero() {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K22",
+   "title": "без дня учёта отставание считается",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if err != nil || !ok || data.BooksLast.IsZero() {",
+     "new": "if err != nil || !ok {",
+     "count": 1
+    }
+   ],
+   "equivalent": "salesrecon.Lag возвращает 0, когда день учёта нулевой (нулевое время не позже последнего дня продаж), а находка требует отставания от 14 дней: без проверки BooksLast.IsZero находка всё равно не создаётся; свойство закреплено TestSalesSourceGapIsNotCountedWithoutAnyRevenueInTheBooks и тестом Lag пакета salesrecon"
+  },
+  {
+   "id": "K23",
+   "title": "ключ находки отставания без магазина",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "keyOf(RuleSalesSourceGap, s.Code, last.Format(\"2006-01-02\"))",
+     "new": "keyOf(RuleSalesSourceGap, \"\", last.Format(\"2006-01-02\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K24",
+   "title": "ключ находки отставания без последнего дня",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "keyOf(RuleSalesSourceGap, s.Code, last.Format(\"2006-01-02\"))",
+     "new": "keyOf(RuleSalesSourceGap, s.Code, \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K25",
+   "title": "важность отставания «Важно»",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "Importance: Attention, Title: \"База магазина отстаёт от учёта\"",
+     "new": "Importance: Important, Title: \"База магазина отстаёт от учёта\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K26",
+   "title": "проверка магазина не помечает пропуски",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if gaps > 0 || lag >= SalesLagDays {",
+     "new": "if lag >= SalesLagDays {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K27",
+   "title": "проверка магазина не помечает отставание",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if gaps > 0 || lag >= SalesLagDays {",
+     "new": "if gaps > 0 || lag < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K28",
+   "title": "отставание закрытого магазина попадает в проверку",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if !data.BooksLast.IsZero() && s.ClosedOn == nil {",
+     "new": "if !data.BooksLast.IsZero() {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K29",
+   "title": "магазин без продаж считается благополучным",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "c.Result, c.Detail = \"not_run\", \"Продаж из баз магазина нет\"",
+     "new": "c.Result, c.Detail = \"ok\", \"Продаж из баз магазина нет\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K30",
+   "title": "сверка без закрытого месяца считается проведённой",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "case data.ClosedThrough == \"\":",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K31",
+   "title": "сверка без сравниваемых месяцев считается проведённой",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "case compared == 0:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K32",
+   "title": "расхождения сверки не помечаются",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "if diffs > 0 {\n\t\t\trecon.Result = \"issues\"\n\t\t}",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K33",
+   "title": "число сравниваемых месяцев считает и несравниваемые",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "\t\tif m.Compared {\n\t\t\tcompared++",
+     "new": "\t\tif true {\n\t\t\tcompared++",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K34",
+   "title": "проверки продаж не добавляются в «Качество данных»",
+   "file": "backend/internal/control/quality.go",
+   "edits": [
+    {
+     "old": "out.Checks = append(out.Checks, salesRows...)",
+     "new": "_ = salesRows",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K35",
+   "title": "находка сверки не считается",
+   "file": "backend/internal/control/findings.go",
+   "edits": [
+    {
+     "old": "reconGaps, salesRecon, salesSourceGap,",
+     "new": "reconGaps, salesSourceGap,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K36",
+   "title": "находка отставания не считается",
+   "file": "backend/internal/control/findings.go",
+   "edits": [
+    {
+     "old": "reconGaps, salesRecon, salesSourceGap,",
+     "new": "reconGaps, salesRecon,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K37",
+   "title": "правила сверок не в списке правил",
+   "file": "backend/internal/control/rules.go",
+   "edits": [
+    {
+     "old": "RuleReconGaps, RuleSalesRecon, RuleSalesSourceGap,\n}",
+     "new": "RuleReconGaps,\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "K38",
+   "title": "заголовок без заглавной буквы",
+   "file": "backend/internal/control/salesfindings.go",
+   "edits": [
+    {
+     "old": "upperFirst(label), direction",
+     "new": "label, direction",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

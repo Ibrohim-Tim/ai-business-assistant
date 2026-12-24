@@ -1,0 +1,577 @@
+{
+ "name": "salesrecon",
+ "title": "Блок 6, шаг 6: сверка продаж магазинов с выручкой учёта (internal/salesrecon)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/salesrecon -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "R1",
+   "title": "допуск меньше рубля",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "ToleranceKopecks int64 = 100",
+     "new": "ToleranceKopecks int64 = 99",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "допуск строгий",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if diff <= ToleranceKopecks {",
+     "new": "if diff < ToleranceKopecks {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "порог «Внимание» в рублях строгий",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff >= AttentionKopecks ||",
+     "new": "diff > AttentionKopecks ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "порог «Внимание» в процентах строгий",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff*100 >= books*AttentionPercent",
+     "new": "diff*100 > books*AttentionPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "порог «Важно» в рублях строгий",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff >= ImportantKopecks ||",
+     "new": "diff > ImportantKopecks ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "порог «Важно» в процентах строгий",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff*100 >= books*ImportantPercent",
+     "new": "diff*100 > books*ImportantPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "title": "«Важно» только по рублям",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff >= ImportantKopecks || diff*100 >= books*ImportantPercent",
+     "new": "diff >= ImportantKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "title": "«Внимание» только по рублям",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff >= AttentionKopecks || diff*100 >= books*AttentionPercent",
+     "new": "diff >= AttentionKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "title": "порог «Внимание» по процентам берёт важность",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "diff*100 >= books*AttentionPercent",
+     "new": "diff*100 >= books*ImportantPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "title": "серия пустых дней не 3, а 4",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "MinGapDays = 3",
+     "new": "MinGapDays = 4",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R11",
+   "title": "серия пустых дней не 3, а 2",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "MinGapDays = 3",
+     "new": "MinGapDays = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R12",
+   "title": "серия пустых дней не сбрасывается днём продаж",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\t\t\tany = true\n\t\t\trun = 0\n\t\t\tcontinue",
+     "new": "\t\t\tany = true\n\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R13",
+   "title": "магазин без продаж считается покрытым",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "return any, true",
+     "new": "_ = any\n\treturn true, true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R14",
+   "title": "срок работы не обрезается открытием",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if s.OpenedOn.After(from) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R15",
+   "title": "срок работы не обрезается закрытием",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if s.ClosedOn != nil && s.ClosedOn.Before(to) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R16",
+   "title": "магазин вне срока работы участвует",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "return true, false",
+     "new": "return false, true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R17",
+   "title": "сумма берёт и день после конца месяца",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if !d.Before(from) && !d.After(to) {",
+     "new": "if !d.Before(from) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R18",
+   "title": "сумма берёт и день до начала месяца",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if !d.Before(from) && !d.After(to) {",
+     "new": "if !d.After(to) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R19",
+   "title": "незакрытый месяц сравнивается",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "case in.ClosedThrough == \"\" || m > in.ClosedThrough:",
+     "new": "case in.ClosedThrough == \"\":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R20",
+   "title": "последний закрытый месяц не входит",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "m > in.ClosedThrough",
+     "new": "m >= in.ClosedThrough",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R21",
+   "title": "без закрытых месяцев сравнивается",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "in.ClosedThrough == \"\" || m >",
+     "new": "m >",
+     "count": 1
+    }
+   ],
+   "equivalent": "для пустого ClosedThrough любой непустой месяц «ГГГГ-ММ» больше пустой строки, первое условие избыточно"
+  },
+  {
+   "id": "R22",
+   "title": "нулевая выручка учёта сравнивается",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "!hasBooks || books <= 0:",
+     "new": "!hasBooks:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R23",
+   "title": "месяц без записи учёта считается нулевым сравнением",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "!hasBooks || books <= 0:",
+     "new": "(!hasBooks && false) || books <= 0:",
+     "count": 1
+    }
+   ],
+   "equivalent": "при отсутствии записи books равен нулю и условие books <= 0 срабатывает так же, hasBooks избыточен"
+  },
+  {
+   "id": "R24",
+   "title": "месяц без продаж сравнивается",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "case !any:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R25",
+   "title": "непокрытые дни не блокируют месяц",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "case len(res.Uncovered) > 0:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R26",
+   "title": "разница наоборот",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "res.DiffKopecks = res.SalesKopecks - res.BooksKopecks",
+     "new": "res.DiffKopecks = res.BooksKopecks - res.SalesKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R27",
+   "title": "процент без округления",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "(d*10_000 + res.BooksKopecks/2) / res.BooksKopecks",
+     "new": "d * 10_000 / res.BooksKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R28",
+   "title": "процент от продаж, а не учёта",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "res.BooksKopecks/2) / res.BooksKopecks",
+     "new": "res.SalesKopecks/2) / res.SalesKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R29",
+   "title": "причина ищется и без расхождения",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if res.Severity != SeverityNone {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R30",
+   "title": "причина перенос дня: допуск шире",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "abs(m.DiffKopecks-v) <= ToleranceKopecks",
+     "new": "abs(m.DiffKopecks-v) <= ToleranceKopecks*10",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R31",
+   "title": "перенос последнего дня: знак наоборот",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "abs(m.DiffKopecks-v) <= ToleranceKopecks",
+     "new": "abs(m.DiffKopecks+v) <= ToleranceKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R32",
+   "title": "перенос предыдущего дня: знак наоборот",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "abs(m.DiffKopecks+v) <= ToleranceKopecks {\n\t\treturn CauseDayShift\n\t}\n\treturn CauseUnknown",
+     "new": "abs(m.DiffKopecks-v) <= ToleranceKopecks {\n\t\treturn CauseDayShift\n\t}\n\treturn CauseUnknown",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R33",
+   "title": "день предыдущего месяца не проверяется",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if v := daySales(start.AddDate(0, 0, -1)); v > 0 &&",
+     "new": "if v := daySales(start.AddDate(0, 0, -1)); false && v > 0 &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R34",
+   "title": "день без продаж считается переносом",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if v := daySales(end); v > 0 &&",
+     "new": "if v := daySales(end); v >= 0 &&",
+     "count": 1
+    }
+   ],
+   "equivalent": "причина ищется только при разнице больше допуска, а v = 0 даёт |diff-0| > допуска: условие v > 0 избыточно"
+  },
+  {
+   "id": "R35",
+   "title": "продажи дня только первого магазина",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "for _, s := range stores {\n\t\t\ttotal += s.Days[d]\n\t\t}",
+     "new": "for _, s := range stores[:1] {\n\t\t\ttotal += s.Days[d]\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R36",
+   "title": "месяцы не сортируются",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\tsort.Strings(keys)\n",
+     "new": "\t_ = sort.Strings\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R37",
+   "title": "месяцы продаж не попадают в список",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\t\t\tmonths[d.Format(\"2006-01\")] = true\n",
+     "new": "\t\t\t_ = d\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R38",
+   "title": "месяцы учёта не попадают в список",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\tfor m := range in.Books {\n\t\tmonths[m] = true\n\t}",
+     "new": "\tfor m := range in.Books {\n\t\t_ = m\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R39",
+   "title": "неверный месяц учёта попадает в список",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if _, ok := monthStart(m); ok {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R40",
+   "title": "отставание не меньше нуля",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if !lastBooks.After(lastSales) {\n\t\treturn 0\n\t}",
+     "new": "if false {\n\t\treturn 0\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R41",
+   "title": "отставание в сутках считается неверно",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "Hours() / 24)",
+     "new": "Hours() / 12)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R42",
+   "title": "серия считается при каждом пустом дне после порога",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if run == MinGapDays {",
+     "new": "if run >= MinGapDays {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R43",
+   "title": "серия считается с двух дней",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if run == MinGapDays {\n\t\t\tseries++",
+     "new": "if run == MinGapDays-1 {\n\t\t\tseries++",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R44",
+   "title": "концевые пустые дни до первого дня считаются",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "for d := first; !first.IsZero() && !d.After(last); d = d.AddDate(0, 0, 1) {",
+     "new": "for d := first.AddDate(0, 0, -5); !d.After(last); d = d.AddDate(0, 0, 1) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R45",
+   "title": "первый день ряда не минимум",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "if first.IsZero() || d.Before(first) {\n\t\t\tfirst = d",
+     "new": "if first.IsZero() || d.After(first) {\n\t\t\tfirst = d",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R46",
+   "title": "серия не сбрасывается днём продаж в GapSeries",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\t\tif _, ok := s.Days[d]; ok {\n\t\t\trun = 0\n\t\t\tcontinue\n\t\t}\n\t\trun++",
+     "new": "\t\tif _, ok := s.Days[d]; ok {\n\t\t\tcontinue\n\t\t}\n\t\trun++",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R47",
+   "title": "последний день ряда не максимум",
+   "file": "backend/internal/salesrecon/salesrecon.go",
+   "edits": [
+    {
+     "old": "\t\tif d.After(last) {\n\t\t\tlast = d\n\t\t}\n\t}\n\treturn last",
+     "new": "\t\tif d.Before(last) {\n\t\t\tlast = d\n\t\t}\n\t}\n\treturn last",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

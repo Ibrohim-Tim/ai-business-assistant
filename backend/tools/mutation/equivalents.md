@@ -626,3 +626,11 @@
 
 <!-- mutate:sales_exclusions_cmd 2026-12-24 -->
 **Блок 6, шаг 5: исключения в sales-load и команда sales-suggest (cmd/loadclient) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 17 (убито 17).
+
+<!-- mutate:sales_control 2026-12-24 -->
+**Блок 6, шаг 6: находки sales_recon и sales_source_gap и проверки качества (internal/control) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 38 (убито 36, эквивалентов 2).
+Эквиваленты (2): **K2** `backend/internal/control/salesfindings.go`: строки sales_daily читаются по store_id магазинов клиента (map по StoreID): чужие строки не сопоставляются ни с одним магазином и отбрасываются; свойство закреплено тестом TestStoresOfOtherOriginsAndIncomesOfOtherClientsDoNotTakePartInTheReconciliation (другой клиент с теми же днями). **K22** `backend/internal/control/salesfindings.go`: salesrecon.Lag возвращает 0, когда день учёта нулевой (нулевое время не позже последнего дня продаж), а находка требует отставания от 14 дней: без проверки BooksLast.IsZero находка всё равно не создаётся; свойство закреплено TestSalesSourceGapIsNotCountedWithoutAnyRevenueInTheBooks и тестом Lag пакета salesrecon.
+
+<!-- mutate:salesrecon 2026-12-24 -->
+**Блок 6, шаг 6: сверка продаж магазинов с выручкой учёта (internal/salesrecon) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 47 (убито 44, эквивалентов 3).
+Эквиваленты (3): **R21** `backend/internal/salesrecon/salesrecon.go`: для пустого ClosedThrough любой непустой месяц «ГГГГ-ММ» больше пустой строки, первое условие избыточно. **R23** `backend/internal/salesrecon/salesrecon.go`: при отсутствии записи books равен нулю и условие books <= 0 срабатывает так же, hasBooks избыточен. **R34** `backend/internal/salesrecon/salesrecon.go`: причина ищется только при разнице больше допуска, а v = 0 даёт |diff-0| > допуска: условие v > 0 избыточно.

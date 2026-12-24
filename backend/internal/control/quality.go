@@ -166,6 +166,11 @@ func (s *Service) Quality(ctx context.Context, clientID uuid.UUID) (Quality, err
 			}
 			out.Checks = append(out.Checks, c)
 		}
+		salesRows, err := salesChecks(ctx, tx, clientID)
+		if err != nil {
+			return err
+		}
+		out.Checks = append(out.Checks, salesRows...)
 		states, err := statesOf(tx, clientID)
 		if err != nil {
 			return err
