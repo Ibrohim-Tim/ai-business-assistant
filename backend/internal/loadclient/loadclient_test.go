@@ -702,6 +702,35 @@ func TestCheckSchemaNamesWhatIsMissing(t *testing.T) {
 	}
 }
 
+// База репетиции, созданная до блока продаж магазинов, не имеет таблиц источников, дней продаж и колонки источника у маржи: проверка называет их,
+// а migrate их создаёт.
+func TestCheckSchemaNamesTheSalesTablesAndMigrateRepairsThem(t *testing.T) {
+	db := newDB(t)
+	if _, err := dbidentity.Init(db, models.DBRoleRehearsal); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"DROP TABLE sales_daily", "ALTER TABLE store_margin_days DROP COLUMN source_id", "DROP TABLE data_sources CASCADE"} {
+		if err := db.Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := loadclient.CheckSchema(db)
+	if !errors.Is(err, loadclient.ErrSchemaOutdated) {
+		t.Fatalf("схема должна отставать: %v", err)
+	}
+	for _, want := range []string{"data_sources (таблицы нет)", "sales_daily (таблицы нет)", "store_margin_days.source_id"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("в отказе нет %q: %v", want, err)
+		}
+	}
+	if err := loadclient.MigrateSchema(db, models.DBRoleRehearsal); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadclient.CheckSchema(db); err != nil {
+		t.Errorf("после migrate схема должна быть полной: %v", err)
+	}
+}
+
 func TestCheckSchemaCutsALongListButCountsAll(t *testing.T) {
 	db := newDB(t)
 	dropped := []string{"load_runs", "db_identity", "deadlines", "cash_withdrawals", "data_facts", "balance_snapshots", "store_margin_days",

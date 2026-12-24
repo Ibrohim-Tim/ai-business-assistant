@@ -28,4 +28,8 @@ type StoreMarginDay struct {
 	SuspectLines          int    `gorm:"not null;check:chk_store_margin_suspect_lines,suspect_lines >= 0" json:"-"`
 	NoCostLines           int    `gorm:"not null;check:chk_store_margin_no_cost_lines,no_cost_lines >= 0" json:"-"`
 	Origin                string `gorm:"type:varchar(16);not null" json:"-"`
+
+	// SourceID — файл продаж, из которого получена строка (пусто у демо). Удаление источника убирает его строки.
+	SourceID *uuid.UUID  `gorm:"type:uuid;index:idx_store_margin_source" json:"-"`
+	Source   *DataSource `gorm:"foreignKey:SourceID;constraint:OnDelete:CASCADE" json:"-"`
 }

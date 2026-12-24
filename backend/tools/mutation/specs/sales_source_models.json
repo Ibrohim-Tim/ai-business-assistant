@@ -1,0 +1,360 @@
+{
+ "name": "sales_source_models",
+ "title": "Блок 6, шаг 2: таблицы источников и дней продаж магазинной базы",
+ "lang": "go",
+ "cwd": "backend",
+ "isolated_db": true,
+ "git_init": true,
+ "test": "go test ./internal/models -count=1 -timeout 600s && go test ./internal/loadclient -run 'CheckSchema|Migrate' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "D1",
+   "title": "роль источника допускает «ledger»",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "role = 'sales'\"",
+     "new": "role IN ('sales','ledger')\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "вид «day» не допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "kind IN ('item','day')",
+     "new": "kind IN ('item')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "вид «week» допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "kind IN ('item','day')",
+     "new": "kind IN ('item','day','week')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "раскладка «B» не допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "layout IN ('A','B')",
+     "new": "layout IN ('A')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "раскладка «C» допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "layout IN ('A','B')",
+     "new": "layout IN ('A','B','C')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "период в один день не допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "last_day >= first_day",
+     "new": "last_day > first_day",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "период наоборот допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "last_day >= first_day",
+     "new": "last_day <= first_day",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "title": "отпечаток 63 символа",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "length(sha256) = 64",
+     "new": "length(sha256) = 63",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "title": "отпечаток 65 символов",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "length(sha256) = 64",
+     "new": "length(sha256) = 65",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D10",
+   "title": "нулевое число строк допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "chk_data_sources_lines,lines >= 1",
+     "new": "chk_data_sources_lines,lines >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "title": "нулевое число дней допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "chk_data_sources_days,days >= 1",
+     "new": "chk_data_sources_days,days >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D12",
+   "title": "состояние «deleted» допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "status IN ('loaded','superseded')",
+     "new": "status IN ('loaded','superseded','deleted')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D13",
+   "title": "состояние «superseded» не допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "status IN ('loaded','superseded')",
+     "new": "status IN ('loaded')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D14",
+   "title": "уникальность только по магазину, без отпечатка",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_data_sources_store_sha,priority:2;",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D15",
+   "title": "уникальность только по отпечатку, без магазина",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_data_sources_store_sha,priority:1\"",
+     "new": "index:idx_data_sources_store\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D16",
+   "title": "источник не удаляется вместе с магазином",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "Store    Store     `gorm:\"foreignKey:StoreID;constraint:OnDelete:CASCADE\" json:\"-\"`",
+     "new": "Store    Store     `gorm:\"foreignKey:StoreID\" json:\"-\"`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D17",
+   "title": "дни не удаляются вместе с источником",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "Source         DataSource `gorm:\"foreignKey:SourceID;constraint:OnDelete:CASCADE\"",
+     "new": "Source         DataSource `gorm:\"foreignKey:SourceID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D18",
+   "title": "в дне магазина допускается повтор",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_sales_daily_store_day,priority:2;",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D19",
+   "title": "день без строк допускается",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "chk_sales_daily_lines,lines >= 1",
+     "new": "chk_sales_daily_lines,lines >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D20",
+   "title": "строки маржи не удаляются вместе с источником",
+   "file": "backend/internal/models/store_margin.go",
+   "edits": [
+    {
+     "old": "Source   *DataSource `gorm:\"foreignKey:SourceID;constraint:OnDelete:CASCADE\"",
+     "new": "Source   *DataSource `gorm:\"foreignKey:SourceID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D21",
+   "title": "источник у строки маржи обязателен",
+   "file": "backend/internal/models/store_margin.go",
+   "edits": [
+    {
+     "old": "SourceID *uuid.UUID  `gorm:\"type:uuid;index:idx_store_margin_source\"",
+     "new": "SourceID *uuid.UUID  `gorm:\"type:uuid;not null;index:idx_store_margin_source\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D22",
+   "title": "таблица дней продаж во множественном числе",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "return \"sales_daily\"",
+     "new": "return \"sales_dailies\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D23",
+   "title": "дни продаж не входят в миграции",
+   "file": "backend/internal/models/models.go",
+   "edits": [
+    {
+     "old": "\t\t&SalesDaily{},\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D24",
+   "title": "источники не входят в миграции",
+   "file": "backend/internal/models/models.go",
+   "edits": [
+    {
+     "old": "\t\t&DataSource{},\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D25",
+   "title": "значение происхождения магазина источника",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "OriginSource = \"source\"",
+     "new": "OriginSource = \"sourse\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D26",
+   "title": "заявленный конец периода обязателен",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "ExpectedTo   *time.Time `gorm:\"type:date\"",
+     "new": "ExpectedTo   *time.Time `gorm:\"type:date;not null\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D27",
+   "title": "первый день источника необязателен",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "FirstDay time.Time `gorm:\"type:date;not null\"",
+     "new": "FirstDay time.Time `gorm:\"type:date\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D28",
+   "title": "выручка дня продаж необязательна",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "RevenueKopecks int64      `gorm:\"not null\"",
+     "new": "RevenueKopecks int64      `gorm:\"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D29",
+   "title": "клиент источника без каскада",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "Client   Client    `gorm:\"foreignKey:ClientID;constraint:OnDelete:CASCADE\" json:\"-\"`\n\tStoreID  uuid.UUID `gorm:\"type:uuid;not null;uniqueIndex:uq_data_sources_store_sha",
+     "new": "Client   Client    `gorm:\"foreignKey:ClientID\" json:\"-\"`\n\tStoreID  uuid.UUID `gorm:\"type:uuid;not null;uniqueIndex:uq_data_sources_store_sha",
+     "count": 1
+    }
+   ],
+   "equivalent": "каскад по клиенту у источника: при удалении клиента сначала каскадом уходят его магазины, а источник и дни продаж уходят каскадом по магазину (D16 и D17 это держат), поэтому к моменту проверки внешнего ключа источника на клиента строк уже нет; наблюдаемое поведение то же. Свойство «удаление клиента убирает его источники и дни» закреплено TestSourceCascades"
+  }
+ ]
+}

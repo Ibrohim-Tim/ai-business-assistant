@@ -505,8 +505,8 @@
    "file": "backend/internal/demodata/seed.go",
    "edits": [
     {
-     "old": "Industry: ClientIndustry, Kind: models.ClientKindDemo}",
-     "new": "Industry: ClientIndustry, Kind: models.ClientKindReal}",
+     "old": "Industry: industry, Kind: models.ClientKindDemo}",
+     "new": "Industry: industry, Kind: models.ClientKindReal}",
      "count": 1
     }
    ]
@@ -517,8 +517,8 @@
    "file": "backend/internal/demodata/seed.go",
    "edits": [
     {
-     "old": "Industry: ClientIndustry, Kind: models.ClientKindDemo}",
-     "new": "Industry: ClientIndustry}",
+     "old": "Industry: industry, Kind: models.ClientKindDemo}",
+     "new": "Industry: industry}",
      "count": 1
     }
    ],
