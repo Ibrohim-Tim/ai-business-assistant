@@ -1,0 +1,119 @@
+{
+ "name": "sales_exclusions_models",
+ "title": "Блок 6, шаг 5: таблица sales_exclusions (models/sales_source.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/models -run 'SalesExclusion' -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "Y1",
+   "title": "сумма исключения допускается нулевой",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "check:chk_sales_exclusions_amount,amount_kopecks >= 1",
+     "new": "check:chk_sales_exclusions_amount,amount_kopecks >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y2",
+   "title": "состояние «нет в файле» недопустимо",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "'ambiguous','missing')",
+     "new": "'ambiguous')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y3",
+   "title": "состояние «применено» допустимо",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "'ambiguous','missing')",
+     "new": "'ambiguous','missing','applied')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y4",
+   "title": "в уникальность не входит сумма",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_sales_exclusions_store_day_amount,priority:3;check",
+     "new": "index:idx_sales_exclusions_amount;check",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y5",
+   "title": "в уникальность не входит магазин",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_sales_exclusions_store_day_amount,priority:1",
+     "new": "index:idx_sales_exclusions_store",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y6",
+   "title": "в уникальность не входит день",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_sales_exclusions_store_day_amount,priority:2",
+     "new": "index:idx_sales_exclusions_day",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y7",
+   "title": "состояние по умолчанию «подтверждено»",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "default:'pending';check:chk_sales_exclusions_state",
+     "new": "default:'matched';check:chk_sales_exclusions_state",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y8",
+   "title": "записи не убираются вместе с магазином",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "Store         Store     `gorm:\"foreignKey:StoreID;constraint:OnDelete:CASCADE\" json:\"-\"`\n\tDay           time.Time",
+     "new": "Store         Store     `gorm:\"foreignKey:StoreID;constraint:OnDelete:NO ACTION\" json:\"-\"`\n\tDay           time.Time",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Y9",
+   "title": "записи не убираются вместе с клиентом",
+   "file": "backend/internal/models/sales_source.go",
+   "edits": [
+    {
+     "old": "Client        Client    `gorm:\"foreignKey:ClientID;constraint:OnDelete:CASCADE\" json:\"-\"`\n\tStoreID       uuid.UUID `gorm:\"type:uuid;not null;uniqueIndex:uq_sales_exclusions",
+     "new": "Client        Client    `gorm:\"foreignKey:ClientID;constraint:OnDelete:NO ACTION\" json:\"-\"`\n\tStoreID       uuid.UUID `gorm:\"type:uuid;not null;uniqueIndex:uq_sales_exclusions",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "isolated_db": true
+}

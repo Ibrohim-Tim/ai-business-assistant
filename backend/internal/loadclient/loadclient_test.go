@@ -709,7 +709,7 @@ func TestCheckSchemaNamesTheSalesTablesAndMigrateRepairsThem(t *testing.T) {
 	if _, err := dbidentity.Init(db, models.DBRoleRehearsal); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"DROP TABLE sales_daily", "ALTER TABLE store_margin_days DROP COLUMN source_id", "DROP TABLE data_sources CASCADE"} {
+	for _, q := range []string{"DROP TABLE sales_exclusions", "DROP TABLE sales_daily", "ALTER TABLE store_margin_days DROP COLUMN source_id", "DROP TABLE data_sources CASCADE"} {
 		if err := db.Exec(q).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -718,7 +718,7 @@ func TestCheckSchemaNamesTheSalesTablesAndMigrateRepairsThem(t *testing.T) {
 	if !errors.Is(err, loadclient.ErrSchemaOutdated) {
 		t.Fatalf("схема должна отставать: %v", err)
 	}
-	for _, want := range []string{"data_sources (таблицы нет)", "sales_daily (таблицы нет)", "store_margin_days.source_id"} {
+	for _, want := range []string{"data_sources (таблицы нет)", "sales_daily (таблицы нет)", "sales_exclusions (таблицы нет)", "store_margin_days.source_id"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("в отказе нет %q: %v", want, err)
 		}

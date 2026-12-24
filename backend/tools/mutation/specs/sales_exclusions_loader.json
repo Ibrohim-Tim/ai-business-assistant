@@ -1,0 +1,418 @@
+{
+ "name": "sales_exclusions_loader",
+ "title": "Блок 6, шаг 5: синхронизация исключений при sales-load и подсказки (internal/loadclient)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/loadclient -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "E1",
+   "title": "у отчёта по дням строки позиций тоже подтверждают запись",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "file.Granularity != storesales.GranItem || rule.Day.Before",
+     "new": "rule.Day.Before",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E2",
+   "title": "первый день периода не входит",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "rule.Day.Before(file.FirstDay)",
+     "new": "!rule.Day.After(file.FirstDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E3",
+   "title": "последний день периода не входит",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "rule.Day.After(file.LastDay)",
+     "new": "!rule.Day.Before(file.LastDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E4",
+   "title": "одна строка даёт «неоднозначно»",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tcase 1:\n\t\treturn models.ExclusionMatched",
+     "new": "\tcase 2:\n\t\treturn models.ExclusionMatched",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E5",
+   "title": "строка подтверждает запись по дню или по сумме",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "l.Day.Equal(rule.Day) && l.RevenueKopecks == rule.AmountKopecks",
+     "new": "l.Day.Equal(rule.Day) || l.RevenueKopecks == rule.AmountKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E6",
+   "title": "нет строки даёт «ждёт»",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tcase 0:\n\t\treturn models.ExclusionMissing",
+     "new": "\tcase 0:\n\t\treturn models.ExclusionPending",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E7",
+   "title": "несколько строк дают «подтверждено»",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\treturn models.ExclusionAmbiguous\n}",
+     "new": "\treturn models.ExclusionMatched\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E8",
+   "title": "повтор записи списка не пропускается",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if wanted[k] {\n\t\t\tcontinue",
+     "new": "if false {\n\t\t\tcontinue",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E9",
+   "title": "прежнее состояние вне периода не сохраняется",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\t\tprior = old.State\n",
+     "new": "\t\t\t_ = old.State\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E10",
+   "title": "изменившееся состояние не обновляется",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "case old.State != state:",
+     "new": "case old.State == state:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E11",
+   "title": "лишние записи не убираются",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if !wanted[k] {",
+     "new": "if wanted[k] {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E12",
+   "title": "пробный прогон пишет исключения",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tif dry {\n\t\treturn counts, nil\n\t}",
+     "new": "\tif false {\n\t\treturn counts, nil\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E13",
+   "title": "пробный прогон создаёт записи",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\tif dry {\n\t\t\tcontinue\n\t\t}",
+     "new": "\t\tif false {\n\t\t\tcontinue\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E14",
+   "title": "уже загруженный файл не берёт признак пробного прогона",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "syncExclusions(tx, in, store, in.DryRun)\n\t\t\t\t\treturn err",
+     "new": "syncExclusions(tx, in, store, false)\n\t\t\t\t\treturn err",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E15",
+   "title": "список синхронизируется без флага",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\tif in.SyncExclusions {\n\t\t\tvar err error\n\t\t\tif out.Exclusions",
+     "new": "\t\tif true {\n\t\t\tvar err error\n\t\t\tif out.Exclusions",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E16",
+   "title": "уже загруженный файл не обновляет список",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tif in.SyncExclusions {\n\t\t\t\t\tvar err error",
+     "new": "\t\t\t\tif false {\n\t\t\t\t\tvar err error",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E17",
+   "title": "снятие источника подтверждает записи",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "Update(\"state\", models.ExclusionPending)",
+     "new": "Update(\"state\", models.ExclusionMatched)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E18",
+   "title": "снятие источника сбрасывает записи после его периода",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "AND day >= ? AND day <= ?\", found[0].StoreID, found[0].FirstDay, found[0].LastDay)",
+     "new": "AND day >= ?\", found[0].StoreID, found[0].FirstDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E19",
+   "title": "снятие источника сбрасывает записи до его периода",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "AND day >= ? AND day <= ?\", found[0].StoreID, found[0].FirstDay, found[0].LastDay)",
+     "new": "AND day <= ?\", found[0].StoreID, found[0].LastDay)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E20",
+   "title": "статус считает «подтверждено» как «неоднозначно»",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "v.Exclusions.Matched = x.N",
+     "new": "v.Exclusions.Ambiguous = x.N",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E21",
+   "title": "статус считает «нет в файле» как «ждёт»",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "v.Exclusions.Missing = x.N",
+     "new": "v.Exclusions.Pending = x.N",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "E22",
+   "title": "статус складывает ждущие записи без суммы",
+   "file": "backend/internal/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "v.Exclusions.Pending += x.N",
+     "new": "v.Exclusions.Pending = 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G1",
+   "title": "порог подсказок строгий",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "l.RevenueKopecks < minKopecks",
+     "new": "l.RevenueKopecks <= minKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "title": "окно подсказок в двое суток",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "delta > SuggestDayWindow",
+     "new": "delta > SuggestDayWindow+1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G3",
+   "title": "окно подсказок строгое",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "delta > SuggestDayWindow",
+     "new": "delta >= SuggestDayWindow",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "title": "сумма документа может быть другой",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "d.AmountKopecks != l.RevenueKopecks",
+     "new": "d.AmountKopecks == l.RevenueKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "title": "один документ достаётся нескольким строкам",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "\t\tused[best] = true\n",
+     "new": "\t\t_ = best\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "title": "запись из списка предлагается снова",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "l.RevenueKopecks < minKopecks || have[k] || seen[k]",
+     "new": "l.RevenueKopecks < minKopecks || seen[k]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G7",
+   "title": "одинаковые строки дня дают несколько кандидатов",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "l.RevenueKopecks < minKopecks || have[k] || seen[k]",
+     "new": "l.RevenueKopecks < minKopecks || have[k]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G8",
+   "title": "документ того же дня не предпочитается",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "if best < 0 || delta == 0 && !dayOf(docs[best].Day).Equal(l.Day) {",
+     "new": "if best < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G9",
+   "title": "порог подсказок может быть нулём",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "\t\tminKopecks = 1\n",
+     "new": "\t\tminKopecks = 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "title": "кандидаты идут в обратном порядке дней",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "a.Day.Compare(b.Day)",
+     "new": "b.Day.Compare(a.Day)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G11",
+   "title": "исходный список строк переупорядочивается",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "ordered := slices.Clone(lines)",
+     "new": "ordered := lines",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "title": "неоднозначность не считается",
+   "file": "backend/internal/loadclient/suggest.go",
+   "edits": [
+    {
+     "old": "same[key{l.Day, l.RevenueKopecks}]++",
+     "new": "same[key{l.Day, l.RevenueKopecks}] = 1",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

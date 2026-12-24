@@ -397,6 +397,8 @@ func TestCheckConstraintDefinitions(t *testing.T) {
 		"data_sources.chk_data_sources_days":                                "CHECK ((days >= 1))",
 		"data_sources.chk_data_sources_status":                              "CHECK (((status)::text = ANY ((ARRAY['loaded'::character varying, 'superseded'::character varying])::text[])))",
 		"sales_daily.chk_sales_daily_lines":                                 "CHECK ((lines >= 1))",
+		"sales_exclusions.chk_sales_exclusions_amount":                      "CHECK ((amount_kopecks >= 1))",
+		"sales_exclusions.chk_sales_exclusions_state":                       "CHECK (((state)::text = ANY ((ARRAY['pending'::character varying, 'matched'::character varying, 'ambiguous'::character varying, 'missing'::character varying])::text[])))",
 		"store_margin_days.chk_store_margin_lines":                          "CHECK ((lines >= 0))",
 		"store_margin_days.chk_store_margin_loss_lines":                     "CHECK ((loss_lines >= 0))",
 		"store_margin_days.chk_store_margin_no_cost_lines":                  "CHECK ((no_cost_lines >= 0))",

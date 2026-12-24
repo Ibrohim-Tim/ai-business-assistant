@@ -8,11 +8,13 @@ import (
 	"flag"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"assistant-backend/internal/import1c"
 	"assistant-backend/internal/loadclient"
 	"assistant-backend/internal/storesales"
 )
@@ -116,6 +118,8 @@ func runSalesLoad(args []string, out, errw io.Writer) int {
 	client := fs.String("client", "", "UUID клиента")
 	store := fs.String("store", "", "код магазина (stores add)")
 	file := fs.String("file", "", "нормализованный файл продаж *.jsonl вне репозитория")
+	base := fs.String("dir", "", "каталог файлов клиента вне репозитория (по умолчанию ~/ClientData/clients/<первые 8 символов UUID>)")
+	rulesPath := fs.String("rules", "", "файл правил клиента (по умолчанию <dir>/categories.json); из него берётся список sales_exclusions магазина; нет файла — список не меняется")
 	expFrom := fs.String("expect-from", "", "заявленное начало периода ГГГГ-ММ-ДД (необязательно)")
 	expTo := fs.String("expect-to", "", "заявленный конец периода ГГГГ-ММ-ДД (необязательно): если данные кончаются раньше, это попадёт в итог")
 	confirm := fs.String("confirm", "", "код подтверждения замены (первые 8 символов UUID клиента)")
@@ -143,7 +147,15 @@ func runSalesLoad(args []string, out, errw io.Writer) int {
 	}
 	root := repoRoot()
 	path := expand(*file)
-	for _, p := range []string{path, expand(*backupDir)} {
+	dir := *base
+	if dir == "" {
+		dir = "~/ClientData/clients/" + id.String()[:8]
+	}
+	rulesFile := expand(*rulesPath)
+	if *rulesPath == "" {
+		rulesFile = filepath.Join(expand(dir), "categories.json")
+	}
+	for _, p := range []string{path, expand(*backupDir), rulesFile, expand(dir)} {
 		if insideRepo(p, root) {
 			return fail("путь внутри репозитория запрещён: данные клиента не должны попадать в репозиторий")
 		}
@@ -189,8 +201,20 @@ func runSalesLoad(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail("%s", sanitize(err))
 	}
-	outc, err := loadclient.LoadSales(s.gorm, loadclient.SalesInput{ClientID: id, StoreCode: strings.TrimSpace(*store), File: f, SHA: sha,
-		ExpectFrom: from, ExpectTo: to, Confirm: *confirm, AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry})
+	code := strings.TrimSpace(*store)
+	rules, err := import1c.ReadRules(rulesFile)
+	if err != nil {
+		return fail("%v", err)
+	}
+	in := loadclient.SalesInput{ClientID: id, StoreCode: code, File: f, SHA: sha,
+		ExpectFrom: from, ExpectTo: to, Confirm: *confirm, AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry}
+	if rules != nil {
+		in.SyncExclusions = true
+		for _, x := range rules.ExclusionsOf(code) {
+			in.Exclusions = append(in.Exclusions, loadclient.SalesExclusionRule{Day: x.Day, AmountKopecks: x.AmountKopecks})
+		}
+	}
+	outc, err := loadclient.LoadSales(s.gorm, in)
 	say(out, "база: %s на %s, роль %s\n", s.name, s.host, *c.expectRole)
 	if err != nil {
 		for _, m := range outc.Changes {
@@ -207,6 +231,7 @@ func runSalesLoad(args []string, out, errw io.Writer) int {
 	switch {
 	case outc.AlreadyLoaded:
 		say(out, "уже загружено: этот файл загружен, данные не изменены\n")
+		sayExclusions(out, rules != nil, outc.Exclusions)
 		return 0
 	case outc.DryRun:
 		say(out, "пробный прогон, в базу не писалось\n")
@@ -225,7 +250,20 @@ func runSalesLoad(args []string, out, errw io.Writer) int {
 	if outc.EndsEarlyDays > 0 {
 		say(out, "ДАННЫЕ КОНЧАЮТСЯ РАНЬШЕ ЗАЯВЛЕННОГО на %d дн.\n", outc.EndsEarlyDays)
 	}
+	sayExclusions(out, rules != nil, outc.Exclusions)
 	return 0
+}
+
+// sayExclusions печатает итог по списку исключений из сверки: только счётчики; записи, которые сверка не применит, названы отдельной строкой.
+func sayExclusions(out io.Writer, haveRules bool, c loadclient.ExclusionCounts) {
+	if !haveRules {
+		say(out, "файла правил клиента нет: список исключений из сверки не менялся\n")
+		return
+	}
+	say(out, "исключения из сверки: подтверждено %d, неоднозначно %d, нет строки в файле %d, ждут файла %d\n", c.Matched, c.Ambiguous, c.Missing, c.Pending)
+	if c.Ambiguous+c.Missing > 0 {
+		say(out, "ВНИМАНИЕ: записей списка, которые сверка не применит: %d (неоднозначно %d, нет строки %d); проверьте сумму и день в файле правил\n", c.Ambiguous+c.Missing, c.Ambiguous, c.Missing)
+	}
 }
 
 func runSalesStatus(args []string, out, errw io.Writer) int {
@@ -261,6 +299,9 @@ func runSalesStatus(args []string, out, errw io.Writer) int {
 			say(out, "магазин %s: дней продаж нет\n", v.Code)
 		} else {
 			say(out, "магазин %s: дней %d, период %s … %s, пустых серий %d (самая длинная %d дн.)\n", v.Code, v.Days, v.FirstDay.Format("2006-01-02"), v.LastDay.Format("2006-01-02"), v.Gaps, v.LongestGap)
+		}
+		if v.Exclusions.Total() > 0 {
+			say(out, "  исключения из сверки: подтверждено %d, неоднозначно %d, нет строки %d, ждут %d\n", v.Exclusions.Matched, v.Exclusions.Ambiguous, v.Exclusions.Missing, v.Exclusions.Pending)
 		}
 		for _, sv := range v.Sources {
 			line := "  источник %s: %s, раскладка %s, %s … %s, дней %d, строк %d, %s, загружен %s"

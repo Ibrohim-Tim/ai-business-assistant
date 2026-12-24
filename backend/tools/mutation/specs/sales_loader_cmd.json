@@ -109,8 +109,8 @@
    "file": "backend/cmd/loadclient/sales.go",
    "edits": [
     {
-     "old": "for _, p := range []string{path, expand(*backupDir)} {",
-     "new": "for _, p := range []string{expand(*backupDir)} {",
+     "old": "for _, p := range []string{path, expand(*backupDir), rulesFile, expand(dir)} {",
+     "new": "for _, p := range []string{expand(*backupDir), rulesFile, expand(dir)} {",
      "count": 1
     }
    ]
@@ -157,8 +157,8 @@
    "file": "backend/cmd/loadclient/sales.go",
    "edits": [
     {
-     "old": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 0",
-     "new": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 1",
+     "old": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\tsayExclusions(out, rules != nil, outc.Exclusions)\n\t\treturn 0",
+     "new": "say(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\tsayExclusions(out, rules != nil, outc.Exclusions)\n\t\treturn 1",
      "count": 1
     }
    ]
@@ -325,8 +325,8 @@
    "file": "backend/cmd/loadclient/sales.go",
    "edits": [
     {
-     "old": "DryRun: *dry})",
-     "new": "DryRun: false})",
+     "old": "DryRun: *dry}",
+     "new": "DryRun: false}",
      "count": 1
     }
    ]
@@ -361,8 +361,8 @@
    "file": "backend/cmd/loadclient/sales.go",
    "edits": [
     {
-     "old": "StoreCode: strings.TrimSpace(*store), File: f",
-     "new": "StoreCode: *store, File: f",
+     "old": "code := strings.TrimSpace(*store)",
+     "new": "code := *store",
      "count": 1
     }
    ]

@@ -3,7 +3,7 @@
 //	loadclient init   --expect-role ROLE --name … --industry … --business-kind K --tax-regime R --rate-bps N [--min-tax-bps N] [--vat payer|not_payer|unknown] --accounting cash|accrual
 //	loadclient load   --expect-role ROLE --client UUID --closed-through ГГГГ-ММ [--confirm КОД] [--accept-diff] [--allow-older] [--dry-run] [--no-backup-check] …
 //	loadclient status --expect-role ROLE --client UUID
-//	loadclient stores add | sales-load | sales-status | sales-unload   (продажи магазинных баз, см. sales.go)
+//	loadclient stores add | sales-load | sales-status | sales-unload | sales-suggest   (продажи магазинных баз, см. sales.go)
 //	loadclient migrate --expect-role ROLE   (обновляет схему базы до моделей; для prod отказ, схема боевой базы меняется при выкладке)
 //
 // База берётся из LOADER_DATABASE_URL (переменная окружения или файл ~/ClientData/work/loader.env, права 600); DATABASE_URL рабочей базы не читается.
@@ -240,8 +240,10 @@ func run(args []string, out, errw io.Writer) int {
 		return runSalesStatus(args[1:], out, errw)
 	case "sales-unload":
 		return runSalesUnload(args[1:], out, errw)
+	case "sales-suggest":
+		return runSalesSuggest(args[1:], out, errw)
 	}
-	say(errw, "неизвестная команда %q: init, load, status, migrate, rules-suggest, stores, sales-load, sales-status или sales-unload\n", args[0])
+	say(errw, "неизвестная команда %q: init, load, status, migrate, rules-suggest, stores, sales-load, sales-status, sales-unload или sales-suggest\n", args[0])
 	return 2
 }
 

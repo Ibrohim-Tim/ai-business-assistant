@@ -1,0 +1,214 @@
+{
+ "name": "sales_exclusions_cmd",
+ "title": "Блок 6, шаг 5: исключения в sales-load и команда sales-suggest (cmd/loadclient)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./cmd/loadclient -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "D1",
+   "title": "список правил не синхронизируется",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\tif rules != nil {\n\t\tin.SyncExclusions = true",
+     "new": "\tif rules == nil {\n\t\tin.SyncExclusions = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "берётся список другого магазина",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "rules.ExclusionsOf(code)",
+     "new": "rules.ExclusionsOf(\"B\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "предупреждение только при двух и более записях",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if c.Ambiguous+c.Missing > 0 {",
+     "new": "if c.Ambiguous+c.Missing > 1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "нет файла правил не сообщается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if !haveRules {",
+     "new": "if haveRules {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "уже загруженный файл не печатает исключения",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "\t\tsayExclusions(out, rules != nil, outc.Exclusions)\n\t\treturn 0",
+     "new": "\t\treturn 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "статус не печатает исключения",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "if v.Exclusions.Total() > 0 {",
+     "new": "if v.Exclusions.Total() > 1000 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "путь файла правил внутри репозитория допускается",
+   "file": "backend/cmd/loadclient/sales.go",
+   "edits": [
+    {
+     "old": "for _, p := range []string{path, expand(*backupDir), rulesFile, expand(dir)} {",
+     "new": "for _, p := range []string{path, expand(*backupDir)} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H1",
+   "title": "документ учёта не только со счёта 62",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "e.DtAcc() == \"62\"",
+     "new": "e.DtAcc() != \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "title": "документ учёта не только на счёт 90",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "e.KtAcc() == \"90\"",
+     "new": "e.KtAcc() != \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H3",
+   "title": "документ с нулевой суммой считается",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "e.Amt() > 0",
+     "new": "e.Amt() >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H4",
+   "title": "любой вид документа считается реализацией",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "import1c.DocKind(e.Doc) == salesDocKind",
+     "new": "import1c.DocKind(e.Doc) != salesDocKind",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H5",
+   "title": "отчёт по дням допускается",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "f.Granularity != \"item\"",
+     "new": "f.Granularity == \"item\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H6",
+   "title": "порог ниже копейки допускается",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "*minKop < 1",
+     "new": "*minKop < 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H7",
+   "title": "строки на пороге не считаются",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "if l.RevenueKopecks >= *minKop {",
+     "new": "if l.RevenueKopecks > *minKop {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H8",
+   "title": "неоднозначные места не считаются",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "if c.SameDayLines > 1 {",
+     "new": "if c.SameDayLines > 2 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H9",
+   "title": "известные записи не передаются подсказкам",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "cands := loadclient.SuggestExclusions(f.Lines, docs, *minKop, known)",
+     "new": "cands := loadclient.SuggestExclusions(f.Lines, docs, *minKop, nil)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H10",
+   "title": "файл подсказок не записывается",
+   "file": "backend/cmd/loadclient/salessuggest.go",
+   "edits": [
+    {
+     "old": "if err := writePrivate(dest, b.String()); err != nil {",
+     "new": "if err := error(nil); err != nil {",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

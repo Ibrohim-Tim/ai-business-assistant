@@ -31,6 +31,7 @@ func AllModels() []interface{} {
 		&ExpenseAllocation{},
 		&DataSource{},
 		&SalesDaily{},
+		&SalesExclusion{},
 		&StoreMarginDay{},
 		&ExpenseCategorySetting{},
 		&DBIdentity{},

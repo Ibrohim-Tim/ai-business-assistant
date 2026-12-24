@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"assistant-backend/internal/models"
@@ -22,7 +24,8 @@ import (
 //	  "categories":        [{"name": "Топливо", "deductible": "yes"}],
 //	  "expense_articles":  [{"contains": "бензин", "category": "Топливо"}],
 //	  "income_activities": [{"contains": "товар", "category": "Розничная торговля"}],
-//	  "supplier_advances": "Авансы поставщикам"
+//	  "supplier_advances": "Авансы поставщикам",
+//	  "sales_exclusions":  [{"store": "A", "date": "2026-03-05", "amount_kopecks": 10247300}]
 //	}
 //
 // `categories` — новые категории расходов (стандартные заводить нельзя) с признаком учёта `yes`, `no` или `ask` (по умолчанию `no`).
@@ -30,6 +33,9 @@ import (
 // `income_activities` — подстрока вида деятельности (субконто счёта 90) и категория дохода из закрытого списка (IncRetail, IncRent, IncOther).
 // `supplier_advances` (необязательно) — категория, в которую идут непогашенные на отсечку авансы поставщикам (платёж без документа-основания, поставки
 // ещё нет); без неё они остаются в «Требует проверки». Категория стандартная (не «Требует проверки») или объявленная в `categories`.
+// `sales_exclusions` (необязательно) — отгрузки юрлицам, прошедшие через строки продаж магазинной базы (docs/design/store-sales-loader.md, раздел 9): код
+// магазина, день и выручка строки в копейках; в сверку «база против учёта» они не идут, в выручку и маржу магазина остаются. Ledger-загрузка список не
+// читает, его применяет `loadclient sales-load`; список входит в отпечаток правил, потому что отпечаток считается по байтам файла.
 // Подстроки сравниваются как NormName: без регистра, пробелов и кавычек, ё как е. Порядок правил важен (первое совпадение).
 const (
 	rulesVersion = 1
@@ -39,7 +45,12 @@ const (
 	maxRules         = 500
 	maxNewCategories = 50
 	maxCategoryName  = 64
+	// MaxSalesExclusions — предел списка исключений из сверки; MaxExclusionKopecks — предел суммы одной записи (10 млрд ₽).
+	MaxSalesExclusions  = 500
+	MaxExclusionKopecks = 1_000_000_000_000
 )
+
+var salesStoreRE = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,15}$`)
 
 // ErrBadRules — файл правил не прошёл проверку; текст ошибки не содержит значений из файла.
 var ErrBadRules = errors.New("правила категорий клиента")
@@ -57,13 +68,22 @@ type TextRule struct {
 	norm     string
 }
 
+// SalesExclusion — отгрузка юрлицу, которую нужно исключить из сверки продаж магазина с учётом: код магазина, день и выручка строки в копейках.
+type SalesExclusion struct {
+	Store         string    `json:"store"`
+	Date          string    `json:"date"`
+	AmountKopecks int64     `json:"amount_kopecks"`
+	Day           time.Time `json:"-"`
+}
+
 // ClientRules — разобранный и проверенный файл правил.
 type ClientRules struct {
-	Version          int            `json:"version"`
-	Categories       []RuleCategory `json:"categories"`
-	ExpenseArticles  []TextRule     `json:"expense_articles"`
-	IncomeActivities []TextRule     `json:"income_activities"`
-	SupplierAdvances string         `json:"supplier_advances"`
+	Version          int              `json:"version"`
+	Categories       []RuleCategory   `json:"categories"`
+	ExpenseArticles  []TextRule       `json:"expense_articles"`
+	IncomeActivities []TextRule       `json:"income_activities"`
+	SupplierAdvances string           `json:"supplier_advances"`
+	SalesExclusions  []SalesExclusion `json:"sales_exclusions"`
 
 	// SHA — sha256 байтов файла (64 символа).
 	SHA string `json:"-"`
@@ -143,6 +163,34 @@ func ParseRules(data []byte) (*ClientRules, error) {
 		if t.Category != IncRetail && t.Category != IncRent && t.Category != IncOther {
 			return nil, rulesErr("правило дохода %d: категория дохода только %q, %q или %q", i+1, IncRetail, IncRent, IncOther)
 		}
+	}
+	if len(r.SalesExclusions) > MaxSalesExclusions {
+		return nil, rulesErr("слишком много записей")
+	}
+	type exKey struct {
+		store, date string
+		amount      int64
+	}
+	seenEx := map[exKey]bool{}
+	for i := range r.SalesExclusions {
+		x := &r.SalesExclusions[i]
+		x.Store = strings.TrimSpace(x.Store)
+		if !salesStoreRE.MatchString(x.Store) {
+			return nil, rulesErr("исключение %d: код магазина из заглавных латинских букв и цифр, до 16 символов", i+1)
+		}
+		d, err := time.Parse("2006-01-02", x.Date)
+		if err != nil || d.Format("2006-01-02") != x.Date || d.Year() < 2000 || d.Year() > 2100 {
+			return nil, rulesErr("исключение %d: нужна дата ГГГГ-ММ-ДД", i+1)
+		}
+		x.Day = d
+		if x.AmountKopecks < 1 || x.AmountKopecks > MaxExclusionKopecks {
+			return nil, rulesErr("исключение %d: сумма в копейках от 1 до %d", i+1, int64(MaxExclusionKopecks))
+		}
+		k := exKey{x.Store, x.Date, x.AmountKopecks}
+		if seenEx[k] {
+			return nil, rulesErr("исключение %d: повторяет прежнее", i+1)
+		}
+		seenEx[k] = true
 	}
 	sum := sha256.Sum256(data)
 	r.SHA = hex.EncodeToString(sum[:])
@@ -248,4 +296,18 @@ func incomeCategory(r *ClientRules, activity string) string {
 		return c
 	}
 	return IncomeCategory(activity)
+}
+
+// ExclusionsOf — исключения из сверки одного магазина (нил-получатель безопасен).
+func (r *ClientRules) ExclusionsOf(store string) []SalesExclusion {
+	if r == nil {
+		return nil
+	}
+	var out []SalesExclusion
+	for _, x := range r.SalesExclusions {
+		if x.Store == store {
+			out = append(out, x)
+		}
+	}
+	return out
 }

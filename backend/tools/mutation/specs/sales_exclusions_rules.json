@@ -1,0 +1,191 @@
+{
+ "name": "sales_exclusions_rules",
+ "title": "Блок 6, шаг 5: sales_exclusions в файле правил клиента (import1c/clientrules.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/import1c -run 'SalesExclusions|ParseRules|ClientRules' -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "X1",
+   "title": "предел списка включает свою границу",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "len(r.SalesExclusions) > MaxSalesExclusions",
+     "new": "len(r.SalesExclusions) >= MaxSalesExclusions",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X2",
+   "title": "код магазина длиннее 16 допускается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "{0,15}$`)",
+     "new": "{0,16}$`)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X3",
+   "title": "код магазина с первой строчной буквой",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "`^[A-Z][A-Z0-9]{0,15}$`",
+     "new": "`^[A-Za-z][A-Z0-9]{0,15}$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X4",
+   "title": "код магазина не обрезается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "x.Store = strings.TrimSpace(x.Store)",
+     "new": "_ = strings.TrimSpace(x.Store)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X5",
+   "title": "дата проверяется только разбором, без обратной проверки формата",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "d.Format(\"2006-01-02\") != x.Date || ",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "time.Parse по шаблону 2006-01-02 принимает только двузначные месяц и день, обратная сверка форматом ничего не отсекает дополнительно"
+  },
+  {
+   "id": "X6",
+   "title": "год до 2000 допускается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "d.Year() < 2000",
+     "new": "d.Year() < 1999",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X7",
+   "title": "год после 2100 допускается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "d.Year() > 2100",
+     "new": "d.Year() > 2101",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X8",
+   "title": "нулевая сумма допускается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "x.AmountKopecks < 1",
+     "new": "x.AmountKopecks < 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X9",
+   "title": "сумма ровно на пределе отвергается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "x.AmountKopecks > MaxExclusionKopecks",
+     "new": "x.AmountKopecks >= MaxExclusionKopecks",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X10",
+   "title": "повтор записи допускается",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if seenEx[k] {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X11",
+   "title": "повтор определяется без суммы",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "k := exKey{x.Store, x.Date, x.AmountKopecks}",
+     "new": "k := exKey{x.Store, x.Date, 0}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X12",
+   "title": "повтор определяется без магазина",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "k := exKey{x.Store, x.Date, x.AmountKopecks}",
+     "new": "k := exKey{\"\", x.Date, x.AmountKopecks}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X13",
+   "title": "повтор определяется без даты",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "k := exKey{x.Store, x.Date, x.AmountKopecks}",
+     "new": "k := exKey{x.Store, \"\", x.AmountKopecks}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X14",
+   "title": "день записи не заполняется",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "x.Day = d\n",
+     "new": "_ = d\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X15",
+   "title": "список магазина берёт чужие записи",
+   "file": "backend/internal/import1c/clientrules.go",
+   "edits": [
+    {
+     "old": "if x.Store == store {",
+     "new": "if x.Store != store {",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

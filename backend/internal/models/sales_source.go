@@ -62,3 +62,26 @@ type SalesDaily struct {
 
 // TableName задаёт имя явно: множественное число GORM для «daily» даёт «dailies».
 func (SalesDaily) TableName() string { return "sales_daily" }
+
+// Состояния исключения из сверки (SalesExclusion.State): подтверждено строкой файла, неоднозначно (строк с такой выручкой несколько),
+// нет в файле (день покрыт файлом, строки с такой выручкой нет), ждёт (день ещё не покрыт файлом продаж или отчёт только по дням). Сверка применяет
+// только подтверждённые.
+const (
+	ExclusionPending   = "pending"
+	ExclusionMatched   = "matched"
+	ExclusionAmbiguous = "ambiguous"
+	ExclusionMissing   = "missing"
+)
+
+// SalesExclusion — отгрузка юрлицу, прошедшая строкой продаж магазина и исключаемая из сверки «база против учёта» (docs/design/store-sales-loader.md,
+// раздел 9). Список ведёт владелец с бухгалтером в файле правил клиента; `sales-load` синхронизирует его с базой и ставит состояние по строкам файла.
+type SalesExclusion struct {
+	BaseModel
+	ClientID      uuid.UUID `gorm:"type:uuid;not null;index:idx_sales_exclusions_client" json:"-"`
+	Client        Client    `gorm:"foreignKey:ClientID;constraint:OnDelete:CASCADE" json:"-"`
+	StoreID       uuid.UUID `gorm:"type:uuid;not null;uniqueIndex:uq_sales_exclusions_store_day_amount,priority:1" json:"-"`
+	Store         Store     `gorm:"foreignKey:StoreID;constraint:OnDelete:CASCADE" json:"-"`
+	Day           time.Time `gorm:"type:date;not null;uniqueIndex:uq_sales_exclusions_store_day_amount,priority:2" json:"-"`
+	AmountKopecks int64     `gorm:"not null;uniqueIndex:uq_sales_exclusions_store_day_amount,priority:3;check:chk_sales_exclusions_amount,amount_kopecks >= 1" json:"-"`
+	State         string    `gorm:"type:varchar(10);not null;default:'pending';check:chk_sales_exclusions_state,state IN ('pending','matched','ambiguous','missing')" json:"-"`
+}

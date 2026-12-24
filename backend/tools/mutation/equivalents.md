@@ -613,3 +613,16 @@
 <!-- mutate:sales_loader_cmd 2026-12-24 -->
 **Блок 6, шаг 4: команды stores add, sales-load, sales-status, sales-unload (cmd/loadclient) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 30 (убито 29, эквивалентов 1).
 Эквиваленты (1): **C5** `backend/cmd/loadclient/sales.go`: пустой файл всё равно отвергает разбор шапки (код 2); отдельная проверка лишь даёт понятное сообщение.
+
+<!-- mutate:sales_exclusions_rules 2026-12-24 -->
+**Блок 6, шаг 5: sales_exclusions в файле правил клиента (import1c/clientrules.go) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 15 (убито 14, эквивалентов 1).
+Эквиваленты (1): **X5** `backend/internal/import1c/clientrules.go`: time.Parse по шаблону 2006-01-02 принимает только двузначные месяц и день, обратная сверка форматом ничего не отсекает дополнительно.
+
+<!-- mutate:sales_exclusions_models 2026-12-24 -->
+**Блок 6, шаг 5: таблица sales_exclusions (models/sales_source.go) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 9 (убито 9).
+
+<!-- mutate:sales_exclusions_loader 2026-12-24 -->
+**Блок 6, шаг 5: синхронизация исключений при sales-load и подсказки (internal/loadclient) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 34 (убито 34).
+
+<!-- mutate:sales_exclusions_cmd 2026-12-24 -->
+**Блок 6, шаг 5: исключения в sales-load и команда sales-suggest (cmd/loadclient) (2026-12-24), единый раннер `mutate.py`, копия вне репозитория:** Go 17 (убито 17).

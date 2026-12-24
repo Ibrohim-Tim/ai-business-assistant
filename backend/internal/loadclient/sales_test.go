@@ -2,6 +2,7 @@ package loadclient_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -819,5 +820,288 @@ func TestSalesStatusSkipsStoresNotFromASourceAndDoesNotReportEndingOnTheExpected
 	}
 	if v[0].Sources[0].EndsEarly != 0 {
 		t.Errorf("данные кончаются в заявленный день: %+v", v[0].Sources[0])
+	}
+}
+
+func excl(d int, kop int64) loadclient.SalesExclusionRule {
+	return loadclient.SalesExclusionRule{Day: jday(d), AmountKopecks: kop}
+}
+
+func (e *salesEnv) exclusions(t *testing.T) map[string]string {
+	t.Helper()
+	var rows []models.SalesExclusion
+	if err := e.db.Where("store_id = ?", e.store.ID).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[fmt.Sprintf("%d/%d", r.Day.Day(), r.AmountKopecks)] = r.State
+	}
+	return out
+}
+
+func TestExclusionsGetStatesFromTheLinesOfTheFile(t *testing.T) {
+	e := newSalesEnv(t)
+	f := itemFile(1, 5, 1) // в день две строки: 10000 и 5000
+	f.Lines = append(f.Lines, item(5, 1, 5000, 1, true))
+	slicesSort(f.Lines)
+	in := e.in(f, 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000), excl(4, 77777), excl(5, 5000), excl(9, 10000), excl(3, 10000)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := out.Exclusions; c.Matched != 1 || c.Missing != 1 || c.Ambiguous != 1 || c.Pending != 1 || c.Total() != 4 {
+		t.Errorf("счётчики: %+v", c)
+	}
+	want := map[string]string{"3/10000": "matched", "4/77777": "missing", "5/5000": "ambiguous", "9/10000": "pending"}
+	if got := e.exclusions(t); len(got) != 4 || got["3/10000"] != want["3/10000"] || got["4/77777"] != want["4/77777"] || got["5/5000"] != want["5/5000"] || got["9/10000"] != want["9/10000"] {
+		t.Errorf("записи: %v", got)
+	}
+}
+
+func TestExclusionsAreUntouchedWithoutSync(t *testing.T) {
+	e := newSalesEnv(t)
+	if err := e.db.Create(&models.SalesExclusion{ClientID: e.client.ID, StoreID: e.store.ID, Day: jday(3), AmountKopecks: 10000, State: models.ExclusionMatched}).Error; err != nil {
+		t.Fatal(err)
+	}
+	in := e.in(itemFile(1, 5, 1), 'a')
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(4, 5)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil || out.Exclusions.Total() != 0 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.exclusions(t); len(got) != 1 || got["3/10000"] != "matched" {
+		t.Errorf("список не должен меняться без синхронизации: %v", got)
+	}
+}
+
+func TestSyncingWithASmallerOrEmptyListRemovesTheOthers(t *testing.T) {
+	e := newSalesEnv(t)
+	in := e.in(itemFile(1, 5, 1), 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000), excl(4, 10000)}
+	if _, err := loadclient.LoadSales(e.db, in); err != nil {
+		t.Fatal(err)
+	}
+	again := e.in(itemFile(1, 5, 1), 'a')
+	again.SyncExclusions = true
+	again.Exclusions = []loadclient.SalesExclusionRule{excl(4, 10000)}
+	out, err := loadclient.LoadSales(e.db, again)
+	if err != nil || !out.AlreadyLoaded || out.Exclusions.Matched != 1 {
+		t.Fatalf("тот же файл с другим списком обновляет список: %+v %v", out, err)
+	}
+	if got := e.exclusions(t); len(got) != 1 || got["4/10000"] != "matched" {
+		t.Errorf("остаться должна одна запись: %v", got)
+	}
+	empty := e.in(itemFile(1, 5, 1), 'a')
+	empty.SyncExclusions = true
+	if _, err := loadclient.LoadSales(e.db, empty); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.exclusions(t); len(got) != 0 {
+		t.Errorf("пустой список убирает записи: %v", got)
+	}
+}
+
+func TestExclusionStateOutsideTheFilePeriodIsKept(t *testing.T) {
+	e := newSalesEnv(t)
+	first := e.in(itemFile(1, 5, 1), 'a')
+	first.SyncExclusions = true
+	first.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000)}
+	if _, err := loadclient.LoadSales(e.db, first); err != nil {
+		t.Fatal(err)
+	}
+	second := e.in(itemFile(6, 9, 1), 'b')
+	second.SyncExclusions = true
+	second.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000), excl(7, 10000)}
+	out, err := loadclient.LoadSales(e.db, second)
+	if err != nil || out.Exclusions.Matched != 2 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.exclusions(t); got["3/10000"] != "matched" || got["7/10000"] != "matched" {
+		t.Errorf("записи: %v", got)
+	}
+}
+
+func TestExclusionsOfADayOnlyFileWait(t *testing.T) {
+	e := newSalesEnv(t)
+	in := e.in(dayFile(1, 3, 10000), 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(2, 10000)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil || out.Exclusions.Pending != 1 || out.Exclusions.Matched != 0 {
+		t.Fatalf("у отчёта по дням строк позиций нет: %+v %v", out, err)
+	}
+}
+
+func TestDryRunCountsExclusionsButWritesNone(t *testing.T) {
+	e := newSalesEnv(t)
+	in := e.in(itemFile(1, 5, 1), 'a')
+	in.DryRun, in.SyncExclusions = true, true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil || !out.DryRun || out.Exclusions.Matched != 1 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.exclusions(t); len(got) != 0 {
+		t.Errorf("пробный прогон записей не пишет: %v", got)
+	}
+	done := e.in(itemFile(1, 5, 1), 'a')
+	done.SyncExclusions = true
+	done.Exclusions = in.Exclusions
+	if _, err := loadclient.LoadSales(e.db, done); err != nil {
+		t.Fatal(err)
+	}
+	dry := e.in(itemFile(1, 5, 1), 'a')
+	dry.DryRun, dry.SyncExclusions = true, true
+	if out, err := loadclient.LoadSales(e.db, dry); err != nil || !out.AlreadyLoaded || out.Exclusions.Total() != 0 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.exclusions(t); len(got) != 1 {
+		t.Errorf("пробный прогон с пустым списком записи не убирает: %v", got)
+	}
+}
+
+func TestExclusionsAreKeptSeparateBetweenStoresAndClients(t *testing.T) {
+	e := newSalesEnv(t)
+	other := realClient(t, e.db, "Клиент Б")
+	st, err := loadclient.AddStore(e.db, other.ID, "A", "Магазин А", day(2026, 1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.Create(&models.SalesExclusion{ClientID: other.ID, StoreID: st.ID, Day: jday(3), AmountKopecks: 10000, State: models.ExclusionMatched}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.AddStore(e.db, e.client.ID, "B", "Магазин Б", day(2026, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	inB := e.in(itemFile(1, 5, 1), 'a')
+	inB.StoreCode, inB.SyncExclusions = "B", true
+	inB.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000)}
+	if _, err := loadclient.LoadSales(e.db, inB); err != nil {
+		t.Fatal(err)
+	}
+	inA := e.in(itemFile(1, 5, 1), 'b')
+	inA.SyncExclusions = true
+	if _, err := loadclient.LoadSales(e.db, inA); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	e.db.Model(&models.SalesExclusion{}).Count(&n)
+	if n != 2 {
+		t.Errorf("записей всего %d: у магазина B и у чужого клиента должны остаться по одной", n)
+	}
+}
+
+func TestUnloadingASourceMakesItsPeriodExclusionsPendingAgain(t *testing.T) {
+	e := newSalesEnv(t)
+	in := e.in(itemFile(1, 5, 1), 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000), excl(8, 10000)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := e.in(itemFile(8, 9, 1), 'b')
+	later.SyncExclusions = true
+	later.Exclusions = in.Exclusions
+	if _, err := loadclient.LoadSales(e.db, later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.UnloadSales(e.db, e.client.ID, out.SourceID, loadclient.ConfirmCode(e.client.ID)); err != nil {
+		t.Fatal(err)
+	}
+	got := e.exclusions(t)
+	if got["3/10000"] != "pending" || got["8/10000"] != "matched" {
+		t.Errorf("после снятия: %v", got)
+	}
+}
+
+func TestExclusionStatesAtTheEdgesOfThePeriod(t *testing.T) {
+	e := newSalesEnv(t)
+	in := e.in(itemFile(3, 5, 1), 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(2, 10000), excl(3, 10000), excl(5, 10000), excl(6, 10000)}
+	out, err := loadclient.LoadSales(e.db, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.exclusions(t)
+	if out.Exclusions.Matched != 2 || out.Exclusions.Pending != 2 || got["3/10000"] != "matched" || got["5/10000"] != "matched" || got["2/10000"] != "pending" || got["6/10000"] != "pending" {
+		t.Errorf("первый и последний день периода входят, соседние дни нет: %+v %v", out.Exclusions, got)
+	}
+}
+
+func TestAWaitingExclusionBecomesMatchedWhenALaterFileCoversItsDay(t *testing.T) {
+	e := newSalesEnv(t)
+	first := e.in(itemFile(1, 3, 1), 'a')
+	first.SyncExclusions = true
+	first.Exclusions = []loadclient.SalesExclusionRule{excl(8, 10000), excl(9, 424242)}
+	if out, err := loadclient.LoadSales(e.db, first); err != nil || out.Exclusions.Pending != 2 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	second := e.in(itemFile(6, 9, 1), 'b')
+	second.SyncExclusions = true
+	second.Exclusions = first.Exclusions
+	out, err := loadclient.LoadSales(e.db, second)
+	if err != nil || out.Exclusions.Matched != 1 || out.Exclusions.Missing != 1 {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := e.exclusions(t); got["8/10000"] != "matched" || got["9/424242"] != "missing" || len(got) != 2 {
+		t.Errorf("состояния обновляются у существующих записей: %v", got)
+	}
+}
+
+func TestSalesStatusCountsExclusionsByState(t *testing.T) {
+	e := newSalesEnv(t)
+	f := itemFile(1, 5, 1)
+	f.Lines = append(f.Lines, item(5, 1, 5000, 1, true))
+	slicesSort(f.Lines)
+	in := e.in(f, 'a')
+	in.SyncExclusions = true
+	in.Exclusions = []loadclient.SalesExclusionRule{excl(1, 10000), excl(2, 10000), excl(3, 99), excl(5, 5000), excl(9, 1), excl(10, 1)}
+	if _, err := loadclient.LoadSales(e.db, in); err != nil {
+		t.Fatal(err)
+	}
+	v, err := loadclient.SalesStatusOf(e.db, e.client.ID)
+	if err != nil || len(v) != 1 {
+		t.Fatal(err, v)
+	}
+	if c := v[0].Exclusions; c.Matched != 2 || c.Missing != 1 || c.Ambiguous != 1 || c.Pending != 2 {
+		t.Errorf("счётчики статуса: %+v", c)
+	}
+}
+
+func TestSuggestWithAZeroThresholdStillIgnoresEmptyLines(t *testing.T) {
+	lines := []storesales.Line{sl(5, 0), sl(6, 100)}
+	docs := []loadclient.LedgerDoc{doc(5, 0), doc(6, 100)}
+	got := loadclient.SuggestExclusions(lines, docs, 0, nil)
+	if len(got) != 1 || got[0].AmountKopecks != 100 {
+		t.Errorf("порог не меньше одной копейки: %+v", got)
+	}
+}
+
+func TestUnloadingALaterSourceKeepsTheExclusionsOfAnEarlierOne(t *testing.T) {
+	e := newSalesEnv(t)
+	first := e.in(itemFile(1, 5, 1), 'a')
+	first.SyncExclusions = true
+	first.Exclusions = []loadclient.SalesExclusionRule{excl(3, 10000), excl(8, 10000)}
+	if _, err := loadclient.LoadSales(e.db, first); err != nil {
+		t.Fatal(err)
+	}
+	later := e.in(itemFile(8, 9, 1), 'b')
+	later.SyncExclusions = true
+	later.Exclusions = first.Exclusions
+	out, err := loadclient.LoadSales(e.db, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.UnloadSales(e.db, e.client.ID, out.SourceID, loadclient.ConfirmCode(e.client.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.exclusions(t); got["3/10000"] != "matched" || got["8/10000"] != "pending" {
+		t.Errorf("день раннего источника остаётся подтверждённым, день снятого ждёт: %v", got)
 	}
 }

@@ -106,6 +106,11 @@ type SalesInput struct {
 	ExpectFrom, ExpectTo *time.Time
 	Thresholds           margin.Thresholds // нулевое значение — порог по умолчанию (margin.DefaultSuspectFactor)
 
+	// SyncExclusions включает синхронизацию списка исключений магазина с базой: Exclusions это весь список магазина из файла правил клиента (пусто
+	// значит «записей нет», старые убираются); без флага список в базе не меняется.
+	SyncExclusions bool
+	Exclusions     []SalesExclusionRule
+
 	Confirm    string
 	AcceptDiff bool
 	AllowOlder bool
@@ -113,6 +118,20 @@ type SalesInput struct {
 	// Verify вызывается внутри транзакции после внутреннего контроля; ошибка откатывает загрузку. Подменяется только тестами.
 	Verify func(tx *gorm.DB) error
 }
+
+// SalesExclusionRule — запись списка исключений: день и выручка строки в копейках (магазин задан SalesInput.StoreCode).
+type SalesExclusionRule struct {
+	Day           time.Time
+	AmountKopecks int64
+}
+
+// ExclusionCounts — сколько записей списка в каждом состоянии после синхронизации (без дат и сумм).
+type ExclusionCounts struct {
+	Matched, Ambiguous, Missing, Pending int
+}
+
+// Total — число записей списка.
+func (c ExclusionCounts) Total() int { return c.Matched + c.Ambiguous + c.Missing + c.Pending }
 
 // MonthChange — месяц, выручка уже загруженных дней которого изменится: только месяц и процент.
 type MonthChange struct {
@@ -136,7 +155,8 @@ type SalesOutcome struct {
 	NoCostLines   int
 	LossLines     int
 	SuspectLines  int
-	Gaps          int // серий пустых дней длиннее или равных SalesGapDays внутри периода файла
+	Exclusions    ExclusionCounts // список исключений из сверки после синхронизации (нули, если синхронизации не было)
+	Gaps          int             // серий пустых дней длиннее или равных SalesGapDays внутри периода файла
 	LongestGap    int
 	EndsEarlyDays int // на сколько дней данные кончаются раньше заявленного (0, если заявленного нет или данные не короче)
 }
@@ -222,6 +242,11 @@ func LoadSales(db *gorm.DB, in SalesInput) (SalesOutcome, error) {
 		for _, s := range srcs {
 			if s.SHA256 == in.SHA && s.Status == models.SourceStatusLoaded {
 				out.AlreadyLoaded, out.SourceID = true, s.ID
+				if in.SyncExclusions {
+					var err error
+					out.Exclusions, err = syncExclusions(tx, in, store, in.DryRun)
+					return err
+				}
 				return nil
 			}
 		}
@@ -273,6 +298,12 @@ func LoadSales(db *gorm.DB, in SalesInput) (SalesOutcome, error) {
 		}
 		if out.ChangedDays > 0 && in.Confirm != ConfirmCode(in.ClientID) {
 			return fmt.Errorf("%w: будет заменено дней %d; подтвердите --confirm %s", ErrSalesConfirm, out.ChangedDays, ConfirmCode(in.ClientID))
+		}
+		if in.SyncExclusions {
+			var err error
+			if out.Exclusions, err = syncExclusions(tx, in, store, in.DryRun); err != nil {
+				return err
+			}
 		}
 		if in.DryRun {
 			out.DryRun = true
@@ -436,6 +467,7 @@ type SalesStoreView struct {
 	LastDay    time.Time
 	Gaps       int
 	LongestGap int
+	Exclusions ExclusionCounts
 }
 
 // SalesStatusOf читает состояние продаж клиента по UUID: по каждому магазину источника источники и покрытие.
@@ -477,6 +509,25 @@ func SalesStatusOf(db *gorm.DB, clientID uuid.UUID) ([]SalesStoreView, error) {
 			v.FirstDay, v.LastDay = days[0], days[len(days)-1]
 		}
 		v.Gaps, v.LongestGap = gapsOf(days)
+		var states []struct {
+			State string
+			N     int
+		}
+		if err := db.Model(&models.SalesExclusion{}).Select("state, CAST(COUNT(*) AS int) AS n").Where("store_id = ?", st.ID).Group("state").Scan(&states).Error; err != nil {
+			return nil, err
+		}
+		for _, x := range states {
+			switch x.State {
+			case models.ExclusionMatched:
+				v.Exclusions.Matched = x.N
+			case models.ExclusionAmbiguous:
+				v.Exclusions.Ambiguous = x.N
+			case models.ExclusionMissing:
+				v.Exclusions.Missing = x.N
+			default:
+				v.Exclusions.Pending += x.N
+			}
+		}
 		out = append(out, v)
 	}
 	return out, nil
@@ -517,6 +568,11 @@ func UnloadSales(db *gorm.DB, clientID, sourceID uuid.UUID, confirm string) (Sal
 		if confirm != ConfirmCode(clientID) {
 			return fmt.Errorf("%w: будет убрано дней %d; подтвердите --confirm %s", ErrSalesConfirm, d, ConfirmCode(clientID))
 		}
+		// записи списка исключений за период снятого файла больше не подтверждены его строками
+		if err := tx.Model(&models.SalesExclusion{}).Where("store_id = ? AND day >= ? AND day <= ?", found[0].StoreID, found[0].FirstDay, found[0].LastDay).
+			Update("state", models.ExclusionPending).Error; err != nil {
+			return err
+		}
 		if err := tx.Delete(&models.DataSource{}, "id = ?", sourceID).Error; err != nil {
 			return err
 		}
@@ -524,4 +580,91 @@ func UnloadSales(db *gorm.DB, clientID, sourceID uuid.UUID, confirm string) (Sal
 		return nil
 	})
 	return out, err
+}
+
+// exclusionState — состояние записи списка по строкам файла: день внутри периода файла и отчёт по позициям дают «подтверждено» (одна строка с такой
+// выручкой), «неоднозначно» (несколько) или «нет в файле» (ни одной); день вне периода или отчёт только по дням ничего не доказывает (prior).
+func exclusionState(file *storesales.File, rule SalesExclusionRule, prior string) string {
+	if file.Granularity != storesales.GranItem || rule.Day.Before(file.FirstDay) || rule.Day.After(file.LastDay) {
+		return prior
+	}
+	n := 0
+	for _, l := range file.Lines {
+		if l.Day.Equal(rule.Day) && l.RevenueKopecks == rule.AmountKopecks {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return models.ExclusionMissing
+	case 1:
+		return models.ExclusionMatched
+	}
+	return models.ExclusionAmbiguous
+}
+
+// syncExclusions приводит список исключений магазина в базе к списку из файла правил: убирает записи, которых в списке нет, добавляет новые и ставит
+// состояния по строкам файла продаж. Состояние записи вне периода файла сохраняется прежним (новая запись ждёт). dry только считает.
+func syncExclusions(tx *gorm.DB, in SalesInput, store models.Store, dry bool) (ExclusionCounts, error) {
+	var have []models.SalesExclusion
+	if err := tx.Where("store_id = ?", store.ID).Find(&have).Error; err != nil {
+		return ExclusionCounts{}, err
+	}
+	type key struct {
+		day time.Time
+		kop int64
+	}
+	byKey := make(map[key]models.SalesExclusion, len(have))
+	for _, h := range have {
+		byKey[key{dayOf(h.Day), h.AmountKopecks}] = h
+	}
+	var counts ExclusionCounts
+	wanted := make(map[key]bool, len(in.Exclusions))
+	for _, r := range in.Exclusions {
+		k := key{dayOf(r.Day), r.AmountKopecks}
+		if wanted[k] {
+			continue // повтор записи в списке это одна запись
+		}
+		wanted[k] = true
+		prior := models.ExclusionPending
+		old, exists := byKey[k]
+		if exists {
+			prior = old.State
+		}
+		state := exclusionState(in.File, SalesExclusionRule{Day: k.day, AmountKopecks: k.kop}, prior)
+		switch state {
+		case models.ExclusionMatched:
+			counts.Matched++
+		case models.ExclusionAmbiguous:
+			counts.Ambiguous++
+		case models.ExclusionMissing:
+			counts.Missing++
+		default:
+			counts.Pending++
+		}
+		if dry {
+			continue
+		}
+		switch {
+		case !exists:
+			if err := tx.Create(&models.SalesExclusion{ClientID: in.ClientID, StoreID: store.ID, Day: k.day, AmountKopecks: k.kop, State: state}).Error; err != nil {
+				return counts, err
+			}
+		case old.State != state:
+			if err := tx.Model(&models.SalesExclusion{}).Where("id = ?", old.ID).Update("state", state).Error; err != nil {
+				return counts, err
+			}
+		}
+	}
+	if dry {
+		return counts, nil
+	}
+	for k, h := range byKey {
+		if !wanted[k] {
+			if err := tx.Delete(&models.SalesExclusion{}, "id = ?", h.ID).Error; err != nil {
+				return counts, err
+			}
+		}
+	}
+	return counts, nil
 }
