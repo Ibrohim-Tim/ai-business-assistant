@@ -27,7 +27,9 @@ import (
 //     без деления на магазины (как и `reports.IncomeWindow`, окно у неё в днях, а у правила в месяцах).
 var rawReadAllowed = map[string]int{
 	"internal/control/findings.go":          1, // incomes: сумма по компании за окно в месяцах
+	"internal/control/salesfindings.go":     2, // incomes: выручка учёта по месяцам и последний день выручки для сверки с продажами баз, категория не нужна
 	"internal/demoenrich/margin.go":         1, // incomes: дата и сумма доли магазина для выдуманной свёртки продаж, категории нет
+	"internal/demoenrich/sales.go":          1, // incomes: сумма по дням, из неё делятся продажи выдуманных магазинов третьего демо-клиента, категории нет
 	"internal/reports/expense_category.go":  3, // определение подзапроса, expenseTable, incomeTable
 	"internal/reports/expenses_category.go": 1, // список статей для выбора
 	"internal/reports/expenses_overview.go": 1, // MIN(date) для «Всё»
