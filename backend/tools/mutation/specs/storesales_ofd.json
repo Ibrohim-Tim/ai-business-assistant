@@ -1,0 +1,369 @@
+{
+  "name": "storesales_ofd",
+  "title": "Сравнение возвратов с ОФД: compare-ofd, сопоставление кассы, толкования, допуски (storesales.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "O1",
+      "title": "допуск суммы дня рубль и копейка",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_TOL = 100  #",
+          "new": "OFD_TOL = 101  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O2",
+      "title": "допуск суммы дня 99 копеек",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_TOL = 100  #",
+          "new": "OFD_TOL = 99  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O3",
+      "title": "возврат ровно в два допуска уже различает толкования",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if rv <= 2 * OFD_TOL:",
+          "new": "        if rv < 2 * OFD_TOL:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O4",
+      "title": "возврат больше допуска, но меньше двух, различает",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if rv <= 2 * OFD_TOL:",
+          "new": "        if rv <= OFD_TOL:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O5",
+      "title": "«продажи минус возвраты» считается плюсом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"gross\": abs(sv - rv - ov)",
+          "new": "\"gross\": abs(sv + rv - ov)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O6",
+      "title": "«продажи плюс возвраты» считается минусом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"net\": abs(sv + rv - ov)",
+          "new": "\"net\": abs(sv - rv - ov)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O7",
+      "title": "возвраты с минусом не берутся по модулю",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "ret = {d: abs(v) for d, v in returns.items()}",
+          "new": "ret = {d: v for d, v in returns.items()}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O8",
+      "title": "день возврата не сходится при ошибке ровно в допуск",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if best > OFD_TOL:\n            c[\"none\"] += 1",
+          "new": "        if best >= OFD_TOL:\n            c[\"none\"] += 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O9",
+      "title": "день сходится только при ошибке строго меньше допуска",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if min(errs.values()) <= OFD_TOL:\n            fit += 1",
+          "new": "        if min(errs.values()) < OFD_TOL:\n            fit += 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O10",
+      "title": "дни без возвратов считаются днями возвратов",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if rv == 0:\n            continue\n        c[\"return_days\"] += 1",
+          "new": "        c[\"return_days\"] += 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O11",
+      "title": "выбирается худшее толкование, а не лучшее",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "c[sorted((e, k) for k, e in errs.items())[0][1]] += 1",
+          "new": "c[sorted((e, k) for k, e in errs.items())[-1][1]] += 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O12",
+      "title": "вывод принимается при ровно 70%",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if c[top] * 10 < n * 7:",
+          "new": "    if c[top] * 10 <= n * 7:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O13",
+      "title": "вывод принимается при 60%",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if c[top] * 10 < n * 7:",
+          "new": "    if c[top] * 10 < n * 6:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O14",
+      "title": "дни «ни одно толкование» не входят в число дней вывода",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    n = c[\"same\"] + c[\"gross\"] + c[\"net\"] + c[\"none\"]",
+          "new": "    n = c[\"same\"] + c[\"gross\"] + c[\"net\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O15",
+      "title": "слова вывода «не вычтены» и «вычтены» перепутаны",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"gross\": \"продажи на сумму возвратов больше ОФД: возвраты в отчёте продаж, вероятно, НЕ вычтены (ОФД чистая)\"",
+          "new": "\"gross\": \"ОФД на сумму возвратов больше продаж: возвраты в отчёте продаж вычтены, а выручка смен считается до возвратов\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O16",
+      "title": "смена относится ко дню закрытия",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    d = sh.opened.date().isoformat()",
+          "new": "    d = (sh.closed or sh.opened).date().isoformat()",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O17",
+      "title": "выручка по дню берёт единицу вместо суммы",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out[x[\"day\"]] = out.get(x[\"day\"], 0) + x[\"revenue_kopecks\"]\n    return out\n\n\ndef shift_day_sums",
+          "new": "        out[x[\"day\"]] = out.get(x[\"day\"], 0) + 1\n    return out\n\n\ndef shift_day_sums",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O18",
+      "title": "меньше 13 общих дней уже не сопоставляют кассу",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_MIN_DAYS = 10  #",
+          "new": "OFD_MIN_DAYS = 13  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O19",
+      "title": "сопоставляют кассу уже при 9 общих днях",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_MIN_DAYS = 10  #",
+          "new": "OFD_MIN_DAYS = 9  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O20",
+      "title": "касса принадлежит магазину при 50% дней",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_MIN_SHARE = 0.7  #",
+          "new": "OFD_MIN_SHARE = 0.5  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O21",
+      "title": "касса принадлежит магазину только при 90% дней",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "OFD_MIN_SHARE = 0.7  #",
+          "new": "OFD_MIN_SHARE = 0.9  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O22",
+      "title": "две близкие кассы различаются при любой разнице",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "ranked[1][0] >= best[0] * 0.8",
+          "new": "ranked[1][0] >= best[0] * 1.0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O23",
+      "title": "вторая касса не проверяется на близость",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(len(ranked) > 1 and ranked[1][0] >= best[0] * 0.8 and ranked[1][0] >= OFD_MIN_SHARE)",
+          "new": "False",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O24",
+      "title": "имена файлов в выводе не маскируются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out.write(\"== пара %d: %s + %s\\n\" % (i, _masked(sf), _masked(rf)))",
+          "new": "        out.write(\"== пара %d: %s + %s\\n\" % (i, os.path.basename(sf), os.path.basename(rf)))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O25",
+      "title": "каталог смен не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    for d in (a.dir, a.shifts):",
+          "new": "    for d in (a.dir,):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O26",
+      "title": "команда compare-ofd не подключена",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if a.cmd == \"compare-ofd\":\n        return _compare_ofd_cmd(a, out, err)\n",
+          "new": "    if False:\n        return _compare_ofd_cmd(a, out, err)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O27",
+      "title": "пары продаж и возвратов не берутся: без пары печатаются все",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        pairs, lone_s, lone_r = pair_reports(sales_files, returns_files)\n",
+          "new": "        pairs, lone_s, lone_r = [], sales_files, returns_files\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O28",
+      "title": "возвраты в паре берутся из отчёта продаж",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "day_sums(build_returns_info(read_rows(rf))[1])",
+          "new": "day_sums(build(read_rows(sf))[1])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O29",
+      "title": "файл смен без смен не отвергается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not regs:\n        err.write",
+          "new": "    if False:\n        err.write",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "O30",
+      "title": "код возврата при пустом каталоге смен 0",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        err.write(\"в каталоге ОФД нет отчётов по сменам\\n\")\n        return 3",
+          "new": "        err.write(\"в каталоге ОФД нет отчётов по сменам\\n\")\n        return 0",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

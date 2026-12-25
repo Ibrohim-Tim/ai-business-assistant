@@ -803,6 +803,70 @@ def shifts_info(shifts):
             "empty_days": empty, "longest_gap": longest, "gap_series": series}
 
 
+OFD_TOL = 100  # копеек: суммы дня совпадают с ОФД, если разница не больше рубля
+OFD_MIN_DAYS = 10  # общих дней, с которых вообще сопоставляется касса
+OFD_MIN_SHARE = 0.7  # доля общих дней с совпавшей суммой, с которой касса считается принадлежащей магазину
+
+
+def day_sums(lines):
+    """Сумма выручки по дням: {день: копейки}."""
+    out = {}
+    for x in lines:
+        out[x["day"]] = out.get(x["day"], 0) + x["revenue_kopecks"]
+    return out
+
+
+def shift_day_sums(shifts):
+    """Выручка смен по дню открытия: {день: копейки} (день смены равен дню её открытия)."""
+    out = {}
+    for sh in shifts:
+        d = sh.opened.date().isoformat()
+        out[d] = out.get(d, 0) + sh.total
+    return out
+
+
+def ofd_fit(sales, returns, ofd):
+    """Как продажи дня сходятся с выручкой ОФД: (общие дни, сошлось дней хоть как-то, счётчики по дням возвратов). Возврат дня R это модуль суммы
+    отчёта возвратов. Три толкования: «то же» S = O (продажи и ОФД на одной основе: оба чистые или оба до возвратов), «продажи до возвратов»
+    S − R = O (продажи без вычета возвратов, ОФД чистая), «ОФД до возвратов» S + R = O (продажи чистые, ОФД без вычета). День возврата,
+    у которого возврат не больше удвоенного допуска, не различает толкований и считается отдельно."""
+    ret = {d: abs(v) for d, v in returns.items()}
+    common = sorted(d for d in sales if d in ofd)
+    fit = 0
+    c = {"return_days": 0, "same": 0, "gross": 0, "net": 0, "none": 0, "tiny": 0}
+    for d in common:
+        sv, ov, rv = sales[d], ofd[d], ret.get(d, 0)
+        errs = {"same": abs(sv - ov), "gross": abs(sv - rv - ov), "net": abs(sv + rv - ov)}
+        if min(errs.values()) <= OFD_TOL:
+            fit += 1
+        if rv == 0:
+            continue
+        c["return_days"] += 1
+        if rv <= 2 * OFD_TOL:
+            c["tiny"] += 1
+            continue
+        best = min(errs.values())
+        if best > OFD_TOL:
+            c["none"] += 1
+        else:
+            c[sorted((e, k) for k, e in errs.items())[0][1]] += 1
+    return len(common), fit, c
+
+
+def ofd_verdict(c):
+    """Вывод по дням возвратов с различимыми толкованиями (словами, без значений)."""
+    n = c["same"] + c["gross"] + c["net"] + c["none"]
+    if n == 0:
+        return "дней возвратов в пересечении с ОФД, по которым можно судить, нет"
+    top = max(("same", "gross", "net"), key=lambda k: c[k])
+    if c[top] * 10 < n * 7:
+        return "картина смешанная: ни одно толкование не объясняет 70% дней возвратов, нужен вопрос бухгалтеру"
+    return {"same": "суммы дней возвратов продаж и ОФД на одной основе: если «Выручка итого» смен это приход минус возврат, возвраты в продажах уже вычтены "
+                    "(проверить, как считает эту колонку ОФД)",
+            "gross": "продажи на сумму возвратов больше ОФД: возвраты в отчёте продаж, вероятно, НЕ вычтены (ОФД чистая)",
+            "net": "ОФД на сумму возвратов больше продаж: возвраты в отчёте продаж вычтены, а выручка смен считается до возвратов"}[top]
+
+
 def build_shifts(rows, formulas=None):
     """Разбор, тождества и счётчики отчёта по сменам; None, если это не отчёт по сменам. `formulas`: см. `unverified_totals`."""
     parsed = parse_shifts(rows)
@@ -1203,6 +1267,61 @@ def _check_shifts_dir(a, out, err):
     return code
 
 
+def _compare_ofd_cmd(a, out, err):
+    """Продажи и возвраты магазинов (каталог отчётов) против выручки смен (каталог ОФД): какая касса какому магазину по дням, как сходятся суммы в
+    дни возвратов. Без значений: счётчики, доли и слова; имена файлов замаскированы."""
+    for d in (a.dir, a.shifts):
+        if not os.path.isdir(d):
+            err.write("нужен существующий каталог\n")
+            return 2
+    if not check_paths([a.dir, a.shifts], err):
+        return 2
+    files = sorted(os.path.join(d, f) for d, _sub, names in os.walk(a.shifts) for f in names if f.lower().endswith(".xlsx") and not f.startswith("~$"))
+    try:
+        regs = []
+        for f in files:
+            parsed = parse_shifts(read_rows(f))
+            if parsed is not None:
+                regs.append((f, shift_day_sums(parsed[0])))
+        sales_files, returns_files = _kind_files(a.dir, "продажи"), _kind_files(a.dir, "возвраты")
+        pairs, lone_s, lone_r = pair_reports(sales_files, returns_files)
+        parsed_pairs = []
+        for sf, rf in pairs:
+            parsed_pairs.append((sf, rf, day_sums(build(read_rows(sf))[1]), day_sums(build_returns_info(read_rows(rf))[1])))
+    except FileError as e:
+        err.write("файл не разобран: %s\n" % e)
+        return 3
+    except ImportError:
+        err.write("нужен openpyxl (окружение profile1c)\n")
+        return 2
+    if not regs:
+        err.write("в каталоге ОФД нет отчётов по сменам\n")
+        return 3
+    out.write("===== COMPARE-OFD: пар продажи+возвраты %d, файлов смен %d (допуск совпадения суммы дня %d руб.)\n" % (len(parsed_pairs), len(regs), OFD_TOL // 100))
+    for f in lone_s + lone_r:
+        out.write("без пары: %s\n" % _masked(f))
+    for i, (sf, rf, sales, rets) in enumerate(parsed_pairs, 1):
+        out.write("== пара %d: %s + %s\n" % (i, _masked(sf), _masked(rf)))
+        fits = []
+        for j, (_f, ofd) in enumerate(regs, 1):
+            common, fit, c = ofd_fit(sales, rets, ofd)
+            fits.append((fit / common if common >= OFD_MIN_DAYS else 0.0, common, j, c))
+        out.write("   доля общих дней, где сумма сходится хоть в одном толковании, по файлам смен: %s\n" % "; ".join(
+            "смены %d: %s (общих дней %d)" % (j, "—" if common < OFD_MIN_DAYS else "%d%%" % round(100 * share), common) for share, common, j, _c in fits))
+        ranked = sorted(fits, key=lambda x: -x[0])
+        best = ranked[0]
+        if best[0] < OFD_MIN_SHARE or (len(ranked) > 1 and ranked[1][0] >= best[0] * 0.8 and ranked[1][0] >= OFD_MIN_SHARE):
+            out.write("   какая касса этому магазину, по суммам не определить (нужна общая часть периода и суммы дня, совпадающие хотя бы у %d%% дней)\n" % round(100 * OFD_MIN_SHARE))
+            continue
+        c = best[3]
+        out.write("   кассе соответствуют смены %d; дней возвратов в пересечении %d (возврат до %d руб. не различает: %d)\n" % (
+            best[2], c["return_days"], 2 * OFD_TOL // 100, c["tiny"]))
+        out.write("   по дням возвратов: продажи = ОФД %d; продажи минус возвраты = ОФД %d; продажи плюс возвраты = ОФД %d; ни одно толкование %d\n" % (
+            c["same"], c["gross"], c["net"], c["none"]))
+        out.write("   вывод: %s\n" % ofd_verdict(c))
+    return 0
+
+
 def main(argv=None, out=None, err=None):
     out, err = out or sys.stdout, err or sys.stderr
     ap = argparse.ArgumentParser(prog="storesales", description=__doc__.split("\n")[0])
@@ -1218,6 +1337,9 @@ def main(argv=None, out=None, err=None):
     k.add_argument("--days", action="store_true", help="для каждой пары напечатать даты дней возвратов, которых нет в продажах или у которых нет возвратных строк")
     sh = sub.add_parser("check-shifts", help="check по всем отчётам «выручка по сменам» каталога (с вложенными); имена файлов замаскированы")
     sh.add_argument("--dir", required=True)
+    o = sub.add_parser("compare-ofd", help="вычтены ли возвраты: суммы дней продаж и возвратов магазинов против выручки смен (ОФД); на экран только счётчики")
+    o.add_argument("--dir", required=True, help="каталог отчётов продажи*.xlsx и возвраты*.xlsx")
+    o.add_argument("--shifts", required=True, help="каталог отчётов по сменам (с вложенными)")
     h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
     h.add_argument("--input", required=True)
     h.add_argument("--rows", type=int, default=SHAPE_ROWS_DEFAULT)
@@ -1235,6 +1357,8 @@ def main(argv=None, out=None, err=None):
         return _check_all(a, out, err)
     if a.cmd == "check-shifts":
         return _check_shifts_dir(a, out, err)
+    if a.cmd == "compare-ofd":
+        return _compare_ofd_cmd(a, out, err)
     if not os.path.isfile(a.input):
         err.write("входной файл не найден\n")
         return 2

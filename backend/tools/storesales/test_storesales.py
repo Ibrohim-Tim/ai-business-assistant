@@ -1722,6 +1722,211 @@ class ShiftTotalsAreFormulas(unittest.TestCase):
             self.assertNotIn("SUBTOTAL", out.getvalue())
 
 
+class CompareOfd(unittest.TestCase):
+    """Продажи и возвраты магазина против выручки смен (ОФД): какая касса чья и как сходятся суммы в дни возвратов."""
+
+    DAYS = 12
+    RETURN_EVERY = 3  # возврат в каждый третий день: 4 дня возвратов
+
+    def amounts(self, i):
+        base = 1000 + 37 * i
+        ret = 150 + 5 * i if i % self.RETURN_EVERY == 0 else 0
+        return base, ret
+
+    def build(self, t, kind, other_shift=True, wrong_days=0, other_wrong_days=None, overlap=None):
+        """kind: same (продажи с отрицательной строкой, ОФД чистая), gross (продажи без вычета возвратов, ОФД чистая),
+        net (продажи с отрицательной строкой, ОФД до возвратов)."""
+        sales, returns, shifts, other = [], [], [], []
+        for i in range(self.DAYS):
+            day = datetime.date(2026, 7, 1) + datetime.timedelta(days=i)
+            base, ret = self.amounts(i)
+            items = [g.item("Товар 1", 5, "%d.00" % base, "%d.00" % (base // 2))]
+            if ret:
+                returns.append(g.Day(day, [g.item("Товар 9", -1, "-%d.00" % ret, None)]))
+                if kind != "gross":
+                    items.append(g.item("Товар 9", -1, "-%d.00" % ret, "-%d.00" % (ret // 2)))
+            sales.append(g.Day(day, items))
+            ofd = {"same": base - ret, "gross": base - ret, "net": base}[kind]
+            at_ = datetime.datetime.combine(day, datetime.time(9))
+            if overlap is not None and i >= overlap:
+                continue
+            real = ofd + 5000 if i < wrong_days else ofd  # первые `wrong_days` дней в настоящем файле смен не сходятся
+            shifts.append(g.Shift("К", at_, at_ + datetime.timedelta(hours=12), Decimal(real), Decimal(0)))
+            if other_wrong_days is None:
+                other.append(g.Shift("К", at_, at_ + datetime.timedelta(hours=12), Decimal(777 + 13 * i), Decimal(0)))
+            else:  # второй файл тоже почти настоящий: сходится во всех днях, кроме первых `other_wrong_days`
+                other.append(g.Shift("К", at_, at_ + datetime.timedelta(hours=12), Decimal(ofd + 5000 if i < other_wrong_days else ofd), Decimal(0)))
+        g.save(os.path.join(t, "продажи Секрет.xlsx"), sales, layout="T")
+        g.save(os.path.join(t, "возвраты Секрет.xlsx"), returns, layout="T", returns=True)
+        os.mkdir(os.path.join(t, "ofd"))
+        os.mkdir(os.path.join(t, "ofd", "вложенный"))
+        g.save_shifts(os.path.join(t, "ofd", "смены 1.xlsx"), other if other_shift else shifts)
+        g.save_shifts(os.path.join(t, "ofd", "вложенный", "смены 2.xlsx"), shifts)
+
+    def run_cli(self, t):
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(["compare-ofd", "--dir", t, "--shifts", os.path.join(t, "ofd")], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_sales_already_net_of_returns(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same")
+            code, out, err = self.run_cli(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("кассе соответствуют смены 1; дней возвратов в пересечении 4", out)
+        self.assertIn("по дням возвратов: продажи = ОФД 4; продажи минус возвраты = ОФД 0; продажи плюс возвраты = ОФД 0; ни одно толкование 0", out)
+        self.assertIn("вывод: суммы дней возвратов продаж и ОФД на одной основе", out)
+
+    def test_sales_not_net_of_returns(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "gross")
+            code, out, err = self.run_cli(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("по дням возвратов: продажи = ОФД 0; продажи минус возвраты = ОФД 4; продажи плюс возвраты = ОФД 0; ни одно толкование 0", out)
+        self.assertIn("вывод: продажи на сумму возвратов больше ОФД: возвраты в отчёте продаж, вероятно, НЕ вычтены", out)
+
+    def test_ofd_before_returns(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "net")
+            code, out, err = self.run_cli(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("продажи плюс возвраты = ОФД 4", out)
+        self.assertIn("вывод: ОФД на сумму возвратов больше продаж", out)
+
+    def test_the_cash_register_is_picked_by_sums_not_by_order(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", other_shift=True)
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 2: 0%", out)  # файл «смены 2» (лежит не во вложенном каталоге) чужой
+        self.assertIn("кассе соответствуют смены 1;", out)
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", other_shift=False)  # теперь в первом файле тоже настоящие смены, во втором то же: две подходящие кассы
+            _, out, _ = self.run_cli(t)
+        self.assertIn("по суммам не определить", out)
+        self.assertNotIn("кассе соответствуют", out)
+
+    def test_nothing_in_common_is_not_guessed(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same")
+            for d, _sub, names in os.walk(os.path.join(t, "ofd")):
+                for n in names:
+                    os.remove(os.path.join(d, n))
+            g.save_shifts(os.path.join(t, "ofd", "смены.xlsx"), g.synthetic_shifts(start=datetime.date(2026, 9, 1), n_days=12))
+            code, out, _ = self.run_cli(t)
+        self.assertEqual(code, 0)
+        self.assertIn("по суммам не определить", out)
+
+    def test_the_share_of_matching_days_must_reach_seventy_percent(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", wrong_days=5)  # 7 из 12 дней: 58%
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: 58% (общих дней 12)", out)
+        self.assertIn("по суммам не определить", out)
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", wrong_days=3)  # 9 из 12: 75%
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: 75% (общих дней 12)", out)
+        self.assertIn("кассе соответствуют смены 1;", out)
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", wrong_days=2)  # 10 из 12: 83%
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: 83% (общих дней 12)", out)
+        self.assertIn("кассе соответствуют смены 1;", out)
+
+    def test_two_close_candidates_are_not_told_apart(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", other_wrong_days=2)  # настоящий файл 100%, второй 83%: слишком близко
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: 100%", out)
+        self.assertIn("смены 2: 83%", out)
+        self.assertIn("по суммам не определить", out)
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", other_wrong_days=4)  # второй 67%: настоящий выбирается
+            _, out, _ = self.run_cli(t)
+        self.assertIn("кассе соответствуют смены 1;", out)
+
+    def test_fewer_than_ten_common_days_do_not_match_a_register(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", overlap=9)
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: — (общих дней 9)", out)
+        self.assertIn("по суммам не определить", out)
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "same", overlap=10)
+            _, out, _ = self.run_cli(t)
+        self.assertIn("смены 1: 100% (общих дней 10)", out)
+
+    def test_a_missing_shifts_directory_alone_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["compare-ofd", "--dir", t, "--shifts", os.path.join(t, "нет")], out, err), 2)
+            self.assertEqual(s.main(["compare-ofd", "--dir", os.path.join(t, "нет"), "--shifts", t], out, err), 2)
+
+    def test_no_values_or_names_are_printed(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.build(t, "gross")
+            _, out, _ = self.run_cli(t)
+        for forbidden in ("Секрет", "1000", "1037", "150", "155", "Товар"):
+            self.assertNotIn(forbidden, out)
+
+    def test_missing_directories_and_files(self):
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(s.main(["compare-ofd", "--dir", "/нет/каталога", "--shifts", "/нет"], out, err), 2)
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(os.path.join(t, "ofd"))
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["compare-ofd", "--dir", t, "--shifts", os.path.join(t, "ofd")], out, err), 3)
+            self.assertIn("нет отчётов по сменам", err.getvalue())
+
+    def test_units_of_the_fit(self):
+        o = {"2026-07-%02d" % d: 1000 for d in range(1, 13)}
+        sales = dict(o)
+        self.assertEqual(s.ofd_fit(sales, {}, o), (12, 12, {"return_days": 0, "same": 0, "gross": 0, "net": 0, "none": 0, "tiny": 0}))
+        # день возврата на 100 руб.: продажи = ОФД + 100 (до вычета)
+        sales["2026-07-03"] = 1000 + 10000
+        n, fit, c = s.ofd_fit(sales, {"2026-07-03": -10000}, o)
+        self.assertEqual((n, fit, c["gross"], c["same"], c["net"], c["none"], c["tiny"]), (12, 12, 1, 0, 0, 0, 0))
+        # ровно рубль разницы ещё совпадение, рубль и копейка нет
+        sales = dict(o)
+        sales["2026-07-04"] = 1000 + 100
+        self.assertEqual(s.ofd_fit(sales, {}, o)[1], 12)
+        sales["2026-07-04"] = 1000 + 101
+        self.assertEqual(s.ofd_fit(sales, {}, o)[1], 11)
+        # возврат не больше двух рублей ничего не различает; больше двух рублей различает
+        sales = dict(o)
+        _, _, c = s.ofd_fit(sales, {"2026-07-05": 200}, o)
+        self.assertEqual((c["tiny"], c["same"]), (1, 0))
+        _, _, c = s.ofd_fit(sales, {"2026-07-05": 201}, o)
+        self.assertEqual((c["tiny"], c["same"]), (0, 1))
+        # день возврата, не совпавший ни с чем
+        sales["2026-07-06"] = 5000
+        _, _, c = s.ofd_fit(sales, {"2026-07-06": -3000}, o)
+        self.assertEqual(c["none"], 1)
+
+    def test_an_error_of_exactly_the_tolerance_still_fits_and_one_kopeck_more_does_not(self):
+        o = {"2026-07-%02d" % d: 100000 for d in range(1, 13)}
+        sales = dict(o)
+        sales["2026-07-03"] = 100000 + 10000 + 100  # продажи минус возврат больше ОФД ровно на рубль
+        c = s.ofd_fit(sales, {"2026-07-03": 10000}, o)[2]
+        self.assertEqual((c["gross"], c["none"]), (1, 0))
+        sales["2026-07-03"] += 1
+        c = s.ofd_fit(sales, {"2026-07-03": 10000}, o)[2]
+        self.assertEqual((c["gross"], c["none"]), (0, 1))
+
+    def test_verdict_needs_seventy_percent(self):
+        mk = lambda same=0, gross=0, net=0, none=0: {"same": same, "gross": gross, "net": net, "none": none}
+        self.assertIn("нет", s.ofd_verdict(mk()))
+        self.assertIn("на одной основе", s.ofd_verdict(mk(same=7, gross=3)))
+        self.assertIn("смешанная", s.ofd_verdict(mk(same=6, gross=4)))
+        self.assertIn("смешанная", s.ofd_verdict(mk(same=7, none=4)))
+        self.assertIn("НЕ вычтены", s.ofd_verdict(mk(gross=7, none=3)))
+        self.assertIn("вычтены, а выручка смен", s.ofd_verdict(mk(net=1)))
+
+    def test_shift_day_sums_by_opening_day(self):
+        got = s.shift_day_sums([s_ for s_ in s.parse_shifts(shift_rows([sh(1, 23, 3, next_day=True, cash="10.00", card="5.00"), sh(2, cash="1.00", card="2.00")]))[0]])
+        self.assertEqual(got, {"2026-07-01": 1500, "2026-07-02": 300})
+
+
 class CheckShifts(unittest.TestCase):
     """check-shifts: все файлы каталога (с вложенными) как отчёты по сменам, имена замаскированы."""
 
