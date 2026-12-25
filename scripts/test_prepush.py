@@ -391,11 +391,19 @@ class GoTests(Repo):
         self.assertIn('go test: код 1', r.stdout)
         self.assertIn('запрещённые файлы', r.stdout)
 
-    def test_the_default_command_is_the_full_suite_serial(self):
-        # без подмены: команда по умолчанию печатается и это весь набор, по одному пакету
+    def test_the_default_command_is_the_full_suite_as_in_ci(self):
+        # без подмены: команда по умолчанию печатается, это весь набор и она слово в слово как в CI (параллельные пакеты, без -p 1)
         self.backend_commit()
         r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': ''})
-        self.assertIn('запуск: go test ./... -count=1 -p 1 (лимит 1800 с', r.stdout)
+        self.assertIn('запуск: go test ./... -count=1 -timeout 20m (лимит 1800 с', r.stdout)
+        self.assertNotIn(' -p ', r.stdout.split('запуск: ', 1)[1].split('(лимит', 1)[0])
+
+    def test_the_default_command_equals_the_go_test_line_of_ci(self):
+        with open(os.path.join(os.path.dirname(HERE), '.github', 'workflows', 'ci.yml'), encoding='utf-8') as f:
+            lines = [l.strip() for l in f if l.strip().startswith('run: go test ./...')]
+        self.assertEqual(lines, ['run: go test ./... -count=1 -timeout 20m'])
+        with open(SCRIPT, encoding='utf-8') as f:
+            self.assertIn('${PREPUSH_GOTEST:-go test ./... -count=1 -timeout 20m}', f.read())
 
     def test_go_directories_are_added_to_the_path(self):
         self.backend_commit()
@@ -424,7 +432,7 @@ class GoTests(Repo):
         git(self.work, 'commit', '-q', '-m', 'убрал backend')
         r = self.prepush('--no-fetch')
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn('нет каталога', r.stdout)
+        self.assertIn('go test: нет каталога', r.stdout)
 
 
 class Lint(Repo):

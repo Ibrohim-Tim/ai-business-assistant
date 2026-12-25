@@ -239,7 +239,7 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "sed -n '2,27p' \"$0\"",
+          "old": "sed -n '2,28p' \"$0\"",
           "new": "sed -n '2,23p' \"$0\"",
           "count": 1
         }

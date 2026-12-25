@@ -12,7 +12,8 @@
 #   5. в сообщениях коммитов диапазона нет строк атрибуции (Co-Authored-By, Claude-Session, Generated with);
 #   6. эталонные сценарии (backend/internal/golden/scenarios): файлы равны манифесту, а правка файлов в диапазоне идёт вместе с записью в
 #      CHANGES.md (scripts/golden_check.py check --range); без каталога эталонов шаг пропускается;
-#   7. весь набор go test ./... -count=1 -p 1, если в диапазоне менялся backend/: хук коммита мог не дойти до конца (хук, убитый по
+#   7. весь набор go test ./... -count=1 -timeout 20m (команда как в CI, без -p 1: пакеты идут параллельно, и тест, зависящий от
+#      порядка или от общей базы, падает здесь, а не в CI; так упал CI на 7922261), если в диапазоне менялся backend/: хук коммита мог не дойти до конца (хук, убитый по
 #      таймауту, коммит не блокирует; так красный тест прошёл 2026-12-23). Успех запоминается для этого HEAD при чистом backend/ в
 #      .git/prepush-gotest-ok, поэтому второй вызов (push_all для второго адреса) тесты не повторяет. Лимит 1800 с.
 #   8. golangci-lint run ./... в backend/, если в диапазоне менялся backend/: хук коммита lint не запускает, и замечание линтера
@@ -39,7 +40,7 @@ DO_FETCH=1
 case "${1:-}" in
   "") ;;
   --no-fetch) DO_FETCH=0 ;;
-  -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
 esac
 
@@ -141,7 +142,7 @@ step 7 "go test ./... (весь набор, не только затронуты
 if ! git diff --name-only "$RANGE" | grep -q '^backend/'; then
   echo "    backend/ в диапазоне не менялся: пропущено"
 else
-  GOTEST_CMD="${PREPUSH_GOTEST:-go test ./... -count=1 -p 1}"
+  GOTEST_CMD="${PREPUSH_GOTEST:-go test ./... -count=1 -timeout 20m}"
   GOTEST_LIMIT="${PREPUSH_GOTEST_LIMIT:-1800}"
   head_sha="$(git rev-parse HEAD)"
   stamp="$(git rev-parse --git-dir)/prepush-gotest-ok"

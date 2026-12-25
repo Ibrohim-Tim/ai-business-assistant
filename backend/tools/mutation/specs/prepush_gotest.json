@@ -11,8 +11,8 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "if ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
-          "new": "if true; then",
+          "old": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif true; then",
           "count": 1
         }
       ]
@@ -23,8 +23,8 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "grep -q '^backend/'; then",
-          "new": "grep -q '^backendX/'; then",
+          "old": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backendX/'; then",
           "count": 1
         }
       ]
@@ -35,20 +35,20 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "grep -q '^backend/'; then",
-          "new": "grep -q '^'; then",
+          "old": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 7 \"go test ./... (весь набор, не только затронутые пакеты)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^'; then",
           "count": 1
         }
       ]
     },
     {
       "id": "G4",
-      "title": "команда по умолчанию с -p 2",
+      "title": "команда по умолчанию с -p 1 (как у хука, не как в CI)",
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "go test ./... -count=1 -p 1}",
-          "new": "go test ./... -count=1 -p 2}",
+          "old": "go test ./... -count=1 -timeout 20m}",
+          "new": "go test ./... -count=1 -p 1}",
           "count": 1
         }
       ]
@@ -59,8 +59,8 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "go test ./... -count=1 -p 1}",
-          "new": "go test ./... -p 1}",
+          "old": "go test ./... -count=1 -timeout 20m}",
+          "new": "go test ./... -timeout 20m}",
           "count": 1
         }
       ]
@@ -71,8 +71,8 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "go test ./... -count=1 -p 1}",
-          "new": "go test ./internal/... -count=1 -p 1}",
+          "old": "go test ./... -count=1 -timeout 20m}",
+          "new": "go test ./internal/... -count=1 -timeout 20m}",
           "count": 1
         }
       ]
@@ -215,8 +215,8 @@
       "file": "scripts/prepush",
       "edits": [
         {
-          "old": "( cd \"$REPO/backend\" && perl",
-          "new": "( cd \"$REPO\" && perl",
+          "old": "(лимит ${GOTEST_LIMIT} с; это минуты)\"\n      # в отдельной группе процессов: Go игнорирует SIGALRM, поэтому по лимиту убивается вся группа\n      ( cd \"$REPO/backend\" && perl",
+          "new": "(лимит ${GOTEST_LIMIT} с; это минуты)\"\n      # в отдельной группе процессов: Go игнорирует SIGALRM, поэтому по лимиту убивается вся группа\n      ( cd \"$REPO\" && perl",
           "count": 1
         }
       ]
@@ -265,6 +265,30 @@
         {
           "old": "PATH=\"$PATH:${PREPUSH_GO_DIRS:-/usr/local/go/bin:/opt/homebrew/bin}\"",
           "new": "PATH=\"$PATH\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G23",
+      "title": "команда по умолчанию без -timeout 20m",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "go test ./... -count=1 -timeout 20m}",
+          "new": "go test ./... -count=1}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G24",
+      "title": "команда по умолчанию с -timeout 5m",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "go test ./... -count=1 -timeout 20m}",
+          "new": "go test ./... -count=1 -timeout 5m}",
           "count": 1
         }
       ]
