@@ -179,7 +179,7 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    texts = [[norm(c) for c in r] for r in head]",
+          "old": "    texts = [[_head_text(c) for c in r] for r in head]",
           "new": "    texts = [[str(c or '').strip() for c in r] for r in head]",
           "count": 1
         }

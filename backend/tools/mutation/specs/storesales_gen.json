@@ -363,8 +363,8 @@
       "file": "backend/tools/storesales/gen_synthetic.py",
       "edits": [
         {
-          "old": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"A\", \"R\": \"B\"}",
-          "new": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"B\", \"R\": \"A\"}",
+          "old": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"A\", \"R\": \"B\", \"T\": \"B\"}",
+          "new": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"B\", \"R\": \"A\", \"T\": \"B\"}",
           "count": 1
         }
       ]

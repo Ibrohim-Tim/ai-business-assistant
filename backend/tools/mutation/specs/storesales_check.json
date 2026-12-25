@@ -132,8 +132,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
-          "new": "x[\"revenue_kopecks\"] < 0",
+          "old": "return x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
+          "new": "return x[\"revenue_kopecks\"] < 0",
           "count": 1
         }
       ]

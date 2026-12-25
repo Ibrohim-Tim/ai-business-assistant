@@ -360,10 +360,61 @@ class Header(unittest.TestCase):
             "B": ({"qty": 2, "gross": 3, "disc": 4, "rev": 5, "cost": 6, "price": None, "mk": 7}, "single", 3, 0),
             "D": ({"qty": 6, "gross": 9, "disc": 10, "rev": 11, "cost": 13, "price": 8, "mk": 15}, "amount", 6, 1),
             "R": ({"qty": 2, "gross": 4, "disc": 5, "rev": 3, "cost": 6, "price": None, "mk": 7}, "single", 3, 0),
+            "T": ({"qty": 2, "gross": 4, "disc": 5, "rev": 3, "cost": 6, "price": None, "mk": 7}, "single", 3, 0),
         }
         for layout, (cols, kind, start, day_col) in want.items():
             got_cols, got_kind, got_start, got_day, _ = s.detect(rows_of(small(), layout))
             self.assertEqual((got_cols, got_kind, got_start, got_day), (cols, kind, start, day_col), layout)
+
+    def test_currency_mark_in_a_header_is_not_part_of_the_name(self):
+        for text in ("Выручка, ₽", "выручка ₽", "ВЫРУЧКА,  руб.", "Выручка,₽", " Выручка "):
+            self.assertEqual(s._head_text(text), "выручка", text)
+        self.assertEqual(s._head_text("Сумма, ₽"), "сумма")
+        self.assertEqual(s._head_text("₽ Сумма"), "₽ сумма")  # пометка только в конце
+        self.assertEqual(s._head_text("Сумма без скидки"), "сумма без скидки")
+        r = rows_of(small(), "T")
+        self.assertEqual((r[0][3], r[0][6]), ("Выручка, ₽", "Себестоимость, ₽"))
+        self.assertEqual(s.build(r)[0]["layout"], "B")
+
+    def test_the_returns_report_of_the_third_base_parses_without_cost(self):
+        days = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", -1, "-50.00", None), g.item("Товар 2", -2, "-120.00", None)]),
+                g.Day(datetime.date(2026, 3, 5), [g.item("Товар 3", -1, "-10.00", None)])]
+        r = rows_of(days, "T", returns=True)
+        self.assertEqual(r[0][3], "Сумма, ₽")
+        self.assertEqual(r[3][6:], [None, "-"])  # себестоимости нет, наценка прочерком
+        meta, lines = s.build(r)
+        self.assertEqual((meta["days"], meta["lines"], meta["revenue_kopecks"], meta["cost_kopecks"]), (2, 3, -18000, 0))
+        self.assertEqual([x["cost_kopecks"] for x in lines], [None, None, None])
+        self.assertEqual(s.summarize(meta, lines)["returns"], 3)
+
+    def test_days_and_items_share_the_first_column(self):
+        r = rows_of(small(), "T")
+        self.assertEqual((r[4][0], r[5][0]), ("04.03.2026", "Товар 1"))  # день и позиция в одной колонке
+        meta, _ = s.build(r)
+        self.assertEqual((meta["days"], meta["lines"]), (2, 5))
+
+    def test_a_repeated_column_is_named_with_its_letter_and_masked_path(self):
+        r = rows_of(small(), "R")
+        r = [row + [None] * (9 - len(row)) for row in r]
+        r[2][8] = "Количество"  # вторая колонка «Количество»
+        with self.assertRaises(s.FileError) as c:
+            s.build(r)
+        self.assertEqual(str(c.exception), "колонка встречается дважды и более: количество (колонки C: «количество»; I: «количество»)")
+        r = rows_of(small(), "D")
+        r[5][9] = "Сумма"
+        with self.assertRaises(s.FileError) as c:
+            s.build(r)
+        msg = str(c.exception)
+        self.assertIn("сумма (колонки ", msg)
+        self.assertEqual(msg, "колонка встречается дважды и более: сумма (колонки J: «итого» / «продажи» / «сумма»; L: «итого» / «продажи» / «сумма»)")
+        r = rows_of(small(), "D")
+        r[4][9] = "Секрет Иванов"  # слова, которых нет среди стандартных, в сообщении замаскированы
+        r[5][9] = "Сумма"
+        with self.assertRaises(s.FileError) as c:
+            s.build(r)
+        self.assertNotIn("Секрет", str(c.exception))
+        self.assertNotIn("секрет", str(c.exception))
+        self.assertIn("«xxxxxx xxxxxx»", str(c.exception))
 
     def test_sum_under_cost_and_markup_is_not_taken_for_revenue(self):
         cols = s.detect(rows_of(small(), "D"))[0]
@@ -510,6 +561,170 @@ class Header(unittest.TestCase):
         self.assertIn("наценка=H (рубли, определено по строкам)", s.describe(info))
 
 
+def returns_of(days):
+    """Отчёт возвратов из возвратных позиций дней: те же дни, только отрицательные позиции."""
+    out = []
+    for d in days:
+        neg = [i for i in d.items if i.qty < 0]
+        if neg:
+            out.append(g.Day(d.date, [g.item(i.name, i.qty, str(i.revenue), None) for i in neg]))
+    return out
+
+
+class CompareReturns(unittest.TestCase):
+    def files(self, t, sales_days, returns_days, sales_layout="T", gran="item"):
+        sp, rp_ = os.path.join(t, "s.xlsx"), os.path.join(t, "r.xlsx")
+        g.save(sp, sales_days, layout=sales_layout, granularity=gran)
+        g.save(rp_, returns_days, layout="T", returns=True)
+        return sp, rp_
+
+    def run_cli(self, sp, rp_):
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(["compare-returns", "--sales", sp, "--returns", rp_], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def days(self):
+        return [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", 5, "1000.00", "400.00"), g.item("Товар 9", -1, "-50.00", "-20.00")]),
+                g.Day(datetime.date(2026, 3, 4), [g.item("Товар 2", 2, "300.00", "100.00"), g.item("Товар 8", -2, "-80.00", "-30.00")]),
+                g.Day(datetime.date(2026, 3, 5), [g.item("Товар 3", 1, "70.00", "30.00")])]
+
+    def test_returns_already_netted(self):
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = self.run_cli(*self.files(t, self.days(), returns_of(self.days())))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, "дней в отчёте возвратов: 2, строк возвратов: 2, возвратных строк продаж за эти дни: 2\n"
+                              "дней возвратов: нет в отчёте продаж 0, без возвратных строк в продажах 0, с равными возвратными строками 2, с отличающимися 0\n"
+                              "вывод: возвраты уже вычтены в отчёте продаж: возвратные строки продаж равны возвратам во все общие дни\n")
+
+    def test_returns_not_netted(self):
+        positive = [g.Day(d.date, [i for i in d.items if i.qty > 0]) for d in self.days()]
+        with tempfile.TemporaryDirectory() as t:
+            code, out, _ = self.run_cli(*self.files(t, positive, returns_of(self.days())))
+        self.assertEqual(code, 0)
+        self.assertIn("нет в отчёте продаж 0, без возвратных строк в продажах 2, с равными возвратными строками 0, с отличающимися 0", out)
+        self.assertIn("вывод: возвратных строк в отчёте продаж за эти дни нет: возвраты, вероятно, не вычтены", out)
+
+    def test_mixed_picture_needs_a_question(self):
+        rets = returns_of(self.days())
+        rets[1] = g.Day(rets[1].date, [g.item("Товар 8", -2, "-81.00", None)])  # сумма на день отличается
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, self.days(), rets))
+        self.assertIn("с равными возвратными строками 1, с отличающимися 1", out)
+        self.assertIn("вывод: картина смешанная: по этим файлам не понять, нужен вопрос бухгалтеру", out)
+
+    def test_quantity_is_compared_too(self):
+        rets = returns_of(self.days())
+        rets[0] = g.Day(rets[0].date, [g.item("Товар 9", -2, "-50.00", None)])  # сумма та же, количество другое
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, self.days(), rets))
+        self.assertIn("с равными возвратными строками 1, с отличающимися 1", out)
+
+    def test_days_missing_in_sales_are_counted_and_do_not_decide(self):
+        rets = returns_of(self.days()) + [g.Day(datetime.date(2026, 4, 1), [g.item("Товар 5", -1, "-10.00", None)])]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, self.days(), rets))
+        self.assertIn("дней в отчёте возвратов: 3, строк возвратов: 3, возвратных строк продаж за эти дни: 2", out)
+        self.assertIn("нет в отчёте продаж 1, без возвратных строк в продажах 0, с равными возвратными строками 2", out)
+        self.assertIn("вывод: возвраты уже вычтены", out)
+
+    def test_no_common_days(self):
+        rets = [g.Day(datetime.date(2026, 4, 1), [g.item("Товар 5", -1, "-10.00", None)])]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, self.days(), rets))
+        self.assertIn("вывод: общих дней нет, сравнить нельзя", out)
+
+    def test_returns_inside_the_window_only_are_counted(self):
+        days = self.days() + [g.Day(datetime.date(2026, 3, 20), [g.item("Товар 7", -1, "-5.00", "-2.00")])]  # возврат после окна отчёта возвратов
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, days, returns_of(self.days())))
+        self.assertIn("возвратных строк продаж за эти дни: 2\n", out)
+
+    def test_a_returns_report_by_days_is_compared_by_day_totals(self):
+        rets = returns_of(self.days())
+        with tempfile.TemporaryDirectory() as t:
+            sp = os.path.join(t, "s.xlsx")
+            rp_ = os.path.join(t, "r.xlsx")
+            g.save(sp, self.days(), layout="T")
+            wb = g.build_workbook(rets, "T", "day", returns=True)
+            wb.save(rp_)
+            code, out, _ = self.run_cli(sp, rp_)
+        self.assertEqual(code, 0)
+        self.assertIn("дней в отчёте возвратов: 2, строк возвратов: 2, возвратных строк продаж за эти дни: 2", out)
+        self.assertIn("с равными возвратными строками 2", out)
+
+    def test_one_netted_day_and_one_not_is_mixed(self):
+        rets = returns_of(self.days())
+        sales = [self.days()[0], g.Day(self.days()[1].date, [i for i in self.days()[1].items if i.qty > 0]), self.days()[2]]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, sales, rets))
+        self.assertIn("без возвратных строк в продажах 1, с равными возвратными строками 1", out)
+        self.assertIn("вывод: картина смешанная", out)
+
+    def test_a_return_with_negative_amount_only_counts_as_a_return_line(self):
+        sales = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", 5, "1000.00", "400.00"), g.item("Товар 9", 1, "-50.00", "-20.00")])]
+        rets = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 9", 1, "-50.00", None)])]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, sales, rets))
+        self.assertIn("с равными возвратными строками 1", out)
+        sales = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", 5, "1000.00", "400.00"), g.item("Товар 9", -1, "50.00", "20.00")])]
+        rets = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 9", -1, "50.00", None)])]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, sales, rets))
+        self.assertIn("с равными возвратными строками 1", out)
+
+    def test_a_non_xlsx_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            sp, rp_ = self.files(t, self.days(), returns_of(self.days()))
+            txt = os.path.join(t, "s.txt")
+            os.rename(sp, txt)
+            code, out, err = self.run_cli(txt, rp_)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("отчёт продаж: нужен существующий файл .xlsx", err)
+
+    def test_sales_by_day_cannot_be_compared(self):
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = self.run_cli(*self.files(t, self.days(), returns_of(self.days()), gran="day"))
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("в отчёте продаж нет позиций", err)
+
+    def test_an_unreadable_report_is_named_by_its_kind(self):
+        with tempfile.TemporaryDirectory() as t:
+            sp, rp_ = self.files(t, self.days(), returns_of(self.days()))
+            code, out, err = self.run_cli(os.path.join(t, "нет.xlsx"), rp_)
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("отчёт продаж: нужен существующий файл .xlsx", err)
+            code, _, err = self.run_cli(sp, os.path.join(t, "нет.xlsx"))
+            self.assertIn("отчёт возвратов: нужен существующий файл .xlsx", err)
+            wb = g.build_workbook(self.days(), "T")
+            wb.active["D1"] = "Что-то"
+            bad = os.path.join(t, "bad.xlsx")
+            wb.save(bad)
+            code, out, err = self.run_cli(bad, rp_)
+            self.assertEqual((code, out), (3, ""))
+            self.assertIn("отчёт продаж не разобран: в шапке нет колонок: сумма", err)
+            code, out, err = self.run_cli(sp, bad)
+            self.assertIn("отчёт возвратов не разобран", err)
+
+    def test_the_counters_contain_no_values_from_the_files(self):
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.run_cli(*self.files(t, self.days(), returns_of(self.days())))
+        for value in ("50", "80", "1000", "Товар", "2026"):
+            self.assertNotIn(value, out.replace("2 ", "").replace(" 2", ""), value)
+
+    def test_paths_inside_the_repository_are_refused(self):
+        root = s.repo_root()
+        inside_path = os.path.join(root, "backend", "tools", "storesales", "zz_cmp.xlsx")
+        g.save(inside_path, self.days(), layout="T")
+        try:
+            with tempfile.TemporaryDirectory() as t:
+                _, rp_ = self.files(t, self.days(), returns_of(self.days()))
+                code, _, err = self.run_cli(inside_path, rp_)
+        finally:
+            os.remove(inside_path)
+        self.assertEqual(code, 2)
+        self.assertIn("внутри репозитория", err)
+
+
 class Mask(unittest.TestCase):
     """В диагностике и в `shape` остаются только стандартные слова 1С: названия, имена и числа замаскированы."""
 
@@ -623,6 +838,34 @@ class Shape(unittest.TestCase):
             self.assertIn(" L2 ", lines[10][:12])
             self.assertIn(" L0 ", lines[11][:12])
             self.assertRegex(out, r"L1  день@B")
+
+    def test_the_third_base_layout_has_levels_and_merged_header_cells(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t, layout="T")
+            _, out, _ = self.run_cli(["shape", "--input", src])
+        self.assertIn("объединённые ячейки в первых 40 строках: C1:C3 D1:D3 E1:E3 F1:F3 G1:G3 H1:H3", out)
+        lines = {int(l.split()[0]): l for l in out.splitlines() if l[:5].strip().isdigit() and " L" in l[:12]}
+        self.assertIn(" L0 ", lines[4][:12])   # склад
+        self.assertIn(" L1 ", lines[5][:12])   # день
+        self.assertIn(" L2 ", lines[6][:12])   # позиция
+        self.assertIn(" L2 ", lines[7][:12])
+        self.assertIn(" L1 ", lines[8][:12])   # следующий день
+        self.assertIn(" L2 ", lines[9][:12])
+        self.assertIn("A:«Склад xxxxxxxxx»", lines[4])
+        self.assertIn("A:«99.99.9999»", lines[5])
+        self.assertNotIn("B:", lines[5])       # у строки дня единицы измерения нет
+        self.assertIn("B:«шт»", lines[6])
+        self.assertIn("A:«xxxxx 9»", lines[6])
+        self.assertIn("D:«Выручка, ₽»", out)
+        self.assertIn("G:«Себестоимость, ₽»", out)
+
+    def test_returns_report_header_of_the_third_base(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "r.xlsx")
+            g.save(path, small(), layout="T", returns=True)
+            _, out, _ = self.run_cli(["shape", "--input", path])
+        self.assertIn("D:«Сумма, ₽»", out)
+        self.assertIn("H:«-»", out)
 
     def test_merged_cells_are_listed_up_to_the_row_limit_inclusive(self):
         def configure(ws):

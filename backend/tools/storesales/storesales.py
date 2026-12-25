@@ -143,10 +143,18 @@ def header_end(rows):
     raise FileError("шапка не найдена: в первых %d строках нет строки с числами (строк в файле: %d)" % (HEADER_MAX + 1, len(rows)))
 
 
+_CURRENCY = re.compile(r"[\s,]*(₽|руб\.?)$")
+
+
+def _head_text(c):
+    """Текст ячейки шапки для сравнения: без регистра и без пометки валюты в конце («Выручка, ₽» это «выручка»)."""
+    return _CURRENCY.sub("", norm(c))
+
+
 def column_paths(head):
     """Путь каждой колонки: тексты шапки сверху вниз. Строки с одной ячейкой (заголовок отчёта, период, отбор) в путь не входят;
     текст объединённой группы переходит на колонки справа, у которых под этой строкой есть свой заголовок."""
-    texts = [[norm(c) for c in r] for r in head]
+    texts = [[_head_text(c) for c in r] for r in head]
     texts = [t for t in texts if sum(1 for x in t if x) >= 2]
     width = max((len(t) for t in texts), default=0)
     texts = [t + [""] * (width - len(t)) for t in texts]
@@ -181,7 +189,8 @@ NOT_SALES = ("себестоимость", "наценка", "закупки", "
 def _pick(paths, pred, what):
     found = [j for j, p in enumerate(paths) if p and pred(p[-1], p[:-1])]
     if len(found) > 1:
-        raise FileError("колонка встречается дважды и более: " + what)
+        where = "; ".join("%s: %s" % (col_letter(j), " / ".join("«%s»" % mask_text(e) for e in paths[j])) for j in found[:6])
+        raise FileError("колонка встречается дважды и более: %s (колонки %s)" % (what, where))
     return found[0] if found else None
 
 
@@ -402,6 +411,11 @@ def build_info(rows):
 GAP_DAYS = 3  # серия пустых дней внутри периода от этой длины; равна loadclient.SalesGapDays
 
 
+def is_return(x):
+    """Возвратная строка: отрицательная выручка или отрицательное количество."""
+    return x["revenue_kopecks"] < 0 or x["qty_milli"] < 0
+
+
 def summarize(meta, lines):
     """Счётчики для `check`: только числа, ни одного значения из файла кроме границ периода."""
     first = datetime.date.fromisoformat(meta["first_day"])
@@ -420,8 +434,46 @@ def summarize(meta, lines):
             series += 1
     return {"with_cost": sum(1 for x in lines if x["cost_kopecks"] is not None),
             "without_cost": sum(1 for x in lines if x["cost_kopecks"] is None),
-            "returns": sum(1 for x in lines if x["revenue_kopecks"] < 0 or x["qty_milli"] < 0),
+            "returns": sum(1 for x in lines if is_return(x)),
             "empty_days": empty, "longest_gap": longest, "gap_series": series}
+
+
+def compare_returns(sales_lines, returns_lines):
+    """Вычтены ли возвраты в отчёте продаж: по каждому дню отчёта возвратов сравниваются его количество и сумма с возвратными строками
+    (отрицательными количеством или выручкой) того же дня в отчёте продаж. Только счётчики, значений нет."""
+    def by_day(lines, only_returns):
+        out = {}
+        for x in lines:
+            if only_returns and not is_return(x):
+                continue
+            q, r, n = out.get(x["day"], (0, 0, 0))
+            out[x["day"]] = (q + x["qty_milli"], r + x["revenue_kopecks"], n + 1)
+        return out
+    ret = by_day(returns_lines, False)
+    sales_ret = by_day(sales_lines, True)
+    sales_days = {x["day"] for x in sales_lines}
+    c = {"return_days": len(ret), "return_lines": sum(v[2] for v in ret.values()), "absent": 0, "no_negative": 0, "equal": 0, "differ": 0}
+    first, last = (min(ret), max(ret)) if ret else ("", "")
+    c["sales_return_lines"] = sum(v[2] for d, v in sales_ret.items() if first <= d <= last)
+    for d, (q, r, _n) in ret.items():
+        if d not in sales_days:
+            c["absent"] += 1
+        elif d not in sales_ret:
+            c["no_negative"] += 1
+        elif sales_ret[d][:2] == (q, r):
+            c["equal"] += 1
+        else:
+            c["differ"] += 1
+    present = c["return_days"] - c["absent"]
+    if present == 0:
+        c["verdict"] = "общих дней нет, сравнить нельзя"
+    elif c["equal"] == present:
+        c["verdict"] = "возвраты уже вычтены в отчёте продаж: возвратные строки продаж равны возвратам во все общие дни"
+    elif c["no_negative"] == present:
+        c["verdict"] = "возвратных строк в отчёте продаж за эти дни нет: возвраты, вероятно, не вычтены"
+    else:
+        c["verdict"] = "картина смешанная: по этим файлам не понять, нужен вопрос бухгалтеру"
+    return c
 
 
 # ------------------------------------------------------------------ файлы и пути -------------------------------------------------
@@ -615,6 +667,36 @@ def read_rows(path):
         wb.close()
 
 
+def _compare_returns_cmd(a, out, err):
+    results = []
+    for what, path in (("продаж", a.sales), ("возвратов", a.returns)):
+        if not os.path.isfile(path) or not path.lower().endswith(".xlsx"):
+            err.write("отчёт %s: нужен существующий файл .xlsx\n" % what)
+            return 2
+        if not check_paths([path], err):
+            return 2
+        try:
+            meta, lines = build(read_rows(path))
+        except FileError as e:
+            err.write("отчёт %s не разобран: %s\n" % (what, e))
+            return 3
+        except ImportError:
+            err.write("нужен openpyxl (окружение profile1c)\n")
+            return 2
+        results.append((meta, lines))
+    (sm, sl), (rm, rl) = results
+    if sm["granularity"] != "item":
+        err.write("в отчёте продаж нет позиций (только дни): возвратные строки не видны, сравнить нельзя\n")
+        return 3
+    c = compare_returns(sl, rl)
+    out.write("дней в отчёте возвратов: %d, строк возвратов: %d, возвратных строк продаж за эти дни: %d\n" % (
+        c["return_days"], c["return_lines"], c["sales_return_lines"]))
+    out.write("дней возвратов: нет в отчёте продаж %d, без возвратных строк в продажах %d, с равными возвратными строками %d, с отличающимися %d\n" % (
+        c["absent"], c["no_negative"], c["equal"], c["differ"]))
+    out.write("вывод: %s\n" % c["verdict"])
+    return 0
+
+
 def main(argv=None, out=None, err=None):
     out, err = out or sys.stdout, err or sys.stderr
     ap = argparse.ArgumentParser(prog="storesales", description=__doc__.split("\n")[0])
@@ -627,10 +709,15 @@ def main(argv=None, out=None, err=None):
     h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
     h.add_argument("--input", required=True)
     h.add_argument("--rows", type=int, default=SHAPE_ROWS_DEFAULT)
+    r = sub.add_parser("compare-returns", help="вычтены ли возвраты в отчёте продаж: сравнение двух отчётов, на экран только счётчики")
+    r.add_argument("--sales", required=True)
+    r.add_argument("--returns", required=True)
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
+    if a.cmd == "compare-returns":
+        return _compare_returns_cmd(a, out, err)
     if not os.path.isfile(a.input):
         err.write("входной файл не найден\n")
         return 2

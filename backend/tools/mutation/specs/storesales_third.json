@@ -1,0 +1,478 @@
+{
+  "name": "storesales_third",
+  "title": "Третья база и возвраты: пометка валюты в шапке, сообщение о повторной колонке, compare-returns, раскладка T (storesales.py, gen_synthetic.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "T1",
+      "title": "пометка валюты ищется не только в конце",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[\\s,]*(₽|руб\\.?)$\"",
+          "new": "r\"[\\s,]*(₽|руб\\.?)\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "знак рубля не считается пометкой валюты",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[\\s,]*(₽|руб\\.?)$\"",
+          "new": "r\"[\\s,]*(руб\\.?)$\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "слово «руб» не считается пометкой валюты",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[\\s,]*(₽|руб\\.?)$\"",
+          "new": "r\"[\\s,]*(₽)$\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "запятая перед пометкой остаётся в названии",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[\\s,]*(₽|руб\\.?)$\"",
+          "new": "r\"\\s*(₽|руб\\.?)$\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "точка после «руб» остаётся в названии",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[\\s,]*(₽|руб\\.?)$\"",
+          "new": "r\"[\\s,]*(₽|руб)$\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "шапка читается без снятия пометки валюты",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "texts = [[_head_text(c) for c in r] for r in head]",
+          "new": "texts = [[norm(c) for c in r] for r in head]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "повтор колонки называет номер вместо буквы",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "% (col_letter(j), \" / \".join",
+          "new": "% (j, \" / \".join",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "повтор колонки выдаёт слова шапки без маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\" / \".join(\"«%s»\" % mask_text(e) for e in paths[j])",
+          "new": "\" / \".join(\"«%s»\" % e for e in paths[j])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "повтор колонки называет только первую",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for j in found[:6])",
+          "new": "for j in found[:1])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "повтор колонок перечисляется без разделителя",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "where = \"; \".join(",
+          "new": "where = \"\".join(",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "путь колонки склеен без разделителя",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\" / \".join(\"«%s»\" % mask_text(e)",
+          "new": "\"\".join(\"«%s»\" % mask_text(e)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "сообщение о повторе теряет слова «колонки»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(колонки %s)\" % (what, where)",
+          "new": "(%s)\" % (what, where)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "title": "возвратной строкой считается только строка с отрицательной суммой и количеством",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "return x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
+          "new": "return x[\"revenue_kopecks\"] < 0 and x[\"qty_milli\"] < 0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "в продажах берутся не возвратные строки вместо возвратных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if only_returns and not is_return(x)",
+          "new": "if only_returns and is_return(x)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "title": "количество возвратов вычитается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "out[x[\"day\"]] = (q + x[\"qty_milli\"],",
+          "new": "out[x[\"day\"]] = (q - x[\"qty_milli\"],",
+          "count": 1
+        }
+      ],
+      "equivalent": "знак количества меняется у обеих сторон сравнения (строки возвратов и возвратные строки продаж проходят через одну by_day), равенство пар (количество, сумма) от общего знака не зависит; наблюдаемого отличия нет"
+    },
+    {
+      "id": "C4",
+      "title": "строки возвратов за день не считаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r + x[\"revenue_kopecks\"], n + 1)",
+          "new": "r + x[\"revenue_kopecks\"], n)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "title": "возвратные строки продаж берутся вне окна отчёта возвратов",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if first <= d <= last)",
+          "new": "if first <= d)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C6",
+      "title": "окно возвратов не включает последний день",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if first <= d <= last)",
+          "new": "if first <= d < last)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C7",
+      "title": "день без возвратных строк в продажах считается отсутствующим",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if d not in sales_days:",
+          "new": "if d not in sales_ret:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C8",
+      "title": "равенство возвратов проверяет только количество",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "elif sales_ret[d][:2] == (q, r):",
+          "new": "elif sales_ret[d][0] == q:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C9",
+      "title": "равенство возвратов проверяет только сумму",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "elif sales_ret[d][:2] == (q, r):",
+          "new": "elif sales_ret[d][1] == r:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "один совпавший день даёт вывод «вычтены»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "elif c[\"equal\"] == present:",
+          "new": "elif c[\"equal\"] >= 1:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "один день без возвратных строк даёт вывод «не вычтены»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "elif c[\"no_negative\"] == present:",
+          "new": "elif c[\"no_negative\"] >= 1:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "дни только в отчёте возвратов учитываются как общие",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "present = c[\"return_days\"] - c[\"absent\"]",
+          "new": "present = c[\"return_days\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C13",
+      "title": "итог продаж считается из всех строк, а не только возвратных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sales_ret = by_day(sales_lines, True)",
+          "new": "sales_ret = by_day(sales_lines, False)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "title": "отчёт продаж по дням принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if sm[\"granularity\"] != \"item\":",
+          "new": "if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "title": "пути команды сравнения не проверяются на репозиторий",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if not check_paths([path], err):\n            return 2\n        try:\n            meta, lines = build(read_rows(path))",
+          "new": "        try:\n            meta, lines = build(read_rows(path))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "title": "неразобранный отчёт даёт код 0",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "err.write(\"отчёт %s не разобран: %s\\n\" % (what, e))\n            return 3",
+          "new": "err.write(\"отчёт %s не разобран: %s\\n\" % (what, e))\n            return 0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "title": "отчёт возвратов назван отчётом продаж",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for what, path in ((\"продаж\", a.sales), (\"возвратов\", a.returns)):",
+          "new": "for what, path in ((\"продаж\", a.sales), (\"продаж\", a.returns)):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D5",
+      "title": "расширение .xlsx не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not os.path.isfile(path) or not path.lower().endswith(\".xlsx\"):",
+          "new": "if not os.path.isfile(path):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D6",
+      "title": "в выводе сравнения нет счётчика дней возвратов",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "out.write(\"дней в отчёте возвратов: %d, строк возвратов: %d, возвратных строк продаж за эти дни: %d\\n\" % (\n        c[\"return_days\"], c[\"return_lines\"], c[\"sales_return_lines\"]))",
+          "new": "out.write(\"дней в отчёте возвратов: %d, строк возвратов: %d, возвратных строк продаж за эти дни: %d\\n\" % (\n        c[\"return_days\"], c[\"return_lines\"], 0))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G1",
+      "title": "в раскладке T день и позиция на одном уровне группировки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "outlineLevel = 1 if day_row else 2",
+          "new": "outlineLevel = 2",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G2",
+      "title": "в раскладке T уровни дня и позиции поменяны местами",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "outlineLevel = 1 if day_row else 2",
+          "new": "outlineLevel = 2 if day_row else 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G3",
+      "title": "в отчёте возвратов раскладки T наценка пустая вместо прочерка",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), None, \"-\"]",
+          "new": "return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), None, None]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "title": "в отчёте возвратов раскладки T колонка названа «Выручка, ₽»",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Сумма, ₽\" if returns else \"Выручка, ₽\"",
+          "new": "\"Выручка, ₽\" if returns else \"Выручка, ₽\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G5",
+      "title": "в раскладке T нет объединённых ячеек шапки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "        for col in \"CDEFGH\":\n            ws.merge_cells(\"%s1:%s3\" % (col, col))\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G6",
+      "title": "в раскладке T нет строки «Итого»",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    if layout == \"T\":\n        ws.append(_t_row(\"Итого\", None, t, t_rev, returns, False))",
+          "new": "    if layout == \"T\":\n        pass",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G7",
+      "title": "в отчёте возвратов раскладки T есть себестоимость",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), None, \"-\"]",
+          "new": "return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), _num(cost), \"-\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G9",
+      "title": "раскладка T объявлена с наценкой в рублях",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"R\": \"B\", \"T\": \"B\"}",
+          "new": "\"R\": \"B\", \"T\": \"A\"}",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

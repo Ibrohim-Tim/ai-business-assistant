@@ -152,7 +152,7 @@ class Identities(unittest.TestCase):
             for f in g.FAULTS:
                 broken = rows(g.build_workbook(small(), layout, faults=(f,)))
                 self.assertNotEqual(base, broken, (layout, f))
-                self.assertEqual(sum(1 for a, b in zip(base, broken) for x, y in zip(a, b) if x != y), 2 if (f == "total" and layout in ("A", "D")) else 1, (layout, f))
+                self.assertEqual(sum(1 for a, b in zip(base, broken) for x, y in zip(a, b) if x != y), 2 if (f == "total" and layout in ("A", "D", "T")) else 1, (layout, f))
 
 
 class Synthetic(unittest.TestCase):

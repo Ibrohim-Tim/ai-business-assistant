@@ -26,8 +26,8 @@ CENT = Decimal("0.01")
 Item = namedtuple("Item", "name unit qty revenue cost discount")
 Day = namedtuple("Day", "date items")
 
-LAYOUTS = ("A", "B", "D", "R")
-KIND = {"A": "A", "B": "B", "D": "A", "R": "B"}  # раскладка разборщика по виду наценки: A в рублях, B в процентах
+LAYOUTS = ("A", "B", "D", "R", "T")
+KIND = {"A": "A", "B": "B", "D": "A", "R": "B", "T": "B"}  # раскладка разборщика по виду наценки: A в рублях, B в процентах
 FAULTS = ("item_sum", "day_sum", "total", "markup", "gross")
 
 
@@ -95,8 +95,11 @@ def _day_cell(date, as_excel):
     return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime("%d.%m.%Y")
 
 
-def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1", date_as_excel=False, faults=()):
-    """Книга Excel с отчётом; `faults` из FAULTS ломает ровно одно тождество (для тестов разборщика)."""
+def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1", date_as_excel=False, faults=(), returns=False):
+    """Книга Excel с отчётом; `faults` из FAULTS ломает ровно одно тождество (для тестов разборщика). `returns` только для «T»:
+    отчёт возвратов (колонка «Сумма, ₽», себестоимости нет, наценка прочерком)."""
+    if returns and layout != "T":
+        raise ValueError("returns только для раскладки T")
     if layout not in LAYOUTS or granularity not in ("item", "day"):
         raise ValueError("раскладка A или B, детализация item или day")
     for f in faults:
@@ -120,6 +123,14 @@ def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1
         ws.append([None] * 8 + ["Цена", "Сумма (без ск.)", "Скидка", "Сумма", "Цена", "Сумма", "Цена", "Сумма", "Процент", "Процент (ск.)"])
         for label in ("Итого", warehouse):
             ws.append(_d_row(label, None, t, t_rev, None, False))
+    elif layout == "T":
+        ws.append(["Склад", None, "Количество", "Сумма, ₽" if returns else "Выручка, ₽", "Сумма без скидки", "Сумма скидки",
+                   "Себестоимость, ₽", "Наценка"])
+        ws.append(["День"])
+        ws.append(["Номенклатура", "Ед.", None, None, None, None, None, None])
+        for col in "CDEFGH":
+            ws.merge_cells("%s1:%s3" % (col, col))
+        ws.append(_t_row(warehouse, None, t, t_rev, returns, False))
     elif layout == "R":
         ws.append(["Продажи товаров"])
         ws.append(["Период: %s - %s" % (first, last)])
@@ -153,8 +164,22 @@ def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1
             if "gross" in faults and di == 0 and ii == 1:
                 s[1] = s[1] + Decimal("3.00")
             _write_row(ws, layout, it.name, it.unit, s, price, day_row=False, cost_empty=it.cost is None, rev_shift=shift,
-                       fault_markup=("markup" in faults and di == 0 and ii == 0))
+                       fault_markup=("markup" in faults and di == 0 and ii == 0), returns=returns)
+    if layout == "T":
+        ws.append(_t_row("Итого", None, t, t_rev, returns, False))
     return wb
+
+
+def _t_row(label, unit, s, rev, returns, cost_empty, fault_markup=False):
+    """Строка раскладки «T» (по структуре отчётов третьей базы): подпись и единица, количество, выручка, без скидки, скидка,
+    себестоимость, наценка в процентах; у отчёта возвратов себестоимости нет, а наценка прочерком."""
+    qty, gross, disc, _rev, cost = s
+    if returns:
+        return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), None, "-"]
+    pct = None if cost_empty else markup_pct(_rev, cost)
+    if fault_markup and pct is not None:
+        pct = pct + 7.0
+    return [label, unit, _num(qty), _num(rev), _num(gross), _num(disc), None if cost_empty else _num(cost), pct]
 
 
 def _d_row(label, name, s, rev, price, cost_empty, fault_markup=False):
@@ -172,8 +197,12 @@ def _d_row(label, name, s, rev, price, cost_empty, fault_markup=False):
     return r
 
 
-def _write_row(ws, layout, label, unit, s, price, day_row, cost_empty=False, fault_markup=False, rev_shift=Decimal(0)):
+def _write_row(ws, layout, label, unit, s, price, day_row, cost_empty=False, fault_markup=False, rev_shift=Decimal(0), returns=False):
     qty, gross, disc, rev, cost = s
+    if layout == "T":
+        ws.append(_t_row(label, unit, s, rev + rev_shift, returns, cost_empty, fault_markup))
+        ws.row_dimensions[ws.max_row].outlineLevel = 1 if day_row else 2  # дни и позиции в одной колонке, различаются уровнем группировки
+        return
     if layout == "D":
         if day_row:
             ws.append(_d_row(label, None, s, rev + rev_shift, None, cost_empty, fault_markup))
