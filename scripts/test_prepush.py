@@ -58,8 +58,8 @@ class Repo(unittest.TestCase):
         git(self.work, 'commit', '-q', '-m', msg)
 
     def prepush(self, *args, env=None):
-        # шаг 7 (go test) в остальных тестах заменён на true; его собственные тесты — класс GoTests
-        e = {'PREPUSH_REPO': self.work, 'PREPUSH_GOTEST': 'true', 'TMPDIR': self.tmp}
+        # шаги 7 (go test) и 8 (golangci-lint) в остальных тестах заменены на true; их собственные тесты — классы GoTests и Lint
+        e = {'PREPUSH_REPO': self.work, 'PREPUSH_GOTEST': 'true', 'PREPUSH_LINT': 'true', 'TMPDIR': self.tmp}
         e.update(env or {})
         return run(['bash', SCRIPT] + list(args), self.work, e)
 
@@ -422,6 +422,112 @@ class GoTests(Repo):
         r = self.prepush('--no-fetch')
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn('нет каталога', r.stdout)
+
+
+class Lint(Repo):
+    """Шаг 8: golangci-lint перед пушем (хук коммита линтер не запускает)."""
+
+    def backend_commit(self, name='a.go'):
+        self.write('backend/internal/x/' + name, 'package x\n')
+        self.commit('backend ' + name)
+
+    def test_a_finding_refuses_the_push(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'echo "x.go:3:1: Error return value is not checked (errcheck)"; exit 1'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('НЕЛЬЗЯ ПУШИТЬ', r.stdout)
+        self.assertIn('Error return value is not checked (errcheck)', r.stdout)
+        self.assertIn('golangci-lint: код 1', r.stdout)
+
+    def test_a_clean_run_allows_and_leaves_no_log(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('МОЖНО ПУШИТЬ', r.stdout)
+        self.assertEqual([f for f in os.listdir(self.tmp) if f.startswith('prepush-lint')], [])
+
+    def test_a_failed_run_keeps_its_log_and_names_it(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'exit 3'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('golangci-lint: код 3', r.stdout)
+        self.assertIn('prepush-lint.', r.stdout)
+        self.assertIn('(пустой вывод)', r.stdout)
+
+    def test_only_the_first_lines_of_a_long_report_are_printed(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'for i in $(seq 1 40); do echo "finding $i"; done; exit 1'})
+        self.assertIn('finding 15', r.stdout)
+        self.assertNotIn('finding 16', r.stdout)
+
+    def test_backend_untouched_skips_the_step(self):
+        self.write('app/lib/a.dart')
+        self.commit('только app')
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'exit 1'})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('golangci-lint run ./... (backend/)', r.stdout)
+        self.assertEqual(r.stdout.count('backend/ в диапазоне не менялся'), 2)  # шаги 7 и 8
+
+    def test_the_step_runs_in_backend(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'test "$(basename "$PWD")" = backend'})
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_a_hung_step_is_killed_by_the_limit(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'sleep 30', 'PREPUSH_LINT_LIMIT': '1'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('golangci-lint не уложился в 1 с', r.stdout)
+        self.assertEqual([f for f in os.listdir(self.tmp) if f.startswith('prepush-lint')], [])
+
+    def test_the_default_command_is_the_whole_module(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': '', 'PREPUSH_LINT_BIN': 'sh'})
+        self.assertIn('запуск: golangci-lint run ./... (лимит 600 с)', r.stdout)
+
+    def test_missing_linter_is_a_refusal_not_a_skip(self):
+        self.backend_commit()
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': '', 'PREPUSH_LINT_BIN': 'no-such-linter-binary'})
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('нет линтера в PATH', r.stdout)
+
+    def test_linter_directories_are_added_to_the_path(self):
+        self.backend_commit()
+        bindir = os.path.join(self.tmp, 'lintbin')
+        os.makedirs(bindir)
+        tool = os.path.join(bindir, 'fakelint-xyz')
+        with open(tool, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(tool, 0o755)
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'fakelint-xyz', 'PREPUSH_LINT_DIRS': bindir})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'fakelint-xyz', 'PREPUSH_LINT_DIRS': '/nonexistent-dir'})
+        self.assertEqual(r.returncode, 1, r.stdout)  # без каталога команда не найдена: 127
+
+    def test_a_remembered_green_go_test_does_not_skip_the_linter(self):
+        self.backend_commit()
+        self.assertEqual(self.prepush('--no-fetch').returncode, 0)
+        r = self.prepush('--no-fetch', env={'PREPUSH_GOTEST': 'false', 'PREPUSH_LINT': 'exit 1'})
+        self.assertIn('уже прошли на этом HEAD', r.stdout)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('golangci-lint: код 1', r.stdout)
+
+    def test_the_failure_does_not_hide_other_reasons(self):
+        self.backend_commit()
+        self.write('.env')
+        self.commit('добавил .env')
+        r = self.prepush('--no-fetch', env={'PREPUSH_LINT': 'exit 1', 'PREPUSH_GOTEST': 'exit 1'})
+        self.assertIn('golangci-lint: код 1', r.stdout)
+        self.assertIn('go test: код 1', r.stdout)
+        self.assertIn('запрещённые файлы', r.stdout)
+
+    def test_a_range_that_deletes_backend_is_refused_not_skipped(self):
+        self.backend_commit()
+        git(self.work, 'push', '-q', 'origin', 'main')
+        git(self.work, 'rm', '-q', '-r', 'backend')
+        git(self.work, 'commit', '-q', '-m', 'убрал backend')
+        r = self.prepush('--no-fetch')
+        self.assertIn('golangci-lint: нет каталога', r.stdout)
 
 
 class Reasons(Repo):

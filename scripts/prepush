@@ -15,11 +15,16 @@
 #   7. весь набор go test ./... -count=1 -p 1, если в диапазоне менялся backend/: хук коммита мог не дойти до конца (хук, убитый по
 #      таймауту, коммит не блокирует; так красный тест прошёл 2026-12-23). Успех запоминается для этого HEAD при чистом backend/ в
 #      .git/prepush-gotest-ok, поэтому второй вызов (push_all для второго адреса) тесты не повторяет. Лимит 1800 с.
+#   8. golangci-lint run ./... в backend/, если в диапазоне менялся backend/: хук коммита lint не запускает, и замечание линтера
+#      (errcheck после коммита 60c2717, 2026-12-25) можно было закоммитить и запушить незаметно. Нет golangci-lint в PATH это отказ,
+#      а не пропуск. Лимит 600 с.
 # Отказ по одной проверке не прерывает остальные: в конце все причины списком.
 #
 # Переменные для тестов: PREPUSH_REPO (каталог репозитория), PREPUSH_BASE (по умолчанию origin/main), PREPUSH_CONF,
 # PREPUSH_SECRETSCAN (путь к scan.py), PREPUSH_GOLDEN (путь к golden_check.py), PREPUSH_GOTEST (команда шага 7 вместо go test),
-# PREPUSH_GOTEST_LIMIT (секунды), PREPUSH_GO (имя go для проверки «go есть»), PREPUSH_GO_DIRS (каталоги, добавляемые в PATH). Совместимо с bash 3.2.
+# PREPUSH_GOTEST_LIMIT (секунды), PREPUSH_GO (имя go для проверки «go есть»), PREPUSH_GO_DIRS (каталоги, добавляемые в PATH),
+# PREPUSH_LINT (команда шага 8 вместо golangci-lint run ./...), PREPUSH_LINT_LIMIT (секунды), PREPUSH_LINT_BIN (имя линтера для
+# проверки «линтер есть»), PREPUSH_LINT_DIRS (каталоги, добавляемые в PATH). Совместимо с bash 3.2.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -34,7 +39,7 @@ DO_FETCH=1
 case "${1:-}" in
   "") ;;
   --no-fetch) DO_FETCH=0 ;;
-  -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "неизвестный аргумент: $1 (см. --help)"; exit 2 ;;
 esac
 
@@ -173,6 +178,42 @@ else
         gt_log=""
       fi
       [ -n "$gt_log" ] && rm -f "$gt_log"
+    fi
+  fi
+fi
+
+# 8. golangci-lint
+step 8 "golangci-lint run ./... (backend/)"
+if ! git diff --name-only "$RANGE" | grep -q '^backend/'; then
+  echo "    backend/ в диапазоне не менялся: пропущено"
+elif [ ! -d "$REPO/backend" ]; then
+  fail "golangci-lint: нет каталога $REPO/backend"
+else
+  LINT_CMD="${PREPUSH_LINT:-golangci-lint run ./...}"
+  LINT_LIMIT="${PREPUSH_LINT_LIMIT:-600}"
+  PATH="$PATH:${PREPUSH_LINT_DIRS:-$HOME/go/bin:/usr/local/go/bin:/opt/homebrew/bin}"
+  if [ -z "${PREPUSH_LINT:-}" ] && ! command -v "${PREPUSH_LINT_BIN:-golangci-lint}" >/dev/null 2>&1; then
+    fail "golangci-lint: нет линтера в PATH, замечания не проверялись (пропуск не считается проверкой)"
+  else
+    lint_log="$(mktemp "${TMPDIR:-/tmp}/prepush-lint.XXXXXX")"
+    echo "    запуск: $LINT_CMD (лимит ${LINT_LIMIT} с)"
+    ( cd "$REPO/backend" && perl -e '
+      my ($secs, @cmd) = @ARGV; my $pid = fork(); defined $pid or exit 126;
+      if ($pid == 0) { setpgrp(0, 0); exec @cmd or exit 127; }
+      $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 2; kill "KILL", -$pid; waitpid($pid, 0); exit 142; };
+      alarm $secs; waitpid($pid, 0); my $st = $?; exit(($st & 127) ? 128 + ($st & 127) : ($st >> 8));
+    ' "$LINT_LIMIT" bash -c "$LINT_CMD" ) >"$lint_log" 2>&1
+    lint_rc=$?
+    if [ "$lint_rc" = "0" ]; then
+      echo "    ok"
+      rm -f "$lint_log"
+    elif [ "$lint_rc" = "142" ]; then
+      fail "golangci-lint не уложился в ${LINT_LIMIT} с (шаг оборван)"
+      rm -f "$lint_log"
+    else
+      head -n 15 "$lint_log" | sed 's/^/    /'
+      [ -s "$lint_log" ] || echo "    (пустой вывод)"
+      fail "golangci-lint: код $lint_rc (замечания линтера; полный вывод: $lint_log)"
     fi
   fi
 fi
