@@ -89,6 +89,9 @@ class Clean(Repo):
         r = self.prepush('--help')
         self.assertEqual(r.returncode, 0)
         self.assertIn('prepush', r.stdout)
+        self.assertIn('8. golangci-lint run ./...', r.stdout)  # справка доходит до последнего шага
+        self.assertIn('Совместимо с bash 3.2', r.stdout)
+        self.assertNotIn('set -u', r.stdout)  # и не захватывает код
 
 
 class Ancestor(Repo):

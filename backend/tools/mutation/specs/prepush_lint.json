@@ -1,0 +1,249 @@
+{
+  "name": "prepush_lint",
+  "title": "scripts/prepush: шаг 8 (golangci-lint перед пушем)",
+  "lang": "bash",
+  "cwd": ".",
+  "test": "python3 -m unittest scripts.test_prepush.Lint scripts.test_prepush.Clean",
+  "mutants": [
+    {
+      "id": "L1",
+      "title": "шаг 8 всегда пропускается",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "step 8 \"golangci-lint run ./... (backend/)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 8 \"golangci-lint run ./... (backend/)\"\nif true; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L2",
+      "title": "признак backend/ с опечаткой",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "step 8 \"golangci-lint run ./... (backend/)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 8 \"golangci-lint run ./... (backend/)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backendX/'; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L3",
+      "title": "линтер идёт и когда backend/ не менялся",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "step 8 \"golangci-lint run ./... (backend/)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^backend/'; then",
+          "new": "step 8 \"golangci-lint run ./... (backend/)\"\nif ! git diff --name-only \"$RANGE\" | grep -q '^'; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L4",
+      "title": "нет каталога backend/ не считается отказом",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "  fail \"golangci-lint: нет каталога $REPO/backend\"",
+          "new": "  echo \"    нет каталога\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L5",
+      "title": "команда по умолчанию без ./...",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "${PREPUSH_LINT:-golangci-lint run ./...}",
+          "new": "${PREPUSH_LINT:-golangci-lint run}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L6",
+      "title": "лимит по умолчанию 6000 с",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "${PREPUSH_LINT_LIMIT:-600}",
+          "new": "${PREPUSH_LINT_LIMIT:-6000}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L7",
+      "title": "каталоги линтера не добавляются в PATH",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "PATH=\"$PATH:${PREPUSH_LINT_DIRS:-$HOME/go/bin:/usr/local/go/bin:/opt/homebrew/bin}\"",
+          "new": "PATH=\"$PATH\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L8",
+      "title": "отсутствие линтера пропускается",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "    fail \"golangci-lint: нет линтера в PATH, замечания не проверялись (пропуск не считается проверкой)\"",
+          "new": "    echo \"    нет линтера: пропущено\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L9",
+      "title": "имя линтера для проверки игнорируется",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "command -v \"${PREPUSH_LINT_BIN:-golangci-lint}\"",
+          "new": "command -v \"golangci-lint\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L10",
+      "title": "наличие линтера проверяется и при подменённой команде",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "  if [ -z \"${PREPUSH_LINT:-}\" ] && ! command -v \"${PREPUSH_LINT_BIN:-golangci-lint}\"",
+          "new": "  if ! command -v \"${PREPUSH_LINT_BIN:-golangci-lint}\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L11",
+      "title": "линтер запускается не в backend",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "    ( cd \"$REPO/backend\" && perl -e '\n      my ($secs, @cmd) = @ARGV; my $pid = fork(); defined $pid or exit 126;\n      if ($pid == 0) { setpgrp(0, 0); exec @cmd or exit 127; }\n      $SIG{ALRM} = sub { kill \"TERM\", -$pid; sleep 2; kill \"KILL\", -$pid; waitpid($pid, 0); exit 142; };\n      alarm $secs; waitpid($pid, 0); my $st = $?; exit(($st & 127) ? 128 + ($st & 127) : ($st >> 8));\n    ' \"$LINT_LIMIT\"",
+          "new": "    ( cd \"$REPO\" && perl -e '\n      my ($secs, @cmd) = @ARGV; my $pid = fork(); defined $pid or exit 126;\n      if ($pid == 0) { setpgrp(0, 0); exec @cmd or exit 127; }\n      $SIG{ALRM} = sub { kill \"TERM\", -$pid; sleep 2; kill \"KILL\", -$pid; waitpid($pid, 0); exit 142; };\n      alarm $secs; waitpid($pid, 0); my $st = $?; exit(($st & 127) ? 128 + ($st & 127) : ($st >> 8));\n    ' \"$LINT_LIMIT\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L12",
+      "title": "красный линтер не даёт отказа",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      fail \"golangci-lint: код $lint_rc (замечания линтера; полный вывод: $lint_log)\"",
+          "new": "      echo \"    замечания: $lint_log\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L13",
+      "title": "лимит не убивает зависший линтер",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      fail \"golangci-lint не уложился в ${LINT_LIMIT} с (шаг оборван)\"",
+          "new": "      echo \"    не уложился\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L14",
+      "title": "код 142 принимается за обычную ошибку",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "    elif [ \"$lint_rc\" = \"142\" ]; then\n      fail \"golangci-lint не уложился",
+          "new": "    elif [ \"$lint_rc\" = \"99\" ]; then\n      fail \"golangci-lint не уложился",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L15",
+      "title": "вывод замечаний не печатается",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      head -n 15 \"$lint_log\" | sed 's/^/    /'\n",
+          "new": "      :\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L16",
+      "title": "печатается больше 15 строк замечаний",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      head -n 15 \"$lint_log\"",
+          "new": "      head -n 150 \"$lint_log\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L17",
+      "title": "зелёный линтер оставляет журнал",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      echo \"    ok\"\n      rm -f \"$lint_log\"\n    elif [ \"$lint_rc\" = \"142\" ]; then",
+          "new": "      echo \"    ok\"\n    elif [ \"$lint_rc\" = \"142\" ]; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L18",
+      "title": "зависший линтер оставляет журнал",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      fail \"golangci-lint не уложился в ${LINT_LIMIT} с (шаг оборван)\"\n      rm -f \"$lint_log\"",
+          "new": "      fail \"golangci-lint не уложился в ${LINT_LIMIT} с (шаг оборван)\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L19",
+      "title": "пустой вывод не помечается",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "      [ -s \"$lint_log\" ] || echo \"    (пустой вывод)\"\n      fail \"golangci-lint: код",
+          "new": "      fail \"golangci-lint: код",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "L20",
+      "title": "справка не описывает шаг 8",
+      "file": "scripts/prepush",
+      "edits": [
+        {
+          "old": "sed -n '2,27p' \"$0\"",
+          "new": "sed -n '2,23p' \"$0\"",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

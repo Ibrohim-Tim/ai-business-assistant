@@ -675,3 +675,6 @@
 <!-- mutate:testutil_migrate 2026-12-25 -->
 **testutil.NewDB: миграция один раз на процесс и сверка отпечатка схемы (internal/testutil/db.go) (2026-12-25), единый раннер `mutate.py`, копия вне репозитория:** Go 21 (убито 20, эквивалентов 1).
 Эквиваленты (1): **U17** `backend/internal/testutil/db.go`: ensureMigrated это обёртка из трёх строк (`if err := migrateIfChanged(...); err != nil { t.Fatal(err) }`): ветку с ошибкой нельзя проверить, не уронив сам тест; все ошибки функции под обёрткой (миграция, отпечаток, закрытое соединение) закреплены тестом TestMigrateIfChangedReportsErrors.
+
+<!-- mutate:prepush_lint 2026-12-25 -->
+**scripts/prepush: шаг 8 (golangci-lint перед пушем) (2026-12-25), единый раннер `mutate.py`, копия вне репозитория:** bash 20 (убито 20).
