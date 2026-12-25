@@ -3,6 +3,7 @@
   "title": "testutil.NewDB: миграция один раз на процесс и сверка отпечатка схемы (internal/testutil/db.go)",
   "lang": "go",
   "cwd": "backend",
+  "isolated_db": true,
   "test": "go test ./internal/testutil -count=1 -timeout 300s",
   "mutants": [
     {

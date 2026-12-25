@@ -951,6 +951,22 @@ class IsolatedDatabase(TempCase):
         self.assertIn("real_client_identity.json", [n for n, _ in touching], "охрана ничего не проверяет")
         self.assertEqual([n for n, ok in touching if not ok], [], "группа с мутантами моделей без isolated_db")
 
+    def test_every_committed_spec_that_can_leak_schemas_runs_in_a_scratch_database(self):
+        """Мутант «схема не удаляется» (раннер эталонов) или сломанная миграция тестовой базы оставляют мусор в общей базе
+        assistant_test: такие группы гоняются во временной базе. Так в ней осталось 13 схем golden_* (2026-12-25)."""
+        leaky = ("backend/internal/golden/", "backend/cmd/golden/", "backend/internal/testutil/")
+        specs = os.path.join(MUT, "specs")
+        touching = []
+        for name in sorted(os.listdir(specs)):
+            if not name.endswith(".json"):
+                continue
+            with open(os.path.join(specs, name), encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if any(m.get("file", "").startswith(leaky) for m in raw.get("mutants", [])):
+                touching.append((name, raw.get("isolated_db") is True))
+        self.assertTrue({"golden.json", "testutil_migrate.json"} <= {n for n, _ in touching}, "охрана ничего не проверяет")
+        self.assertEqual([n for n, ok in touching if not ok], [], "группа без isolated_db")
+
 
 if __name__ == "__main__":
     unittest.main()

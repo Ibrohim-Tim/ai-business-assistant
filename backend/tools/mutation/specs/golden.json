@@ -3,6 +3,7 @@
  "title": "Эталонные сценарии: раннер, база и команда",
  "lang": "go",
  "cwd": "backend",
+ "isolated_db": true,
  "git_init": true,
  "test": "go test ./internal/golden ./cmd/golden -count=1 -timeout 600s",
  "mutants": [
