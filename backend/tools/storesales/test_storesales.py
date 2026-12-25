@@ -1262,7 +1262,7 @@ class ShiftReport(unittest.TestCase):
         info = self.info(shifts)
         self.assertEqual(info, {"shifts": 12, "days": 10, "first_day": "2026-07-01", "last_day": "2026-07-11", "registers": 1,
                                 "multi_days": 2, "max_per_day": 2, "midnight": 2, "unclosed": 1, "overlaps": 0, "zero_shifts": 0,
-                                "negative_shifts": 0, "empty_days": 1, "longest_gap": 1, "gap_series": 0})
+                                "negative_shifts": 0, "empty_days": 1, "longest_gap": 1, "gap_series": 0, "unverified": []})
 
     def test_the_day_of_a_shift_is_the_day_of_its_opening(self):
         info = self.info([sh(1, 23, 3, next_day=True), sh(2, 10, 20)])
@@ -1584,6 +1584,142 @@ class ShiftReport(unittest.TestCase):
                      "Кол-во", "чеков", "Средний чек", "Кассовая смена"):
             self.assertIn(word, text)
         self.assertNotIn("Секретная", text)
+
+
+class ShiftTotalsAreFormulas(unittest.TestCase):
+    """Итоговая строка из формул SUBTOTAL с сохранённым нулём (Excel не пересчитал итог): суммы не сверяются, это печатается; нулевой итог
+    без формулы и итог с ненулевым значением и расхождением остаются ошибкой."""
+
+    def shifts(self):
+        return [sh(1), sh(2, cash="200.00", card="300.00")]
+
+    def rows_zero_total(self):
+        rows = shift_rows(self.shifts())
+        rows[-1][6] = rows[-1][7] = rows[-1][8] = 0
+        return rows
+
+    @staticmethod
+    def formulas(*cols):
+        total_row = 5  # две строки шапки, две смены, итог
+
+        def f():
+            f.calls += 1
+            return {(total_row, c) for c in cols}
+        f.calls = 0
+        return f
+
+    def test_formula_with_a_saved_zero_is_not_checked_and_is_reported(self):
+        f = self.formulas(6, 7, 8)
+        info = s.build_shifts(self.rows_zero_total(), f)
+        self.assertEqual(info["unverified"], ["наличные", "безналичные", "итого"])
+        self.assertEqual((info["shifts"], info["days"]), (2, 2))
+        out = io.StringIO()
+        s.write_shifts(info, out)
+        self.assertIn("СУММЫ НЕ СВЕРЕНЫ", out.getvalue())
+        self.assertIn("по колонкам: наличные, безналичные, итого", out.getvalue())
+        self.assertNotIn("тождества файла выполнены", out.getvalue())
+
+    def test_a_zero_total_that_is_not_a_formula_is_still_an_error(self):
+        for formulas in (None, self.formulas(), self.formulas(6, 7)):  # итог без формул, формул нет, формулы не во всех колонках
+            with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке"):
+                s.build_shifts(self.rows_zero_total(), formulas)
+
+    def test_a_formula_with_a_nonzero_saved_value_is_checked_as_before(self):
+        rows = shift_rows(self.shifts())
+        rows[-1][6] += 5.0
+        rows[-1][8] += 5.0
+        with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке: наличные"):
+            s.build_shifts(rows, self.formulas(6, 7, 8))
+
+    def test_only_the_columns_with_a_formula_and_a_zero_are_skipped(self):
+        rows = shift_rows(self.shifts())
+        rows[-1][6] = 0  # наличные: формула с нулём
+        rows[-1][8] += 3.0  # итого: формула, но сохранено неверное ненулевое
+        with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке: итого"):
+            s.build_shifts(rows, self.formulas(6, 8))
+        rows = shift_rows(self.shifts())
+        rows[-1][6] = 0
+        rows[-1][8] = rows[-1][7] + 1.0  # безналичные настоящие, итого не сходится с суммой смен, формулы только в наличных
+        with self.assertRaises(s.FileError):
+            s.build_shifts(rows, self.formulas(6))
+        rows = shift_rows(self.shifts())
+        rows[-1][6] = 0
+        info = s.build_shifts(rows, self.formulas(6))
+        self.assertEqual(info["unverified"], ["наличные"])
+
+    def test_a_missing_saved_value_in_a_formula_is_not_a_total_row(self):
+        rows = shift_rows(self.shifts())
+        rows[-1][6] = rows[-1][7] = rows[-1][8] = None
+        with self.assertRaisesRegex(s.FileError, "нет строки итога"):
+            s.build_shifts(rows, self.formulas(6, 7, 8))
+
+    def test_the_formulas_are_looked_up_only_when_there_is_something_to_skip(self):
+        f = self.formulas(6, 7, 8)
+        info = s.build_shifts(shift_rows(self.shifts()), f)
+        self.assertEqual((f.calls, info["unverified"]), (0, []))
+        empty = [sh(1, cash="0.00", card="0.00")]
+        rows = shift_rows(empty)
+        f = self.formulas(6, 7, 8)
+        self.assertEqual(s.build_shifts(rows, f)["unverified"], [])  # сумма смен нулевая: нечего пропускать
+        self.assertEqual(f.calls, 0)
+
+    def test_the_formulas_are_read_once_for_all_columns(self):
+        f = self.formulas(6, 7, 8)
+        s.build_shifts(self.rows_zero_total(), f)
+        self.assertEqual(f.calls, 1)
+
+    def test_a_real_file_with_subtotal_formulas_and_saved_zeros(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, self.shifts(), cached_totals=0, formula_totals=True)
+            self.assertEqual(s.read_rows(path)[-1][6:9], [0, 0, 0])
+            self.assertEqual(s.read_formula_cells(path), {(5, 6), (5, 7), (5, 8)})
+            out, err = io.StringIO(), io.StringIO()
+            code = s.main(["check", "--input", path], out, err)
+            self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+            self.assertIn("отчёт по сменам: смен=2", out.getvalue())
+            self.assertIn("СУММЫ НЕ СВЕРЕНЫ", out.getvalue())
+            # без формул (значения записаны как числа) тот же нулевой итог это ошибка
+            plain = os.path.join(t, "числа.xlsx")
+            wb = g.build_shifts_workbook(self.shifts())
+            ws = wb.active
+            for col in (7, 8, 9):
+                ws.cell(row=5, column=col).value = 0
+            wb.save(plain)
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["check", "--input", plain], out, err), 3)
+            self.assertIn("сумма смен не равна итоговой строке", err.getvalue())
+
+    def test_an_array_formula_in_the_total_row_is_a_formula_too(self):
+        from openpyxl.worksheet.formula import ArrayFormula
+        wb = g.build_shifts_workbook(self.shifts())
+        ws = wb.active
+        for col, name in ((7, "G"), (8, "H"), (9, "I")):
+            ws.cell(row=5, column=col).value = ArrayFormula("%s5" % name, "=SUBTOTAL(9,%s3:%s4)" % (name, name))
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            wb.save(path)
+            g.set_cached_formula_values(path, 0)
+            self.assertEqual(s.read_formula_cells(path), {(5, 6), (5, 7), (5, 8)})
+            out = io.StringIO()
+            self.assertEqual(s.main(["check", "--input", path], out, io.StringIO()), 0, out.getvalue())
+            self.assertIn("СУММЫ НЕ СВЕРЕНЫ", out.getvalue())
+
+    def test_the_directory_check_reports_unverified_sums_too(self):
+        with tempfile.TemporaryDirectory() as t:
+            g.save_shifts(os.path.join(t, "смены.xlsx"), self.shifts(), cached_totals=0, formula_totals=True)
+            out = io.StringIO()
+            code = s.main(["check-shifts", "--dir", t], out, io.StringIO())
+            self.assertEqual(code, 0, out.getvalue())
+            self.assertIn("СУММЫ НЕ СВЕРЕНЫ", out.getvalue())
+
+    def test_the_formula_with_a_value_text_is_not_printed(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, self.shifts(), cached_totals=0, formula_totals=True)
+            out = io.StringIO()
+            s.main(["check", "--input", path], out, io.StringIO())
+            self.assertNotIn("SUBTOTAL", out.getvalue())
 
 
 class CheckShifts(unittest.TestCase):

@@ -263,8 +263,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = vals\n",
-          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = vals\n",
+          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = dict(vals, row=n, cols=cols)\n",
+          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = dict(vals, row=n, cols=cols)\n",
           "count": 1
         }
       ]
@@ -479,7 +479,7 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    if zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):\n        raise",
+          "old": "    if not skip and zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):\n        raise",
           "new": "    if False:\n        raise",
           "count": 1
         }
@@ -491,8 +491,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "if zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):",
-          "new": "if zero(total[\"cash\"]) != zero(total[\"total\"]):",
+          "old": "if not skip and zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):",
+          "new": "if not skip and zero(total[\"cash\"]) != zero(total[\"total\"]):",
           "count": 1
         }
       ]
@@ -757,8 +757,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    check_shifts(*parsed)\n",
-          "new": "    pass\n",
+          "old": "    skip = check_shifts(*parsed, formulas=formulas)\n",
+          "new": "    skip = []\n",
           "count": 1
         }
       ]
@@ -781,8 +781,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "return shifts_info(parsed[0])",
-          "new": "return shifts_info(parsed[0][::-1])",
+          "old": "info = shifts_info(parsed[0])",
+          "new": "info = shifts_info(parsed[0][::-1])",
           "count": 1
         }
       ],
@@ -830,7 +830,7 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "        shifts = None if checks is not None else build_shifts(rows)\n        if checks is not None:",
+          "old": "        shifts = None if checks is not None else build_shifts(rows, lambda: read_formula_cells(path))\n        if checks is not None:",
           "new": "        shifts = None\n        if checks is not None:",
           "count": 1
         }
@@ -1504,6 +1504,258 @@
         {
           "old": "return [register, moment(opened), moment(closed), float(cash_receipts)",
           "new": "return [None, moment(opened), moment(closed), float(cash_receipts)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "title": "строка итога запоминается со сдвигом: формула не находится",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "total = dict(vals, row=n, cols=cols)",
+          "new": "total = dict(vals, row=n + 1, cols=cols)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "title": "без функции формул проверка не пропускается условием, а падает",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if formulas is None:\n        return []\n",
+          "new": "    if False:\n        return []\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "title": "колонка с ненулевым сохранённым итогом тоже пропускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if zero(total[k]) != 0 or sum(getattr(s, k) for s in shifts) == 0:",
+          "new": "        if sum(getattr(s, k) for s in shifts) == 0:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F4",
+      "title": "нулевая сумма смен тоже ищет формулы",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if zero(total[k]) != 0 or sum(getattr(s, k) for s in shifts) == 0:",
+          "new": "        if zero(total[k]) != 0:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F5",
+      "title": "формулы читаются заново для каждой колонки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if cells is None:\n            cells = formulas()",
+          "new": "        if True:\n            cells = formulas()",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F6",
+      "title": "пропускаются колонки БЕЗ формулы",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if (total[\"row\"], total[\"cols\"][k]) in cells:",
+          "new": "if (total[\"row\"], total[\"cols\"][k]) not in cells:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F7",
+      "title": "в списке пропущенных не та колонка",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            names.append(k)",
+          "new": "            names.append(\"total\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F8",
+      "title": "тождество в строке итога проверяется и при пропуске колонок",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not skip and zero(total[\"cash\"])",
+          "new": "    if zero(total[\"cash\"])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F9",
+      "title": "пропущенная колонка всё равно сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if k in skip:\n            continue\n",
+          "new": "        if False:\n            continue\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F10",
+      "title": "check_shifts не возвращает пропущенные колонки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return skip\n\n\ndef shifts_info",
+          "new": "    return []\n\n\ndef shifts_info",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F11",
+      "title": "в сведениях ключи колонок вместо названий",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "info[\"unverified\"] = [w for k, w in SHIFT_SUMS if k in skip]",
+          "new": "info[\"unverified\"] = [k for k, w in SHIFT_SUMS if k in skip]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F12",
+      "title": "строка «суммы не сверены» не печатается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if info.get(\"unverified\"):\n",
+          "new": "    if False:\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F13",
+      "title": "после «суммы не сверены» печатается ещё и «тождества выполнены»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "тождества внутри каждой смены выполнены, файлов не записано\\n\" % \", \".join(info[\"unverified\"]))\n        return\n",
+          "new": "тождества внутри каждой смены выполнены, файлов не записано\\n\" % \", \".join(info[\"unverified\"]))\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F14",
+      "title": "формулы читаются как значения",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "wb = openpyxl.load_workbook(path, read_only=True, data_only=False)",
+          "new": "wb = openpyxl.load_workbook(path, read_only=True, data_only=True)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F15",
+      "title": "в ячейке не проверяется, что это текст",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                if isinstance(text, str) and text.startswith(\"=\"):",
+          "new": "                if text.startswith(\"=\"):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F16",
+      "title": "номер строки формул со сдвигом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "found.add((i, j))",
+          "new": "found.add((i - 1, j))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F17",
+      "title": "нумерация строк формул с нуля",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "enumerate(wb.worksheets[0].iter_rows(values_only=True), 1)",
+          "new": "enumerate(wb.worksheets[0].iter_rows(values_only=True), 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F18",
+      "title": "check не передаёт функцию формул",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "build_shifts(rows, lambda: read_formula_cells(path))",
+          "new": "build_shifts(rows)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F19",
+      "title": "check-shifts не передаёт функцию формул",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "build_shifts(read_rows(f), lambda f=f: read_formula_cells(f))",
+          "new": "build_shifts(read_rows(f))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F20",
+      "title": "в тестовом файле сохранённое значение формул единица, а не заданное",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"<v>%s</v>\" % value, data.decode(\"utf-8\"))",
+          "new": "\"<v>1</v>\", data.decode(\"utf-8\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "F21",
+      "title": "формула массива не читается как формула",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "text = getattr(v, \"text\", v)",
+          "new": "text = v",
           "count": 1
         }
       ]

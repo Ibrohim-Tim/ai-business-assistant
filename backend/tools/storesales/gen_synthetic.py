@@ -16,6 +16,7 @@
 Положения ячеек D и R взяты из структуры настоящих отчётов; значения только выдуманные. Все числа Decimal, по построению тождества
 файла выполнены; `faults` ломает одно тождество для тестов разборщика.
 """
+import io
 import datetime
 import random
 from decimal import Decimal, ROUND_HALF_UP
@@ -287,7 +288,7 @@ def _shift_row(register, opened, closed, cash, card, as_text):
     return [register, moment(opened), moment(closed), float(cash_receipts), float(receipts), avg, _num(cash), _num(card), _num(total)]
 
 
-def build_shifts_workbook(shifts, faults=(), date_as_text=False):
+def build_shifts_workbook(shifts, faults=(), date_as_text=False, formula_totals=False):
     """Книга Excel с отчётом по сменам (шапка из двух строк с объединёнными ячейками, затем смены, затем итог); `faults` из SHIFT_FAULTS
     ломает ровно одно тождество или структуру (для тестов разборщика)."""
     for f in faults:
@@ -313,6 +314,9 @@ def build_shifts_workbook(shifts, faults=(), date_as_text=False):
     cash = sum((s.cash for s in shifts), Decimal(0))
     card = sum((s.card for s in shifts), Decimal(0))
     total = ["Итого", None, None, None, None, None, _num(cash), _num(card), _num(cash + card)]
+    if formula_totals:  # как в настоящих файлах: итог это формулы SUBTOTAL (значения в них задаёт save_shifts)
+        last = len(shifts) + 2
+        total[6:9] = ["=SUBTOTAL(9,%s3:%s%d)" % (c, c, last) for c in "GHI"]
     if "cash_card_swap" in faults:
         total[6], total[7] = _num(cash - 1), _num(card + 1)
     if "total_identity" in faults:
@@ -324,8 +328,27 @@ def build_shifts_workbook(shifts, faults=(), date_as_text=False):
     return wb
 
 
-def save_shifts(path, shifts, **kw):
+def set_cached_formula_values(path, value):
+    """Подставляет `value` как сохранённое значение всех формул листа файла `path` (openpyxl кэш формул не пишет, пустое значение читается
+    как None; Excel, не пересчитавший итог, оставляет в формуле сохранённый ноль)."""
+    import re
+    import zipfile
+    with zipfile.ZipFile(path) as src:
+        items = [(i, src.read(i.filename)) for i in src.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as dst:
+        for item, data in items:
+            if item.filename == "xl/worksheets/sheet1.xml":
+                text, n = re.subn(r"<v\s*/>|<v></v>", "<v>%s</v>" % value, data.decode("utf-8"))
+                assert n, "openpyxl записал формулы иначе, чем ожидалось"
+                data = text.encode("utf-8")
+            dst.writestr(item, data)
+
+
+def save_shifts(path, shifts, cached_totals=None, **kw):
+    """Сохраняет книгу смен. С `formula_totals=True` итог это формулы SUBTOTAL; `cached_totals` задаёт сохранённое в них значение (число)."""
     build_shifts_workbook(shifts, **kw).save(path)
+    if cached_totals is not None:
+        set_cached_formula_values(path, cached_totals)
 
 
 # ------------------------------------------------------------------ возвраты по чекам (товар, под ним строки чеков) ----------------------------

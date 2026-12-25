@@ -704,7 +704,7 @@ def parse_shifts(rows):
                 continue
             if total is not None:
                 raise FileError("в отчёте больше одной строки итога")
-            total = vals
+            total = dict(vals, row=n, cols=cols)
             continue
         if opened is None:
             raise FileError("строка %d: у смены нет даты открытия" % n)
@@ -746,19 +746,43 @@ def sum_hint(shifts, total):
     return " (подсказка: " + "; ".join(parts) + ")"
 
 
-def check_shifts(shifts, total):
+def unverified_totals(shifts, total, formulas):
+    """Колонки итоговой строки, которые сверить нельзя: в ячейке формула (в 1С это SUBTOTAL) с сохранённым нулём или пустым значением, а
+    сумма смен не нулевая. Такой итог ничего не говорит о файле (Excel не пересчитал формулу при сохранении), поэтому по этим колонкам
+    сумма смен с итогом не сверяется, а в отчёт идёт строка «не сверено». Нулевой итог, который НЕ формула, остаётся ошибкой.
+    `formulas` это функция без аргументов, возвращающая множество (строка файла, номер колонки с нуля) ячеек с формулами; её вызывают
+    только когда есть что проверять."""
+    if formulas is None:
+        return []
+    names, cells = [], None
+    for k, w in SHIFT_SUMS:
+        if zero(total[k]) != 0 or sum(getattr(s, k) for s in shifts) == 0:
+            continue
+        if cells is None:
+            cells = formulas()
+        if (total["row"], total["cols"][k]) in cells:
+            names.append(k)
+    return names
+
+
+def check_shifts(shifts, total, formulas=None):
     """Тождества отчёта по сменам (без значений в сообщениях): в каждой смене наличные плюс безналичные равны итогу, закрытие не раньше
-    открытия; в итоговой строке то же, и сумма смен равна итоговой строке по каждой из трёх колонок."""
+    открытия; в итоговой строке то же, и сумма смен равна итоговой строке по каждой из трёх колонок. Колонки итога с формулой и
+    сохранённым нулём не сверяются (`unverified_totals`); возвращается список их ключей."""
     for s in shifts:
         if s.cash + s.card != s.total:
             raise FileError("тождество нарушено: наличные и безналичные не равны итогу смены, строка %d" % s.row)
         if s.closed is not None and s.closed < s.opened:
             raise FileError("смена закрыта раньше открытия, строка %d" % s.row)
-    if zero(total["cash"]) + zero(total["card"]) != zero(total["total"]):
+    skip = unverified_totals(shifts, total, formulas)
+    if not skip and zero(total["cash"]) + zero(total["card"]) != zero(total["total"]):
         raise FileError("тождество нарушено: наличные и безналичные не равны итогу в итоговой строке")
     for k, w in SHIFT_SUMS:
+        if k in skip:
+            continue
         if sum(getattr(s, k) for s in shifts) != zero(total[k]):
             raise FileError("тождество нарушено: сумма смен не равна итоговой строке: " + w + sum_hint(shifts, total))
+    return skip
 
 
 def shifts_info(shifts):
@@ -779,13 +803,15 @@ def shifts_info(shifts):
             "empty_days": empty, "longest_gap": longest, "gap_series": series}
 
 
-def build_shifts(rows):
-    """Разбор, тождества и счётчики отчёта по сменам; None, если это не отчёт по сменам."""
+def build_shifts(rows, formulas=None):
+    """Разбор, тождества и счётчики отчёта по сменам; None, если это не отчёт по сменам. `formulas`: см. `unverified_totals`."""
     parsed = parse_shifts(rows)
     if parsed is None:
         return None
-    check_shifts(*parsed)
-    return shifts_info(parsed[0])
+    skip = check_shifts(*parsed, formulas=formulas)
+    info = shifts_info(parsed[0])
+    info["unverified"] = [w for k, w in SHIFT_SUMS if k in skip]
+    return info
 
 
 def write_shifts(info, out):
@@ -797,6 +823,10 @@ def write_shifts(info, out):
                   info["zero_shifts"], info["negative_shifts"]))
     out.write("пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
         info["empty_days"], info["longest_gap"], GAP_DAYS, info["gap_series"]))
+    if info.get("unverified"):
+        out.write("СУММЫ НЕ СВЕРЕНЫ: в итоговой строке файла формулы с сохранённым нулём (Excel не пересчитал итог), сумма смен с итогом не "
+                  "сверена по колонкам: %s; тождества внутри каждой смены выполнены, файлов не записано\n" % ", ".join(info["unverified"]))
+        return
     out.write("тождества файла выполнены (наличные + безналичные = итого в каждой смене и в итоговой строке, сумма смен = итоговой строке), "
               "файлов не записано\n")
 
@@ -992,6 +1022,23 @@ def read_rows(path):
         wb.close()
 
 
+def read_formula_cells(path):
+    """Ячейки первого листа с формулами: множество (номер строки с единицы, номер колонки с нуля). Значения не читаются: нужен только факт
+    формулы (в read_rows они заменены сохранёнными значениями)."""
+    import openpyxl
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=False)
+    try:
+        found = set()
+        for i, row in enumerate(wb.worksheets[0].iter_rows(values_only=True), 1):
+            for j, v in enumerate(row):
+                text = getattr(v, "text", v)  # формула массива приходит объектом с полем text
+                if isinstance(text, str) and text.startswith("="):
+                    found.add((i, j))
+        return found
+    finally:
+        wb.close()
+
+
 def _compare_returns_cmd(a, out, err):
     results = []
     for what, path, need_cost in (("продаж", a.sales, True), ("возвратов", a.returns, False)):
@@ -1034,7 +1081,7 @@ def _check_file(path, out, err, need_cost=True):
     try:
         rows = read_rows(path)
         checks = build_checks(rows)
-        shifts = None if checks is not None else build_shifts(rows)
+        shifts = None if checks is not None else build_shifts(rows, lambda: read_formula_cells(path))
         if checks is not None:
             meta, lines, info = checks
         elif shifts is None:
@@ -1140,7 +1187,7 @@ def _check_shifts_dir(a, out, err):
     for i, f in enumerate(files, 1):
         out.write("== смены %d: %s\n" % (i, _masked(f)))
         try:
-            info = build_shifts(read_rows(f))
+            info = build_shifts(read_rows(f), lambda f=f: read_formula_cells(f))
         except FileError as e:
             out.write("файл не разобран: %s\n" % e)
             code = max(code, 3)
