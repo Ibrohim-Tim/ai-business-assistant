@@ -1,683 +1,971 @@
 {
- "name": "storesales_parse",
- "title": "Разборщик отчёта продаж магазинной базы (storesales.py)",
- "lang": "python",
- "cwd": ".",
- "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
- "mutants": [
-  {
-   "id": "P1",
-   "title": "нижняя граница года ослаблена",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+  "name": "storesales_parse",
+  "title": "Разборщик отчёта продаж магазинной базы (storesales.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
     {
-     "old": "MIN_YEAR, MAX_YEAR = 2000, 2100",
-     "new": "MIN_YEAR, MAX_YEAR = 1900, 2100",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P2",
-   "title": "верхняя граница года исключает последний год",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P1",
+      "title": "нижняя граница года ослаблена",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "MIN_YEAR, MAX_YEAR = 2000, 2100",
+          "new": "MIN_YEAR, MAX_YEAR = 1900, 2100",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if not MIN_YEAR <= d.year <= MAX_YEAR:",
-     "new": "if not MIN_YEAR <= d.year < MAX_YEAR:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P3",
-   "title": "нижняя граница года исключает первый год",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P2",
+      "title": "верхняя граница года исключает последний год",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not MIN_YEAR <= d.year <= MAX_YEAR:",
+          "new": "if not MIN_YEAR <= d.year < MAX_YEAR:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if not MIN_YEAR <= d.year <= MAX_YEAR:",
-     "new": "if not MIN_YEAR < d.year <= MAX_YEAR:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P4",
-   "title": "текст с датой в начале считается днём",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P3",
+      "title": "нижняя граница года исключает первый год",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not MIN_YEAR <= d.year <= MAX_YEAR:",
+          "new": "if not MIN_YEAR < d.year <= MAX_YEAR:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "re.fullmatch(r\"\\d{2}\\.\\d{2}\\.\\d{4}\", v.strip())",
-     "new": "re.match(r\"\\d{2}\\.\\d{2}\\.\\d{4}\", v.strip())",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P5",
-   "title": "логическое значение принимается за число",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P4",
+      "title": "текст с датой в начале считается днём",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "re.fullmatch(r\"\\d{2}\\.\\d{2}\\.\\d{4}\", v.strip())",
+          "new": "re.match(r\"\\d{2}\\.\\d{2}\\.\\d{4}\", v.strip())",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if isinstance(v, bool):\n        raise FileError(\"неразобранное число: \" + what)\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P6",
-   "title": "дробное число читается через двоичное представление",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P5",
+      "title": "логическое значение принимается за число",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if isinstance(v, bool):\n        raise FileError(\"неразобранное число: \" + what)\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "return Decimal(repr(v)) if isinstance(v, float) else Decimal(v)",
-     "new": "return Decimal(v)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P7",
-   "title": "запятая в тексте не заменяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P6",
+      "title": "дробное число читается через двоичное представление",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "return Decimal(repr(v)) if isinstance(v, float) else Decimal(v)",
+          "new": "return Decimal(v)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": ".replace(\",\", \".\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P8",
-   "title": "пробелы в тексте числа не убираются",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P7",
+      "title": "запятая в тексте не заменяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": ".replace(\",\", \".\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "re.sub(r\"[\\s\\u00a0]\", \"\", str(v))",
-     "new": "str(v)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P9",
-   "title": "прочерк в ячейке считается числом",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P8",
+      "title": "пробелы в тексте числа не убираются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "re.sub(r\"[\\s\\u00a0]\", \"\", str(v))",
+          "new": "str(v)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "v.strip() in (\"\", \"-\")",
-     "new": "v.strip() in (\"\",)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P10",
-   "title": "доли копейки молча отбрасываются",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P9",
+      "title": "прочерк в ячейке считается числом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "v.strip() in (\"\", \"-\")",
+          "new": "v.strip() in (\"\",)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    k = d * 100\n    if k != k.to_integral_value():\n        raise FileError(\"сумма с долями копейки: \" + what)\n    return int(k)",
-     "new": "    k = d * 100\n    return int(k)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P11",
-   "title": "доли тысячных количества молча отбрасываются",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P10",
+      "title": "доли копейки молча отбрасываются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    k = d * 100\n    if k != k.to_integral_value():\n        raise FileError(\"сумма с долями копейки: \" + what)\n    return int(k)",
+          "new": "    k = d * 100\n    return int(k)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    k = d * 1000\n    if k != k.to_integral_value():\n        raise FileError(\"количество с более чем тремя знаками: \" + what)\n    return int(k)",
-     "new": "    k = d * 1000\n    return int(k)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P12",
-   "title": "пустое количество считается единицей",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P11",
+      "title": "доли тысячных количества молча отбрасываются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    k = d * 1000\n    if k != k.to_integral_value():\n        raise FileError(\"количество с более чем тремя знаками: \" + what)\n    return int(k)",
+          "new": "    k = d * 1000\n    return int(k)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if d is None:\n        return 0\n    k = d * 1000",
-     "new": "    if d is None:\n        return 1000\n    k = d * 1000",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P13",
-   "title": "шапка ищется только в первых шести строках",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P12",
+      "title": "пустое количество считается единицей",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if d is None:\n        return 0\n    k = d * 1000",
+          "new": "    if d is None:\n        return 1000\n    k = d * 1000",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "for i, r in enumerate(rows[:30]):",
-     "new": "for i, r in enumerate(rows[:6]):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P14",
-   "title": "шапка ищется без ограничения",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P13",
+      "title": "шапка ищется только в первых шести строках",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "HEADER_MAX = 30  #",
+          "new": "HEADER_MAX = 5  #",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "for i, r in enumerate(rows[:30]):",
-     "new": "for i, r in enumerate(rows):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P15",
-   "title": "название «Период, день» сравнивается с учётом регистра",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P14",
+      "title": "шапка ищется без ограничения по строкам",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "enumerate(rows[:HEADER_MAX + 1])",
+          "new": "enumerate(rows)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "norm(r[0]) == \"период, день\"",
-     "new": "str(r[0]) == \"период, день\"",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P16",
-   "title": "раскладка Б без проверки третьей строки шапки",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P15",
+      "title": "тексты шапки сравниваются с учётом регистра",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    texts = [[norm(c) for c in r] for r in head]",
+          "new": "    texts = [[str(c or '').strip() for c in r] for r in head]",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "\\\n            and norm(rows[2][0] if rows[2] else None) == \"номенклатура\"",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P17",
-   "title": "колонки находятся по началу названия",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P16",
+      "title": "строки шапки с одной ячейкой входят в путь колонок",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if sum(1 for x in t if x) >= 2]",
+          "new": "if sum(1 for x in t if x) >= 1]",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "                if n == want:\n",
-     "new": "                if n.startswith(want):\n",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P18",
-   "title": "повтор названия колонки не останавливает разбор",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P17",
+      "title": "колонка количества находится по началу названия",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "lambda last, g: last == \"количество\"",
+          "new": "lambda last, g: last.startswith(\"количество\")",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "                    if key in cols:\n                        raise FileError(\"колонка встречается дважды: \" + want)\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P19",
-   "title": "отсутствие колонок не останавливает разбор",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P18",
+      "title": "повтор названия колонки не останавливает разбор",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if len(found) > 1:",
+          "new": "    if len(found) > 99:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if set(cols) != set(names):",
-     "new": "    if False:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P20",
-   "title": "пустые строки не пропускаются",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P19",
+      "title": "отсутствие колонок не останавливает разбор",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if missing:\n",
+          "new": "    if False:\n",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        if not r or all(c is None or (isinstance(c, str) and not c.strip()) for c in r):\n            continue\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P21",
-   "title": "повтор дня допускается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P21",
+      "title": "повтор дня допускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if d in days:\n                raise FileError(\"день встречается дважды\")\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "            if d in days:\n                raise FileError(\"день встречается дважды\")\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P22",
-   "title": "«Итого» с учётом регистра",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P22",
+      "title": "«Итого» с учётом регистра",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return any(norm(x) == \"итого\" for x in r[:DAY_COLS])",
+          "new": "    return any(str(x).strip() == \"итого\" for x in r[:DAY_COLS])",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "elif norm(lab) == \"итого\":",
-     "new": "elif str(lab).strip() == \"итого\":",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P23",
-   "title": "второй склад допускается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P23",
+      "title": "второй склад допускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if warehouse is not None:\n                raise FileError(\"в отчёте больше одного склада\")\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "            if warehouse is not None:\n                raise FileError(\"в отчёте больше одного склада\")\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P24",
-   "title": "итог не берётся со строки склада",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P24",
+      "title": "итог не берётся со строки склада",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if total is None:\n        total = warehouse\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if total is None:\n        total = warehouse\n",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P25",
-   "title": "смешанная детализация допускается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P25",
+      "title": "смешанная детализация допускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if with_items not in (0, len(order)):",
+          "new": "    if False:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if with_items not in (0, len(order)):",
-     "new": "    if False:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P26",
-   "title": "часть дней с позициями считается отчётом по дням",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P26",
+      "title": "часть дней с позициями считается отчётом по дням",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "with_items == len(order)",
+          "new": "with_items > 0 and with_items != len(order)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "with_items == len(order)",
-     "new": "with_items > 0 and with_items != len(order)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P27",
-   "title": "сравнение сумм не строгое",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P27",
+      "title": "сравнение сумм не строгое",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    def pair(a, b, what):\n        if zero(a) != zero(b):",
+          "new": "    def pair(a, b, what):\n        if zero(a) > zero(b):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    def pair(a, b, what):\n        if zero(a) != zero(b):",
-     "new": "    def pair(a, b, what):\n        if zero(a) > zero(b):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P28",
-   "title": "сумма без скидки не проверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P28",
+      "title": "сумма без скидки не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if x.gross is not None and x.disc is not None and money(x.gross, where) != money(x.rev, where) + money(x.disc, where):",
+          "new": "if False:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if x.gross is not None and x.disc is not None and money(x.gross, where) != money(x.rev, where) + money(x.disc, where):",
-     "new": "if False:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P29",
-   "title": "наценка рублями не проверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P29",
+      "title": "наценка рублями не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if x.mk is not None and x.cost is not None:\n                if money(x.mk, where) != money(x.rev - c, where):",
+          "new": "if False:\n                if money(x.mk, where) != money(x.rev - c, where):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if x.mk is not None and x.cost is not None:\n                if money(x.mk, where) != money(x.rev - c, where):",
-     "new": "if False:\n                if money(x.mk, where) != money(x.rev - c, where):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P30",
-   "title": "допуск процента наценки шире",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P30",
+      "title": "допуск процента наценки шире",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "> Decimal(\"0.011\"):",
+          "new": "> Decimal(\"0.1\"):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "> Decimal(\"0.011\"):",
-     "new": "> Decimal(\"0.1\"):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P31",
-   "title": "допуск процента наценки уже",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P31",
+      "title": "допуск процента наценки уже",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "> Decimal(\"0.011\"):",
+          "new": "> Decimal(\"0.01\"):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "> Decimal(\"0.011\"):",
-     "new": "> Decimal(\"0.01\"):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P32",
-   "title": "процент наценки проверяется и при нулевой себестоимости",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P32",
+      "title": "процент наценки проверяется и при нулевой себестоимости",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if x.mk is not None and c != 0:",
+          "new": "if x.mk is not None:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if x.mk is not None and c != 0:",
-     "new": "if x.mk is not None:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P33",
-   "title": "допуск цены шире",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P33",
+      "title": "допуск цены шире",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "> Decimal(\"0.0051\"):",
+          "new": "> Decimal(\"0.05\"):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "> Decimal(\"0.0051\"):",
-     "new": "> Decimal(\"0.05\"):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P34",
-   "title": "допуск цены уже",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P34",
+      "title": "допуск цены уже",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "> Decimal(\"0.0051\"):",
+          "new": "> Decimal(\"0.005\"):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "> Decimal(\"0.0051\"):",
-     "new": "> Decimal(\"0.005\"):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P35",
-   "title": "цена не проверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P35",
+      "title": "цена не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if i.price is not None and i.qty not in (None, 0):",
+          "new": "if False:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if layout == \"A\" and i.price is not None and i.qty not in (None, 0):",
-     "new": "if False:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P36",
-   "title": "выручка позиций дня не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P36",
+      "title": "выручка позиций дня не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(ir, r.rev, \"выручка позиций и дня\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(ir, r.rev, \"выручка позиций и дня\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P37",
-   "title": "себестоимость позиций дня не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P37",
+      "title": "себестоимость позиций дня не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(ic, r.cost, \"себестоимость позиций и дня\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(ic, r.cost, \"себестоимость позиций и дня\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P38",
-   "title": "количество позиций дня не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P38",
+      "title": "количество позиций дня не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(iq, r.qty, \"количество позиций и дня\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(iq, r.qty, \"количество позиций и дня\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P39",
-   "title": "итог выручки не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P39",
+      "title": "итог выручки не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(sr, total.rev, \"выручка дней и итога\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(sr, total.rev, \"выручка дней и итога\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P40",
-   "title": "итог себестоимости не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P40",
+      "title": "итог себестоимости не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(sc, total.cost, \"себестоимость дней и итога\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(sc, total.cost, \"себестоимость дней и итога\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P41",
-   "title": "итог количества не сверяется",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P41",
+      "title": "итог количества не сверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "pair(sq, total.qty, \"количество дней и итога\")",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pair(sq, total.qty, \"количество дней и итога\")",
-     "new": "",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P42",
-   "title": "строки не сортируются по дню",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P42",
+      "title": "строки не сортируются по дню",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    for d in sorted(order):",
+          "new": "    for d in order:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    for d in sorted(order):",
-     "new": "    for d in order:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P43",
-   "title": "в отчёте по дням тип строки «line»",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P43",
+      "title": "в отчёте по дням тип строки «line»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "out, kind = [], \"line\" if has_items else \"day\"",
+          "new": "out, kind = [], \"line\"",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "out, kind = [], \"line\" if has_items else \"day\"",
-     "new": "out, kind = [], \"line\"",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P44",
-   "title": "пустая себестоимость становится нулём",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P44",
+      "title": "пустая себестоимость становится нулём",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "cost = money(x.cost, \"себестоимость\") if x.cost is not None else None",
+          "new": "cost = money(x.cost, \"себестоимость\") if x.cost is not None else 0",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "cost = money(x.cost, \"себестоимость\") if x.cost is not None else None",
-     "new": "cost = money(x.cost, \"себестоимость\") if x.cost is not None else 0",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P45",
-   "title": "в шапке итог себестоимости со знаком минус",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P45",
+      "title": "в шапке итог себестоимости со знаком минус",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"cost_kopecks\": sum(o[\"cost_kopecks\"] or 0 for o in out)}",
+          "new": "\"cost_kopecks\": -sum(o[\"cost_kopecks\"] or 0 for o in out)}",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "\"cost_kopecks\": sum(o[\"cost_kopecks\"] or 0 for o in out)}",
-     "new": "\"cost_kopecks\": -sum(o[\"cost_kopecks\"] or 0 for o in out)}",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P46",
-   "title": "в шапке неверное число дней",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P46",
+      "title": "в шапке неверное число дней",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"days\": len(order),",
+          "new": "\"days\": len(order) + 1,",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "\"days\": len(order),",
-     "new": "\"days\": len(order) + 1,",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P47",
-   "title": "в шапке последний день равен первому",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P47",
+      "title": "в шапке последний день равен первому",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"last_day\": max(order).isoformat()",
+          "new": "\"last_day\": min(order).isoformat()",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "\"last_day\": max(order).isoformat()",
-     "new": "\"last_day\": min(order).isoformat()",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P48",
-   "title": "файл пишется с правами для всех",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P48",
+      "title": "файл пишется с правами для всех",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)",
+          "new": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)",
+          "count": 1
+        }
+      ],
+      "equivalent": "права файла при создании временного файла: окончательные права задаёт `os.chmod(path, 0o600)` после замены, поэтому итоговый режим тот же (0o600); оба вызова это пояснённый запас (временный файл не должен быть читаем другим даже мгновение), итоговый режим закреплён тестом test_parse_writes_private_file_without_names, а при удалении обоих вызовов мутант убивается"
+    },
     {
-     "old": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)",
-     "new": "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)",
-     "count": 1
-    }
-   ],
-   "equivalent": "права файла при создании временного файла: окончательные права задаёт `os.chmod(path, 0o600)` после замены, поэтому итоговый режим тот же (0o600); оба вызова это пояснённый запас (временный файл не должен быть читаем другим даже мгновение), итоговый режим закреплён тестом test_parse_writes_private_file_without_names, а при удалении обоих вызовов мутант убивается"
-  },
-  {
-   "id": "P49",
-   "title": "права файла не выставляются после замены",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P49",
+      "title": "права файла не выставляются после замены",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    os.replace(tmp, path)\n    os.chmod(path, 0o600)",
+          "new": "    os.replace(tmp, path)",
+          "count": 1
+        }
+      ],
+      "equivalent": "после замены файла права не выставляются повторно: файл уже создан с 0o600 в os.open, и os.replace сохраняет режим; итоговый режим закреплён тестом test_parse_writes_private_file_without_names (при удалении обоих вызовов режим зависит от umask и тест падает)"
+    },
     {
-     "old": "    os.replace(tmp, path)\n    os.chmod(path, 0o600)",
-     "new": "    os.replace(tmp, path)",
-     "count": 1
-    }
-   ],
-   "equivalent": "после замены файла права не выставляются повторно: файл уже создан с 0o600 в os.open, и os.replace сохраняет режим; итоговый режим закреплён тестом test_parse_writes_private_file_without_names (при удалении обоих вызовов режим зависит от umask и тест падает)"
-  },
-  {
-   "id": "P50",
-   "title": "каталог выхода создаётся с правами для всех",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P50",
+      "title": "каталог выхода создаётся с правами для всех",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "os.makedirs(d, mode=0o700, exist_ok=True)",
+          "new": "os.makedirs(d, mode=0o755, exist_ok=True)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "os.makedirs(d, mode=0o700, exist_ok=True)",
-     "new": "os.makedirs(d, mode=0o755, exist_ok=True)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P51",
-   "title": "пути в репозитории разрешены",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P51",
+      "title": "пути в репозитории разрешены",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if root and inside(p, root):",
+          "new": "        if False:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        if root and inside(p, root):",
-     "new": "        if False:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P52",
-   "title": "внутри репозитория считается только сам корень",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P52",
+      "title": "внутри репозитория считается только сам корень",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return p == r or p.startswith(r + os.sep)",
+          "new": "    return p == r",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    return p == r or p.startswith(r + os.sep)",
-     "new": "    return p == r",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P53",
-   "title": "внутри считается любой путь с тем же началом",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P53",
+      "title": "внутри считается любой путь с тем же началом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return p == r or p.startswith(r + os.sep)",
+          "new": "    return p == r or p.startswith(r)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    return p == r or p.startswith(r + os.sep)",
-     "new": "    return p == r or p.startswith(r)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P54",
-   "title": "расширение сравнивается с учётом регистра",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P54",
+      "title": "расширение сравнивается с учётом регистра",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not a.input.lower().endswith(\".xlsx\"):",
+          "new": "if not a.input.endswith(\".xlsx\"):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if not a.input.lower().endswith(\".xlsx\"):",
-     "new": "if not a.input.endswith(\".xlsx\"):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P55",
-   "title": "код при ошибке файла 1",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P55",
+      "title": "код при ошибке файла 1",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        return 3\n    except ImportError:",
+          "new": "        return 1\n    except ImportError:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        return 3\n    text =",
-     "new": "        return 1\n    text =",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "P56",
-   "title": "результат пишется и при ошибке файла",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "P56",
+      "title": "результат пишется и при ошибке файла",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3",
+          "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        write_private(a.out, \"\")\n        return 3",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3",
-     "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        write_private(a.out, \"\")\n        return 3",
-     "count": 1
+      "id": "P57",
+      "title": "шапка допускает строку чисел первой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if i == 0:\n",
+          "new": "            if False:\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P58",
+      "title": "конец шапки сдвинут на строку",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            return i\n    raise FileError(\"шапка не найдена: в первых",
+          "new": "            return i + 1\n    raise FileError(\"шапка не найдена: в первых",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P59",
+      "title": "группа шапки переходит на колонки без своего заголовка",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            elif cur and any(texts[m][j] for m in range(k + 1, len(texts))):",
+          "new": "            elif cur:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P60",
+      "title": "повтор слова в пути колонки не склеивается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if x and (not path or path[-1] != x):",
+          "new": "            if x:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P61",
+      "title": "название колонки сравнивается вместе со своей группой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "found = [j for j, p in enumerate(paths) if p and pred(p[-1], p[:-1])]",
+          "new": "found = [j for j, p in enumerate(paths) if p and pred(p[-1], p)]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P62",
+      "title": "сумма продаж берётся и под себестоимостью",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "c[\"rev\"] = _pick(paths, lambda last, g: last in REV and not set(g) & set(NOT_SALES), \"сумма\")",
+          "new": "c[\"rev\"] = _pick(paths, lambda last, g: last in REV, \"сумма\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P63",
+      "title": "себестоимость только по заголовку, не по группе",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "or (last in (\"сумма\", \"итого\") and \"себестоимость\" in g)",
+          "new": "or False",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P64",
+      "title": "наценка в рублях не предпочитается проценту",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if mk_sum is not None:",
+          "new": "    if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P65",
+      "title": "наценка в процентах не предпочитается одной колонке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    elif mk_pct is not None:",
+          "new": "    elif False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P66",
+      "title": "колонка дней при равенстве берёт последнюю",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if n > count:",
+          "new": "        if n >= count:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P67",
+      "title": "даты дней ищутся в пяти колонках",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "DAY_COLS = 4  #",
+          "new": "DAY_COLS = 5  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P68",
+      "title": "даты дней ищутся в трёх колонках",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "DAY_COLS = 4  #",
+          "new": "DAY_COLS = 3  #",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P69",
+      "title": "строка без чисел не пропускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        elif _no_numbers(r, cols):\n            continue",
+          "new": "        elif False:\n            continue",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P70",
+      "title": "«Итого» только в первой колонке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return any(norm(x) == \"итого\" for x in r[:DAY_COLS])",
+          "new": "    return any(norm(x) == \"итого\" for x in r[:1])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P71",
+      "title": "наценка в процентах считается рублями",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if mk_kind == \"percent\":\n        return \"B\"",
+          "new": "    if mk_kind == \"percent\":\n        return \"A\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P72",
+      "title": "смесь рублей и процентов в одной колонке допускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if amount_only and pct_only:",
+          "new": "    if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P73",
+      "title": "процент наценки считается и при нулевой себестоимости",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "as_pct = x.cost != 0 and abs(",
+          "new": "as_pct = abs(",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P74",
+      "title": "без доказательств наценка не сбрасывается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        for d in order:\n            for x in [days[d][\"row\"]] + days[d][\"items\"]:\n                x.mk = None\n",
+          "new": "        pass\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P75",
+      "title": "допуск одной колонки наценки шире",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "<= Decimal(\"0.011\")\n            as_pct",
+          "new": "<= Decimal(\"5\")\n            as_pct",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P76",
+      "title": "в сообщении слова шапки не маскируются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            m = mask_text(e)\n",
+          "new": "            m = str(e)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P77",
+      "title": "в сообщении только две первые слова шапки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "words[:40]",
+          "new": "words[:2]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P78",
+      "title": "сообщение не называет число строк шапки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"; строк шапки %d, колонок %d, в шапке: %s\" % (n_rows, len(paths),",
+          "new": "\"; строк шапки %d, колонок %d, в шапке: %s\" % (0, len(paths),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P79",
+      "title": "описание колонок без вида наценки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    kind = {\"amount\": \" (рубли)\", \"percent\": \" (проценты)\", None: \"\",",
+          "new": "    kind = {\"amount\": \"\", \"percent\": \"\", None: \"\",",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P80",
+      "title": "описание: единица наценки по строкам наоборот",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"рубли\" if info[\"layout\"] == \"A\" else \"проценты\"",
+          "new": "\"проценты\" if info[\"layout\"] == \"A\" else \"рубли\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "P81",
+      "title": "описание не называет колонку дней",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "col_letter(info[\"day_col\"]), info[\"header_rows\"])",
+          "new": "col_letter(0), info[\"header_rows\"])",
+          "count": 1
+        }
+      ]
     }
-   ]
-  }
- ]
+  ]
 }

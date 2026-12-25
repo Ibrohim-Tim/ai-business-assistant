@@ -1,251 +1,373 @@
 {
- "name": "storesales_gen",
- "title": "Генератор синтетических отчётов продаж магазинной базы (gen_synthetic.py)",
- "lang": "python",
- "cwd": ".",
- "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_gen_synthetic",
- "mutants": [
-  {
-   "id": "G1",
-   "title": "сумма без скидки считается вычитанием",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+  "name": "storesales_gen",
+  "title": "Генератор синтетических отчётов продаж магазинной базы (gen_synthetic.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
     {
-     "old": "return qty, rev + disc, disc, rev, cost",
-     "new": "return qty, rev - disc, disc, rev, cost",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G2",
-   "title": "пустая себестоимость считается единицей",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G1",
+      "title": "сумма без скидки считается вычитанием",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return qty, rev + disc, disc, rev, cost",
+          "new": "return qty, rev - disc, disc, rev, cost",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "i.cost or Decimal(0) for i in items",
-     "new": "i.cost or Decimal(1) for i in items",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G3",
-   "title": "процент наценки без вычитания себестоимости",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G2",
+      "title": "пустая себестоимость считается единицей",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "i.cost or Decimal(0) for i in items",
+          "new": "i.cost or Decimal(1) for i in items",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "((rev - cost) / cost * 100)",
-     "new": "(rev / cost * 100)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G4",
-   "title": "дефект итога не вносится",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G3",
+      "title": "процент наценки без вычитания себестоимости",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "((rev - cost) / cost * 100)",
+          "new": "(rev / cost * 100)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "(Decimal(\"1.00\") if \"total\" in faults else Decimal(0))",
-     "new": "Decimal(0)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G5",
-   "title": "название колонки суммы без скидки",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G4",
+      "title": "дефект итога не вносится",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "(Decimal(\"1.00\") if \"total\" in faults else Decimal(0))",
+          "new": "Decimal(0)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "\"Сумма (без ск.)\", \"Скидка\", \"Сумма\", None, None])",
-     "new": "\"Сумма (без скидки)\", \"Скидка\", \"Сумма\", None, None])",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G6",
-   "title": "итоговая строка называется иначе",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G5",
+      "title": "название колонки суммы без скидки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Сумма (без ск.)\", \"Скидка\", \"Сумма\", None, None])",
+          "new": "\"Сумма (без скидки)\", \"Скидка\", \"Сумма\", None, None])",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "ws.append([\"Итого\", _num(t[0])",
-     "new": "ws.append([\"Всего\", _num(t[0])",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G7",
-   "title": "колонка единиц называется иначе",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G6",
+      "title": "итоговая строка называется иначе",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "ws.append([\"Итого\", _num(t[0])",
+          "new": "ws.append([\"Всего\", _num(t[0])",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "ws.append([\"Номенклатура\", \"Ед.\"])",
-     "new": "ws.append([\"Номенклатура\", \"Ед. изм.\"])",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G8",
-   "title": "дата в другом формате",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G7",
+      "title": "колонка единиц называется иначе",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "ws.append([\"Номенклатура\", \"Ед.\"])",
+          "new": "ws.append([\"Номенклатура\", \"Ед. изм.\"])",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime(\"%d.%m.%Y\")",
-     "new": "return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime(\"%Y-%m-%d\")",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G9",
-   "title": "у позиции пустая себестоимость записывается числом",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G8",
+      "title": "дата в другом формате",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime(\"%d.%m.%Y\")",
+          "new": "return datetime.datetime(date.year, date.month, date.day) if as_excel else date.strftime(\"%Y-%m-%d\")",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "None if cost_empty else _num(cost), mk])",
-     "new": "_num(cost), mk])",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G10",
-   "title": "цена в строке дня",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G9",
+      "title": "у позиции пустая себестоимость записывается числом",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "None if cost_empty else _num(cost), mk])",
+          "new": "_num(cost), mk])",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "None if (day_row or price is None) else _num(q(price))",
-     "new": "None if price is None else _num(q(price))",
-     "count": 1
-    }
-   ],
-   "equivalent": "цена в строке дня: строки дня пишутся с price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому `None if (day_row or price is None)` и `None if price is None` дают одно значение; свойство «у строки дня цены нет» закреплено тестом test_layout_a_header_and_totals"
-  },
-  {
-   "id": "G11",
-   "title": "единица в строке дня раскладки Б",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G10",
+      "title": "цена в строке дня",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "None if (day_row or price is None) else _num(q(price))",
+          "new": "None if price is None else _num(q(price))",
+          "count": 1
+        }
+      ],
+      "equivalent": "цена в строке дня: строки дня пишутся с price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому `None if (day_row or price is None)` и `None if price is None` дают одно значение; свойство «у строки дня цены нет» закреплено тестом test_layout_a_header_and_totals"
+    },
     {
-     "old": "None if day_row else unit",
-     "new": "unit",
-     "count": 1
-    }
-   ],
-   "equivalent": "единица в строке дня: вызов для строк дня всегда передаёт unit=None (`_write_row(..., None, s, None, day_row=True)`), поэтому `unit` и `None if day_row else unit` дают одно значение; ветка оставлена как защита от вызова с единицей, свойство «у строки дня раскладки Б единицы нет» закреплено тестом test_layout_b_header_and_unit_column"
-  },
-  {
-   "id": "G12",
-   "title": "нуль себестоимости вместо пустой ячейки",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G11",
+      "title": "единица в строке дня раскладки «Розница»",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "[label, None if day_row else unit, _num(qty), _num(rev + rev_shift), _num(gross)",
+          "new": "[label, unit, _num(qty), _num(rev + rev_shift), _num(gross)",
+          "count": 1
+        }
+      ],
+      "equivalent": "единица в строке дня раскладки «Розница»: строки дня всегда пишутся с unit=None и price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому подстановка параметра вместо литерала даёт то же значение; ветка оставлена как защита от вызова с единицей или ценой, свойство «у строки дня единицы и цены нет» закреплено тестами test_layout_b_header_and_unit_column и test_layout_d_has_the_structure_of_the_real_reports"
+    },
     {
-     "old": "                cost = None\n            elif x < zero_cost_rate + loss_rate:",
-     "new": "                cost = Decimal(0)\n            elif x < zero_cost_rate + loss_rate:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G13",
-   "title": "себестоимость выше цены в 0,9",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G12",
+      "title": "нуль себестоимости вместо пустой ячейки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "                cost = None\n            elif x < zero_cost_rate + loss_rate:",
+          "new": "                cost = Decimal(0)\n            elif x < zero_cost_rate + loss_rate:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "Decimal(\"1.4\")",
-     "new": "Decimal(\"0.9\")",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G14",
-   "title": "«вероятная ошибка» только втрое",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G13",
+      "title": "себестоимость выше цены в 0,9",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "Decimal(\"1.4\")",
+          "new": "Decimal(\"0.9\")",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "cost = q(rev * 7)",
-     "new": "cost = q(rev * 3)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G15",
-   "title": "возврат без знака количества",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G14",
+      "title": "«вероятная ошибка» только втрое",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "cost = q(rev * 7)",
+          "new": "cost = q(rev * 3)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "qty, rev = -qty, -rev",
-     "new": "qty, rev = qty, -rev",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G16",
-   "title": "пропуск дней смещён",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G15",
+      "title": "возврат без знака количества",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "qty, rev = -qty, -rev",
+          "new": "qty, rev = qty, -rev",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if skip_every and (i + 1) % skip_every == 0:",
-     "new": "if skip_every and i % skip_every == 0:",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G17",
-   "title": "дефект сумм без скидки не вносится",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G16",
+      "title": "пропуск дней смещён",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if skip_every and (i + 1) % skip_every == 0:",
+          "new": "if skip_every and i % skip_every == 0:",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "s[1] = s[1] + Decimal(\"3.00\")",
-     "new": "s[1] = s[1]",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G18",
-   "title": "дефект наценки не вносится",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G17",
+      "title": "дефект сумм без скидки не вносится",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "s[1] = s[1] + Decimal(\"3.00\")",
+          "new": "s[1] = s[1]",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "pct += 7.0",
-     "new": "pct += 0.0",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G19",
-   "title": "у отчёта по дням строки позиций пишутся",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G18",
+      "title": "дефект наценки не вносится",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "pct += 7.0",
+          "new": "pct += 0.0",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        if granularity == \"day\":\n            continue",
-     "new": "        if False:\n            continue",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "G20",
-   "title": "дата Excel подменена текстом",
-   "file": "backend/tools/storesales/gen_synthetic.py",
-   "edits": [
+      "id": "G19",
+      "title": "у отчёта по дням строки позиций пишутся",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "        if granularity == \"day\":\n            continue",
+          "new": "        if False:\n            continue",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "return datetime.datetime(date.year, date.month, date.day) if as_excel",
-     "new": "return date.strftime(\"%d.%m.%Y\") if as_excel",
-     "count": 1
+      "id": "G20",
+      "title": "дата Excel подменена текстом",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return datetime.datetime(date.year, date.month, date.day) if as_excel",
+          "new": "return date.strftime(\"%d.%m.%Y\") if as_excel",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G21",
+      "title": "единица в строке дня раскладки Б",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "[label, None if day_row else unit, _num(qty), _num(gross), _num(disc)",
+          "new": "[label, unit, _num(qty), _num(gross), _num(disc)",
+          "count": 1
+        }
+      ],
+      "equivalent": "единица в строке дня раскладки Б: строки дня всегда пишутся с unit=None и price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому подстановка параметра вместо литерала даёт то же значение; ветка оставлена как защита от вызова с единицей или ценой, свойство «у строки дня единицы и цены нет» закреплено тестами test_layout_b_header_and_unit_column и test_layout_d_has_the_structure_of_the_real_reports"
+    },
+    {
+      "id": "G22",
+      "title": "артикул позиции раскладки «Далион» пустой",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "            ws.append(_d_row(unit_code(label), label, s, rev + rev_shift, price, cost_empty, fault_markup))",
+          "new": "            ws.append(_d_row(None, label, s, rev + rev_shift, price, cost_empty, fault_markup))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G23",
+      "title": "название позиции раскладки «Далион» в колонке дней",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    r[1], r[4] = label, name",
+          "new": "    r[1], r[4] = label, label",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G24",
+      "title": "у строки дня раскладки «Далион» есть цена",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "            ws.append(_d_row(label, None, s, rev + rev_shift, None, cost_empty, fault_markup))",
+          "new": "            ws.append(_d_row(label, None, s, rev + rev_shift, price, cost_empty, fault_markup))",
+          "count": 1
+        }
+      ],
+      "equivalent": "у строки дня раскладки «Далион» есть цена: строки дня всегда пишутся с unit=None и price=None (`_write_row(..., None, s, None, day_row=True)`), поэтому подстановка параметра вместо литерала даёт то же значение; ветка оставлена как защита от вызова с единицей или ценой, свойство «у строки дня единицы и цены нет» закреплено тестами test_layout_b_header_and_unit_column и test_layout_d_has_the_structure_of_the_real_reports"
+    },
+    {
+      "id": "G25",
+      "title": "наценка «Далион» в проценте вместо рублей",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "        r[15] = _num(_rev - cost + (Decimal(\"5.00\") if fault_markup else 0))",
+          "new": "        r[15] = markup_pct(_rev, cost)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G26",
+      "title": "итог «Далион» без строки склада",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "        for label in (\"Итого\", warehouse):",
+          "new": "        for label in (\"Итого\",):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G27",
+      "title": "в шапке «Далион» нет объединённой группы себестоимости",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Себестоимость\", None, \"Наценка\"]",
+          "new": "None, None, \"Наценка\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G28",
+      "title": "процент «Розница» без доли к себестоимости",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "        pct = None if cost_empty else markup_pct(rev, cost)\n        if fault_markup",
+          "new": "        pct = None if cost_empty else markup_pct(rev, 1)\n        if fault_markup",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G29",
+      "title": "итог «Розница» в рублях наценки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "_num(t[2]), _num(t[4]), markup_pct(t[3], t[4])])",
+          "new": "_num(t[2]), _num(t[4]), _num(t[3] - t[4])])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G30",
+      "title": "раскладки не соответствуют виду наценки",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"A\", \"R\": \"B\"}",
+          "new": "KIND = {\"A\": \"A\", \"B\": \"B\", \"D\": \"B\", \"R\": \"A\"}",
+          "count": 1
+        }
+      ]
     }
-   ]
-  }
- ]
+  ]
 }

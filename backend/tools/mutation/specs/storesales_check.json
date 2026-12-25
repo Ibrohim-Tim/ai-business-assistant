@@ -1,238 +1,274 @@
 {
- "name": "storesales_check",
- "title": "Блок 6, шаг 6: команда check разборщика отчёта продаж (storesales.py)",
- "lang": "python",
- "cwd": ".",
- "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
- "mutants": [
-  {
-   "id": "C1",
-   "title": "серия пустых дней от двух",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+  "name": "storesales_check",
+  "title": "Блок 6, шаг 6: команда check разборщика отчёта продаж (storesales.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
     {
-     "old": "GAP_DAYS = 3  #",
-     "new": "GAP_DAYS = 2  #",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C2",
-   "title": "серия пустых дней от четырёх",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C1",
+      "title": "серия пустых дней от двух",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "GAP_DAYS = 3  #",
+          "new": "GAP_DAYS = 2  #",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "GAP_DAYS = 3  #",
-     "new": "GAP_DAYS = 4  #",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C3",
-   "title": "серия считается на каждом дне после порога",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C2",
+      "title": "серия пустых дней от четырёх",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "GAP_DAYS = 3  #",
+          "new": "GAP_DAYS = 4  #",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        if run == GAP_DAYS:\n            series += 1",
-     "new": "        if run >= GAP_DAYS:\n            series += 1",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C4",
-   "title": "серия не сбрасывается днём продаж",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C3",
+      "title": "серия считается на каждом дне после порога",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if run == GAP_DAYS:\n            series += 1",
+          "new": "        if run >= GAP_DAYS:\n            series += 1",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "            run = 0\n            continue\n        empty += 1",
-     "new": "            continue\n        empty += 1",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C5",
-   "title": "самая длинная серия не считается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C4",
+      "title": "серия не сбрасывается днём продаж",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            run = 0\n            continue\n        empty += 1",
+          "new": "            continue\n        empty += 1",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        longest = max(longest, run)",
-     "new": "        longest = longest",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C6",
-   "title": "самая длинная серия берёт минимум",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C5",
+      "title": "самая длинная серия не считается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        longest = max(longest, run)",
+          "new": "        longest = longest",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        longest = max(longest, run)",
-     "new": "        longest = min(longest, run)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C7",
-   "title": "последний день периода не входит",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C6",
+      "title": "самая длинная серия берёт минимум",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        longest = max(longest, run)",
+          "new": "        longest = min(longest, run)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    span = (last - first).days + 1",
-     "new": "    span = (last - first).days",
-     "count": 1
-    }
-   ],
-   "equivalent": "последний день периода это день с продажами по определению meta (last_day = max(days)): он всегда есть в наборе и лишь сбрасывает серию в конце, а серия, закончившаяся им, уже посчитана; счётчики не меняются"
-  },
-  {
-   "id": "C8",
-   "title": "пустые дни не считаются",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C7",
+      "title": "последний день периода не входит",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    span = (last - first).days + 1",
+          "new": "    span = (last - first).days",
+          "count": 1
+        }
+      ],
+      "equivalent": "последний день периода это день с продажами по определению meta (last_day = max(days)): он всегда есть в наборе и лишь сбрасывает серию в конце, а серия, закончившаяся им, уже посчитана; счётчики не меняются"
+    },
     {
-     "old": "        empty += 1\n        run += 1",
-     "new": "        run += 1",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C9",
-   "title": "строка с пустой себестоимостью считается с себестоимостью",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C8",
+      "title": "пустые дни не считаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        empty += 1\n        run += 1",
+          "new": "        run += 1",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "sum(1 for x in lines if x[\"cost_kopecks\"] is not None)",
-     "new": "sum(1 for x in lines if True)",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C10",
-   "title": "строка без себестоимости не считается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C9",
+      "title": "строка с пустой себестоимостью считается с себестоимостью",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for x in lines if x[\"cost_kopecks\"] is not None)",
+          "new": "sum(1 for x in lines if True)",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "sum(1 for x in lines if x[\"cost_kopecks\"] is None)",
-     "new": "0",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C11",
-   "title": "возврат определяется только по выручке",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C10",
+      "title": "строка без себестоимости не считается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for x in lines if x[\"cost_kopecks\"] is None)",
+          "new": "0",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
-     "new": "x[\"revenue_kopecks\"] < 0",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C12",
-   "title": "возврат определяется только по количеству",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C11",
+      "title": "возврат определяется только по выручке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
+          "new": "x[\"revenue_kopecks\"] < 0",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
-     "new": "x[\"qty_milli\"] < 0",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C13",
-   "title": "нулевая выручка считается возвратом",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C12",
+      "title": "возврат определяется только по количеству",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "x[\"revenue_kopecks\"] < 0 or x[\"qty_milli\"] < 0",
+          "new": "x[\"qty_milli\"] < 0",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "x[\"revenue_kopecks\"] < 0 or",
-     "new": "x[\"revenue_kopecks\"] <= 0 or",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C14",
-   "title": "check пишет выходной файл",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C13",
+      "title": "нулевая выручка считается возвратом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "x[\"revenue_kopecks\"] < 0 or",
+          "new": "x[\"revenue_kopecks\"] <= 0 or",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):",
-     "new": "if not check_paths([a.input], err):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C15",
-   "title": "check путь входа внутри репозитория допускается",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C14",
+      "title": "check пишет выходной файл",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):",
+          "new": "if not check_paths([a.input], err):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "if not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):",
-     "new": "if not check_paths(([a.out] if a.cmd == \"parse\" else []), err):",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C16",
-   "title": "check возвращает не ноль",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C15",
+      "title": "check путь входа внутри репозитория допускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):",
+          "new": "if not check_paths(([a.out] if a.cmd == \"parse\" else []), err):",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        out.write(\"тождества файла выполнены, файлов не записано\\n\")\n        return 0",
-     "new": "        out.write(\"тождества файла выполнены, файлов не записано\\n\")\n        return 1",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C17",
-   "title": "check пишет файл как parse",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C16",
+      "title": "check возвращает не ноль",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out.write(\"тождества файла выполнены, файлов не записано\\n\")\n        return 0",
+          "new": "        out.write(\"тождества файла выполнены, файлов не записано\\n\")\n        return 1",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "    if a.cmd == \"check\":",
-     "new": "    if a.cmd == \"never\":",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C18",
-   "title": "нет openpyxl даёт код 3",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C17",
+      "title": "check пишет файл как parse",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if a.cmd == \"check\":",
+          "new": "    if a.cmd == \"never\":",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2",
-     "new": "        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 3",
-     "count": 1
-    }
-   ]
-  },
-  {
-   "id": "C19",
-   "title": "счётчики печатают без периода",
-   "file": "backend/tools/storesales/storesales.py",
-   "edits": [
+      "id": "C18",
+      "title": "нет openpyxl даёт код 3",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2",
+          "new": "        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 3",
+          "count": 1
+        }
+      ]
+    },
     {
-     "old": "        out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n            meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], meta[\"first_day\"], meta[\"last_day\"]))\n        out.write(\"строк с",
-     "new": "        out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n            meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], \"\", \"\"))\n        out.write(\"строк с",
-     "count": 1
+      "id": "C19",
+      "title": "счётчики печатают без периода",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n            meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], meta[\"first_day\"], meta[\"last_day\"]))\n        out.write(describe(info)",
+          "new": "        out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n            meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], \"\", \"\"))\n        out.write(describe(info)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C20",
+      "title": "check не печатает найденные колонки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out.write(describe(info) + \"\\n\")\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C21",
+      "title": "check при сбое шапки пишет код 2",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3",
+          "new": "        err.write(\"файл не разобран: %s\\n\" % e)\n        return 2",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C22",
+      "title": "check при сбое не называет причину",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        err.write(\"файл не разобран: %s\\n\" % e)",
+          "new": "        err.write(\"файл не разобран\\n\")",
+          "count": 1
+        }
+      ]
     }
-   ]
-  }
- ]
+  ]
 }

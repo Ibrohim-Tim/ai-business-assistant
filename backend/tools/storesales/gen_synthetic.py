@@ -1,14 +1,19 @@
 # -*- coding: utf-8 -*-
 """Генератор синтетических отчётов «Продажи товаров» магазинной базы (выдуманные данные, настоящих значений здесь нет).
 
-Две раскладки одной и той же информации (проект: `docs/design/store-sales-loader.md`, раздел 3):
-  * «A»: шапка в две строки (группа «Продажи»: цена, сумма без скидки, скидка, сумма), «Наценка» в рублях, итог в строке «Итого»;
-  * «Б»: шапка в первой колонке («Склад», «День», «Номенклатура» и «Ед.»), «Наценка» в процентах к себестоимости, итог в строке склада.
-Иерархия «склад → день → позиция»; у отчёта «только по дням» строк позиций нет.
+Четыре раскладки одной и той же информации (проект: `docs/design/store-sales-loader.md`, раздел 3):
+  * «D» (вид отчётов «Далион», по структуре настоящих образцов): три строки шапки с объединёнными группами («Продажи»: цена, сумма
+    (без ск.), скидка, сумма; «Себестоимость»: цена, сумма; «Наценка»: цена, сумма, процент, процент (ск.)), колонка «№ п/п» первой,
+    дни и артикулы во второй колонке, название позиции в пятой, «Итого» и строка склада перед днями; наценка в рублях и в процентах;
+  * «R» (вид отчётов «Розница»): одна строка шапки «Количество, Выручка, Без скидки, Скидка, Себестоимость, Наценка», склад, день и
+    позиция в первой колонке, единица во второй, наценка только в процентах к себестоимости;
+  * «A» и «B»: первые придуманные раскладки (шапка «Период, день» в первой колонке и «Склад, День, Номенклатура»), остаются как
+    дополнительные формы шапки для тестов разборщика, который определяет колонки по тексту шапки, а не по положению.
+Иерархия «склад → день → позиция»; у отчёта «только по дням» строк позиций нет. Вид наценки разборщика: «A» рубли (D, A), «B»
+проценты (R, B): `KIND`.
 
-Положения ячеек придуманы по описанию шапок образцов; настоящие файлы проверяются при первом прогоне и при расхождении разборщик
-подгоняется под них под теми же тестами. Все числа Decimal, по построению тождества файла выполнены; `faults` ломает одно тождество
-для тестов разборщика.
+Положения ячеек D и R взяты из структуры настоящих отчётов; значения только выдуманные. Все числа Decimal, по построению тождества
+файла выполнены; `faults` ломает одно тождество для тестов разборщика.
 """
 import datetime
 import random
@@ -21,7 +26,8 @@ CENT = Decimal("0.01")
 Item = namedtuple("Item", "name unit qty revenue cost discount")
 Day = namedtuple("Day", "date items")
 
-LAYOUTS = ("A", "B")
+LAYOUTS = ("A", "B", "D", "R")
+KIND = {"A": "A", "B": "B", "D": "A", "R": "B"}  # раскладка разборщика по виду наценки: A в рублях, B в процентах
 FAULTS = ("item_sum", "day_sum", "total", "markup", "gross")
 
 
@@ -102,9 +108,24 @@ def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1
     all_items = [i for d in days for i in d.items]
     t = list(sums(all_items))
     t_rev = t[3] + (Decimal("1.00") if "total" in faults else Decimal(0))  # дефект только в ячейке выручки итога
-    if layout == "A":
-        first = days[0].date.strftime("%d.%m.%Y") if days else ""
-        last = days[-1].date.strftime("%d.%m.%Y") if days else ""
+    first = days[0].date.strftime("%d.%m.%Y") if days else ""
+    last = days[-1].date.strftime("%d.%m.%Y") if days else ""
+    if layout == "D":
+        ws.append(["Продажи товаров"])
+        ws.append(["Период: %s - %s" % (first, last)])
+        ws.append(["Отбор: нет"])
+        ws.append(["№ п/п", "Период, день", "Итого"])
+        ws.append([None, None, None, None, None, "Остаток", "Количество", "Количество (ед. отч.)", "Продажи", None, None, None,
+                   "Себестоимость", None, "Наценка"])
+        ws.append([None] * 8 + ["Цена", "Сумма (без ск.)", "Скидка", "Сумма", "Цена", "Сумма", "Цена", "Сумма", "Процент", "Процент (ск.)"])
+        for label in ("Итого", warehouse):
+            ws.append(_d_row(label, None, t, t_rev, None, False))
+    elif layout == "R":
+        ws.append(["Продажи товаров"])
+        ws.append(["Период: %s - %s" % (first, last)])
+        ws.append(["Склад, день, номенклатура", "Ед. изм.", "Количество", "Выручка", "Без скидки", "Скидка", "Себестоимость", "Наценка"])
+        ws.append([warehouse, None, _num(t[0]), _num(t_rev), _num(t[1]), _num(t[2]), _num(t[4]), markup_pct(t[3], t[4])])
+    elif layout == "A":
         ws.append(["Продажи товаров"])
         ws.append(["Период: %s - %s" % (first, last)])
         ws.append([])
@@ -136,18 +157,47 @@ def build_workbook(days, layout="A", granularity="item", warehouse="Склад 1
     return wb
 
 
+def _d_row(label, name, s, rev, price, cost_empty, fault_markup=False):
+    """Строка раскладки «D»: итог, склад, день или позиция; `name` только у позиции (название в пятой колонке)."""
+    qty, gross, disc, _rev, cost = s
+    r = [None] * 18
+    r[1], r[4] = label, name
+    r[6], r[7] = _num(qty), _num(qty)
+    r[8] = None if price is None else _num(q(price))
+    r[9], r[10], r[11] = _num(gross), _num(disc), _num(rev)
+    if not cost_empty:
+        r[13] = _num(cost)
+        r[15] = _num(_rev - cost + (Decimal("5.00") if fault_markup else 0))
+        r[16] = markup_pct(_rev, cost)
+    return r
+
+
 def _write_row(ws, layout, label, unit, s, price, day_row, cost_empty=False, fault_markup=False, rev_shift=Decimal(0)):
     qty, gross, disc, rev, cost = s
+    if layout == "D":
+        if day_row:
+            ws.append(_d_row(label, None, s, rev + rev_shift, None, cost_empty, fault_markup))
+        else:
+            ws.append(_d_row(unit_code(label), label, s, rev + rev_shift, price, cost_empty, fault_markup))
+        return
+    if layout in ("B", "R"):
+        pct = None if cost_empty else markup_pct(rev, cost)
+        if fault_markup and pct is not None:
+            pct += 7.0
+        ws.append([label, None if day_row else unit, _num(qty), _num(rev + rev_shift), _num(gross), _num(disc),
+                   None if cost_empty else _num(cost), pct] if layout == "R" else
+                  [label, None if day_row else unit, _num(qty), _num(gross), _num(disc), _num(rev + rev_shift),
+                   None if cost_empty else _num(cost), pct])
+        return
     if layout == "A":
         mk = None if cost_empty else _num(rev - cost + (Decimal("5.00") if fault_markup else 0))
         ws.append([label, _num(qty), None if (day_row or price is None) else _num(q(price)), _num(gross), _num(disc), _num(rev + rev_shift),
                    None if cost_empty else _num(cost), mk])
-    else:
-        pct = None if cost_empty else markup_pct(rev, cost)
-        if fault_markup and pct is not None:
-            pct += 7.0
-        ws.append([label, None if day_row else unit, _num(qty), _num(gross), _num(disc), _num(rev + rev_shift),
-                   None if cost_empty else _num(cost), pct])
+
+
+def unit_code(name):
+    """Артикул позиции раскладки «D» (во второй колонке у строки позиции): выдуманный, из названия."""
+    return "Арт-" + "".join(ch for ch in name if ch.isdigit()).zfill(3)
 
 
 def save(path, days, **kw):

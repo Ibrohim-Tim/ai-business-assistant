@@ -92,43 +92,154 @@ def qty_milli(d, what):
     return int(k)
 
 
-# ------------------------------------------------------------------ раскладки ----------------------------------------------------
+# ------------------------------------------------------------------ шапка и колонки ------------------------------------------------
 
-HEAD_A = {"qty": "количество", "gross": "сумма (без ск.)", "disc": "скидка", "rev": "сумма", "cost": "себестоимость", "mk": "наценка"}
-HEAD_B = {"qty": "количество", "gross": "сумма без скидки", "disc": "скидка", "rev": "сумма", "cost": "себестоимость", "mk": "наценка"}
+HEADER_MAX = 30  # строка шапки не ниже: первая строка с числами должна быть не дальше этого номера (с нуля)
+
+# Слова, которые остаются видны в диагностике и в `shape`: стандартные слова отчётов 1С. Всё остальное маскируется (буквы x, цифры 9).
+STD_WORDS = frozenset(w.casefold() for w in (
+    "итого", "итог", "всего", "период", "день", "дата", "склад", "номенклатура", "артикул", "код", "количество", "остаток", "остатки",
+    "продажи", "закупки", "цена", "сумма", "скидка", "скидки", "себестоимость", "наценка", "процент", "выручка", "без", "ск", "отч", "ед",
+    "изм", "шт", "п", "за", "по", "с", "и", "на", "от", "до", "нет", "да", "товаров", "товары", "отчет", "отчёт", "возврат", "возвраты",
+    "валовая", "прибыль", "розница", "розничные", "организация", "отбор", "параметры", "показатели", "группа", "группировка", "магазин",
+    "номер", "документ", "вид", "единица", "измерения", "ставка", "ндс", "дней", "год", "месяц", "неделя", "квартал", "валюта", "руб",
+    "характеристика", "серия", "партия", "контрагент", "покупатель", "поставщик", "касса", "смена", "оплата", "наличные", "безналичные"))
+
+_WORD = re.compile(r"[^\W\d_]+|\d")
+
+
+def mask_text(v):
+    """Текст без значений: стандартные слова 1С остаются, прочие буквы заменены на x, цифры на 9; пробелы схлопнуты."""
+    text = re.sub(r"\s+", " ", str(v)).strip()  # \s в Python 3 включает и неразрывный пробел
+
+    def sub(m):
+        t = m.group(0)
+        if t.isdigit():
+            return "9"
+        return t if t.casefold() in STD_WORDS else "x" * len(t)
+    return _WORD.sub(sub, text)
+
+
+def is_number(c):
+    return isinstance(c, (int, float, Decimal)) and not isinstance(c, bool)
+
+
+def col_letter(j):
+    out = ""
+    j += 1
+    while j:
+        j, rem = divmod(j - 1, 26)
+        out = chr(65 + rem) + out
+    return out
+
+
+def header_end(rows):
+    """Номер (с нуля) первой строки с числом: до неё шапка. Шапки нет или она ниже HEADER_MAX это ошибка файла."""
+    for i, r in enumerate(rows[:HEADER_MAX + 1]):
+        if any(is_number(c) for c in (r or ())):
+            if i == 0:
+                raise FileError("шапка не найдена: уже первая строка содержит числа")
+            return i
+    raise FileError("шапка не найдена: в первых %d строках нет строки с числами (строк в файле: %d)" % (HEADER_MAX + 1, len(rows)))
+
+
+def column_paths(head):
+    """Путь каждой колонки: тексты шапки сверху вниз. Строки с одной ячейкой (заголовок отчёта, период, отбор) в путь не входят;
+    текст объединённой группы переходит на колонки справа, у которых под этой строкой есть свой заголовок."""
+    texts = [[norm(c) for c in r] for r in head]
+    texts = [t for t in texts if sum(1 for x in t if x) >= 2]
+    width = max((len(t) for t in texts), default=0)
+    texts = [t + [""] * (width - len(t)) for t in texts]
+    filled = [t[:] for t in texts]
+    for k in range(len(texts) - 1):
+        cur = ""
+        for j in range(width):
+            if texts[k][j]:
+                cur = texts[k][j]
+            elif cur and any(texts[m][j] for m in range(k + 1, len(texts))):
+                filled[k][j] = cur
+    paths = []
+    for j in range(width):
+        path = []
+        for k in range(len(texts)):
+            x = filled[k][j]
+            if x and (not path or path[-1] != x):
+                path.append(x)
+        paths.append(path)
+    return paths
+
+
+DAY_COLS = 4  # дата дня ищется в первых колонках (шапка «№ п/п | Период, день» держит день во второй)
+
+GROSS = ("сумма (без ск.)", "сумма без скидки", "сумма без скидок", "сумма (без скидки)", "без скидки", "без скидок", "выручка без скидки")
+DISC = ("скидка", "скидки", "сумма скидки")
+REV = ("сумма", "выручка")
+MK_SINGLE = ("наценка", "наценка, %", "наценка %", "наценка (%)")
+NOT_SALES = ("себестоимость", "наценка", "закупки", "остаток", "остатки")
+
+
+def _pick(paths, pred, what):
+    found = [j for j, p in enumerate(paths) if p and pred(p[-1], p[:-1])]
+    if len(found) > 1:
+        raise FileError("колонка встречается дважды и более: " + what)
+    return found[0] if found else None
+
+
+def header_hint(paths, n_rows):
+    words = []
+    for p in paths:
+        for e in p:
+            m = mask_text(e)
+            if m not in words:
+                words.append(m)
+    return "; строк шапки %d, колонок %d, в шапке: %s" % (n_rows, len(paths), ", ".join("«%s»" % w for w in words[:40]))
 
 
 def detect(rows):
-    """Раскладка и положение колонок по шапке: (имя, карта колонок, индекс первой строки данных, есть ли цена)."""
-    for i, r in enumerate(rows[:30]):
-        if r and norm(r[0]) == "период, день" and i + 1 < len(rows):
-            return ("A", _columns(rows[i:i + 2], HEAD_A), i + 2, _price_col(rows[i + 1]))
-    if len(rows) >= 3 and norm(rows[0][0] if rows[0] else None) == "склад" and norm(rows[1][0] if rows[1] else None) == "день" \
-            and norm(rows[2][0] if rows[2] else None) == "номенклатура":
-        return ("B", _columns(rows[:1], HEAD_B), 3, None)
-    raise FileError("шапка не опознана")
+    """Колонки по тексту шапки (любое число строк, объединённые группы): (карта колонок, вид наценки, строка начала данных, колонка дней,
+    число строк шапки). Обязательны количество, сумма продаж и себестоимость; остальное необязательно."""
+    end = header_end(rows)
+    paths = column_paths(rows[:end])
+    c = {}
+    c["qty"] = _pick(paths, lambda last, g: last == "количество", "количество")
+    c["gross"] = _pick(paths, lambda last, g: last in GROSS, "сумма без скидки")
+    c["disc"] = _pick(paths, lambda last, g: last in DISC, "скидка")
+    c["rev"] = _pick(paths, lambda last, g: last in REV and not set(g) & set(NOT_SALES), "сумма")
+    c["cost"] = _pick(paths, lambda last, g: last == "себестоимость" or (last in ("сумма", "итого") and "себестоимость" in g), "себестоимость")
+    c["price"] = _pick(paths, lambda last, g: last == "цена" and "продажи" in g, "цена")
+    mk_sum = _pick(paths, lambda last, g: last == "сумма" and "наценка" in g, "наценка, сумма")
+    mk_pct = _pick(paths, lambda last, g: last in ("процент", "%") and "наценка" in g, "наценка, процент")
+    mk_one = _pick(paths, lambda last, g: last in MK_SINGLE and "наценка" not in g, "наценка")
+    if mk_sum is not None:
+        c["mk"], kind = mk_sum, "amount"
+    elif mk_pct is not None:
+        c["mk"], kind = mk_pct, "percent"
+    elif mk_one is not None:
+        c["mk"], kind = mk_one, "single"
+    else:
+        c["mk"], kind = None, None
+    missing = [w for k, w in (("qty", "количество"), ("rev", "сумма"), ("cost", "себестоимость")) if c[k] is None]
+    if missing:
+        raise FileError("в шапке нет колонок: " + ", ".join(missing) + header_hint(paths, end))
+    return c, kind, end, _day_col(rows[end:]), end
 
 
-def _columns(head_rows, names):
-    cols = {}
-    for r in head_rows:
-        for j, c in enumerate(r):
-            n = norm(c)
-            for key, want in names.items():
-                if n == want:
-                    if key in cols:
-                        raise FileError("колонка встречается дважды: " + want)
-                    cols[key] = j
-    if set(cols) != set(names):
-        raise FileError("в шапке нет колонок: " + ", ".join(sorted(names[k] for k in set(names) - set(cols))))
-    return cols
+def _day_col(rows):
+    best, count = None, 0
+    for j in range(DAY_COLS):
+        n = sum(1 for r in rows if j < len(r) and _looks_like_day(r[j]))
+        if n > count:
+            best, count = j, n
+    if best is None:
+        raise FileError("нет колонки с датами дней: в первых %d колонках ни одной даты" % DAY_COLS)
+    return best
 
 
-def _price_col(r):
-    for j, c in enumerate(r):
-        if norm(c) == "цена":
-            return j
-    return None
+_DAY_TEXT = re.compile(r"\d{2}\.\d{2}\.\d{4}")
+
+
+def _looks_like_day(v):
+    return isinstance(v, (datetime.date, datetime.datetime)) or (isinstance(v, str) and _DAY_TEXT.fullmatch(v.strip()) is not None)
 
 
 # ------------------------------------------------------------------ разбор -------------------------------------------------------
@@ -136,40 +247,47 @@ def _price_col(r):
 class Row:
     """Числовые значения строки; Decimal или None."""
 
-    def __init__(self, r, cols, price_col, what):
+    def __init__(self, r, cols, what):
         def cell(k):
             j = cols[k]
-            return num(r[j], what + ":" + k) if j < len(r) else None
+            return num(r[j], what + ":" + k) if j is not None and j < len(r) else None
         self.qty, self.gross, self.disc = cell("qty"), cell("gross"), cell("disc")
         self.rev, self.cost, self.mk = cell("rev"), cell("cost"), cell("mk")
-        self.price = num(r[price_col], what + ":price") if price_col is not None and price_col < len(r) else None
+        self.price = cell("price")
+
+
+def _is_total(r):
+    return any(norm(x) == "итого" for x in r[:DAY_COLS])
+
+
+def _no_numbers(r, cols):
+    return all(j is None or j >= len(r) or r[j] is None or (isinstance(r[j], str) and not r[j].strip()) for j in cols.values())
 
 
 def parse_rows(rows):
-    layout, cols, start, price_col = detect(rows)
+    cols, mk_kind, start, day_col, _head = detect(rows)
     total = warehouse = None
     days, order = {}, []
     cur = None
     for n, r in enumerate(rows[start:], start + 1):
-        if not r or all(c is None or (isinstance(c, str) and not c.strip()) for c in r):
-            continue
-        lab = r[0]
-        d = parse_day(lab)
+        d = parse_day(r[day_col]) if day_col < len(r) else None
         what = "строка %d" % n
         if d is not None:
             if d in days:
                 raise FileError("день встречается дважды")
-            cur = {"row": Row(r, cols, price_col, what), "items": []}
+            cur = {"row": Row(r, cols, what), "items": []}
             days[d] = cur
             order.append(d)
-        elif norm(lab) == "итого":
-            total = Row(r, cols, price_col, what)
+        elif _is_total(r):
+            total = Row(r, cols, what)
+        elif _no_numbers(r, cols):
+            continue  # заголовок группы или примечание без чисел
         elif cur is None:
             if warehouse is not None:
                 raise FileError("в отчёте больше одного склада")
-            warehouse = Row(r, cols, price_col, what)
+            warehouse = Row(r, cols, what)
         else:
-            cur["items"].append(Row(r, cols, price_col, what))
+            cur["items"].append(Row(r, cols, what))
     if total is None:
         total = warehouse
     if total is None:
@@ -179,7 +297,35 @@ def parse_rows(rows):
     with_items = sum(1 for d in order if days[d]["items"])
     if with_items not in (0, len(order)):
         raise FileError("часть дней с позициями, часть без")
-    return layout, total, order, days, with_items == len(order)
+    layout = _layout(mk_kind, order, days)
+    info = {"columns": cols, "mk_kind": mk_kind, "day_col": day_col, "header_rows": start, "layout": layout}
+    return layout, total, order, days, with_items == len(order), info
+
+
+def _layout(mk_kind, order, days):
+    """«A»: наценка в рублях, «B»: в процентах к себестоимости. Одна колонка «Наценка» без пояснения: по тому, чему равна на строках."""
+    if mk_kind == "percent":
+        return "B"
+    if mk_kind in ("amount", None):
+        return "A"
+    amount_only = pct_only = 0
+    for d in order:
+        for x in [days[d]["row"]] + days[d]["items"]:
+            if x.mk is None or x.cost is None or x.rev is None:
+                continue
+            as_amount = abs(x.mk - (x.rev - x.cost)) <= Decimal("0.011")
+            as_pct = x.cost != 0 and abs(x.mk - (x.rev - x.cost) / x.cost * 100) <= Decimal("0.011")
+            if as_amount and not as_pct:
+                amount_only += 1
+            elif as_pct and not as_amount:
+                pct_only += 1
+    if amount_only and pct_only:
+        raise FileError("наценка: часть строк в рублях, часть в процентах")
+    if not amount_only and not pct_only:  # доказательств нет (себестоимость нулевая или пустая): тождество наценки не проверяется
+        for d in order:
+            for x in [days[d]["row"]] + days[d]["items"]:
+                x.mk = None
+    return "B" if pct_only else "A"
 
 
 def zero(x):
@@ -221,7 +367,7 @@ def check(layout, total, order, days, has_items):
             pair(ic, r.cost, "себестоимость позиций и дня")
             for i in day["items"]:
                 markup(i, "позиция")
-                if layout == "A" and i.price is not None and i.qty not in (None, 0):
+                if i.price is not None and i.qty not in (None, 0):
                     if abs(i.price - i.rev / i.qty) > Decimal("0.0051"):
                         raise FileError("цена не равна сумме, делённой на количество")
         sq, sr, sc = sq + zero(r.qty), sr + zero(r.rev), sc + zero(r.cost)
@@ -232,7 +378,12 @@ def check(layout, total, order, days, has_items):
 
 def build(rows):
     """Нормализованные строки файла: (meta, строки). Все суммы в копейках, количества в тысячных."""
-    layout, total, order, days, has_items = parse_rows(rows)
+    return build_info(rows)[:2]
+
+
+def build_info(rows):
+    """То же и описание найденных колонок для `check`: (meta, строки, info)."""
+    layout, total, order, days, has_items, info = parse_rows(rows)
     check(layout, total, order, days, has_items)
     out, kind = [], "line" if has_items else "day"
     for d in sorted(order):
@@ -245,7 +396,7 @@ def build(rows):
             "first_day": min(order).isoformat(), "last_day": max(order).isoformat(), "days": len(order), "lines": len(out),
             "qty_milli": sum(o["qty_milli"] for o in out), "revenue_kopecks": sum(o["revenue_kopecks"] for o in out),
             "cost_kopecks": sum(o["cost_kopecks"] or 0 for o in out)}
-    return meta, out
+    return meta, out, info
 
 
 GAP_DAYS = 3  # серия пустых дней внутри периода от этой длины; равна loadclient.SalesGapDays
@@ -320,6 +471,140 @@ def write_private(path, text):
     os.chmod(path, 0o600)
 
 
+# ------------------------------------------------------------------ shape: форма файла без значений ------------------------------------
+
+SHAPE_ROWS_DEFAULT, SHAPE_ROWS_MAX = 40, 200
+XML_MAX = 800 * 1024 * 1024  # несжатый размер листа, больше которого уровни группировки не читаются
+
+
+def cell_token(v):
+    """Ячейка без значения: слова 1С видны, остальное замаскировано; число показано маской цифр, дата словом."""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return "bool"
+    if isinstance(v, (datetime.datetime, datetime.date)):
+        return "дата"
+    if is_number(v):
+        return "#" + mask_text(repr(v) if isinstance(v, float) else str(v))
+    text = mask_text(v)
+    return None if text == "" else "«%s»" % (text[:40] + ("…" if len(text) > 40 else ""))
+
+
+def row_kind(r):
+    """Что в первой непустой ячейке из первых колонок: день, итого, текст или число."""
+    for j, c in enumerate(r[:DAY_COLS]):
+        if c is None or (isinstance(c, str) and not c.strip()):
+            continue
+        if _looks_like_day(c):
+            return "день", j
+        if isinstance(c, str) and norm(c) == "итого":
+            return "итого", j
+        return ("число" if is_number(c) else "текст"), j
+    return "пусто", 0
+
+
+def col_ranges(js):
+    out, js = [], sorted(js)
+    i = 0
+    while i < len(js):
+        k = i
+        while k + 1 < len(js) and js[k + 1] == js[k] + 1:
+            k += 1
+        out.append(col_letter(js[i]) if k == i else "%s-%s" % (col_letter(js[i]), col_letter(js[k])))
+        i = k + 1
+    return ",".join(out)
+
+
+def sheet_outline(path):
+    """Уровни группировки строк и объединённые диапазоны первого листа прямо из XML: только атрибуты, значений ячеек не читает.
+    None, если лист не прочитан."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            rid = None
+            for _ev, el in ET.iterparse(z.open("xl/workbook.xml"), events=("start",)):
+                if el.tag.rsplit("}", 1)[-1] == "sheet":
+                    rid = next((v for k, v in el.attrib.items() if k.rsplit("}", 1)[-1] == "id"), None)
+                    break
+            target = None
+            for _ev, el in ET.iterparse(z.open("xl/_rels/workbook.xml.rels"), events=("start",)):
+                if el.get("Id") == rid:
+                    target = el.get("Target")
+                    break
+            if not rid or not target:
+                return None
+            part = target.lstrip("/") if target.startswith("/") else "xl/" + target
+            if z.getinfo(part).file_size > XML_MAX:
+                return None
+            with z.open(part) as head:
+                if b"<!ENTITY" in head.read(4096):
+                    return None
+            levels, merges, seq = {}, [], 0
+            for _ev, el in ET.iterparse(z.open(part), events=("end",)):
+                tag = el.tag.rsplit("}", 1)[-1]
+                if tag == "row":
+                    seq += 1
+                    n = int(el.get("r") or seq)
+                    seq = n
+                    lvl = int(el.get("outlineLevel") or 0)
+                    if lvl:
+                        levels[n] = lvl
+                    el.clear()
+                elif tag == "mergeCell":
+                    merges.append(el.get("ref") or "")
+            return levels, merges
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile, ET.ParseError):
+        return None
+
+
+def shape(rows, outline, limit, out):
+    """Форма отчёта без значений: первые строки в маске, уровни группировки и сводка видов строк по всему файлу."""
+    levels, merges = outline if outline else ({}, [])
+    out.write("строк в листе: %d, колонок до %d, уровни группировки: %s\n" % (
+        len(rows), max((len(r) for r in rows), default=0), "прочитаны" if outline else "не прочитаны"))
+    head = sorted((m for m in merges if _merge_top(m) <= limit), key=lambda m: (_merge_top(m), m))
+    if head:
+        out.write("объединённые ячейки в первых %d строках: %s\n" % (limit, " ".join(head[:40])))
+    out.write("первые строки (L уровень группировки; ячейки: колонка, слова 1С видны, прочее замаскировано x и 9):\n")
+    for n, r in enumerate(rows[:limit], 1):
+        cells = ["%s:%s" % (col_letter(j), t) for j, t in ((j, cell_token(c)) for j, c in enumerate(r[:30])) if t]
+        out.write("%4d L%d %s\n" % (n, levels.get(n, 0), " | ".join(cells) if cells else "(пусто)"))
+    sig = {}
+    for n, r in enumerate(rows, 1):
+        if not r or all(c is None or (isinstance(c, str) and not c.strip()) for c in r):
+            continue
+        kind, at = row_kind(r)
+        nums = [j for j, c in enumerate(r) if is_number(c)]
+        key = (levels.get(n, 0), kind, col_letter(at), col_ranges(nums), sum(1 for c in r if c is not None) > len(nums) + 1)
+        if key in sig:
+            sig[key][0] += 1
+        else:
+            sig[key] = [1, n]
+    out.write("виды строк по всему файлу (число, первая строка, уровень, первая ячейка, колонки с числами, есть ещё текст):\n")
+    for (lvl, kind, at, nums, more), (cnt, first) in sorted(sig.items(), key=lambda kv: (-kv[1][0], kv[1][1]))[:25]:
+        out.write("%7d  с строки %d  L%d  %s@%s  числа: %s%s\n" % (cnt, first, lvl, kind, at, nums or "нет", "  текст: да" if more else ""))
+
+
+def _merge_top(ref):
+    m = re.search(r"\d+", ref or "")
+    return int(m.group(0)) if m else 10 ** 9
+
+
+COLUMN_WORDS = (("qty", "количество"), ("rev", "сумма"), ("gross", "сумма без скидки"), ("disc", "скидка"), ("cost", "себестоимость"),
+                ("mk", "наценка"), ("price", "цена"))
+
+
+def describe(info):
+    """Найденные колонки: слова 1С и буквы колонок, значений нет."""
+    kind = {"amount": " (рубли)", "percent": " (проценты)", None: "",
+            "single": " (%s, определено по строкам)" % ("рубли" if info["layout"] == "A" else "проценты")}[info["mk_kind"]]
+    parts = ["%s=%s%s" % (w, col_letter(info["columns"][k]), kind if k == "mk" else "")
+             for k, w in COLUMN_WORDS if info["columns"][k] is not None]
+    return "колонки: %s; дни в колонке %s, строк шапки %d" % (", ".join(parts), col_letter(info["day_col"]), info["header_rows"])
+
+
 def read_rows(path):
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -339,6 +624,9 @@ def main(argv=None, out=None, err=None):
     p.add_argument("--out", required=True)
     c = sub.add_parser("check", help="разобрать отчёт и проверить тождества без записи файлов: на экран только счётчики")
     c.add_argument("--input", required=True)
+    h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
+    h.add_argument("--input", required=True)
+    h.add_argument("--rows", type=int, default=SHAPE_ROWS_DEFAULT)
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -351,8 +639,19 @@ def main(argv=None, out=None, err=None):
         return 2
     if not check_paths([a.input] + ([a.out] if a.cmd == "parse" else []), err):
         return 2
+    if a.cmd == "shape":
+        if not 1 <= a.rows <= SHAPE_ROWS_MAX:
+            err.write("--rows от 1 до %d\n" % SHAPE_ROWS_MAX)
+            return 2
+        try:
+            rows = read_rows(a.input)
+        except ImportError:
+            err.write("нужен openpyxl (окружение profile1c)\n")
+            return 2
+        shape(rows, sheet_outline(a.input), a.rows, out)
+        return 0
     try:
-        meta, lines = build(read_rows(a.input))
+        meta, lines, info = build_info(read_rows(a.input))
     except FileError as e:
         err.write("файл не разобран: %s\n" % e)
         return 3
@@ -363,6 +662,7 @@ def main(argv=None, out=None, err=None):
         c = summarize(meta, lines)
         out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
             meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
+        out.write(describe(info) + "\n")
         out.write("строк с себестоимостью=%d без себестоимости=%d возвратных=%d пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
             c["with_cost"], c["without_cost"], c["returns"], c["empty_days"], c["longest_gap"], GAP_DAYS, c["gap_series"]))
         out.write("тождества файла выполнены, файлов не записано\n")

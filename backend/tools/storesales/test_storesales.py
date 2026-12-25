@@ -47,7 +47,7 @@ class Equivalence(unittest.TestCase):
             for ex in (False, True):
                 meta, lines = s.build(rows_of(days, layout, date_as_excel=ex))
                 self.assertEqual(lines, want, (layout, ex))
-                self.assertEqual(meta["layout"], layout)
+                self.assertEqual(meta["layout"], g.KIND[layout])
                 self.assertEqual(meta["granularity"], "item")
 
     def test_meta_counters_and_totals(self):
@@ -118,14 +118,18 @@ class Faults(unittest.TestCase):
             self.assertNotIn("Склад 1", str(e))
 
     def test_unknown_header_is_rejected(self):
-        r = rows_of(small())
-        r[5][0] = "Другой отчёт"
-        with self.assertRaises(s.FileError):
-            s.build(r)
-        with self.assertRaises(s.FileError):
+        with self.assertRaisesRegex(s.FileError, "шапка не найдена"):
             s.build([["Склад"], ["Месяц"], ["Номенклатура"]])
-        with self.assertRaises(s.FileError):
+        with self.assertRaisesRegex(s.FileError, "шапка не найдена"):
             s.build([])
+        with self.assertRaisesRegex(s.FileError, "уже первая строка"):
+            s.build([["Итого", 1.0]])
+        r = rows_of(small())
+        for j in range(len(r[5])):
+            r[5][j] = None
+            r[6][j] = None
+        with self.assertRaisesRegex(s.FileError, "в шапке нет колонок: количество, сумма, себестоимость"):
+            s.build(r)
 
     def test_missing_column_is_named(self):
         r = rows_of(small())
@@ -223,7 +227,7 @@ class Faults(unittest.TestCase):
 
     def test_duplicate_column_name_is_rejected(self):
         r = rows_of(small())
-        r[5][4] = "Количество"
+        r[6][4] = "Количество"
         with self.assertRaisesRegex(s.FileError, "дважды"):
             s.build(r)
 
@@ -340,18 +344,422 @@ class Structure(unittest.TestCase):
             with self.assertRaises(s.FileError, msg=col):
                 s.build(r)
 
-    def test_layout_b_detection_needs_all_three_header_rows(self):
-        for k in range(3):
-            b = rows_of(small(), "B")
-            b[k][0] = "Другое"
-            with self.assertRaises(s.FileError, msg=k):
-                s.build(b)
-
     def test_mixed_case_of_the_cost_percent(self):
         days = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", 1, "100.00", "0.00")])]
         r = rows_of(days, "B")
         r[5][7] = 12345.0  # процент при нулевой себестоимости не проверяется
         s.build(r)
+
+
+class Header(unittest.TestCase):
+    """Колонки определяются по тексту шапки, а не по положению: шапка из нескольких строк, объединённые группы, одинаковые подписи."""
+
+    def test_columns_of_every_layout(self):
+        want = {
+            "A": ({"qty": 1, "gross": 3, "disc": 4, "rev": 5, "cost": 6, "price": 2, "mk": 7}, "single", 7, 0),
+            "B": ({"qty": 2, "gross": 3, "disc": 4, "rev": 5, "cost": 6, "price": None, "mk": 7}, "single", 3, 0),
+            "D": ({"qty": 6, "gross": 9, "disc": 10, "rev": 11, "cost": 13, "price": 8, "mk": 15}, "amount", 6, 1),
+            "R": ({"qty": 2, "gross": 4, "disc": 5, "rev": 3, "cost": 6, "price": None, "mk": 7}, "single", 3, 0),
+        }
+        for layout, (cols, kind, start, day_col) in want.items():
+            got_cols, got_kind, got_start, got_day, _ = s.detect(rows_of(small(), layout))
+            self.assertEqual((got_cols, got_kind, got_start, got_day), (cols, kind, start, day_col), layout)
+
+    def test_sum_under_cost_and_markup_is_not_taken_for_revenue(self):
+        cols = s.detect(rows_of(small(), "D"))[0]
+        self.assertEqual((cols["rev"], cols["cost"], cols["mk"]), (11, 13, 15))  # сумма продаж, сумма себестоимости, сумма наценки
+
+    def test_quantity_in_reporting_units_is_not_the_quantity(self):
+        self.assertEqual(s.detect(rows_of(small(), "D"))[0]["qty"], 6)
+
+    def test_percent_markup_of_the_dalion_view_is_found_when_the_amount_is_absent(self):
+        r = rows_of(small(), "D")
+        r[5][15] = "Цена"  # у «Наценки» нет колонки «Сумма»
+        cols, kind, _, _, _ = s.detect(r)
+        self.assertEqual((kind, cols["mk"]), ("percent", 16))
+        self.assertEqual(s.build(r)[0]["layout"], "B")
+
+    def test_markup_kind_is_taken_from_rows_when_the_column_is_single(self):
+        self.assertEqual(s.build(rows_of(small(), "R"))[0]["layout"], "B")
+        self.assertEqual(s.build(rows_of(small(), "A"))[0]["layout"], "A")
+        r = rows_of(small(), "R")
+        r[5][7] = 120.3  # одна позиция в рублях (200,50 минус 80,20), остальные строки в процентах
+        with self.assertRaisesRegex(s.FileError, "в рублях, часть в процентах"):
+            s.build(r)
+
+    def test_a_zero_cost_row_is_not_divided_by(self):
+        r = rows_of(small(), "R")
+        r[5][6], r[5][7] = 0.0, r[5][3]  # себестоимость нуль, наценка равна выручке: «в рублях» при остальных строках «в процентах»
+        with self.assertRaisesRegex(s.FileError, "в рублях, часть в процентах"):
+            s.build(r)
+
+    def test_percent_markup_of_a_zero_cost_row_is_not_checked(self):
+        r = rows_of(small(), "R")
+        i = next(k for k, row in enumerate(r) if k > 3 and row[0] == "Товар 2")  # позиция без себестоимости
+        self.assertIsNone(r[i][6])
+        r[i][6], r[i][7] = 0.0, 0.0  # нулевая себестоимость и нулевой процент: делить не на что, суммы дня те же
+        self.assertEqual(s.build(r)[0]["layout"], "B")
+
+    def test_the_markup_tolerance_is_a_kopeck(self):
+        class X:
+            def __init__(self, rev, cost, mk):
+                self.rev, self.cost, self.mk = Decimal(rev), Decimal(cost), Decimal(mk)
+        for mk, want in (("1.50", "B"), ("1.51", "B"), ("3.00", "A"), ("3.01", "A")):
+            x = X("203", "200", mk)
+            self.assertEqual(s._layout("single", [1], {1: {"row": x, "items": []}}), want, mk)
+        x = X("203", "200", "2.00")  # ни рубли (3), ни проценты (1,5)
+        self.assertEqual(s._layout("single", [1], {1: {"row": x, "items": []}}), "A")
+        self.assertIsNone(x.mk)  # доказательств нет: наценка не проверяется дальше
+
+    def test_a_report_without_markup_column_parses(self):
+        r = rows_of(small(), "R")
+        for row in r:
+            row[7] = None
+        r[2][7] = None
+        meta, lines = s.build(r)
+        self.assertEqual((meta["layout"], meta["lines"]), ("A", 5))
+
+    def test_ambiguous_column_is_rejected(self):
+        r = rows_of(small(), "D")
+        r[5][9] = "Сумма"  # две «Сумма» под «Продажи»
+        with self.assertRaisesRegex(s.FileError, "дважды и более: сумма"):
+            s.build(r)
+
+    def test_missing_columns_are_named_with_a_masked_header_hint(self):
+        r = rows_of(small(), "D")
+        r[5][13] = "Затраты"
+        with self.assertRaises(s.FileError) as c:
+            s.build(r)
+        msg = str(c.exception)
+        self.assertIn("в шапке нет колонок: себестоимость", msg)
+        self.assertIn("строк шапки 6", msg)
+        self.assertIn("«продажи»", msg)
+        self.assertIn("«xxxxxxx»", msg)  # «Затраты» не стандартное слово: замаскировано
+        self.assertNotIn("Затраты", msg + msg.casefold())
+        self.assertNotIn("затраты", msg)
+
+    def test_a_group_cell_reaches_the_columns_under_it_only(self):
+        paths = s.column_paths([["A1", "B1", None, None, "E1"], [None, "x", "Цена", "Сумма", None]])
+        self.assertEqual(paths[2], ["b1", "цена"])
+        self.assertEqual(paths[3], ["b1", "сумма"])
+        self.assertEqual(paths[4], ["e1"])  # колонка без заголовка под строкой группы группу не получает
+        paths = s.column_paths([["A1", "B1", None, None], [None, "x", "Цена", None]])
+        self.assertEqual(paths[3], [])  # справа от группы, но своего заголовка под ней нет
+
+    def test_the_same_word_in_a_group_and_under_it_is_taken_once(self):
+        self.assertEqual(s.column_paths([["Сумма", None, "Q"], ["x", "Сумма", "y"]])[1], ["сумма"])
+
+    def test_title_rows_with_one_cell_are_not_part_of_the_paths(self):
+        paths = s.column_paths([["Продажи товаров"], ["Период: 01.01.2026 - 31.01.2026"], ["Количество", "Сумма"]])
+        self.assertEqual(paths, [["количество"], ["сумма"]])
+
+    def test_header_ends_at_the_first_row_with_numbers_and_not_below_thirty(self):
+        base = rows_of(small(), "B")
+        s.build([[None] * 8 for _ in range(27)] + base)  # первая строка с числами 30-я (с нуля)
+        with self.assertRaisesRegex(s.FileError, "шапка не найдена"):
+            s.build([[None] * 8 for _ in range(28)] + base)
+
+    def test_dates_are_found_in_any_of_the_first_four_columns_but_not_further(self):
+        r = rows_of(small(), "R")
+        for row in r:
+            row.insert(0, None)
+            row.insert(0, None)
+            row.insert(0, None)  # подпись и дата в четвёртой колонке
+        meta, _ = s.build(r)
+        self.assertEqual(meta["days"], 2)
+        for row in r:
+            row.insert(0, None)  # теперь в пятой
+        with self.assertRaisesRegex(s.FileError, "нет колонки с датами"):
+            s.build(r)
+
+    def test_the_first_of_two_columns_with_the_same_number_of_dates_is_the_day_column(self):
+        r = rows_of(small(), "R")
+        for row in r[4:]:
+            row.insert(1, row[0] if isinstance(row[0], str) and row[0][2:3] == "." else None)  # те же даты ещё и во второй колонке
+        r[2].insert(1, "Дубль")
+        r[3].insert(1, None)
+        r[0].insert(1, None)
+        r[1].insert(1, None)
+        self.assertEqual(s.detect(r)[3], 0)
+
+    def test_a_boolean_cell_does_not_end_the_header(self):
+        self.assertTrue(s.is_number(1) and s.is_number(1.5) and s.is_number(Decimal("1")))
+        self.assertFalse(s.is_number(True))
+        self.assertFalse(s.is_number("1"))
+        self.assertEqual(s.header_end([["Количество", "Сумма"], [True, "x"], [1.0, 2.0]]), 2)
+
+    def test_a_row_without_numbers_between_items_is_a_heading_and_is_skipped(self):
+        r = rows_of(small(), "D")
+        r.insert(10, [None, None, None, None, "Группа товаров"] + [None] * 13)
+        meta, _ = s.build(r)
+        self.assertEqual(meta["lines"], 5)
+
+    def test_total_may_be_in_any_of_the_first_four_columns(self):
+        r = rows_of(small(), "D")
+        r[6][3], r[6][1] = r[6][1], None
+        s.build(r)
+
+    def test_check_reports_the_found_columns(self):
+        info = s.build_info(rows_of(small(), "D"))[2]
+        self.assertEqual(s.describe(info), "колонки: количество=G, сумма=L, сумма без скидки=J, скидка=K, себестоимость=N, "
+                                           "наценка=P (рубли), цена=I; дни в колонке B, строк шапки 6")
+        info = s.build_info(rows_of(small(), "R"))[2]
+        self.assertEqual(s.describe(info), "колонки: количество=C, сумма=D, сумма без скидки=E, скидка=F, себестоимость=G, "
+                                           "наценка=H (проценты, определено по строкам); дни в колонке A, строк шапки 3")
+        info = s.build_info(rows_of(small(), "A"))[2]
+        self.assertIn("наценка=H (рубли, определено по строкам)", s.describe(info))
+
+
+class Mask(unittest.TestCase):
+    """В диагностике и в `shape` остаются только стандартные слова 1С: названия, имена и числа замаскированы."""
+
+    def test_standard_words_stay_the_rest_is_masked(self):
+        self.assertEqual(s.mask_text("Итого"), "Итого")
+        self.assertEqual(s.mask_text("Сумма (без ск.)"), "Сумма (без ск.)")
+        self.assertEqual(s.mask_text("Магазин Ромашка ИНН 7701234567"), "Магазин xxxxxxx xxx 9999999999")
+        self.assertEqual(s.mask_text("ООО «Ромашка»"), "xxx «xxxxxxx»")
+        self.assertEqual(s.mask_text("Acme Ltd"), "xxxx xxx")
+        self.assertEqual(s.mask_text("К-12 abc_9"), "x-99 xxx_9")
+        self.assertEqual(s.mask_text("№ п/п"), "№ п/п")
+        self.assertEqual(s.mask_text("Период: 01.02.2026 - 28.02.2026"), "Период: 99.99.9999 - 99.99.9999")
+        self.assertEqual(s.mask_text("  Две   строки\n"), "xxx xxxxxx")
+        self.assertEqual(s.mask_text("ИТОГО"), "ИТОГО")
+        self.assertEqual(s.mask_text("Склад\u00a0Секретный"), "Склад xxxxxxxxx")
+        self.assertEqual(s.mask_text(""), "")
+
+    def test_no_digit_or_letter_of_a_value_survives(self):
+        secret = "Иванов Пётр 4601 №77 petrov@example.org +7 (495) 123-45-67 ул. Ленина 5"
+        out = s.mask_text(secret)
+        self.assertNotRegex(out, r"[0-8]")
+        for word in ("Иванов", "Пётр", "petrov", "example", "495", "Ленина", "4601"):
+            self.assertNotIn(word, out)
+        self.assertEqual(len(out.replace(" ", "")), len(" ".join(secret.split()).replace(" ", "")))
+
+    def test_cell_tokens(self):
+        t = s.cell_token
+        self.assertIsNone(t(None))
+        self.assertIsNone(t("   "))
+        self.assertEqual(t(True), "bool")
+        self.assertEqual(t(datetime.date(2026, 3, 3)), "дата")
+        self.assertEqual(t(datetime.datetime(2026, 3, 3, 10, 0)), "дата")
+        self.assertEqual(t(1234.5), "#9999.9")
+        self.assertEqual(t(-7), "#-9")
+        self.assertEqual(t(Decimal("12.50")), "#99.99")
+        self.assertEqual(t("Итого"), "«Итого»")
+        self.assertEqual(t("Товар Секретный"), "«xxxxx xxxxxxxxx»")
+        self.assertEqual(t("а" * 50), "«" + "x" * 40 + "…»")
+        self.assertEqual(t("03.03.2026"), "«99.99.9999»")
+
+    def test_row_kinds_and_column_ranges(self):
+        self.assertEqual(s.row_kind([None, "03.03.2026", 1.0]), ("день", 1))
+        self.assertEqual(s.row_kind([None, datetime.date(2026, 3, 3)]), ("день", 1))
+        self.assertEqual(s.row_kind(["ИТОГО", 5.0]), ("итого", 0))
+        self.assertEqual(s.row_kind([None, None, "x"]), ("текст", 2))
+        self.assertEqual(s.row_kind([7.0]), ("число", 0))
+        self.assertEqual(s.row_kind([None, None]), ("пусто", 0))
+        self.assertEqual(s.row_kind([None, None, None, None, "03.03.2026"]), ("пусто", 0))  # дальше четвёртой колонки не смотрим
+        self.assertEqual(s.col_ranges([6, 7, 9, 10, 11, 14]), "G-H,J-L,O")
+        self.assertEqual(s.col_ranges([]), "")
+        self.assertEqual((s.col_letter(0), s.col_letter(25), s.col_letter(26), s.col_letter(701)), ("A", "Z", "AA", "ZZ"))
+
+
+class Shape(unittest.TestCase):
+    def run_cli(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(argv, out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def file(self, t, layout="D", name="in.xlsx", configure=None, **kw):
+        path = os.path.join(t, name)
+        wb = g.build_workbook(small(), layout, "item", warehouse="Склад Секретный", **kw)
+        if configure:
+            configure(wb.active)
+        wb.save(path)
+        return path
+
+    def test_shape_prints_masked_rows_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            before = sorted(os.listdir(t))
+            code, out, err = self.run_cli(["shape", "--input", src])
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(sorted(os.listdir(t)), before)
+            for word in ("Товар", "Секретный", "Арт-", "200.5", "1000", "2026"):
+                self.assertNotIn(word, out)
+            self.assertIn("B:«Период, день»", out)
+            self.assertIn("I:«Продажи»", out)
+            self.assertIn("J:«Сумма (без ск.)»", out)
+            self.assertIn("B:«Итого»", out)
+            self.assertIn("B:«Склад xxxxxxxxx»", out)  # слово «Склад» стандартное, название замаскировано
+            self.assertIn("B:«99.99.9999»", out)
+            self.assertIn("E:«xxxxx 9»", out)  # название позиции
+            body = out.split("первые строки", 1)[1].split("виды строк", 1)[0]
+            for line in body.splitlines()[1:]:
+                self.assertNotRegex(line[len("   1 L0 "):], r"[0-8]")
+
+    def test_shape_lists_row_kinds_with_counts(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            _, out, _ = self.run_cli(["shape", "--input", src])
+            self.assertIn("строк в листе: 15, колонок до 18, уровни группировки: прочитаны\n", out)
+            kinds = out.split("виды строк по всему файлу", 1)[1]
+            self.assertIn("день@B", kinds)
+            self.assertIn("итого@B", kinds)
+            self.assertRegex(kinds, r"\s+2  с строки 9  L0  день@B  числа: G-H,J-L,N,P-Q\n")
+            self.assertRegex(kinds, r"\s+4  с строки 10  L0  текст@B  числа: G-L,N,P-Q  текст: да\n")
+
+    def test_shape_reads_outline_levels_and_merged_cells(self):
+        def configure(ws):
+            ws.merge_cells("I5:L5")
+            ws.row_dimensions[9].outlineLevel = 1
+            ws.row_dimensions[10].outlineLevel = 2
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t, configure=configure)
+            _, out, _ = self.run_cli(["shape", "--input", src])
+            self.assertIn("уровни группировки: прочитаны", out)
+            self.assertIn("объединённые ячейки в первых 40 строках: I5:L5", out)
+            lines = {int(l.split()[0]): l for l in out.splitlines() if l[:5].strip().isdigit() and " L" in l[:12]}
+            self.assertIn(" L1 ", lines[9][:12])
+            self.assertIn(" L2 ", lines[10][:12])
+            self.assertIn(" L0 ", lines[11][:12])
+            self.assertRegex(out, r"L1  день@B")
+
+    def test_merged_cells_are_listed_up_to_the_row_limit_inclusive(self):
+        def configure(ws):
+            ws.merge_cells("I5:L5")
+            ws.merge_cells("A9:B9")
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t, configure=configure)
+            _, out, _ = self.run_cli(["shape", "--input", src, "--rows", "5"])
+            self.assertIn("объединённые ячейки в первых 5 строках: I5:L5\n", out)
+            _, out, _ = self.run_cli(["shape", "--input", src, "--rows", "4"])
+            self.assertNotIn("объединённые ячейки", out)
+            _, out, _ = self.run_cli(["shape", "--input", src, "--rows", "9"])
+            self.assertIn("I5:L5 A9:B9\n", out)  # по строке, не в порядке файла
+
+    def test_row_kinds_are_sorted_by_count_and_capped_at_twenty_five(self):
+        out = io.StringIO()
+        rows = [[None] * k + [1.0] for k in range(30)] + [[None] * 3 + [2.0]] * 5
+        s.shape(rows, None, 1, out)
+        lines = out.getvalue().split("виды строк по всему файлу", 1)[1].splitlines()[1:]
+        self.assertEqual(len(lines), 25)
+        self.assertRegex(lines[0], r"^\s+6  с строки 4  L0  ")  # самая частая вид строк первой: 1 строка и 5 повторов
+        counts = [int(l.split()[0]) for l in lines]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+
+    def test_a_gap_between_rows_does_not_shift_the_outline_levels(self):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws["A1"], ws["A3"], ws["A4"] = "Склад", "Итого", 1.0  # вторая строка пуста: в файле её нет
+        ws.row_dimensions[4].outlineLevel = 2
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "gap.xlsx")
+            wb.save(src)
+            self.assertEqual(s.sheet_outline(src), ({4: 2}, []))
+            _, out, _ = self.run_cli(["shape", "--input", src])
+            self.assertIn("   4 L2 A:#9", out)
+            self.assertIn("   2 L0 (пусто)", out)
+            self.assertNotIn("пусто@A  числа: нет\n", out)  # пустая строка в виды строк не входит
+
+    def test_a_sheet_over_the_size_limit_is_not_read_for_levels(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            self.assertIsNotNone(s.sheet_outline(src))
+            old = s.XML_MAX
+            s.XML_MAX = 10
+            try:
+                self.assertIsNone(s.sheet_outline(src))
+                _, out, _ = self.run_cli(["shape", "--input", src])
+            finally:
+                s.XML_MAX = old
+            self.assertIn("уровни группировки: не прочитаны", out)
+            self.assertIn("B:«Итого»", out)  # форма всё равно напечатана
+
+    def test_shape_rows_option_limits_the_listing(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            _, out, _ = self.run_cli(["shape", "--input", src, "--rows", "3"])
+            body = out.split("первые строки", 1)[1].split("виды строк", 1)[0]
+            self.assertEqual(len([l for l in body.splitlines() if " L0 " in l]), 3)
+            for bad in ("0", "201", "-1"):
+                self.assertEqual(self.run_cli(["shape", "--input", src, "--rows", bad])[0], 2, bad)
+            self.assertEqual(self.run_cli(["shape", "--input", src, "--rows", "200"])[0], 0)
+            self.assertEqual(self.run_cli(["shape", "--input", src, "--rows", "1"])[0], 0)
+
+    def test_shape_works_on_a_file_that_check_refuses(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t, "R", faults=("total",))
+            self.assertEqual(self.run_cli(["check", "--input", src])[0], 3)
+            code, out, _ = self.run_cli(["shape", "--input", src])
+            self.assertEqual(code, 0)
+            self.assertIn("A:«Склад, день, номенклатура»", out)
+
+    def test_shape_usage_errors_and_repository_paths(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(self.run_cli(["shape", "--input", os.path.join(t, "no.xlsx")])[0], 2)
+            txt = os.path.join(t, "a.txt")
+            open(txt, "w").close()
+            self.assertEqual(self.run_cli(["shape", "--input", txt])[0], 2)
+            self.assertEqual(self.run_cli(["shape"])[0], 2)
+        root = s.repo_root()
+        inside_in = os.path.join(root, "backend", "tools", "storesales", "zz_shape.xlsx")
+        g.save(inside_in, small())
+        try:
+            code, _, err = self.run_cli(["shape", "--input", inside_in])
+        finally:
+            os.remove(inside_in)
+        self.assertEqual(code, 2)
+        self.assertIn("внутри репозитория", err)
+
+    def test_missing_openpyxl_gives_code_2_for_shape(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            original = s.read_rows
+
+            def no_openpyxl(_path):
+                raise ImportError("openpyxl")
+            s.read_rows = no_openpyxl
+            try:
+                code, out, err = self.run_cli(["shape", "--input", src])
+            finally:
+                s.read_rows = original
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn("нужен openpyxl", err)
+
+    def test_broken_zip_or_entities_leave_levels_unread_but_the_shape_is_printed(self):
+        with tempfile.TemporaryDirectory() as t:
+            bad = os.path.join(t, "bad.xlsx")
+            with open(bad, "wb") as fh:
+                fh.write(b"not a zip")
+            self.assertIsNone(s.sheet_outline(bad))
+            src = self.file(t)
+            self.assertEqual(s.sheet_outline(src)[0], {})
+            import zipfile
+            ent = os.path.join(t, "ent.xlsx")
+            with zipfile.ZipFile(src) as zin, zipfile.ZipFile(ent, "w") as zout:
+                for item in zin.infolist():
+                    data = zin.read(item.filename)
+                    if item.filename.startswith("xl/worksheets/sheet"):
+                        data = data.replace(b"<worksheet", b'<!DOCTYPE x [<!ENTITY a "b">]><worksheet', 1)
+                    zout.writestr(item, data)
+            self.assertIsNone(s.sheet_outline(ent))
+
+    def test_check_output_lists_columns_and_a_failure_names_what_is_missing(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = self.file(t)
+            code, out, err = self.run_cli(["check", "--input", src])
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("колонки: количество=G, сумма=L, сумма без скидки=J, скидка=K, себестоимость=N, наценка=P (рубли), цена=I; "
+                          "дни в колонке B, строк шапки 6", out)
+            wb = g.build_workbook(small(), "D")
+            wb.active["N6"] = "Затраты"
+            bad = os.path.join(t, "bad.xlsx")
+            wb.save(bad)
+            code, out, err = self.run_cli(["check", "--input", bad])
+            self.assertEqual((code, out), (3, ""))
+            self.assertIn("в шапке нет колонок: себестоимость", err)
+            self.assertNotIn("Затраты", err)
 
 
 class Fixtures(unittest.TestCase):

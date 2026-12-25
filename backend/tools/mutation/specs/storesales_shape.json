@@ -1,0 +1,465 @@
+{
+  "name": "storesales_shape",
+  "title": "Команда shape разборщика продаж: маски значений, уровни группировки, виды строк (storesales.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "S1",
+      "title": "слово 1С сравнивается с учётом регистра",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        return t if t.casefold() in STD_WORDS else",
+          "new": "        return t if t in STD_WORDS else",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "цифра в маске остаётся цифрой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if t.isdigit():\n            return \"9\"",
+          "new": "        if t.isdigit():\n            return t",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "маска теряет длину слова",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"x\" * len(t)",
+          "new": "\"x\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "пробелы в тексте не схлопываются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    text = re.sub(r\"\\s+\", \" \", str(v)).strip()",
+          "new": "    text = str(v)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S5",
+      "title": "цифры не отделяются от слов при маскировании",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "_WORD = re.compile(r\"[^\\W\\d_]+|\\d\")",
+          "new": "_WORD = re.compile(r\"[^\\W\\d_]+\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S6",
+      "title": "логическое значение печатается текстом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if isinstance(v, bool):\n        return \"bool\"\n",
+          "new": "    if isinstance(v, bool):\n        return \"«%s»\" % v\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S7",
+      "title": "дата печатается без вида",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        return \"дата\"",
+          "new": "        return \"«\" + str(v) + \"»\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S8",
+      "title": "число печатается без маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        return \"#\" + mask_text(repr(v) if isinstance(v, float) else str(v))",
+          "new": "        return \"#\" + str(v)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S9",
+      "title": "длинный текст не обрезается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "text[:40] + (\"…\" if len(text) > 40 else \"\")",
+          "new": "text",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S10",
+      "title": "пустой текст печатается пустыми кавычками",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return None if text == \"\" else",
+          "new": "    return None if False else",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S11",
+      "title": "вид строки ищется во всех колонках",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    for j, c in enumerate(r[:DAY_COLS]):\n        if c is None or (isinstance(c, str) and not c.strip()):\n            continue\n        if _looks_like_day(c):",
+          "new": "    for j, c in enumerate(r):\n        if c is None or (isinstance(c, str) and not c.strip()):\n            continue\n        if _looks_like_day(c):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S12",
+      "title": "строка итога не узнаётся в shape",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if isinstance(c, str) and norm(c) == \"итого\":\n            return \"итого\", j\n",
+          "new": "        if False:\n            return \"итого\", j\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S13",
+      "title": "соседние колонки с числами не склеиваются в диапазон",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        while k + 1 < len(js) and js[k + 1] == js[k] + 1:",
+          "new": "        while False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S14",
+      "title": "диапазон склеивает и колонки через одну",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "js[k + 1] == js[k] + 1:",
+          "new": "js[k + 1] <= js[k] + 2:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S15",
+      "title": "одна колонка печатается как диапазон",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "col_letter(js[i]) if k == i else",
+          "new": "\"%s-%s\" % (col_letter(js[i]), col_letter(js[k])) if k == k else",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S16",
+      "title": "XML с объявлением сущности читается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                if b\"<!ENTITY\" in head.read(4096):\n                    return None\n",
+          "new": "                pass\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S17",
+      "title": "предел размера листа не действует",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if z.getinfo(part).file_size > XML_MAX:",
+          "new": "            if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S18",
+      "title": "номера строк группировки берутся по порядку, а не из файла",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                    n = int(el.get(\"r\") or seq)\n",
+          "new": "                    n = seq\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S19",
+      "title": "объединённые ячейки не читаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                elif tag == \"mergeCell\":\n                    merges.append(el.get(\"ref\") or \"\")",
+          "new": "                elif False:\n                    merges.append(el.get(\"ref\") or \"\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S20",
+      "title": "уровень строки не читается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                    lvl = int(el.get(\"outlineLevel\") or 0)",
+          "new": "                    lvl = 0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S21",
+      "title": "объединённые ячейки до предела не включают последнюю строку",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "_merge_top(m) <= limit), key",
+          "new": "_merge_top(m) < limit), key",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S22",
+      "title": "объединённые ячейки не упорядочены",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "key=lambda m: (_merge_top(m), m))",
+          "new": "key=lambda m: 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S23",
+      "title": "вид строк не учитывает уровень группировки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        key = (levels.get(n, 0), kind,",
+          "new": "        key = (0, kind,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S24",
+      "title": "вид строк не показывает наличие текста",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "col_ranges(nums), sum(1 for c in r if c is not None) > len(nums) + 1)",
+          "new": "col_ranges(nums), False)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S25",
+      "title": "вид строк с лишним текстом при равенстве",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for c in r if c is not None) > len(nums) + 1)",
+          "new": "sum(1 for c in r if c is not None) > len(nums))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S26",
+      "title": "виды строк не ограничены 25",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sorted(sig.items(), key=lambda kv: (-kv[1][0], kv[1][1]))[:25]",
+          "new": "sorted(sig.items(), key=lambda kv: (-kv[1][0], kv[1][1]))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S27",
+      "title": "виды строк идут от редких к частым",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "key=lambda kv: (-kv[1][0], kv[1][1]))[:25]",
+          "new": "key=lambda kv: (kv[1][0], kv[1][1]))[:25]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S28",
+      "title": "для вида строки печатается последняя строка, а не первая",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            sig[key] = [1, n]",
+          "new": "            sig[key] = [1, 0]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S29",
+      "title": "пустые строки попадают в виды строк",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if not r or all(c is None or (isinstance(c, str) and not c.strip()) for c in r):\n            continue\n        kind, at = row_kind(r)",
+          "new": "        kind, at = row_kind(r)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S30",
+      "title": "shape принимает --rows 0",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if not 1 <= a.rows <= SHAPE_ROWS_MAX:",
+          "new": "        if not 0 <= a.rows <= SHAPE_ROWS_MAX:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S31",
+      "title": "shape принимает --rows больше предела",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if not 1 <= a.rows <= SHAPE_ROWS_MAX:",
+          "new": "        if not 1 <= a.rows <= SHAPE_ROWS_MAX + 1:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S32",
+      "title": "shape не принимает --rows равное пределу",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if not 1 <= a.rows <= SHAPE_ROWS_MAX:",
+          "new": "        if not 1 <= a.rows < SHAPE_ROWS_MAX:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S33",
+      "title": "по умолчанию shape печатает 20 строк",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "SHAPE_ROWS_DEFAULT, SHAPE_ROWS_MAX = 40, 200",
+          "new": "SHAPE_ROWS_DEFAULT, SHAPE_ROWS_MAX = 20, 200",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S34",
+      "title": "shape не проверяет путь внутри репозитория",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):\n        return 2\n",
+          "new": "    if a.cmd != \"shape\" and not check_paths([a.input] + ([a.out] if a.cmd == \"parse\" else []), err):\n        return 2\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S35",
+      "title": "shape при нехватке openpyxl падает",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        except ImportError:\n            err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n            return 2\n        shape(",
+          "new": "        except IOError:\n            err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n            return 2\n        shape(",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S36",
+      "title": "shape возвращает 3",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        shape(rows, sheet_outline(a.input), a.rows, out)\n        return 0",
+          "new": "        shape(rows, sheet_outline(a.input), a.rows, out)\n        return 3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S37",
+      "title": "shape печатает уровни как прочитанные всегда",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"прочитаны\" if outline else \"не прочитаны\"",
+          "new": "\"прочитаны\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S38",
+      "title": "shape не печатает число строк листа",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    out.write(\"строк в листе: %d, колонок до %d, уровни группировки: %s\\n\" % (\n        len(rows),",
+          "new": "    out.write(\"строк в листе: %d, колонок до %d, уровни группировки: %s\\n\" % (\n        0,",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
