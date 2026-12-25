@@ -407,7 +407,7 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "if i.price is not None and i.qty not in (None, 0):",
+          "old": "if i.price is not None and i.qty not in (None, 0) and not i.filled:",
           "new": "if False:",
           "count": 1
         }
@@ -649,8 +649,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "        return 3\n    except ImportError:",
-          "new": "        return 1\n    except ImportError:",
+          "old": "        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    text = ",
+          "new": "        return 1\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    text = ",
           "count": 1
         }
       ]
@@ -661,8 +661,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3",
-          "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        write_private(a.out, \"\")\n        return 3",
+          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    text = ",
+          "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        write_private(a.out, \"\")\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    text = ",
           "count": 1
         }
       ]

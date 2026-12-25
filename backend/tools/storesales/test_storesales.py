@@ -725,6 +725,301 @@ class CompareReturns(unittest.TestCase):
         self.assertIn("внутри репозитория", err)
 
 
+def blank_cells(rows, label, keys):
+    """В строке с позицией `label` очистить колонки `keys` (ключи карты колонок разборщика)."""
+    cols = s.detect(rows)[0]
+    for r in rows:
+        if any(x == label for x in r[:5]):
+            for k in keys:
+                r[cols[k]] = None
+            return
+    raise AssertionError("нет позиции " + label)
+
+
+def without_column(rows, j):
+    return [r[:j] + r[j + 1:] for r in rows]
+
+
+def save_rows(path, rows):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    for r in rows:
+        wb.active.append(r)
+    wb.save(path)
+
+
+class BlankItems(unittest.TestCase):
+    """Позиция без чисел пропускается, позиция с числом, но без выручки, считается с выручкой 0; обе считаются и выводятся в check."""
+
+    def with_blank_row(self, layout="D"):
+        rows = rows_of(small(), layout)
+        cols = s.detect(rows)[0]
+        at = next(i for i, r in enumerate(rows) if r[0] == "Товар 3" or "Товар 3" in r[:5]) + 1
+        row = [None] * len(rows[0])
+        for j in cols.values():
+            if j is not None:
+                row[j] = "-"
+        rows.insert(at, row)
+        return rows
+
+    def test_an_item_without_numbers_is_skipped_and_counted(self):
+        rows = self.with_blank_row()
+        meta, lines, info = s.build_info(rows)
+        self.assertEqual((meta["lines"], info["skipped_items"], info["zero_revenue_items"]), (5, 1, 0))
+        self.assertEqual(lines, s.build(rows_of(small(), "D"))[1])
+
+    def test_a_row_with_a_number_in_any_one_column_is_not_blank(self):
+        keys = ("qty", "gross", "disc", "rev", "cost", "mk", "price")
+        cols = {k: i for i, k in enumerate(keys)}
+        self.assertTrue(s.Row(["-"] * 7, cols, "x").blank())
+        self.assertTrue(s.Row([None] * 7, cols, "x").blank())
+        for k in keys:
+            r = ["-"] * 7
+            r[cols[k]] = 1
+            self.assertFalse(s.Row(r, cols, "x").blank(), k)
+        r = ["-"] * 7
+        r[cols["cost"]] = 0  # ноль это число
+        self.assertFalse(s.Row(r, cols, "x").blank())
+
+    def test_several_blank_items_are_all_counted(self):
+        rows = self.with_blank_row()
+        rows.insert(len(rows) - 2, rows[next(i for i, r in enumerate(rows) if "-" in r)])
+        self.assertEqual(s.build_info(rows)[2]["skipped_items"], 2)
+
+    def test_a_day_row_without_revenue_is_still_refused(self):
+        rows = rows_of(small(), "D")
+        cols = s.detect(rows)[0]
+        day = next(r for r in rows if r[1] == "03.03.2026" or r[1] == datetime.date(2026, 3, 3) or "03.03.2026" in r[:4])
+        day[cols["rev"]] = None
+        with self.assertRaisesRegex(s.FileError, "тождество нарушено|пустая выручка: день"):
+            s.build(rows)
+
+    def with_zero_revenue_item(self):
+        days = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", 5, "1000.00", "400.00"), g.item("Товар 5", 2, "0.00", "0.00")])]
+        rows = rows_of(days, "D")
+        blank_cells(rows, "Товар 5", ("rev", "cost", "gross", "disc", "mk"))
+        return rows
+
+    def test_an_item_with_quantity_and_no_revenue_gets_revenue_zero(self):
+        meta, lines, info = s.build_info(self.with_zero_revenue_item())
+        self.assertEqual((meta["lines"], info["skipped_items"], info["zero_revenue_items"]), (2, 0, 1))
+        self.assertEqual([(x["qty_milli"], x["revenue_kopecks"]) for x in lines], [(5000, 100000), (2000, 0)])
+        self.assertEqual(lines[1]["cost_kopecks"], None)
+
+    def test_identities_hold_for_a_zero_revenue_item(self):
+        rows = self.with_zero_revenue_item()
+        s.check(*s.parse_rows(rows)[:5])  # не бросает
+
+    def test_the_price_of_a_zero_revenue_item_is_not_compared(self):
+        rows = self.with_zero_revenue_item()
+        cols = s.detect(rows)[0]
+        for r in rows:
+            if "Товар 5" in r[:5]:
+                r[cols["price"]] = 5
+        meta, _ = s.build(rows)
+        self.assertEqual(meta["lines"], 2)
+
+    def test_the_price_of_an_item_with_revenue_is_still_compared(self):
+        rows = rows_of(small(), "D")
+        cols = s.detect(rows)[0]
+        for r in rows:
+            if "Товар 2" in r[:5]:
+                r[cols["price"]] = 1
+        with self.assertRaisesRegex(s.FileError, "цена не равна"):
+            s.build(rows)
+
+    def test_a_zero_revenue_item_breaks_the_day_identity_when_the_day_row_disagrees(self):
+        rows = self.with_zero_revenue_item()
+        cols = s.detect(rows)[0]
+        for r in rows:
+            if r[1] == "03.03.2026" or "03.03.2026" in r[:4]:
+                r[cols["qty"]] = 99
+        with self.assertRaisesRegex(s.FileError, "количество позиций и дня"):
+            s.build(rows)
+
+    def test_check_prints_both_counters(self):
+        rows = self.with_blank_row()
+        extra = self.with_zero_revenue_item()
+        with tempfile.TemporaryDirectory() as t:
+            for name, r, want in (("a.xlsx", rows, "пропущено=1, позиций без выручки (выручка принята 0)=0"),
+                                  ("b.xlsx", extra, "пропущено=0, позиций без выручки (выручка принята 0)=1"),
+                                  ("c.xlsx", rows_of(small(), "D"), "пропущено=0, позиций без выручки (выручка принята 0)=0")):
+                p = os.path.join(t, name)
+                save_rows(p, r)
+                out, err = io.StringIO(), io.StringIO()
+                self.assertEqual(s.main(["check", "--input", p], out, err), 0, err.getvalue())
+                self.assertIn("позиций без единого числа " + want, out.getvalue())
+
+
+class ReturnsWithoutCost(unittest.TestCase):
+    """Отчёт возвратов без колонки себестоимости разбирается с флагом; отчёт продаж без неё по-прежнему нет."""
+
+    def rows(self):
+        days = [g.Day(datetime.date(2026, 3, 3), [g.item("Товар 1", -1, "-50.00", None), g.item("Товар 2", -2, "-120.00", None)]),
+                g.Day(datetime.date(2026, 3, 5), [g.item("Товар 3", -1, "-10.00", None)])]
+        rows = rows_of(days, "T", returns=True)
+        cost = s.detect(rows)[0]["cost"]
+        return without_column(rows, cost)
+
+    def test_the_column_is_not_required_for_returns(self):
+        rows = self.rows()
+        with self.assertRaisesRegex(s.FileError, "в шапке нет колонок: себестоимость"):
+            s.build(rows)
+        meta, lines = s.build(rows, need_cost=False)
+        self.assertEqual((meta["days"], meta["lines"], meta["revenue_kopecks"], meta["cost_kopecks"]), (2, 3, -18000, 0))
+        self.assertEqual([x["cost_kopecks"] for x in lines], [None] * 3)
+
+    def test_the_other_columns_are_still_required(self):
+        rows = self.rows()
+        rows[0][s.detect(rows, need_cost=False)[0]["qty"]] = "Что-то"
+        with self.assertRaisesRegex(s.FileError, "в шапке нет колонок: количество"):
+            s.build(rows, need_cost=False)
+
+    def test_check_with_the_returns_flag(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "r.xlsx")
+            save_rows(p, self.rows())
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["check", "--input", p, "--returns"], out, err), 0, err.getvalue())
+            self.assertIn("строк с себестоимостью=0 без себестоимости=3 возвратных=3", out.getvalue())
+            self.assertNotIn("себестоимость=", out.getvalue().split("колонки:")[1].split("\n")[0])
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["check", "--input", p], out, err), 3)
+            self.assertIn("в шапке нет колонок: себестоимость", err.getvalue())
+
+    def test_compare_returns_takes_a_returns_report_without_cost(self):
+        days = CompareReturns().days()
+        with tempfile.TemporaryDirectory() as t:
+            sp, rp_ = os.path.join(t, "s.xlsx"), os.path.join(t, "r.xlsx")
+            g.save(sp, days, layout="T")
+            rows = rows_of(returns_of(days), "T", returns=True)
+            save_rows(rp_, without_column(rows, s.detect(rows)[0]["cost"]))
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["compare-returns", "--sales", sp, "--returns", rp_], out, err), 0, err.getvalue())
+            self.assertIn("с равными возвратными строками 2", out.getvalue())
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["compare-returns", "--sales", rp_, "--returns", rp_], out, err), 3)  # без себестоимости отчёт продаж не принимается
+            self.assertIn("отчёт продаж не разобран: в шапке нет колонок: себестоимость", err.getvalue())
+
+    def test_positive_amounts_in_the_returns_report_are_compared_by_absolute_value(self):
+        days = CompareReturns().days()
+        pos = [g.Day(d.date, [g.item(i.name, -i.qty, str(-i.revenue), None) for i in d.items]) for d in returns_of(days)]
+        with tempfile.TemporaryDirectory() as t:
+            sp, rp_ = os.path.join(t, "s.xlsx"), os.path.join(t, "r.xlsx")
+            g.save(sp, days, layout="T")
+            g.save(rp_, pos, layout="T", returns=True)
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["compare-returns", "--sales", sp, "--returns", rp_], out, err), 0, err.getvalue())
+            self.assertIn("с равными возвратными строками 2, с отличающимися 0", out.getvalue())
+
+    def test_a_different_amount_is_still_different_whatever_the_sign(self):
+        days = CompareReturns().days()
+        pos = [g.Day(d.date, [g.item(i.name, -i.qty, str(-i.revenue + 1), None) for i in d.items]) for d in returns_of(days)]
+        with tempfile.TemporaryDirectory() as t:
+            sp, rp_ = os.path.join(t, "s.xlsx"), os.path.join(t, "r.xlsx")
+            g.save(sp, days, layout="T")
+            g.save(rp_, pos, layout="T", returns=True)
+            out, err = io.StringIO(), io.StringIO()
+            s.main(["compare-returns", "--sales", sp, "--returns", rp_], out, err)
+            self.assertIn("с равными возвратными строками 0, с отличающимися 2", out.getvalue())
+
+
+class CheckAll(unittest.TestCase):
+    """Одна команда: check по всем отчётам каталога и compare-returns по парам; имена файлов замаскированы."""
+
+    def make(self, t, names_sales, names_returns, days=None):
+        days = days or CompareReturns().days()
+        for n in names_sales:
+            g.save(os.path.join(t, n), days, layout="T")
+        for n in names_returns:
+            rows = rows_of(returns_of(days), "T", returns=True)
+            save_rows(os.path.join(t, n), without_column(rows, s.detect(rows)[0]["cost"]))
+
+    def run_all(self, t):
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(["check-all", "--dir", t], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_three_pairs_are_found_by_a_shared_word_and_everything_is_checked(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи янв-ноя 26 Альфабаза маг.xlsx", "продажи янв-ноя Бетабаза.xlsx", "продажи янв-ноя Гаммабаза.xlsx"],
+                      ["возвраты Бетабаза.xlsx", "возвраты Альфабаза янв-ноя.xlsx", "возвраты Гаммабаза.xlsx"])
+            code, out, err = self.run_all(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("===== CHECK: отчёты продаж (файлов 3)", out)
+        self.assertIn("===== CHECK: отчёты возвратов, себестоимость не требуется (файлов 3)", out)
+        self.assertIn("===== COMPARE-RETURNS: пар 3", out)
+        self.assertEqual(out.count("с равными возвратными строками 2, с отличающимися 0"), 3)
+        self.assertEqual(out.count("тождества файла выполнены"), 6)
+
+    def test_file_names_are_masked_in_the_output(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Секретбаза.xlsx"], ["возвраты Секретбаза.xlsx"])
+            _, out, err = self.run_all(t)
+        self.assertNotIn("Секретбаза", out + err)
+        self.assertNotIn("секретбаза", (out + err).casefold())
+        self.assertIn("== продажи 1: продажи xxxxxxxxxx", out)
+        self.assertIn("== пара 1: продажи xxxxxxxxxx + возвраты xxxxxxxxxx", out)
+
+    def test_a_report_that_does_not_parse_is_named_and_the_rest_continues(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Альфабаза.xlsx", "продажи Бетабаза.xlsx"], ["возвраты Альфабаза.xlsx", "возвраты Бетабаза.xlsx"])
+            save_rows(os.path.join(t, "продажи Бетабаза.xlsx"), [["a", "b"], [1, 2]])
+            code, out, _ = self.run_all(t)
+        self.assertEqual(code, 3)
+        self.assertIn("файл не разобран", out)
+        self.assertIn("== пара 1:", out)
+        self.assertIn("отчёт продаж не разобран", out)  # пара с испорченным отчётом названа, а остальная пара проверена
+
+    def test_a_file_without_a_unique_pair_is_listed(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Альфабаза.xlsx", "продажи Бетабаза.xlsx"], ["возвраты Альфабаза.xlsx"])
+            code, out, _ = self.run_all(t)
+        self.assertEqual(code, 3)
+        self.assertIn("пар 1", out)
+        self.assertEqual(out.count("без пары:"), 1)
+
+    def test_two_sales_reports_with_one_shared_word_are_not_paired(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Альфабаза 1.xlsx", "продажи Альфабаза 2.xlsx"], ["возвраты Альфабаза.xlsx"])
+            code, out, _ = self.run_all(t)
+        self.assertEqual(code, 3)
+        self.assertIn("пар 0", out)
+        self.assertEqual(out.count("без пары:"), 3)
+
+    def test_a_sales_report_sharing_words_with_two_returns_reports_is_not_paired(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Альфабаза Бетабаза.xlsx"], ["возвраты Альфабаза.xlsx", "возвраты Бетабаза.xlsx"])
+            code, out, _ = self.run_all(t)
+        self.assertEqual(code, 3)
+        self.assertIn("пар 0", out)
+        self.assertEqual(out.count("без пары:"), 3)
+
+    def test_other_files_and_temporary_files_are_ignored(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.make(t, ["продажи Альфабаза.xlsx"], ["возвраты Альфабаза.xlsx"])
+            for n in ("закупки Альфабаза.xlsx", "~$продажи Альфабаза.xlsx", "продажи Альфабаза.txt", "остатки.xlsx"):
+                open(os.path.join(t, n), "w").close()
+            code, out, _ = self.run_all(t)
+        self.assertEqual(code, 0, out)
+        self.assertIn("отчёты продаж (файлов 1)", out)
+        self.assertIn("отчёты возвратов, себестоимость не требуется (файлов 1)", out)
+
+    def test_usage_errors_and_repository_paths(self):
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(s.main(["check-all", "--dir", "/нет/такого"], out, err), 2)
+        self.assertIn("нужен существующий каталог", err.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(s.main(["check-all", "--dir", os.path.join(s.repo_root(), "backend")], out, err), 2)
+        self.assertIn("внутри репозитория", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+
+    def test_the_pairing_words_skip_the_kind_of_report_and_short_words(self):
+        self.assertEqual(s._name_words("/x/продажи янв-ноя 26 Альфабаза маг.xlsx"), {"альфабаза"})
+        self.assertEqual(s._name_words("/x/возвраты Бета.xlsx"), {"бета"})
+        self.assertEqual(s._name_words("/x/возвраты янв.xlsx"), set())
+
+
 class Mask(unittest.TestCase):
     """В диагностике и в `shape` остаются только стандартные слова 1С: названия, имена и числа замаскированы."""
 

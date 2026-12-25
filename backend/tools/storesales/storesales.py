@@ -204,9 +204,10 @@ def header_hint(paths, n_rows):
     return "; строк шапки %d, колонок %d, в шапке: %s" % (n_rows, len(paths), ", ".join("«%s»" % w for w in words[:40]))
 
 
-def detect(rows):
+def detect(rows, need_cost=True):
     """Колонки по тексту шапки (любое число строк, объединённые группы): (карта колонок, вид наценки, строка начала данных, колонка дней,
-    число строк шапки). Обязательны количество, сумма продаж и себестоимость; остальное необязательно."""
+    число строк шапки). Обязательны количество, сумма продаж и себестоимость; остальное необязательно. У отчёта возвратов
+    (need_cost=False) себестоимости нет: колонка не требуется, строки остаются без себестоимости."""
     end = header_end(rows)
     paths = column_paths(rows[:end])
     c = {}
@@ -227,7 +228,7 @@ def detect(rows):
         c["mk"], kind = mk_one, "single"
     else:
         c["mk"], kind = None, None
-    missing = [w for k, w in (("qty", "количество"), ("rev", "сумма"), ("cost", "себестоимость")) if c[k] is None]
+    missing = [w for k, w in (("qty", "количество"), ("rev", "сумма"), ("cost", "себестоимость")) if c[k] is None and (need_cost or k != "cost")]
     if missing:
         raise FileError("в шапке нет колонок: " + ", ".join(missing) + header_hint(paths, end))
     return c, kind, end, _day_col(rows[end:]), end
@@ -263,6 +264,11 @@ class Row:
         self.qty, self.gross, self.disc = cell("qty"), cell("gross"), cell("disc")
         self.rev, self.cost, self.mk = cell("rev"), cell("cost"), cell("mk")
         self.price = cell("price")
+        self.filled = False  # выручка пустая, принята за 0 (позиция с количеством без выручки)
+
+    def blank(self):
+        """Ни одного числа в строке (в ячейках могли быть «-» и пробелы)."""
+        return all(v is None for v in (self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price))
 
 
 def _is_total(r):
@@ -273,9 +279,10 @@ def _no_numbers(r, cols):
     return all(j is None or j >= len(r) or r[j] is None or (isinstance(r[j], str) and not r[j].strip()) for j in cols.values())
 
 
-def parse_rows(rows):
-    cols, mk_kind, start, day_col, _head = detect(rows)
+def parse_rows(rows, need_cost=True):
+    cols, mk_kind, start, day_col, _head = detect(rows, need_cost)
     total = warehouse = None
+    skipped = zero_rev = 0
     days, order = {}, []
     cur = None
     for n, r in enumerate(rows[start:], start + 1):
@@ -296,7 +303,14 @@ def parse_rows(rows):
                 raise FileError("в отчёте больше одного склада")
             warehouse = Row(r, cols, what)
         else:
-            cur["items"].append(Row(r, cols, what))
+            item = Row(r, cols, what)
+            if item.blank():
+                skipped += 1  # позиция без единого числа («-» или пробелы в ячейках): в разбор не входит
+                continue
+            if item.rev is None:
+                item.rev, item.filled = Decimal(0), True  # есть число, но выручки нет: выручка 0, строка считается
+                zero_rev += 1
+            cur["items"].append(item)
     if total is None:
         total = warehouse
     if total is None:
@@ -307,7 +321,8 @@ def parse_rows(rows):
     if with_items not in (0, len(order)):
         raise FileError("часть дней с позициями, часть без")
     layout = _layout(mk_kind, order, days)
-    info = {"columns": cols, "mk_kind": mk_kind, "day_col": day_col, "header_rows": start, "layout": layout}
+    info = {"columns": cols, "mk_kind": mk_kind, "day_col": day_col, "header_rows": start, "layout": layout,
+            "skipped_items": skipped, "zero_revenue_items": zero_rev}
     return layout, total, order, days, with_items == len(order), info
 
 
@@ -376,7 +391,7 @@ def check(layout, total, order, days, has_items):
             pair(ic, r.cost, "себестоимость позиций и дня")
             for i in day["items"]:
                 markup(i, "позиция")
-                if i.price is not None and i.qty not in (None, 0):
+                if i.price is not None and i.qty not in (None, 0) and not i.filled:
                     if abs(i.price - i.rev / i.qty) > Decimal("0.0051"):
                         raise FileError("цена не равна сумме, делённой на количество")
         sq, sr, sc = sq + zero(r.qty), sr + zero(r.rev), sc + zero(r.cost)
@@ -385,14 +400,14 @@ def check(layout, total, order, days, has_items):
     pair(sc, total.cost, "себестоимость дней и итога")
 
 
-def build(rows):
+def build(rows, need_cost=True):
     """Нормализованные строки файла: (meta, строки). Все суммы в копейках, количества в тысячных."""
-    return build_info(rows)[:2]
+    return build_info(rows, need_cost)[:2]
 
 
-def build_info(rows):
+def build_info(rows, need_cost=True):
     """То же и описание найденных колонок для `check`: (meta, строки, info)."""
-    layout, total, order, days, has_items, info = parse_rows(rows)
+    layout, total, order, days, has_items, info = parse_rows(rows, need_cost)
     check(layout, total, order, days, has_items)
     out, kind = [], "line" if has_items else "day"
     for d in sorted(order):
@@ -460,7 +475,7 @@ def compare_returns(sales_lines, returns_lines):
             c["absent"] += 1
         elif d not in sales_ret:
             c["no_negative"] += 1
-        elif sales_ret[d][:2] == (q, r):
+        elif (abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), abs(r)):  # знак не важен: в отчёте возвратов суммы могут идти без минуса
             c["equal"] += 1
         else:
             c["differ"] += 1
@@ -669,14 +684,14 @@ def read_rows(path):
 
 def _compare_returns_cmd(a, out, err):
     results = []
-    for what, path in (("продаж", a.sales), ("возвратов", a.returns)):
+    for what, path, need_cost in (("продаж", a.sales, True), ("возвратов", a.returns, False)):
         if not os.path.isfile(path) or not path.lower().endswith(".xlsx"):
             err.write("отчёт %s: нужен существующий файл .xlsx\n" % what)
             return 2
         if not check_paths([path], err):
             return 2
         try:
-            meta, lines = build(read_rows(path))
+            meta, lines = build(read_rows(path), need_cost)
         except FileError as e:
             err.write("отчёт %s не разобран: %s\n" % (what, e))
             return 3
@@ -697,6 +712,83 @@ def _compare_returns_cmd(a, out, err):
     return 0
 
 
+def _check_file(path, out, err, need_cost=True):
+    """Разбор одного отчёта без записи: на экран только счётчики; код 0, 2 или 3."""
+    try:
+        meta, lines, info = build_info(read_rows(path), need_cost)
+    except FileError as e:
+        err.write("файл не разобран: %s\n" % e)
+        return 3
+    except ImportError:
+        err.write("нужен openpyxl (окружение profile1c)\n")
+        return 2
+    c = summarize(meta, lines)
+    out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
+        meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
+    out.write(describe(info) + "\n")
+    out.write("строк с себестоимостью=%d без себестоимости=%d возвратных=%d пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
+        c["with_cost"], c["without_cost"], c["returns"], c["empty_days"], c["longest_gap"], GAP_DAYS, c["gap_series"]))
+    out.write("позиций без единого числа пропущено=%d, позиций без выручки (выручка принята 0)=%d\n" % (
+        info["skipped_items"], info["zero_revenue_items"]))
+    out.write("тождества файла выполнены, файлов не записано\n")
+    return 0
+
+
+_NOT_NAME = frozenset(("продажи", "возвраты", "закупки", "остатки"))
+
+
+def _name_words(path):
+    """Слова имени файла от четырёх букв (названия магазинов и баз), без слов вида отчёта: по ним отчёты продаж и возвратов находят пару."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    return {w.casefold() for w in re.findall(r"[^\W\d_]{4,}", stem)} - _NOT_NAME
+
+
+def _kind_files(d, prefix):
+    """Файлы каталога, имя которых начинается со слова вида отчёта; временные файлы Excel («~$…») под него не подходят."""
+    return sorted(os.path.join(d, f) for f in os.listdir(d)
+                  if f.casefold().startswith(prefix) and f.lower().endswith(".xlsx"))
+
+
+def _masked(path):
+    return mask_text(os.path.splitext(os.path.basename(path))[0])
+
+
+def pair_reports(sales, returns):
+    """Пары (продажи, возвраты) по общему слову имени; пара берётся, только если выбор взаимно однозначный. Остальное в списках без пары."""
+    cand_s = {s: [r for r in returns if _name_words(s) & _name_words(r)] for s in sales}
+    cand_r = {r: [s for s in sales if _name_words(s) & _name_words(r)] for r in returns}
+    pairs = [(s, c[0]) for s, c in cand_s.items() if len(c) == 1 and len(cand_r[c[0]]) == 1]
+    return pairs, [s for s in sales if s not in {p[0] for p in pairs}], [r for r in returns if r not in {p[1] for p in pairs}]
+
+
+def _check_all(a, out, err):
+    """Все отчёты продаж и возвратов каталога: check по каждому и compare-returns по каждой паре; имена файлов в выводе замаскированы."""
+    if not os.path.isdir(a.dir):
+        err.write("нужен существующий каталог\n")
+        return 2
+    if not check_paths([a.dir], err):
+        return 2
+    sales, returns = _kind_files(a.dir, "продажи"), _kind_files(a.dir, "возвраты")
+    code = 0
+    out.write("===== CHECK: отчёты продаж (файлов %d)\n" % len(sales))
+    for i, f in enumerate(sales, 1):
+        out.write("== продажи %d: %s\n" % (i, _masked(f)))
+        code = max(code, _check_file(f, out, out))
+    out.write("===== CHECK: отчёты возвратов, себестоимость не требуется (файлов %d)\n" % len(returns))
+    for i, f in enumerate(returns, 1):
+        out.write("== возвраты %d: %s\n" % (i, _masked(f)))
+        code = max(code, _check_file(f, out, out, need_cost=False))
+    pairs, lone_s, lone_r = pair_reports(sales, returns)
+    out.write("===== COMPARE-RETURNS: пар %d\n" % len(pairs))
+    for i, (s, r) in enumerate(pairs, 1):
+        out.write("== пара %d: %s + %s\n" % (i, _masked(s), _masked(r)))
+        code = max(code, _compare_returns_cmd(argparse.Namespace(sales=s, returns=r), out, out))
+    for f in lone_s + lone_r:
+        out.write("без пары: %s\n" % _masked(f))
+        code = max(code, 3)
+    return code
+
+
 def main(argv=None, out=None, err=None):
     out, err = out or sys.stdout, err or sys.stderr
     ap = argparse.ArgumentParser(prog="storesales", description=__doc__.split("\n")[0])
@@ -706,6 +798,9 @@ def main(argv=None, out=None, err=None):
     p.add_argument("--out", required=True)
     c = sub.add_parser("check", help="разобрать отчёт и проверить тождества без записи файлов: на экран только счётчики")
     c.add_argument("--input", required=True)
+    c.add_argument("--returns", action="store_true", help="отчёт возвратов: колонка себестоимости не требуется")
+    k = sub.add_parser("check-all", help="check по всем отчётам продаж и возвратов каталога и compare-returns по парам; имена файлов замаскированы")
+    k.add_argument("--dir", required=True)
     h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
     h.add_argument("--input", required=True)
     h.add_argument("--rows", type=int, default=SHAPE_ROWS_DEFAULT)
@@ -718,6 +813,8 @@ def main(argv=None, out=None, err=None):
         return 2 if e.code else 0
     if a.cmd == "compare-returns":
         return _compare_returns_cmd(a, out, err)
+    if a.cmd == "check-all":
+        return _check_all(a, out, err)
     if not os.path.isfile(a.input):
         err.write("входной файл не найден\n")
         return 2
@@ -737,6 +834,8 @@ def main(argv=None, out=None, err=None):
             return 2
         shape(rows, sheet_outline(a.input), a.rows, out)
         return 0
+    if a.cmd == "check":
+        return _check_file(a.input, out, err, need_cost=not a.returns)
     try:
         meta, lines, info = build_info(read_rows(a.input))
     except FileError as e:
@@ -745,15 +844,6 @@ def main(argv=None, out=None, err=None):
     except ImportError:
         err.write("нужен openpyxl (окружение profile1c)\n")
         return 2
-    if a.cmd == "check":
-        c = summarize(meta, lines)
-        out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
-            meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
-        out.write(describe(info) + "\n")
-        out.write("строк с себестоимостью=%d без себестоимости=%d возвратных=%d пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
-            c["with_cost"], c["without_cost"], c["returns"], c["empty_days"], c["longest_gap"], GAP_DAYS, c["gap_series"]))
-        out.write("тождества файла выполнены, файлов не записано\n")
-        return 0
     text = "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in [meta] + lines)
     write_private(a.out, text)
     out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (

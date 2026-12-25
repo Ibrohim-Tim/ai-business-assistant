@@ -1,0 +1,562 @@
+{
+  "name": "storesales_blank",
+  "title": "Позиции без чисел и без выручки, отчёты возвратов без себестоимости, compare-returns по модулю, check-all, пары по имени (storesales.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "B1",
+      "title": "позиция без чисел не пропускается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if item.blank():\n",
+          "new": "            if False:\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "title": "пустой считается позиция, где пусто хотя бы одно число",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        return all(v is None for v in (self.qty,",
+          "new": "        return any(v is None for v in (self.qty,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "title": "blank не смотрит на self.qty",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B4",
+      "title": "blank не смотрит на self.gross",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B5",
+      "title": "blank не смотрит на self.disc",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.gross, self.rev, self.cost, self.mk, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B6",
+      "title": "blank не смотрит на self.rev",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.gross, self.disc, self.cost, self.mk, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B7",
+      "title": "blank не смотрит на self.cost",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.gross, self.disc, self.rev, self.mk, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B8",
+      "title": "blank не смотрит на self.mk",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.price)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B9",
+      "title": "blank не смотрит на self.price",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk, self.price)",
+          "new": "(self.qty, self.gross, self.disc, self.rev, self.cost, self.mk)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B10",
+      "title": "пропущенные позиции не считаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                skipped += 1  # позиция",
+          "new": "                skipped += 0  # позиция",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B11",
+      "title": "после пропуска позиция всё равно разбирается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "в разбор не входит\n                continue\n",
+          "new": "в разбор не входит\n                pass\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B12",
+      "title": "позиция без выручки не получает выручку 0",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if item.rev is None:\n                item.rev, item.filled",
+          "new": "            if False:\n                item.rev, item.filled",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B13",
+      "title": "выручка позиции без выручки не ноль",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "item.rev, item.filled = Decimal(0), True",
+          "new": "item.rev, item.filled = Decimal(1), True",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B14",
+      "title": "заполненная позиция не помечается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "item.rev, item.filled = Decimal(0), True",
+          "new": "item.rev, item.filled = Decimal(0), False",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B15",
+      "title": "позиции без выручки не считаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                zero_rev += 1\n",
+          "new": "                zero_rev += 0\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B16",
+      "title": "счётчики в info перепутаны",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"skipped_items\": skipped, \"zero_revenue_items\": zero_rev}",
+          "new": "\"skipped_items\": zero_rev, \"zero_revenue_items\": skipped}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B17",
+      "title": "цена заполненной позиции сравнивается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": " and not i.filled:",
+          "new": ":",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B18",
+      "title": "цена всех позиций не сравнивается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if i.price is not None and i.qty not in (None, 0) and not i.filled:",
+          "new": "if i.price is not None and i.qty not in (None, 0) and not i.filled and i.rev == 0:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B19",
+      "title": "check печатает счётчики в обратном порядке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "info[\"skipped_items\"], info[\"zero_revenue_items\"]))",
+          "new": "info[\"zero_revenue_items\"], info[\"skipped_items\"]))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B20",
+      "title": "check не печатает строку счётчиков",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    out.write(\"позиций без единого числа пропущено=%d, позиций без выручки (выручка принята 0)=%d\\n\" % (\n        info[\"skipped_items\"], info[\"zero_revenue_items\"]))\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B21",
+      "title": "возвраты: себестоимость требуется всегда",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(need_cost or k != \"cost\")",
+          "new": "True",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B22",
+      "title": "возвраты: себестоимость не требуется никогда",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(need_cost or k != \"cost\")",
+          "new": "k != \"cost\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B23",
+      "title": "возвраты: количество и сумма тоже не требуются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(need_cost or k != \"cost\")",
+          "new": "(need_cost or k == \"rev\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B24",
+      "title": "флаг need_cost не доходит до detect",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "cols, mk_kind, start, day_col, _head = detect(rows, need_cost)",
+          "new": "cols, mk_kind, start, day_col, _head = detect(rows)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B25",
+      "title": "флаг need_cost не доходит до parse_rows",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "layout, total, order, days, has_items, info = parse_rows(rows, need_cost)",
+          "new": "layout, total, order, days, has_items, info = parse_rows(rows)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B26",
+      "title": "флаг need_cost не доходит до build_info",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return build_info(rows, need_cost)[:2]",
+          "new": "    return build_info(rows)[:2]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B27",
+      "title": "compare-returns: отчёт возвратов требует себестоимость",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(\"возвратов\", a.returns, False)",
+          "new": "(\"возвратов\", a.returns, True)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B28",
+      "title": "compare-returns: отчёт продаж без себестоимости принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(\"продаж\", a.sales, True)",
+          "new": "(\"продаж\", a.sales, False)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B29",
+      "title": "check --returns наоборот",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "need_cost=not a.returns",
+          "new": "need_cost=a.returns",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B30",
+      "title": "check --returns не действует",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "need_cost=not a.returns",
+          "new": "need_cost=True",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B31",
+      "title": "compare: знак слева учитывается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), abs(r))",
+          "new": "(sales_ret[d][0], abs(sales_ret[d][1])) == (abs(q), abs(r))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B32",
+      "title": "compare: знак справа учитывается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), abs(r))",
+          "new": "(abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), r)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B33",
+      "title": "compare: сумма не сравнивается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), abs(r))",
+          "new": "(abs(sales_ret[d][0]),) == (abs(q),)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B34",
+      "title": "пара берётся без взаимной однозначности",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if len(c) == 1 and len(cand_r[c[0]]) == 1]",
+          "new": "if len(c) == 1]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B35",
+      "title": "пара берётся при нескольких кандидатах",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if len(c) == 1 and len(cand_r[c[0]]) == 1]",
+          "new": "if len(c) >= 1 and len(cand_r[c[0]]) == 1]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B36",
+      "title": "слова имени от трёх букв",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "r\"[^\\W\\d_]{4,}\"",
+          "new": "r\"[^\\W\\d_]{3,}\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B37",
+      "title": "слово вида отчёта участвует в паре",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "- _NOT_NAME\n",
+          "new": "\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B39",
+      "title": "файл без пары не даёт ошибки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        code = max(code, 3)\n",
+          "new": "        code = max(code, 0)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B40",
+      "title": "имена файлов не маскируются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    return mask_text(os.path.splitext(os.path.basename(path))[0])",
+          "new": "    return os.path.splitext(os.path.basename(path))[0]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B41",
+      "title": "check-all не проверяет путь на репозиторий",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not check_paths([a.dir], err):\n        return 2\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B42",
+      "title": "отчёты возвратов в check-all требуют себестоимость",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "code = max(code, _check_file(f, out, out, need_cost=False))",
+          "new": "code = max(code, _check_file(f, out, out))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B43",
+      "title": "пары сравниваются в обратном порядке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "argparse.Namespace(sales=s, returns=r)",
+          "new": "argparse.Namespace(sales=r, returns=s)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B44",
+      "title": "код check-all не учитывает сбои проверки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        code = max(code, _check_file(f, out, out))\n",
+          "new": "        _check_file(f, out, out)\n",
+          "count": 1
+        }
+      ],
+      "equivalent": "сбой check у отчёта продаж или возвратов означает, что тот же отчёт не разберёт и compare-returns (тот же build с тем же need_cost), либо у файла нет пары и он даёт 3 как «без пары»: итоговый код 3 (или 2 при нехватке openpyxl) получается и без этой строки; строка оставлена как защита"
+    },
+    {
+      "id": "B46",
+      "title": "не только xlsx попадают в список",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "f.lower().endswith(\".xlsx\")",
+          "new": "True",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B47",
+      "title": "отчёты возвратов ищутся по слову продажи",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "_kind_files(a.dir, \"возвраты\")",
+          "new": "_kind_files(a.dir, \"продажи\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B48",
+      "title": "check-all не печатает проверку возвратов",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    out.write(\"===== COMPARE-RETURNS: пар %d\\n\" % len(pairs))\n",
+          "new": "    out.write(\"===== COMPARE-RETURNS: пар 0\\n\")\n",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
