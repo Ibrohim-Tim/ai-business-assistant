@@ -3,10 +3,12 @@ package testutil
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,8 +40,58 @@ var (
 	testDBNameRe = regexp.MustCompile(`_test$`)
 )
 
+var (
+	migrateMu sync.Mutex
+	// migrated хранит для каждой тестовой базы отпечаток схемы public сразу после миграции в этом процессе.
+	migrated = map[string]string{}
+	// migrate подменяется в тестах пакета (счётчик вызовов); в остальных тестах это appdb.Migrate.
+	migrate = appdb.Migrate
+)
+
+// schemaFingerprintSQL: отпечаток схемы public: колонки (имя и тип), имена ограничений и индексов. Это то, что AutoMigrate умеет чинить
+// (вернуть колонку, таблицу, ограничение, индекс); изменение пустоты или умолчания он не чинит, поэтому в отпечаток они не входят.
+const schemaFingerprintSQL = `SELECT md5(
+ coalesce((SELECT string_agg(table_name||'.'||column_name||':'||data_type, ',' ORDER BY table_name, column_name)
+           FROM information_schema.columns WHERE table_schema='public'),'') || '|' ||
+ coalesce((SELECT string_agg(conrelid::regclass::text||'.'||conname, ',' ORDER BY conrelid::regclass::text, conname)
+           FROM pg_constraint WHERE connamespace='public'::regnamespace),'') || '|' ||
+ coalesce((SELECT string_agg(tablename||'.'||indexname, ',' ORDER BY tablename, indexname)
+           FROM pg_indexes WHERE schemaname='public'),''))`
+
+// ensureMigrated мигрирует схему public один раз на процесс теста и на базу: миграция занимает около секунды, а NewDB вызывается
+// в сотнях тестов. Перед каждым следующим тестом сверяется отпечаток схемы (миллисекунды): если тест её сломал (DROP COLUMN,
+// RENAME), миграция идёт заново, как и раньше шла перед каждым тестом. Вызывается под локом тестовой базы.
+func ensureMigrated(t *testing.T, db *gorm.DB, dsn string) {
+	t.Helper()
+	if err := migrateIfChanged(db, dsn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrateIfChanged: тело ensureMigrated без *testing.T, чтобы проверять и ветки с ошибками. Ошибка запроса отпечатка не считается
+// совпадением: тогда миграция идёт, как до этой оптимизации.
+func migrateIfChanged(db *gorm.DB, dsn string) error {
+	migrateMu.Lock()
+	defer migrateMu.Unlock()
+	if want, ok := migrated[dsn]; ok {
+		var got string
+		if err := db.Raw(schemaFingerprintSQL).Scan(&got).Error; err == nil && got == want {
+			return nil
+		}
+	}
+	if err := migrate(db); err != nil {
+		return fmt.Errorf("миграции тестовой базы: %w", err)
+	}
+	var fp string
+	if err := db.Raw(schemaFingerprintSQL).Scan(&fp).Error; err != nil {
+		return fmt.Errorf("отпечаток схемы тестовой базы: %w", err)
+	}
+	migrated[dsn] = fp
+	return nil
+}
+
 // NewDB подключается к базе из TEST_DATABASE_URL (не DATABASE_URL), мигрирует
-// схему и очищает данные. Если переменная не задана — тест падает, а не
+// схему (один раз на процесс, см. ensureMigrated) и очищает данные. Если переменная не задана — тест падает, а не
 // пропускается. Защита: имя базы должно оканчиваться на _test, иначе
 // TRUNCATE мог бы стереть рабочую базу.
 //
@@ -69,9 +121,7 @@ func NewDB(t *testing.T) *gorm.DB {
 		}
 	})
 
-	if err := appdb.Migrate(db); err != nil {
-		t.Fatalf("миграции тестовой базы: %v", err)
-	}
+	ensureMigrated(t, db, dsn)
 	if err := db.Exec("TRUNCATE TABLE clients CASCADE").Error; err != nil {
 		t.Fatalf("очистка тестовой базы: %v", err)
 	}

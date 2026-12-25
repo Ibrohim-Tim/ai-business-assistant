@@ -1,0 +1,262 @@
+{
+  "name": "testutil_migrate",
+  "title": "testutil.NewDB: миграция один раз на процесс и сверка отпечатка схемы (internal/testutil/db.go)",
+  "lang": "go",
+  "cwd": "backend",
+  "test": "go test ./internal/testutil -count=1 -timeout 300s",
+  "mutants": [
+    {
+      "id": "U1",
+      "title": "миграция идёт перед каждым тестом",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif want, ok := migrated[dsn]; ok {\n",
+          "new": "\tif want, ok := \"\", false; ok {\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U2",
+      "title": "у первого теста процесса миграции нет",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}\n\tvar fp string",
+          "new": "\tvar fp string",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U3",
+      "title": "отпечаток схемы не сверяется",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\t\tvar got string\n\t\tif err := db.Raw(schemaFingerprintSQL).Scan(&got).Error; err == nil && got == want {\n\t\t\treturn nil\n\t\t}",
+          "new": "\t\t_ = want\n\t\treturn nil",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U4",
+      "title": "ошибка запроса отпечатка считается совпадением",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "err == nil && got == want",
+          "new": "err != nil || got == want",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U5",
+      "title": "отпечаток не видит колонки",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "FROM information_schema.columns WHERE table_schema='public'),'')",
+          "new": "FROM information_schema.columns WHERE table_schema='public' AND false),'')",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U6",
+      "title": "отпечаток не видит ограничения",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "FROM pg_constraint WHERE connamespace='public'::regnamespace),'')",
+          "new": "FROM pg_constraint WHERE connamespace='public'::regnamespace AND false),'')",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U7",
+      "title": "отпечаток не видит индексы",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "FROM pg_indexes WHERE schemaname='public'),''))",
+          "new": "FROM pg_indexes WHERE schemaname='public' AND false),''))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U8",
+      "title": "отпечаток не видит тип колонки",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "column_name||':'||data_type,",
+          "new": "column_name,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U9",
+      "title": "отпечаток считает ограничения всех схем",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "connamespace='public'::regnamespace",
+          "new": "true",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U10",
+      "title": "отпечаток запоминается до миграции",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}\n\tvar fp string\n\tif err := db.Raw(schemaFingerprintSQL).Scan(&fp).Error; err != nil {\n\t\treturn fmt.Errorf(\"отпечаток схемы тестовой базы: %w\", err)\n\t}",
+          "new": "\tvar fp string\n\tif err := db.Raw(schemaFingerprintSQL).Scan(&fp).Error; err != nil {\n\t\treturn fmt.Errorf(\"отпечаток схемы тестовой базы: %w\", err)\n\t}\n\tif err := migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U11",
+      "title": "память о миграции не по базе, а общая",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif want, ok := migrated[dsn]; ok {",
+          "new": "\tif want, ok := migrated[\"\"]; ok {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U12",
+      "title": "запоминается пустой отпечаток",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tmigrated[dsn] = fp",
+          "new": "\tmigrated[dsn] = \"\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U13",
+      "title": "ошибка миграции не останавливает",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}",
+          "new": "\t_ = migrate(db)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U14",
+      "title": "ошибка отпечатка после миграции не останавливает",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\t\treturn fmt.Errorf(\"отпечаток схемы тестовой базы: %w\", err)\n\t}\n\tmigrated[dsn] = fp",
+          "new": "\t\treturn nil\n\t}\n\tmigrated[dsn] = fp",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U15",
+      "title": "ошибка миграции без причины",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "fmt.Errorf(\"миграции тестовой базы: %w\", err)",
+          "new": "fmt.Errorf(\"миграции тестовой базы\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U16",
+      "title": "NewDB не проверяет миграцию",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tensureMigrated(t, db, dsn)\n",
+          "new": "\t_ = dsn\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U17",
+      "title": "ensureMigrated не останавливает тест",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := migrateIfChanged(db, dsn); err != nil {\n\t\tt.Fatal(err)\n\t}",
+          "new": "\t_ = migrateIfChanged(db, dsn)",
+          "count": 1
+        }
+      ],
+      "equivalent": "ensureMigrated это обёртка из трёх строк (`if err := migrateIfChanged(...); err != nil { t.Fatal(err) }`): ветку с ошибкой нельзя проверить, не уронив сам тест; все ошибки функции под обёрткой (миграция, отпечаток, закрытое соединение) закреплены тестом TestMigrateIfChangedReportsErrors"
+    },
+    {
+      "id": "U18",
+      "title": "NewDB не очищает данные",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := db.Exec(\"TRUNCATE TABLE clients CASCADE\").Error; err != nil {",
+          "new": "\tif err := db.Exec(\"SELECT 1\").Error; err != nil {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U19",
+      "title": "миграция берётся из appdb напрямую",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "\tif err := migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}\n\tvar fp string\n\tif err := db.Raw(schemaFingerprintSQL).Scan(&fp).Error; err != nil {\n\t\treturn fmt.Errorf(\"отпечаток схемы тестовой базы: %w\", err)\n\t}\n\tmigrated",
+          "new": "\tif err := appdb.Migrate(db); err != nil {\n\t\treturn fmt.Errorf(\"миграции тестовой базы: %w\", err)\n\t}\n\tvar fp string\n\tif err := db.Raw(schemaFingerprintSQL).Scan(&fp).Error; err != nil {\n\t\treturn fmt.Errorf(\"отпечаток схемы тестовой базы: %w\", err)\n\t}\n\tmigrated",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U20",
+      "title": "отпечаток считает колонки всех схем",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "FROM information_schema.columns WHERE table_schema='public'),'')",
+          "new": "FROM information_schema.columns),'')",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "U21",
+      "title": "отпечаток считает индексы всех схем",
+      "file": "backend/internal/testutil/db.go",
+      "edits": [
+        {
+          "old": "FROM pg_indexes WHERE schemaname='public'),''))",
+          "new": "FROM pg_indexes),''))",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

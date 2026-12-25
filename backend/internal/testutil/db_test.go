@@ -1,10 +1,18 @@
 package testutil
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"gorm.io/gorm"
+
+	appdb "assistant-backend/internal/db"
 )
 
 // Интеграционные тесты разных пакетов делят одну тестовую базу, а NewDB
@@ -84,5 +92,199 @@ func TestNewSchemaDBIsIsolated(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("временная схема %s осталась после теста", name)
+	}
+}
+
+// countMigrations подменяет migrate счётчиком вызовов на время теста.
+func countMigrations(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	var n atomic.Int32
+	old := migrate
+	migrate = func(db *gorm.DB) error {
+		n.Add(1)
+		return old(db)
+	}
+	t.Cleanup(func() { migrate = old })
+	return &n
+}
+
+// forgetMigrated сбрасывает память процесса о миграции: следующий NewDB ведёт себя как первый в новом процессе.
+func forgetMigrated(t *testing.T) {
+	t.Helper()
+	migrateMu.Lock()
+	saved := migrated
+	migrated = map[string]string{}
+	migrateMu.Unlock()
+	t.Cleanup(func() {
+		migrateMu.Lock()
+		migrated = saved
+		migrateMu.Unlock()
+	})
+}
+
+// Схема public мигрируется один раз на процесс: первый NewDB мигрирует (процесс не знает, в каком состоянии оставил базу
+// прошлый), следующие при целой схеме миграцию не повторяют.
+func TestNewDBMigratesOncePerProcess(t *testing.T) {
+	forgetMigrated(t)
+	n := countMigrations(t)
+	for i := 0; i < 3; i++ {
+		t.Run(fmt.Sprintf("test%d", i), func(t *testing.T) { NewDB(t) })
+	}
+	if got := n.Load(); got != 1 {
+		t.Fatalf("миграций за три теста: %d, ожидалась 1", got)
+	}
+}
+
+// Тест, сломавший схему public, не должен ломать следующие: отпечаток меняется, и следующий NewDB мигрирует заново, а после
+// починки снова пропускает миграцию.
+func TestNewDBRepairsASchemaBrokenByAnEarlierTest(t *testing.T) {
+	forgetMigrated(t)
+	var index string // любой обычный (не первичный и не уникальный по ограничению) индекс схемы public
+	t.Run("первый", func(t *testing.T) {
+		db := NewDB(t)
+		if err := db.Raw(`SELECT i.indexname FROM pg_indexes i WHERE i.schemaname='public' AND i.indexname NOT LIKE '%pkey'
+			AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conname = i.indexname) ORDER BY i.indexname LIMIT 1`).Scan(&index).Error; err != nil || index == "" {
+			t.Fatalf("индекс для проверки не найден: %q %v", index, err)
+		}
+	})
+	n := countMigrations(t)
+
+	breakers := []struct{ name, sql, check string }{
+		{"колонка", "ALTER TABLE activation_codes DROP COLUMN first_name",
+			"SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='activation_codes' AND column_name='first_name'"},
+		{"таблица", "ALTER TABLE balance_snapshots RENAME TO balance_snapshots_broken",
+			"SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='balance_snapshots'"},
+		{"ограничение", "ALTER TABLE db_identity DROP CONSTRAINT chk_db_identity_single",
+			"SELECT count(*) FROM pg_constraint WHERE conname='chk_db_identity_single' AND connamespace='public'::regnamespace"},
+		{"тип колонки", "ALTER TABLE activation_codes ALTER COLUMN first_name TYPE text",
+			"SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='activation_codes' AND column_name='first_name' AND data_type='character varying'"},
+		{"индекс", "DROP INDEX " + index,
+			"SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='" + index + "'"},
+	}
+	for _, b := range breakers {
+		before := n.Load()
+		t.Run("ломает "+b.name, func(t *testing.T) {
+			db := NewDB(t)
+			// Переименованная таблица после миграции остаётся рядом с новой пустой: убираем её, чтобы прогон повторялся.
+			t.Cleanup(func() { _ = db.Exec("DROP TABLE IF EXISTS balance_snapshots_broken").Error })
+			_ = db.Exec("DROP TABLE IF EXISTS balance_snapshots_broken").Error
+			if err := db.Exec(b.sql).Error; err != nil {
+				t.Fatalf("поломка схемы: %v", err)
+			}
+		})
+		t.Run("чинит "+b.name, func(t *testing.T) {
+			db := NewDB(t)
+			var cnt int
+			if err := db.Raw(b.check).Scan(&cnt).Error; err != nil || cnt != 1 {
+				t.Fatalf("после NewDB схема не починена: найдено %d, ошибка %v", cnt, err)
+			}
+		})
+		t.Run("не мигрирует лишний раз "+b.name, func(t *testing.T) { NewDB(t) })
+		if got := n.Load() - before; got != 1 {
+			t.Fatalf("%s: миграций после поломки %d, ожидалась ровно 1", b.name, got)
+		}
+	}
+}
+
+// Миграция идёт на каждую тестовую базу отдельно: известная база не освобождает от миграции другую.
+func TestMigrationMemoryIsPerDatabase(t *testing.T) {
+	forgetMigrated(t)
+	n := countMigrations(t)
+	dsn := testDSN(t)
+	migrateMu.Lock()
+	migrated[dsn+" application_name=other"] = "x"
+	migrateMu.Unlock()
+	t.Run("a", func(t *testing.T) { NewDB(t) })
+	if n.Load() != 1 {
+		t.Fatalf("миграций %d, ожидалась 1: чужая запись не должна считаться за эту базу", n.Load())
+	}
+}
+
+// Ошибки не прячутся: если запрос отпечатка не прошёл, миграция идёт (память о базе не считается совпадением), а ошибка
+// миграции или отпечатка после неё доходит до теста.
+func TestMigrateIfChangedReportsErrors(t *testing.T) {
+	forgetMigrated(t)
+	t.Run("подготовка", func(t *testing.T) { NewDB(t) })
+	dsn := testDSN(t)
+	migrateMu.Lock()
+	known := migrated[dsn]
+	migrateMu.Unlock()
+	if known == "" {
+		t.Fatal("после первого NewDB отпечаток базы не запомнен")
+	}
+
+	closed := func(t *testing.T) *gorm.DB {
+		db, err := appdb.Connect(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlDB, _ := db.DB()
+		_ = sqlDB.Close()
+		return db
+	}
+	old := migrate
+	t.Cleanup(func() { migrate = old })
+
+	var calls int
+	migrate = func(db *gorm.DB) error { calls++; return errors.New("сбой миграции") }
+	err := migrateIfChanged(closed(t), dsn)
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "миграции тестовой базы") || !strings.Contains(err.Error(), "сбой миграции") {
+		t.Fatalf("закрытое соединение, миграция падает: вызовов %d, ошибка %v", calls, err)
+	}
+
+	calls = 0
+	migrate = func(db *gorm.DB) error { calls++; return nil } // миграция «проходит», а отпечаток прочитать нельзя
+	err = migrateIfChanged(closed(t), dsn)
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "отпечаток схемы") {
+		t.Fatalf("закрытое соединение, миграция проходит: вызовов %d, ошибка %v", calls, err)
+	}
+	migrateMu.Lock()
+	still := migrated[dsn]
+	migrateMu.Unlock()
+	if still != known {
+		t.Fatal("при ошибке отпечатка память о базе изменилась")
+	}
+}
+
+// Каждый NewDB отдаёт пустую базу: данные прошлого теста стёрты, даже когда миграцию пропустили.
+func TestNewDBStillStartsEmptyWhenMigrationIsSkipped(t *testing.T) {
+	t.Run("создаёт", func(t *testing.T) {
+		db := NewDB(t)
+		CreateClient(t, db, "Клиент", "")
+	})
+	t.Run("видит пусто", func(t *testing.T) {
+		db := NewDB(t)
+		var n int
+		if err := db.Raw("SELECT count(*) FROM clients").Scan(&n).Error; err != nil || n != 0 {
+			t.Fatalf("клиентов после NewDB: %d, ошибка %v", n, err)
+		}
+	})
+}
+
+// В отпечаток входит только схема public: чужие схемы (временные схемы других тестов, остатки прогонов) не должны заставлять
+// каждый NewDB мигрировать заново.
+func TestForeignSchemasDoNotChangeTheFingerprint(t *testing.T) {
+	forgetMigrated(t)
+	n := countMigrations(t)
+	dsn := testDSN(t)
+	ctx := context.Background()
+	exec := func(sql string) {
+		conn, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(ctx)
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec("DROP SCHEMA IF EXISTS zz_fp_other CASCADE") // остаток прошлого прогона не должен входить в первый отпечаток
+	t.Cleanup(func() { exec("DROP SCHEMA IF EXISTS zz_fp_other CASCADE") })
+	t.Run("первый", func(t *testing.T) { NewDB(t) })
+	base := n.Load()
+	exec(`CREATE SCHEMA zz_fp_other; CREATE TABLE zz_fp_other.t (id int PRIMARY KEY, v int NOT NULL CHECK (v > 0)); CREATE INDEX zz_fp_other_v ON zz_fp_other.t (v)`)
+	t.Run("после чужой схемы", func(t *testing.T) { NewDB(t) })
+	if got := n.Load() - base; got != 0 {
+		t.Fatalf("миграций после появления чужой схемы: %d, ожидалось 0", got)
 	}
 }
