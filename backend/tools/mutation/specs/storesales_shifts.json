@@ -263,8 +263,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n",
-          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n",
+          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = vals\n",
+          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = vals\n",
           "count": 1
         }
       ]
@@ -335,8 +335,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "for n, r in enumerate(rows[start:], start + 1):\n        def cell(k):",
-          "new": "for n, r in enumerate(rows[start + 1:], start + 2):\n        def cell(k):",
+          "old": "    shifts, total = [], None\n    for n, r in enumerate(rows[start:], start + 1):",
+          "new": "    shifts, total = [], None\n    for n, r in enumerate(rows[start + 1:], start + 2):",
           "count": 1
         }
       ]
@@ -347,8 +347,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "for n, r in enumerate(rows[start:], start + 1):\n        def cell(k):",
-          "new": "for n, r in enumerate(rows[start:], start):\n        def cell(k):",
+          "old": "    shifts, total = [], None\n    for n, r in enumerate(rows[start:], start + 1):\n        def cell(k):",
+          "new": "    shifts, total = [], None\n    for n, r in enumerate(rows[start:], start):\n        def cell(k):",
           "count": 1
         }
       ]
@@ -543,8 +543,7 @@
           "new": "((\"cash\", \"наличные\"), (\"card\", \"безналичные\"))",
           "count": 1
         }
-      ],
-      "equivalent": "Колонка «итого» суммы смен сходится сама, когда выполнены тождества: в каждой смене наличные плюс безналичные равны итогу, в итоговой строке тоже, и суммы наличных и безналичных по сменам равны итоговым (проверяются двумя соседними пунктами цикла). Тогда сумма итого смен равна сумме наличных плюс сумма безналичных, то есть итоговой наличных плюс безналичные, то есть итоговому итого. Расхождение только по колонке итого невозможно."
+      ]
     },
     {
       "id": "I1",
@@ -807,8 +806,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    out.write(\"тождества файла выполнены (наличные",
-          "new": "    out.write(\"\")  # (наличные",
+          "old": "    out.write(\"тождества файла выполнены (наличные + безналичные = итого в каждой смене и в итоговой строке, сумма смен = итоговой строке), \"\n              \"файлов не записано\\n\")",
+          "new": "    out.write(\"\")",
           "count": 1
         }
       ]
@@ -831,8 +830,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "        shifts = build_shifts(rows)\n        if shifts is None:",
-          "new": "        shifts = None\n        if shifts is None:",
+          "old": "        shifts = None if checks is not None else build_shifts(rows)\n        if checks is not None:",
+          "new": "        shifts = None\n        if checks is not None:",
           "count": 1
         }
       ]
@@ -1107,8 +1106,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "\"чек\"",
-          "new": "\"чек_\"",
+          "old": "\"чеков\", \"чек\", \"средний\"",
+          "new": "\"чеков\", \"чек_\", \"средний\"",
           "count": 1
         }
       ]

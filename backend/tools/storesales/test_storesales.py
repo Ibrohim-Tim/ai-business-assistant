@@ -1020,6 +1020,222 @@ class CheckAll(unittest.TestCase):
         self.assertEqual(s._name_words("/x/возвраты янв.xlsx"), set())
 
 
+def check_products():
+    d = datetime.date
+    return [g.ReturnProduct("a", [g.return_check(d(2026, 7, 1), Decimal(-1), "-100.00"),
+                                  g.return_check(d(2026, 7, 3), Decimal(-2), "-250.50", open_day=d(2026, 7, 2))]),
+            g.ReturnProduct("b", [g.return_check(d(2026, 7, 3), Decimal(-1), "-40.00")])]
+
+
+def check_rows(products=None, **kw):
+    return [list(r) for r in g.build_check_returns_workbook(products or check_products(), **kw).active.iter_rows(values_only=True)]
+
+
+class ReturnsByCheck(unittest.TestCase):
+    """Отчёт возвратов по чекам: товарная строка, под ней строки «Чек № … от дд.мм.гггг» с датами открытия и закрытия; день чека по тексту."""
+
+    def test_lines_meta_and_counters_of_a_hand_built_file(self):
+        meta, lines, info = s.build_checks(check_rows())
+        self.assertEqual(lines, [
+            {"type": "line", "day": "2026-07-01", "qty_milli": -1000, "revenue_kopecks": -10000, "cost_kopecks": None},
+            {"type": "line", "day": "2026-07-03", "qty_milli": -2000, "revenue_kopecks": -25050, "cost_kopecks": None},
+            {"type": "line", "day": "2026-07-03", "qty_milli": -1000, "revenue_kopecks": -4000, "cost_kopecks": None}])
+        self.assertEqual({k: meta[k] for k in ("layout", "granularity", "first_day", "last_day", "days", "lines", "qty_milli", "revenue_kopecks",
+                                               "cost_kopecks")},
+                         {"layout": "checks", "granularity": "check", "first_day": "2026-07-01", "last_day": "2026-07-03", "days": 2, "lines": 3,
+                          "qty_milli": -4000, "revenue_kopecks": -39050, "cost_kopecks": 0})
+        self.assertEqual({k: info[k] for k in ("products", "checks", "without_checks", "no_open", "open_other_day", "close_other_day")},
+                         {"products": 2, "checks": 3, "without_checks": 0, "no_open": 0, "open_other_day": 1, "close_other_day": 1})
+        self.assertEqual(info["columns"], {"check": 1, "qty": 8, "rev": 9, "open": 14, "close": 15})
+
+    def test_the_day_is_the_day_in_the_check_text_not_the_opening_day(self):
+        meta, lines, _ = s.build_checks(check_rows())
+        self.assertEqual([x["day"] for x in lines], ["2026-07-01", "2026-07-03", "2026-07-03"])  # у второго чека открытие 2 июля
+
+    def test_dates_given_as_text_and_missing_dates_are_read(self):
+        self.assertEqual(s.build_checks(check_rows(date_as_text=True))[2]["open_other_day"], 1)
+        info = s.build_checks(check_rows(faults=("no_dates",)))[2]
+        self.assertEqual((info["no_open"], info["open_other_day"], info["close_other_day"]), (3, 0, 0))
+
+    def test_a_product_without_check_rows_is_counted_and_still_sums_to_the_total(self):
+        meta, lines, info = s.build_checks(check_rows(faults=("no_checks",)))
+        self.assertEqual((info["without_checks"], info["products"], info["checks"]), (1, 2, 1))  # у первого товара чеков нет совсем
+        self.assertEqual((meta["lines"], meta["days"], meta["revenue_kopecks"]), (1, 1, -4000))
+
+    def test_every_identity_and_structure_fault_stops_the_parse_without_values(self):
+        cases = {"check_sum": "тождество нарушено: чеки не дают количество и сумму товарной строки 8",
+                 "product_sum": "тождество нарушено: чеки не дают количество и сумму товарной строки 8",
+                 "total": "тождество нарушено: товарные строки не дают итоговую строку",
+                 "no_total": "нет строки итога",
+                 "check_first": "строка 8: чек раньше товарной строки",
+                 "bad_day": "строка 9: неразобранная дата дня"}
+        for fault, text in cases.items():
+            with self.assertRaises(s.FileError, msg=fault) as cm:
+                s.build_checks(check_rows(faults=(fault,)))
+            self.assertEqual(str(cm.exception), text, fault)
+
+    def test_a_file_without_check_rows_and_a_file_without_the_check_column(self):
+        rows = check_rows()
+        for r in rows:
+            if isinstance(r[1], str) and r[1].startswith("Чек №"):
+                r[1] = None
+        with self.assertRaisesRegex(s.FileError, "в отчёте нет строк чеков"):
+            s.build_checks(rows)
+        rows = check_rows()
+        rows[6][1] = "Документ"
+        self.assertIsNone(s.build_checks(rows))
+        rows = check_rows()
+        rows[6][1] = "Чеков"  # только точное слово шапки «Чек»
+        self.assertIsNone(s.build_checks(rows))
+
+    def test_the_quantity_and_amount_columns_are_required(self):
+        for col, word in ((8, "количество"), (9, "сумма")):
+            rows = check_rows()
+            rows[6][col] = "Что-то"
+            with self.assertRaisesRegex(s.FileError, "отчёт по чекам: в шапке нет колонок: " + word):
+                s.build_checks(rows)
+
+    def test_an_amount_with_a_fraction_of_a_kopeck_and_a_bad_moment_are_file_errors(self):
+        prods = [g.ReturnProduct("a", [g.return_check(datetime.date(2026, 7, 1), Decimal(-1), "-100.005")])]
+        with self.assertRaisesRegex(s.FileError, "сумма с долями копейки"):
+            s.build_checks(check_rows(prods))
+        rows = check_rows()
+        rows[8][14] = "31.02.2026 10:05:09"
+        with self.assertRaisesRegex(s.FileError, "строка 9: неразобранная дата открытия или закрытия чека"):
+            s.build_checks(rows)
+
+    def test_the_first_column_with_a_header_word_is_taken(self):
+        rows = check_rows()
+        rows[6][12] = "Сумма"  # второй столбец с тем же словом шапки правее
+        self.assertEqual(s.detect_checks(rows)[0]["rev"], 9)
+
+    def test_a_product_row_with_a_quantity_only_is_still_a_product(self):
+        rows = check_rows()
+        for i in (10, 11):  # товар b и его чек: суммы нет, только количество
+            rows[i][9] = None
+        rows[-1][9] = -350.5
+        meta, lines, info = s.build_checks(rows)
+        self.assertEqual((info["products"], meta["lines"], meta["revenue_kopecks"]), (2, 3, -35050))
+        self.assertEqual(lines[-1]["revenue_kopecks"], 0)
+
+    def test_a_quantity_mismatch_alone_stops_the_parse(self):
+        rows = check_rows()
+        rows[7][8] += 1.0  # товарная строка a: количество на единицу больше чеков, сумма сходится
+        rows[-1][8] += 1.0
+        with self.assertRaisesRegex(s.FileError, "чеки не дают количество и сумму товарной строки 8"):
+            s.build_checks(rows)
+        rows = check_rows()
+        rows[-1][8] += 1.0  # итог: только количество
+        with self.assertRaisesRegex(s.FileError, "товарные строки не дают итоговую строку"):
+            s.build_checks(rows)
+
+    def test_the_lines_are_ordered_by_day_whatever_the_order_in_the_file(self):
+        d = datetime.date
+        prods = [g.ReturnProduct("a", [g.return_check(d(2026, 7, 3), Decimal(-2), "-20.00"), g.return_check(d(2026, 7, 1), Decimal(-1), "-10.00")])]
+        self.assertEqual([x["day"] for x in s.build_checks(check_rows(prods))[1]], ["2026-07-01", "2026-07-03"])
+
+    def test_the_lists_of_days_of_compare_returns_are_sorted_for_any_order_of_lines(self):
+        sales = [{"day": "2026-07-09", "qty_milli": 1000, "revenue_kopecks": 100, "cost_kopecks": None},
+                 {"day": "2026-07-02", "qty_milli": 1000, "revenue_kopecks": 100, "cost_kopecks": None}]
+        rets = [{"day": "2026-07-09", "qty_milli": -1000, "revenue_kopecks": -100, "cost_kopecks": None},
+                {"day": "2026-07-05", "qty_milli": -1000, "revenue_kopecks": -100, "cost_kopecks": None},
+                {"day": "2026-07-02", "qty_milli": -1000, "revenue_kopecks": -100, "cost_kopecks": None}]
+        c = s.compare_returns(sales, rets)
+        self.assertEqual((c["days_no_negative"], c["days_absent"], c["days_differ"]), (["2026-07-02", "2026-07-09"], ["2026-07-05"], []))
+
+    def test_a_second_total_row_is_refused(self):
+        rows = check_rows()
+        rows.append(list(rows[-1]))
+        with self.assertRaisesRegex(s.FileError, "в отчёте больше одной строки итога"):
+            s.build_checks(rows)
+
+    def test_the_whole_text_of_the_check_command(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "возвраты.xlsx")
+            g.save_check_returns(path, check_products())
+            for argv in (["check", "--input", path, "--returns"], ["check", "--input", path]):  # колонка «Чек» узнаётся и без флага
+                out, err = io.StringIO(), io.StringIO()
+                self.assertEqual(s.main(argv, out, err), 0, err.getvalue())
+                self.assertEqual(out.getvalue(),
+                                 "раскладка=checks детализация=check дней=2 строк=3 период=2026-07-01…2026-07-03\n"
+                                 "колонки: чек=B, количество=I, сумма=J, дата открытия=O, дата закрытия=P; "
+                                 "день чека по тексту «от дд.мм.гггг», строк шапки 7\n"
+                                 "товарных строк=2, строк чеков=3, товарных строк без чеков=0, возвратных строк=3\n"
+                                 "чеков без даты открытия=0, с днём открытия не равным дню в тексте=1, с днём закрытия не равным дню в тексте=1\n"
+                                 "тождества файла выполнены (чеки равны товарной строке, товарные строки равны итогу), файлов не записано\n")
+            for fault, word in (("check_sum", "строке 8"), ("no_total", "нет строки итога")):
+                g.save_check_returns(path, check_products(), faults=(fault,))
+                out, err = io.StringIO(), io.StringIO()
+                self.assertEqual(s.main(["check", "--input", path, "--returns"], out, err), 3)
+                self.assertIn(word if fault == "no_total" else "товарной строки 8", err.getvalue())
+                self.assertEqual(out.getvalue(), "")
+
+    def test_the_output_has_no_amounts_or_names(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "возвраты.xlsx")
+            g.save_check_returns(path, check_products())
+            out = io.StringIO()
+            s.main(["check", "--input", path, "--returns"], out, io.StringIO())
+        for forbidden in ("250", "100", "40", "Товар", "A0001"):
+            self.assertNotIn(forbidden, out.getvalue())
+
+    def sales_days(self, with_returns=True):
+        d = datetime.date
+        days = [g.Day(d(2026, 7, 1), [g.item("Товар 1", 5, "1000.00", "400.00")] + ([g.item("Товар 9", -1, "-100.00", "-40.00")] if with_returns else [])),
+                g.Day(d(2026, 7, 3), [g.item("Товар 2", 3, "500.00", "200.00")] + ([g.item("Товар 8", -3, "-290.50", "-100.00")] if with_returns else []))]
+        return days
+
+    def compare(self, t, sales_days, extra=()):
+        sp, rp_ = os.path.join(t, "s.xlsx"), os.path.join(t, "r.xlsx")
+        g.save(sp, sales_days, layout="T")
+        g.save_check_returns(rp_, check_products())
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(["compare-returns", "--sales", sp, "--returns", rp_] + list(extra), out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_compare_returns_takes_a_returns_by_check_report(self):
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = self.compare(t, self.sales_days())
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, "дней в отчёте возвратов: 2, строк возвратов: 3, возвратных строк продаж за эти дни: 2\n"
+                              "дней возвратов: нет в отчёте продаж 0, без возвратных строк в продажах 0, с равными возвратными строками 2, с отличающимися 0\n"
+                              "вывод: возвраты уже вычтены в отчёте продаж: возвратные строки продаж равны возвратам во все общие дни\n")
+
+    def test_the_days_option_prints_the_dates_of_days_without_returns_and_nothing_else_by_default(self):
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.compare(t, self.sales_days(with_returns=False))
+            self.assertNotIn("дни возвратов", out)
+            _, out, _ = self.compare(t, self.sales_days(with_returns=False), ["--days"])
+        self.assertIn("дни возвратов без возвратных строк в продажах: 2026-07-01, 2026-07-03\n", out)
+        self.assertNotIn("которых нет в отчёте продаж", out)
+        self.assertNotIn("с отличающимися возвратными строками", out)
+        for forbidden in ("250", "100", "290", "1000"):
+            self.assertNotIn(forbidden, out)
+
+    def test_the_days_option_lists_absent_and_different_days_in_their_own_lines(self):
+        d = datetime.date
+        sales = [g.Day(d(2026, 7, 3), [g.item("Товар 2", 3, "500.00", "200.00"), g.item("Товар 8", -3, "-290.00", "-100.00")]),
+                 g.Day(d(2026, 7, 5), [g.item("Товар 5", 1, "10.00", "5.00")])]
+        with tempfile.TemporaryDirectory() as t:
+            _, out, _ = self.compare(t, sales, ["--days"])
+        self.assertIn("дни возвратов, которых нет в отчёте продаж: 2026-07-01\n", out)
+        self.assertIn("дни возвратов с отличающимися возвратными строками: 2026-07-03\n", out)
+        self.assertNotIn("без возвратных строк в продажах:", out)
+
+    def test_check_all_passes_the_days_option_to_every_pair(self):
+        days = self.sales_days(with_returns=False)
+        with tempfile.TemporaryDirectory() as t:
+            g.save(os.path.join(t, "продажи магазин.xlsx"), days, layout="T")
+            g.save_check_returns(os.path.join(t, "возвраты магазин.xlsx"), check_products())
+            out, err = io.StringIO(), io.StringIO()
+            self.assertEqual(s.main(["check-all", "--dir", t, "--days"], out, err), 0, err.getvalue())
+            self.assertIn("дни возвратов без возвратных строк в продажах: 2026-07-01, 2026-07-03\n", out.getvalue())
+            out = io.StringIO()
+            s.main(["check-all", "--dir", t], out, io.StringIO())
+            self.assertNotIn("дни возвратов", out.getvalue())
+            self.assertIn("раскладка=checks", out.getvalue())
+
+
 def shift_rows(shifts, **kw):
     return [list(r) for r in g.build_shifts_workbook(shifts, **kw).active.iter_rows(values_only=True)]
 
@@ -1233,6 +1449,78 @@ class ShiftReport(unittest.TestCase):
             rows[4][8] += 1.0  # итоговая строка сама сходится: расходится только сумма смен по этой колонке
             with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке: " + word):
                 s.build_shifts(rows)
+
+    def hint(self, rows):
+        with self.assertRaises(s.FileError) as cm:
+            s.build_shifts(rows)
+        return str(cm.exception)
+
+    def test_the_sum_mismatch_error_carries_a_hint_without_values(self):
+        head = "тождество нарушено: сумма смен не равна итоговой строке: наличные (подсказка: "
+        # итоговая строка меньше суммы смен на полрубля: безналичные сходятся, одна смена не совпадает
+        rows = shift_rows([sh(1), sh(2)])
+        rows[-1][6] -= 0.5
+        rows[-1][8] -= 0.5
+        self.assertEqual(self.hint(rows), head +
+                         "наличные расходятся: расхождение 0,03% итоговой строки, итоговая строка меньше суммы смен, меньше рубля: да, "
+                         "равно значению одной смены: нет; безналичные сходятся; "
+                         "итого расходятся: расхождение 0,02% итоговой строки, итоговая строка меньше суммы смен, меньше рубля: да, "
+                         "равно значению одной смены: нет)")
+
+    def test_the_hint_names_the_shift_rows_equal_to_the_difference_and_cuts_the_list(self):
+        rows = shift_rows([sh(d) for d in range(1, 6)])
+        del rows[-2]  # из файла пропала смена: итоговая строка больше суммы на пятую часть
+        text = self.hint(rows)
+        self.assertIn("наличные расходятся: расхождение 20,00% итоговой строки, итоговая строка больше суммы смен, меньше рубля: нет, "
+                      "равно значению одной смены: строка 3, 4, 5 и другие;", text)
+        rows = shift_rows([sh(1, cash="1000.00"), sh(2, cash="250.00"), sh(3, cash="1000.00")])
+        rows[-1][6] -= 250.0
+        rows[-1][8] -= 250.0
+        self.assertIn("равно значению одной смены: строка 4;", self.hint(rows))
+
+    def test_exactly_three_equal_shifts_are_listed_without_and_others(self):
+        rows = shift_rows([sh(d) for d in range(1, 4)] + [sh(4, cash="1.00", card="1.00")])
+        rows[-1][6] -= 1000.0  # итог меньше суммы на значение трёх смен
+        rows[-1][8] -= 1000.0
+        text = self.hint(rows)
+        self.assertIn("равно значению одной смены: строка 3, 4, 5;", text)
+        self.assertNotIn("и другие", text)
+
+    def test_the_hint_for_a_zero_total_row_and_for_a_tiny_difference(self):
+        rows = shift_rows([sh(1)])
+        rows[-1][6] = rows[-1][7] = rows[-1][8] = 0.0
+        self.assertIn("наличные расходятся: итоговая строка нулевая, итоговая строка меньше суммы смен", self.hint(rows))
+        rows = shift_rows([sh(1, cash="10000000.00")])
+        rows[-1][6] += 0.01
+        rows[-1][8] += 0.01
+        self.assertIn("расхождение меньше 0,01% итоговой строки", self.hint(rows))
+
+    def test_the_hint_rounds_the_percent_half_up_and_uses_a_decimal_comma(self):
+        rows = shift_rows([sh(1, cash="7.99", card="0.00")])  # расхождение в копейку от восьми рублей: 0,125 процента
+        rows[-1][6] = rows[-1][8] = 8.0
+        text = self.hint(rows)
+        self.assertIn("расхождение 0,13% итоговой строки", text)
+        self.assertIn("меньше рубля: да", text)
+        rows = shift_rows([sh(1, cash="1000.00")])
+        rows[-1][6] += 1.0
+        rows[-1][8] += 1.0
+        self.assertIn("меньше рубля: нет", self.hint(rows))  # ровно рубль уже не «меньше рубля»
+
+    def test_the_hint_has_no_amounts(self):
+        rows = shift_rows([sh(1, cash="1234.50", card="765.50"), sh(2, cash="1234.50", card="765.50")])
+        rows[-1][6] += 77.0
+        rows[-1][8] += 77.0
+        text = self.hint(rows)
+        for forbidden in ("1234", "765", "77", "2469", "2000", "4000"):
+            self.assertNotIn(forbidden, text)
+
+    def test_the_identity_is_not_switched_off_by_the_hint(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[-1][6] += 5.0
+        rows[-1][8] += 5.0
+        with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке: наличные"):
+            s.build_shifts(rows)
+        self.assertEqual(self.info([sh(1), sh(2)])["shifts"], 2)
 
     def test_the_whole_text_of_the_check_command_for_a_hand_built_file(self):
         shifts = g.synthetic_shifts(n_days=12, double_every=4, skip_every=6, night_every=5, unclosed_day=3)

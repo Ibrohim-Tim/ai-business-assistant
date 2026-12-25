@@ -324,8 +324,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "        if not check_paths([path], err):\n            return 2\n        try:\n            meta, lines = build(read_rows(path), need_cost)",
-          "new": "        try:\n            meta, lines = build(read_rows(path), need_cost)",
+          "old": "        if not check_paths([path], err):\n            return 2\n        try:\n            rows = read_rows(path)",
+          "new": "        try:\n            rows = read_rows(path)",
           "count": 1
         }
       ]

@@ -503,8 +503,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "argparse.Namespace(sales=s, returns=r)",
-          "new": "argparse.Namespace(sales=r, returns=s)",
+          "old": "argparse.Namespace(sales=s, returns=r, days=",
+          "new": "argparse.Namespace(sales=r, returns=s, days=",
           "count": 1
         }
       ]

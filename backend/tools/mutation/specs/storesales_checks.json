@@ -1,0 +1,885 @@
+{
+  "name": "storesales_checks",
+  "title": "Возвраты по чекам и подсказка к сумме смен, ключ --days (storesales.py, gen_synthetic.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "H1",
+      "title": "подсказка: равная сумма считается расхождением",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if diff == 0:\n            parts.append(w + \" сходятся\")",
+          "new": "        if diff != 0:\n            parts.append(w + \" сходятся\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H2",
+      "title": "подсказка: расхождение ровно рубль считается меньшим рубля",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "abs(diff) < 100",
+          "new": "abs(diff) <= 100",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H3",
+      "title": "подсказка: направление расхождения перевёрнуто",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"больше\" if diff > 0 else \"меньше\"",
+          "new": "\"меньше\" if diff > 0 else \"больше\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H4",
+      "title": "подсказка: процент округляется вниз",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": ".quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP)",
+          "new": ".quantize(Decimal(\"0.01\"), rounding=\"ROUND_HALF_EVEN\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H5",
+      "title": "подсказка: процент от расхождения, а не от итоговой строки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "* 100 / abs(Decimal(want))",
+          "new": "* 100 / abs(Decimal(diff))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H6",
+      "title": "подсказка: десятичная точка вместо запятой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": ".replace(\".\", \",\")",
+          "new": ".replace(\".\", \".\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H7",
+      "title": "подсказка: нулевая итоговая строка не узнаётся",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if want == 0:\n            pct",
+          "new": "        if want != 0:\n            pct",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H8",
+      "title": "подсказка: в списке строк на одну больше",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "same[:HINT_ROWS]",
+          "new": "same[:HINT_ROWS + 1]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H9",
+      "title": "подсказка: «и другие» уже при ровно трёх строках",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "len(same) > HINT_ROWS",
+          "new": "len(same) >= HINT_ROWS",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H10",
+      "title": "подсказка: совпадение со сменой по знаку расхождения",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "abs(getattr(s, k)) == abs(diff)",
+          "new": "getattr(s, k) == diff",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H11",
+      "title": "подсказка: не добавляется к ошибке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\" + w + sum_hint(shifts, total))",
+          "new": "\" + w)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H12",
+      "title": "подсказка: малое расхождение показывается нулём",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if p else \"меньше 0,01\"",
+          "new": "if True else \"меньше 0,01\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H13",
+      "title": "подсказка: расхождение считается наоборот (сумма смен минус итог)",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "diff = want - sum(getattr(s, k) for s in shifts)",
+          "new": "diff = sum(getattr(s, k) for s in shifts) - want",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H14",
+      "title": "подсказка: порядок колонок другой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "SHIFT_SUMS = ((\"cash\", \"наличные\"), (\"card\", \"безналичные\"), (\"total\", \"итого\"))",
+          "new": "SHIFT_SUMS = ((\"card\", \"безналичные\"), (\"cash\", \"наличные\"), (\"total\", \"итого\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "H15",
+      "title": "подсказка: тождество суммы смен выключено",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if sum(getattr(s, k) for s in shifts) != zero(total[k]):\n            raise FileError(\"тождество нарушено: сумма смен не равна итоговой строке: \" + w + sum_hint",
+          "new": "        if False:\n            raise FileError(\"тождество нарушено: сумма смен не равна итоговой строке: \" + w + sum_hint",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "title": "чеки: слово шапки ищется как подстрока",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if w == word and k not in c:",
+          "new": "if word in w and k not in c:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "чеки: берётся последняя колонка с тем же словом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if w == word and k not in c:",
+          "new": "if w == word:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "title": "чеки: без колонки «Чек» отчёт всё равно разбирается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if \"check\" not in c:\n        return None",
+          "new": "    if False:\n        return None",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "title": "чеки: колонка суммы не обязательна",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for k, w in ((\"qty\", \"количество\"), (\"rev\", \"сумма\")) if k not in c]\n    if missing:\n        raise FileError(\"отчёт по чекам",
+          "new": "for k, w in ((\"qty\", \"количество\"),) if k not in c]\n    if missing:\n        raise FileError(\"отчёт по чекам",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "title": "чеки: чек раньше товара допустим",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if not products:\n                raise FileError(\"строка %d: чек раньше",
+          "new": "            if False:\n                raise FileError(\"строка %d: чек раньше",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C6",
+      "title": "чеки: строка итога не узнаётся",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        elif _is_total(r):\n            if total is not None:",
+          "new": "        elif False:\n            if total is not None:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C7",
+      "title": "чеки: вторая строка итога допустима",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = {\"qty\"",
+          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n            total = {\"qty\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C8",
+      "title": "чеки: товарная строка нужна и с количеством, и с суммой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "elif qty is not None or rev is not None:",
+          "new": "elif qty is not None and rev is not None:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C9",
+      "title": "чеки: ошибка суммы чеков не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": " or sum(c.rev for c in p[\"checks\"]) != p[\"rev\"])",
+          "new": " and sum(c.rev for c in p[\"checks\"]) != p[\"rev\"])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "чеки: ошибка количества чеков не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(c.qty for c in p[\"checks\"]) != p[\"qty\"] or",
+          "new": "False or",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "чеки: тождество проверяется и у товара без чеков",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if p[\"checks\"] and (sum(",
+          "new": "if True and (sum(",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "чеки: итог суммы товаров не считается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sq, sr = sq + p[\"qty\"], sr + p[\"rev\"]",
+          "new": "sq, sr = sq + p[\"qty\"], sr",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C13",
+      "title": "чеки: итог количества товаров не считается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sq, sr = sq + p[\"qty\"], sr + p[\"rev\"]",
+          "new": "sq, sr = sq, sr + p[\"rev\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C14",
+      "title": "чеки: итог сверяется только по сумме",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if (sq, sr) != (total[\"qty\"], total[\"rev\"]):",
+          "new": "if sr != total[\"rev\"]:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C15",
+      "title": "чеки: отсутствие итога не останавливает разбор",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if total is None:\n        raise FileError(\"нет строки итога\")\n    if not any(p[\"checks\"]",
+          "new": "    if False:\n        raise FileError(\"нет строки итога\")\n    if not any(p[\"checks\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C16",
+      "title": "чеки: отчёт без строк чеков принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not any(p[\"checks\"] for p in products):",
+          "new": "    if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C17",
+      "title": "чеки: строки не сортируются по дню",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for c in sorted(checks, key=lambda c: c.day)]",
+          "new": "for c in checks]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C18",
+      "title": "чеки: число дней равно числу строк",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"days\": len(days), \"lines\": len(lines), \"qty_milli\"",
+          "new": "\"days\": len(lines), \"lines\": len(lines), \"qty_milli\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C19",
+      "title": "чеки: начало периода это последний день",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"first_day\": min(days).isoformat()",
+          "new": "\"first_day\": max(days).isoformat()",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C20",
+      "title": "чеки: у строки чека себестоимость ноль",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"revenue_kopecks\": money(c.rev, \"сумма\"), \"cost_kopecks\": None}",
+          "new": "\"revenue_kopecks\": money(c.rev, \"сумма\"), \"cost_kopecks\": 0}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C21",
+      "title": "чеки: счётчик товаров без чеков считает с чеками",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for p in products if not p[\"checks\"])",
+          "new": "sum(1 for p in products if p[\"checks\"])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C22",
+      "title": "чеки: чеки без даты открытия не считаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for c in checks if c.opened is None)",
+          "new": "0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C23",
+      "title": "чеки: день открытия сравнивается на равенство",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "c.opened.date() != c.day)",
+          "new": "c.opened.date() == c.day)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C24",
+      "title": "чеки: день закрытия не сравнивается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for c in checks if c.closed is not None and c.closed.date() != c.day)",
+          "new": "0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C25",
+      "title": "чеки: день берётся из даты открытия",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "products[-1][\"checks\"].append(CheckRow(n, day, zero(qty)",
+          "new": "products[-1][\"checks\"].append(CheckRow(n, (_check_moment(cell(\"open\"), n) or datetime.datetime.combine(day, datetime.time())).date(), zero(qty)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C26",
+      "title": "чеки: дата дня в тексте с двузначным годом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(\\d{2}\\.\\d{2}\\.\\d{4})\", re.S)",
+          "new": "(\\d{2}\\.\\d{2}\\.\\d{2})\", re.S)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C27",
+      "title": "чеки: текст чека ищется без приведения к нижнему регистру",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "m = _CHECK_TEXT.search(norm(text))",
+          "new": "m = _CHECK_TEXT.search(str(text))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C28",
+      "title": "чеки: ошибка даты чека без номера строки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "raise FileError(\"строка %d: %s\" % (n, e))",
+          "new": "raise FileError(str(e))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C29",
+      "title": "чеки: ошибка момента без номера строки",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "raise FileError(\"строка %d: неразобранная дата открытия или закрытия чека\" % n)",
+          "new": "raise FileError(\"неразобранная дата открытия или закрытия чека\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C30",
+      "title": "чеки: колонка закрытия не находится",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(\"close\", \"дата закрытия\"))",
+          "new": "(\"close\", \"дата закрытия x\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C31",
+      "title": "чеки: отчёт по чекам не узнаётся в check",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        checks = build_checks(rows)\n        shifts = None if checks is not None else build_shifts(rows)",
+          "new": "        checks = None\n        shifts = build_shifts(rows)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C32",
+      "title": "чеки: check печатает обычное описание",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if info.get(\"kind\") == \"checks\":",
+          "new": "    if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C33",
+      "title": "чеки: compare-returns разбирает возвраты как отчёт продаж",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "meta, lines = build_returns_info(rows)[:2] if not need_cost else build(rows, need_cost)",
+          "new": "meta, lines = build(rows, need_cost)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C34",
+      "title": "чеки: возвраты разбираются сначала обычным разбором",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "return build_checks(rows) or build_info(rows, False)",
+          "new": "return build_info(rows, False) or build_checks(rows)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C35",
+      "title": "чеки: товарных строк в check печатается число чеков",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "info[\"products\"], info[\"checks\"], info[\"without_checks\"]",
+          "new": "info[\"checks\"], info[\"checks\"], info[\"without_checks\"]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "title": "--days: даты печатаются всегда",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if getattr(a, \"days\", False):",
+          "new": "if True:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "title": "--days: пустые списки тоже печатаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if c[key]:\n                out.write",
+          "new": "            if True:\n                out.write",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "title": "--days: день без возвратных строк попадает в список отсутствующих",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "c[\"no_negative\"] += 1\n            c[\"days_no_negative\"].append(d)",
+          "new": "c[\"no_negative\"] += 1\n            c[\"days_absent\"].append(d)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "title": "--days: отличающийся день не попадает в список",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "c[\"differ\"] += 1\n            c[\"days_differ\"].append(d)",
+          "new": "c[\"differ\"] += 1",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D5",
+      "title": "--days: списки не сортируются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for d, (q, r, _n) in sorted(ret.items()):",
+          "new": "for d, (q, r, _n) in ret.items():",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D6",
+      "title": "--days: ключ не принимается у compare-returns",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    r.add_argument(\"--days\", action=\"store_true\"",
+          "new": "    r.add_argument(\"--days\", action=\"store\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D7",
+      "title": "--days: ключ не принимается у check-all",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    k.add_argument(\"--days\", action=\"store_true\"",
+          "new": "    k.add_argument(\"--days\", action=\"store\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D8",
+      "title": "--days: check-all не передаёт ключ парам",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "days=getattr(a, \"days\", False)), out, out))",
+          "new": "days=False), out, out))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D9",
+      "title": "--days: пустой список отсутствующих печатает заголовок без дат",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\", \".join(c[key])",
+          "new": "\"\".join(c[key])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K1",
+      "title": "генератор чеков: дефект суммы товара не на первом товаре",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if i == 1 and \"product_sum\" in faults:",
+          "new": "if i == 2 and \"product_sum\" in faults:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K2",
+      "title": "генератор чеков: итог суммы не складывается",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "tq, tr = tq + qty, tr + rev",
+          "new": "tq, tr = tq + qty, tr",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K3",
+      "title": "генератор чеков: дефект итога не добавляется",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "(1 if \"total\" in faults else 0)",
+          "new": "0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K4",
+      "title": "генератор чеков: день открытия равен дню чека",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "moment(c.open_day, 10)",
+          "new": "moment(c.day, 10)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K5",
+      "title": "генератор чеков: дефект суммы чека вычитает",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "crow[9] += 1.0",
+          "new": "crow[9] -= 1.0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K6",
+      "title": "генератор чеков: номера чеков без номера товара",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Чек №%d от %s\" % (100 * i + k,",
+          "new": "\"Чек №%d от %s\" % (i + k,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K7",
+      "title": "генератор чеков: даты стираются только в открытии",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "crow[14] = crow[15] = None",
+          "new": "crow[14] = None",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K8",
+      "title": "генератор чеков: закрытие по умолчанию день чека",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "close_day or open_day or day",
+          "new": "close_day or day",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K9",
+      "title": "генератор чеков: открытие по умолчанию не день чека",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "ReturnCheck(day, qty, Decimal(revenue), open_day or day,",
+          "new": "ReturnCheck(day, qty, Decimal(revenue), open_day,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K10",
+      "title": "генератор чеков: товар без чеков не первый",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if \"no_checks\" in faults and i == 1:",
+          "new": "if \"no_checks\" in faults and i == 2:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K11",
+      "title": "генератор чеков: чек перед товаром у второго товара",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if \"check_first\" in faults and i == 1:",
+          "new": "if \"check_first\" in faults and i == 2:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K12",
+      "title": "генератор чеков: дефект чека на втором чеке",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if i == 1 and k == 0 and \"check_sum\" in faults:",
+          "new": "if i == 1 and k == 1 and \"check_sum\" in faults:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K13",
+      "title": "генератор чеков: даты текстом без времени",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return m.strftime(\"%d.%m.%Y %H:%M:%S\") if date_as_text else m",
+          "new": "return m.strftime(\"%d.%m.%Y\") if date_as_text else m",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K14",
+      "title": "генератор чеков: итоговая строка без количества",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "[\"Итого\", None, None, None, None, None, None, None, _num(tq),",
+          "new": "[\"Итого\", None, None, None, None, None, None, None, None,",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

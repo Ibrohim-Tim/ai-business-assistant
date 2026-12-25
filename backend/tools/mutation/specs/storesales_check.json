@@ -228,8 +228,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n        meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], meta[\"first_day\"], meta[\"last_day\"]))\n    out.write(describe(info)",
-          "new": "    out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n        meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], \"\", \"\"))\n    out.write(describe(info)",
+          "old": "    out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n        meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], meta[\"first_day\"], meta[\"last_day\"]))\n    if info.get(\"kind\") == \"checks\":",
+          "new": "    out.write(\"раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\\n\" % (\n        meta[\"layout\"], meta[\"granularity\"], meta[\"days\"], meta[\"lines\"], \"\", \"\"))\n    if info.get(\"kind\") == \"checks\":",
           "count": 1
         }
       ]

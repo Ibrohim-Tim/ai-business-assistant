@@ -271,3 +271,59 @@ class Shifts(unittest.TestCase):
             g.save_shifts(path, self.shifts())
             self.assertEqual(len(rows(openpyxl.load_workbook(path))), 5)
 
+
+
+class CheckReturns(unittest.TestCase):
+    """Отчёт возвратов по чекам: две строки шапки, товарная строка, под ней чеки, итог."""
+
+    def products(self):
+        d = datetime.date
+        return [g.ReturnProduct("a", [g.return_check(d(2026, 7, 1), Decimal(-1), "-100.00"),
+                                      g.return_check(d(2026, 7, 3), Decimal(-2), "-250.50", open_day=d(2026, 7, 2), close_day=d(2026, 7, 4))]),
+                g.ReturnProduct("b", [g.return_check(d(2026, 7, 3), Decimal(-1), "-40.00")])]
+
+    def rows(self, **kw):
+        return rows(g.build_check_returns_workbook(self.products(), **kw))
+
+    def test_the_layout_of_header_products_checks_and_total(self):
+        r = self.rows()
+        self.assertEqual(len(r), 7 + 2 + 1 + 1 + 1 + 1)  # шапка из семи строк, товар, два чека, товар, чек, итог
+        self.assertEqual(list(r[5][:9]), ["№ п/п", "Артикул", None, None, "Код", "Номенклатура", None, None, "Итого"])
+        self.assertEqual([r[6][1], r[6][8], r[6][9], r[6][14], r[6][15]], ["Чек", "Количество", "Сумма", "Дата открытия", "Дата закрытия"])
+        self.assertEqual((r[7][0], r[7][8], r[7][9]), (1, -3.0, -350.5))  # товарная строка: сумма чеков
+        self.assertEqual((r[8][1], r[8][8], r[8][9]), ("Чек №100 от 01.07.2026", -1.0, -100.0))
+        self.assertEqual((r[9][1], r[9][8], r[9][9]), ("Чек №101 от 03.07.2026", -2.0, -250.5))
+        self.assertEqual((r[9][14].day, r[9][15].day), (2, 4))  # даты открытия и закрытия отдельные от дня в тексте
+        self.assertEqual((r[-1][0], r[-1][8], r[-1][9]), ("Итого", -4.0, -390.5))
+
+    def test_the_dates_as_text_option(self):
+        r = self.rows(date_as_text=True)
+        self.assertEqual((r[8][14], r[9][15]), ("01.07.2026 10:05:09", "04.07.2026 10:05:09"))
+
+    def test_each_fault_changes_exactly_the_promised_place(self):
+        base = self.rows()
+        self.assertEqual(self.rows(faults=("check_sum",))[8][9], base[8][9] + 1.0)
+        self.assertEqual(self.rows(faults=("product_sum",))[7][9], base[7][9] + 1.0)
+        self.assertEqual(self.rows(faults=("total",))[-1][9], base[-1][9] + 1.0)
+        self.assertEqual(len(self.rows(faults=("no_total",))), len(base) - 1)
+        self.assertEqual(len(self.rows(faults=("no_checks",))), len(base) - 2)
+        self.assertEqual((self.rows(faults=("no_dates",))[8][14], self.rows(faults=("no_dates",))[8][15]), (None, None))
+        self.assertEqual(self.rows(faults=("bad_day",))[8][1], "Чек №100 от 31.02.2026")
+        first = self.rows(faults=("check_first",))
+        self.assertEqual((first[7][1], first[8][1], first[9][0]), ("Чек №100 от 01.07.2026", "Чек №101 от 03.07.2026", 1))
+
+    def test_an_unknown_fault_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "неизвестный дефект"):
+            g.build_check_returns_workbook(self.products(), faults=("нет такого",))
+
+    def test_the_default_dates_of_a_check_are_its_day(self):
+        c = g.return_check(datetime.date(2026, 7, 9), Decimal(-1), "-5.00")
+        self.assertEqual((c.open_day, c.close_day), (datetime.date(2026, 7, 9), datetime.date(2026, 7, 9)))
+        c = g.return_check(datetime.date(2026, 7, 9), Decimal(-1), "-5.00", open_day=datetime.date(2026, 7, 8))
+        self.assertEqual(c.close_day, datetime.date(2026, 7, 8))
+
+    def test_save_writes_a_readable_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "возвраты.xlsx")
+            g.save_check_returns(path, self.products())
+            self.assertEqual(len(rows(openpyxl.load_workbook(path))), 13)

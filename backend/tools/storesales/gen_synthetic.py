@@ -327,3 +327,81 @@ def build_shifts_workbook(shifts, faults=(), date_as_text=False):
 def save_shifts(path, shifts, **kw):
     build_shifts_workbook(shifts, **kw).save(path)
 
+
+# ------------------------------------------------------------------ возвраты по чекам (товар, под ним строки чеков) ----------------------------
+
+CHECK_FAULTS = ("check_sum", "product_sum", "no_total", "no_checks", "check_first", "bad_day", "no_dates", "total")
+ReturnCheck = namedtuple("ReturnCheck", "day qty revenue open_day close_day")
+ReturnProduct = namedtuple("ReturnProduct", "code checks")
+
+
+def return_check(day, qty, revenue, open_day=None, close_day=None):
+    """Строка чека возврата за `day` (дата дня в тексте «Чек № … от дд.мм.гггг»); дни открытия и закрытия по умолчанию равны ему."""
+    return ReturnCheck(day, qty, Decimal(revenue), open_day or day, close_day or open_day or day)
+
+
+def build_check_returns_workbook(products, faults=(), date_as_text=False):
+    """Книга Excel с отчётом возвратов по чекам (раскладка настоящих отчётов «Далион»: две строки шапки, товарная строка и под ней строки
+    чеков «Чек № … от дд.мм.гггг» с датами открытия и закрытия в двух последних колонках, строка «Итого»); количества и суммы отрицательные.
+    `faults` ломает одно тождество или структуру (для тестов разборщика)."""
+    for f in faults:
+        if f not in CHECK_FAULTS:
+            raise ValueError("неизвестный дефект: " + f)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Отчёт"
+    ws.append([])
+    ws.append(["Отчёт по возвратам за период"])
+    ws.append([])
+    ws.append(["Отбор:", None, None, "Возврат: да"])
+    ws.append([])
+    ws.append(["№ п/п", "Артикул", None, None, "Код", "Номенклатура", None, None, "Итого"])
+    ws.append(["№ п/п", "Чек", None, None, None, None, None, None, "Количество", "Сумма", "Сумма округления", "Сумма скидки",
+               "Сумма скидки без округления", "Цена", "Дата открытия", "Дата закрытия"])
+    ws.merge_cells("B6:D6")
+    ws.merge_cells("F6:H6")
+    ws.merge_cells("I6:P6")
+
+    def moment(day, hour):
+        m = datetime.datetime(day.year, day.month, day.day, hour, 5, 9)
+        return m.strftime("%d.%m.%Y %H:%M:%S") if date_as_text else m
+    tq, tr = Decimal(0), Decimal(0)
+    for i, pr in enumerate(products, 1):
+        qty = sum((c.qty for c in pr.checks), Decimal(0))
+        rev = sum((c.revenue for c in pr.checks), Decimal(0))
+        if i == 1 and "product_sum" in faults:
+            rev += 1
+        tq, tr = tq + qty, tr + rev
+        price = abs(rev / qty) if qty else Decimal(0)
+        if "no_checks" in faults and i == 1:
+            ws.append([i, "A%04d" % i, None, None, 1000 + i, "Товар %d" % i, None, None, _num(qty), _num(rev), None, None, None, _num(price)])
+            continue
+        prow = [i, "A%04d" % i, None, None, 1000 + i, "Товар %d" % i, None, None, _num(qty), _num(rev), None, None, None, _num(price)]
+        crows = []
+        for k, c in enumerate(pr.checks):
+            text = "Чек №%d от %s" % (100 * i + k, c.day.strftime("%d.%m.%Y"))
+            crow = [i, text, None, None, None, None, None, None, _num(c.qty), _num(c.revenue), None, None, None, _num(price),
+                    moment(c.open_day, 10), moment(c.close_day, 10)]
+            if i == 1 and k == 0 and "check_sum" in faults:
+                crow[9] += 1.0
+            if i == 1 and k == 0 and "bad_day" in faults:
+                crow[1] = "Чек №%d от 31.02.2026" % (100 * i + k)
+            if "no_dates" in faults:
+                crow[14] = crow[15] = None
+            crows.append(crow)
+        if "check_first" in faults and i == 1:
+            for r in crows:
+                ws.append(r)
+            ws.append(prow)
+        else:
+            ws.append(prow)
+            for r in crows:
+                ws.append(r)
+    if "no_total" not in faults:
+        ws.append(["Итого", None, None, None, None, None, None, None, _num(tq), _num(tr + (1 if "total" in faults else 0))])
+    return wb
+
+
+def save_check_returns(path, products, **kw):
+    build_check_returns_workbook(products, **kw).save(path)
+

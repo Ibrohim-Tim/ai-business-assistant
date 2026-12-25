@@ -17,6 +17,10 @@
 безналичными, итого): тождества «наличные + безналичные = итого» в каждой смене и в итоговой строке, сумма смен равна итоговой строке; день смены
 это день открытия. `check-shifts --dir D` проверяет так все файлы .xlsx каталога. Только выручка и сверка, маржи у этого отчёта нет.
 
+Отчёт возвратов может быть «по чекам» (строка товара, под ней строки «Чек № … от дд.мм.гггг», колонка «Чек» в шапке): `check` и `compare-returns`
+узнают его сами, день чека берётся из текста; `compare-returns --days` и `check-all --days` печатают даты дней возвратов без возвратных строк в продажах.
+При нарушении суммы смен ошибка получает подсказку без значений (расхождение в процентах, направление, меньше ли рубля, равно ли одной смене).
+
 Коды выхода: 0 разбор выполнен, 2 неверные аргументы или пути, 3 файл не разобран или нарушено тождество.
 """
 import argparse
@@ -478,18 +482,22 @@ def compare_returns(sales_lines, returns_lines):
     ret = by_day(returns_lines, False)
     sales_ret = by_day(sales_lines, True)
     sales_days = {x["day"] for x in sales_lines}
-    c = {"return_days": len(ret), "return_lines": sum(v[2] for v in ret.values()), "absent": 0, "no_negative": 0, "equal": 0, "differ": 0}
+    c = {"return_days": len(ret), "return_lines": sum(v[2] for v in ret.values()), "absent": 0, "no_negative": 0, "equal": 0, "differ": 0,
+         "days_absent": [], "days_no_negative": [], "days_differ": []}
     first, last = (min(ret), max(ret)) if ret else ("", "")
     c["sales_return_lines"] = sum(v[2] for d, v in sales_ret.items() if first <= d <= last)
-    for d, (q, r, _n) in ret.items():
+    for d, (q, r, _n) in sorted(ret.items()):
         if d not in sales_days:
             c["absent"] += 1
+            c["days_absent"].append(d)
         elif d not in sales_ret:
             c["no_negative"] += 1
+            c["days_no_negative"].append(d)
         elif (abs(sales_ret[d][0]), abs(sales_ret[d][1])) == (abs(q), abs(r)):  # знак не важен: в отчёте возвратов суммы могут идти без минуса
             c["equal"] += 1
         else:
             c["differ"] += 1
+            c["days_differ"].append(d)
     present = c["return_days"] - c["absent"]
     if present == 0:
         c["verdict"] = "общих дней нет, сравнить нельзя"
@@ -500,6 +508,128 @@ def compare_returns(sales_lines, returns_lines):
     else:
         c["verdict"] = "картина смешанная: по этим файлам не понять, нужен вопрос бухгалтеру"
     return c
+
+
+# ------------------------------------------------------------------ возвраты по чекам (товар, под ним строки чеков) --------------------
+
+_CHECK_TEXT = re.compile(r"чек\b.*?\bот\s+(\d{2}\.\d{2}\.\d{4})", re.S)
+CHECK_WORDS = (("check", "чек"), ("qty", "количество"), ("rev", "сумма"), ("open", "дата открытия"), ("close", "дата закрытия"))
+
+
+def detect_checks(rows):
+    """Колонки отчёта «возвраты по чекам» (строка товара, под ней строки чеков «Чек № … от дд.мм.гггг»): (карта колонок, строк шапки) или
+    None, если это не он (в шапке нет колонки «Чек»). Колонки находятся по точному слову шапки; обязательны «Количество» и «Сумма»,
+    даты открытия и закрытия чека необязательны."""
+    end = header_end(rows)
+    c = {}
+    for r in rows[:end]:
+        for j, v in enumerate(r or ()):
+            w = norm(v)
+            for k, word in CHECK_WORDS:
+                if w == word and k not in c:
+                    c[k] = j
+    if "check" not in c:
+        return None
+    missing = [w for k, w in (("qty", "количество"), ("rev", "сумма")) if k not in c]
+    if missing:
+        raise FileError("отчёт по чекам: в шапке нет колонок: " + ", ".join(missing))
+    return c, end
+
+
+class CheckRow:
+    """Строка чека: день по тексту «от дд.мм.гггг», количество и сумма, дни открытия и закрытия (None, если даты нет)."""
+
+    def __init__(self, row, day, qty, rev, opened, closed):
+        self.row, self.day, self.qty, self.rev, self.opened, self.closed = row, day, qty, rev, opened, closed
+
+
+def _check_moment(v, n):
+    try:
+        return parse_moment(v)
+    except FileError:
+        raise FileError("строка %d: неразобранная дата открытия или закрытия чека" % n)
+
+
+def parse_checks(rows):
+    """Товарные строки с чеками и строка итога: (товары, итог, колонки, строк шапки) или None, если это не отчёт по чекам. Строка чека это
+    строка, где в колонке «Чек» стоит «Чек № … от дд.мм.гггг»; строка с «Итого» в первых колонках это итог; строка с числом количества или суммы
+    открывает новый товар; остальные без чисел пропускаются."""
+    det = detect_checks(rows)
+    if det is None:
+        return None
+    cols, start = det
+    products, total = [], None
+    for n, r in enumerate(rows[start:], start + 1):
+        def cell(k):
+            j = cols.get(k)
+            return r[j] if j is not None and j < len(r) else None
+        text = cell("check")
+        m = _CHECK_TEXT.search(norm(text))
+        qty, rev = num(cell("qty"), "строка %d: количество" % n), num(cell("rev"), "строка %d: сумма" % n)
+        if m:
+            if not products:
+                raise FileError("строка %d: чек раньше товарной строки" % n)
+            try:
+                day = parse_day(m.group(1))
+            except FileError as e:
+                raise FileError("строка %d: %s" % (n, e))
+            products[-1]["checks"].append(CheckRow(n, day, zero(qty), zero(rev), _check_moment(cell("open"), n), _check_moment(cell("close"), n)))
+        elif _is_total(r):
+            if total is not None:
+                raise FileError("в отчёте больше одной строки итога")
+            total = {"qty": zero(qty), "rev": zero(rev)}
+        elif qty is not None or rev is not None:
+            products.append({"row": n, "qty": zero(qty), "rev": zero(rev), "checks": []})
+    if total is None:
+        raise FileError("нет строки итога")
+    if not any(p["checks"] for p in products):
+        raise FileError("в отчёте нет строк чеков")
+    return products, total, cols, start
+
+
+def check_checks(products, total):
+    """Тождества отчёта по чекам: чеки товара дают его количество и сумму (если у товара есть чеки), товарные строки дают итог."""
+    sq = sr = Decimal(0)
+    for p in products:
+        if p["checks"] and (sum(c.qty for c in p["checks"]) != p["qty"] or sum(c.rev for c in p["checks"]) != p["rev"]):
+            raise FileError("тождество нарушено: чеки не дают количество и сумму товарной строки %d" % p["row"])
+        sq, sr = sq + p["qty"], sr + p["rev"]
+    if (sq, sr) != (total["qty"], total["rev"]):
+        raise FileError("тождество нарушено: товарные строки не дают итоговую строку")
+
+
+def build_checks(rows):
+    """Нормализованные строки отчёта по чекам, как у `build_info`: (meta, строки, info); None, если это не отчёт по чекам. Одна строка на чек,
+    день по тексту чека; себестоимости нет."""
+    parsed = parse_checks(rows)
+    if parsed is None:
+        return None
+    products, total, cols, start = parsed
+    check_checks(products, total)
+    checks = [c for p in products for c in p["checks"]]
+    lines = [{"type": "line", "day": c.day.isoformat(), "qty_milli": qty_milli(c.qty, "количество"),
+              "revenue_kopecks": money(c.rev, "сумма"), "cost_kopecks": None} for c in sorted(checks, key=lambda c: c.day)]
+    days = {c.day for c in checks}
+    meta = {"type": "meta", "version": VERSION, "layout": "checks", "granularity": "check", "first_day": min(days).isoformat(),
+            "last_day": max(days).isoformat(), "days": len(days), "lines": len(lines), "qty_milli": sum(x["qty_milli"] for x in lines),
+            "revenue_kopecks": sum(x["revenue_kopecks"] for x in lines), "cost_kopecks": 0}
+    info = {"kind": "checks", "columns": cols, "header_rows": start, "products": len(products), "checks": len(checks),
+            "without_checks": sum(1 for p in products if not p["checks"]),
+            "no_open": sum(1 for c in checks if c.opened is None),
+            "open_other_day": sum(1 for c in checks if c.opened is not None and c.opened.date() != c.day),
+            "close_other_day": sum(1 for c in checks if c.closed is not None and c.closed.date() != c.day)}
+    return meta, lines, info
+
+
+def build_returns_info(rows):
+    """Отчёт возвратов: по чекам, если в шапке есть колонка «Чек», иначе обычный разбор без себестоимости: (meta, строки, info)."""
+    return build_checks(rows) or build_info(rows, False)
+
+
+def describe_checks(info):
+    """Колонки отчёта по чекам: слова 1С и буквы колонок, значений нет."""
+    parts = ["%s=%s" % (w, col_letter(info["columns"][k])) for k, w in CHECK_WORDS if k in info["columns"]]
+    return "колонки: %s; день чека по тексту «от дд.мм.гггг», строк шапки %d" % (", ".join(parts), info["header_rows"])
 
 
 # ------------------------------------------------------------------ выручка по сменам кассы (ОФД) ---------------------------------------
@@ -589,6 +719,33 @@ def parse_shifts(rows):
     return shifts, total
 
 
+SHIFT_SUMS = (("cash", "наличные"), ("card", "безналичные"), ("total", "итого"))
+HINT_ROWS = 3  # сколько номеров строк смен печатает подсказка
+
+
+def sum_hint(shifts, total):
+    """Подсказка к ошибке «сумма смен не равна итоговой строке», без значений: по каждой из трёх колонок сходится ли сумма, на сколько процентов
+    итоговой строки она расходится, больше ли итоговая строка суммы смен, меньше ли расхождение рубля и равно ли оно значению одной смены
+    (номера строк, не больше HINT_ROWS)."""
+    parts = []
+    for k, w in SHIFT_SUMS:
+        want = zero(total[k])
+        diff = want - sum(getattr(s, k) for s in shifts)
+        if diff == 0:
+            parts.append(w + " сходятся")
+            continue
+        if want == 0:
+            pct = "итоговая строка нулевая"
+        else:
+            p = (Decimal(abs(diff)) * 100 / abs(Decimal(want))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            pct = "расхождение %s%% итоговой строки" % (str(p).replace(".", ",") if p else "меньше 0,01")
+        same = [s.row for s in shifts if abs(getattr(s, k)) == abs(diff)]
+        one = ("строка " + ", ".join(str(r) for r in same[:HINT_ROWS]) + (" и другие" if len(same) > HINT_ROWS else "")) if same else "нет"
+        parts.append("%s расходятся: %s, итоговая строка %s суммы смен, меньше рубля: %s, равно значению одной смены: %s" % (
+            w, pct, "больше" if diff > 0 else "меньше", "да" if abs(diff) < 100 else "нет", one))
+    return " (подсказка: " + "; ".join(parts) + ")"
+
+
 def check_shifts(shifts, total):
     """Тождества отчёта по сменам (без значений в сообщениях): в каждой смене наличные плюс безналичные равны итогу, закрытие не раньше
     открытия; в итоговой строке то же, и сумма смен равна итоговой строке по каждой из трёх колонок."""
@@ -599,9 +756,9 @@ def check_shifts(shifts, total):
             raise FileError("смена закрыта раньше открытия, строка %d" % s.row)
     if zero(total["cash"]) + zero(total["card"]) != zero(total["total"]):
         raise FileError("тождество нарушено: наличные и безналичные не равны итогу в итоговой строке")
-    for k, w in (("cash", "наличные"), ("card", "безналичные"), ("total", "итого")):
+    for k, w in SHIFT_SUMS:
         if sum(getattr(s, k) for s in shifts) != zero(total[k]):
-            raise FileError("тождество нарушено: сумма смен не равна итоговой строке: " + w)
+            raise FileError("тождество нарушено: сумма смен не равна итоговой строке: " + w + sum_hint(shifts, total))
 
 
 def shifts_info(shifts):
@@ -844,7 +1001,8 @@ def _compare_returns_cmd(a, out, err):
         if not check_paths([path], err):
             return 2
         try:
-            meta, lines = build(read_rows(path), need_cost)
+            rows = read_rows(path)
+            meta, lines = build_returns_info(rows)[:2] if not need_cost else build(rows, need_cost)
         except FileError as e:
             err.write("отчёт %s не разобран: %s\n" % (what, e))
             return 3
@@ -862,6 +1020,12 @@ def _compare_returns_cmd(a, out, err):
     out.write("дней возвратов: нет в отчёте продаж %d, без возвратных строк в продажах %d, с равными возвратными строками %d, с отличающимися %d\n" % (
         c["absent"], c["no_negative"], c["equal"], c["differ"]))
     out.write("вывод: %s\n" % c["verdict"])
+    if getattr(a, "days", False):
+        for key, word in (("days_absent", "дни возвратов, которых нет в отчёте продаж"),
+                          ("days_no_negative", "дни возвратов без возвратных строк в продажах"),
+                          ("days_differ", "дни возвратов с отличающимися возвратными строками")):
+            if c[key]:
+                out.write("%s: %s\n" % (word, ", ".join(c[key])))
     return 0
 
 
@@ -869,8 +1033,11 @@ def _check_file(path, out, err, need_cost=True):
     """Разбор одного отчёта без записи: на экран только счётчики; код 0, 2 или 3."""
     try:
         rows = read_rows(path)
-        shifts = build_shifts(rows)
-        if shifts is None:
+        checks = build_checks(rows)
+        shifts = None if checks is not None else build_shifts(rows)
+        if checks is not None:
+            meta, lines, info = checks
+        elif shifts is None:
             meta, lines, info = build_info(rows, need_cost)
     except FileError as e:
         err.write("файл не разобран: %s\n" % e)
@@ -884,6 +1051,14 @@ def _check_file(path, out, err, need_cost=True):
     c = summarize(meta, lines)
     out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
         meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
+    if info.get("kind") == "checks":
+        out.write(describe_checks(info) + "\n")
+        out.write("товарных строк=%d, строк чеков=%d, товарных строк без чеков=%d, возвратных строк=%d\n" % (
+            info["products"], info["checks"], info["without_checks"], c["returns"]))
+        out.write("чеков без даты открытия=%d, с днём открытия не равным дню в тексте=%d, с днём закрытия не равным дню в тексте=%d\n" % (
+            info["no_open"], info["open_other_day"], info["close_other_day"]))
+        out.write("тождества файла выполнены (чеки равны товарной строке, товарные строки равны итогу), файлов не записано\n")
+        return 0
     out.write(describe(info) + "\n")
     out.write("строк с себестоимостью=%d без себестоимости=%d возвратных=%d пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
         c["with_cost"], c["without_cost"], c["returns"], c["empty_days"], c["longest_gap"], GAP_DAYS, c["gap_series"]))
@@ -941,7 +1116,7 @@ def _check_all(a, out, err):
     out.write("===== COMPARE-RETURNS: пар %d\n" % len(pairs))
     for i, (s, r) in enumerate(pairs, 1):
         out.write("== пара %d: %s + %s\n" % (i, _masked(s), _masked(r)))
-        code = max(code, _compare_returns_cmd(argparse.Namespace(sales=s, returns=r), out, out))
+        code = max(code, _compare_returns_cmd(argparse.Namespace(sales=s, returns=r, days=getattr(a, "days", False)), out, out))
     for f in lone_s + lone_r:
         out.write("без пары: %s\n" % _masked(f))
         code = max(code, 3)
@@ -993,6 +1168,7 @@ def main(argv=None, out=None, err=None):
     c.add_argument("--returns", action="store_true", help="отчёт возвратов: колонка себестоимости не требуется")
     k = sub.add_parser("check-all", help="check по всем отчётам продаж и возвратов каталога и compare-returns по парам; имена файлов замаскированы")
     k.add_argument("--dir", required=True)
+    k.add_argument("--days", action="store_true", help="для каждой пары напечатать даты дней возвратов, которых нет в продажах или у которых нет возвратных строк")
     sh = sub.add_parser("check-shifts", help="check по всем отчётам «выручка по сменам» каталога (с вложенными); имена файлов замаскированы")
     sh.add_argument("--dir", required=True)
     h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
@@ -1001,6 +1177,7 @@ def main(argv=None, out=None, err=None):
     r = sub.add_parser("compare-returns", help="вычтены ли возвраты в отчёте продаж: сравнение двух отчётов, на экран только счётчики")
     r.add_argument("--sales", required=True)
     r.add_argument("--returns", required=True)
+    r.add_argument("--days", action="store_true", help="напечатать даты дней возвратов, которых нет в продажах, без возвратных строк и с отличиями (суммы не печатаются)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
