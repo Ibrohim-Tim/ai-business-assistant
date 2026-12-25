@@ -236,6 +236,81 @@ func TestTheSameFileIsAlreadyLoadedAndNothingChanges(t *testing.T) {
 	}
 }
 
+// Тот же файл под другим кодом магазина того же клиента (выбран не тот код): отказ, ничего не пишется, иначе выручка сети задвоилась бы.
+func TestTheSameFileForAnotherStoreOfTheClientIsRefused(t *testing.T) {
+	e := newSalesEnv(t)
+	other, err := loadclient.AddStore(e.db, e.client.ID, "B", "Магазин Б", day(2026, 1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := itemFile(1, 5, 1)
+	if _, err := loadclient.LoadSales(e.db, e.in(f, 'a')); err != nil {
+		t.Fatal(err)
+	}
+	for name, mod := range map[string]func(*loadclient.SalesInput){
+		"запись":          func(*loadclient.SalesInput) {},
+		"пробный прогон":  func(in *loadclient.SalesInput) { in.DryRun = true },
+		"с --allow-older": func(in *loadclient.SalesInput) { in.AllowOlder = true },
+		"с --accept-diff": func(in *loadclient.SalesInput) {
+			in.AcceptDiff = true
+			in.Confirm = loadclient.ConfirmCode(e.client.ID)
+		},
+		"со сверкой исключений": func(in *loadclient.SalesInput) { in.SyncExclusions = true },
+	} {
+		in := e.in(f, 'a')
+		in.StoreCode = "B"
+		mod(&in)
+		if _, err := loadclient.LoadSales(e.db, in); !errors.Is(err, loadclient.ErrSalesOtherStore) || !errors.Is(err, loadclient.ErrSales) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var n int64
+	if err := e.db.Model(&models.SalesDaily{}).Where("store_id = ?", other.ID).Count(&n).Error; err != nil || n != 0 {
+		t.Errorf("у второго магазина появились дни: %d %v", n, err)
+	}
+	if err := e.db.Model(&models.DataSource{}).Where("store_id = ?", other.ID).Count(&n).Error; err != nil || n != 0 {
+		t.Errorf("у второго магазина появились источники: %d %v", n, err)
+	}
+	if len(e.days(t)) != 5 || len(e.sources(t)) != 1 {
+		t.Errorf("первый магазин изменился: дней %d источников %d", len(e.days(t)), len(e.sources(t)))
+	}
+	// повтор в свой магазин по-прежнему «уже загружено», а другой файл во второй магазин грузится
+	if out, err := loadclient.LoadSales(e.db, e.in(f, 'a')); err != nil || !out.AlreadyLoaded {
+		t.Errorf("повтор в свой магазин: %+v %v", out, err)
+	}
+	in := e.in(itemFile(1, 5, 2), 'b')
+	in.StoreCode = "B"
+	if _, err := loadclient.LoadSales(e.db, in); err != nil {
+		t.Errorf("другой файл во второй магазин: %v", err)
+	}
+}
+
+// Файл, замещённый более новым в другом магазине, тоже остаётся тем же файлом; а у другого клиента такой же отпечаток не мешает.
+func TestTheSameFileGuardSeesSupersededSourcesAndIgnoresOtherClients(t *testing.T) {
+	e := newSalesEnv(t)
+	if _, err := loadclient.AddStore(e.db, e.client.ID, "B", "Магазин Б", day(2026, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.LoadSales(e.db, e.in(itemFile(3, 5, 1), 'a')); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.LoadSales(e.db, e.in(itemFile(1, 9, 1), 'b')); err != nil { // замещает первый источник магазина А
+		t.Fatal(err)
+	}
+	in := e.in(itemFile(3, 5, 1), 'a')
+	in.StoreCode = "B"
+	if _, err := loadclient.LoadSales(e.db, in); !errors.Is(err, loadclient.ErrSalesOtherStore) {
+		t.Errorf("замещённый источник другого магазина: %v", err)
+	}
+	c2 := realClient(t, e.db, "Клиент Б")
+	if _, err := loadclient.AddStore(e.db, c2.ID, "A", "Магазин А", day(2026, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadclient.LoadSales(e.db, loadclient.SalesInput{ClientID: c2.ID, StoreCode: "A", File: itemFile(3, 5, 1), SHA: strings.Repeat("a", 64)}); err != nil {
+		t.Errorf("тот же отпечаток у другого клиента: %v", err)
+	}
+}
+
 func TestAPartialFileAddsOnlyNewDaysAndTheOldSourceIsKeptWhenNotCovered(t *testing.T) {
 	e := newSalesEnv(t)
 	if _, err := loadclient.LoadSales(e.db, e.in(itemFile(1, 5, 1), 'a')); err != nil {
@@ -527,7 +602,7 @@ func TestTheSuspectThresholdIsTakenFromTheInput(t *testing.T) {
 	if _, err := loadclient.AddStore(e.db, e.client.ID, "B", "Магазин Б", day(2026, 1, 1)); err != nil {
 		t.Fatal(err)
 	}
-	in := e.in(f, 'a')
+	in := e.in(f, 'b') // другой отпечаток: тот же файл во второй магазин того же клиента отказ (TestTheSameFileForAnotherStoreOfTheClientIsRefused)
 	in.StoreCode = "B"
 	in.Thresholds = margin.Thresholds{SuspectFactor: 20}
 	out, err = loadclient.LoadSales(e.db, in)

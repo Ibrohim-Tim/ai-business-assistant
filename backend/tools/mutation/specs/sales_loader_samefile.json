@@ -1,0 +1,23 @@
+{
+  "name": "sales_loader_samefile",
+  "title": "Загрузка продаж: тот же файл под другим кодом магазина клиента (internal/loadclient/sales.go)",
+  "lang": "go",
+  "cwd": "backend",
+  "git_init": true,
+  "test": "go test ./internal/loadclient -count=1 -timeout 900s",
+  "mutants": [
+    {"id": "F1", "title": "защита убрана: условие всегда ложно", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "if len(elsewhere) > 0 {", "new": "if false {", "count": 1}]},
+    {"id": "F2", "title": "отказ заменён успехом (возврат без ошибки)", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\t\t\treturn ErrSalesOtherStore\n", "new": "\t\t\treturn nil\n", "count": 1}]},
+    {"id": "F3", "title": "поиск без клиента: чужой клиент с тем же отпечатком мешает", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\"client_id = ? AND sha256 = ? AND store_id <> ?\", in.ClientID, in.SHA, store.ID", "new": "\"sha256 = ? AND store_id <> ?\", in.SHA, store.ID", "count": 1}]},
+    {"id": "F4", "title": "поиск без исключения своего магазина: своё замещённое прежнее тоже отказ", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\"client_id = ? AND sha256 = ? AND store_id <> ?\", in.ClientID, in.SHA, store.ID", "new": "\"client_id = ? AND sha256 = ?\", in.ClientID, in.SHA", "count": 1}]},
+    {"id": "F5", "title": "учитываются только действующие источники, замещённые нет", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\"client_id = ? AND sha256 = ? AND store_id <> ?\", in.ClientID, in.SHA, store.ID)", "new": "\"client_id = ? AND sha256 = ? AND store_id <> ? AND status = 'loaded'\", in.ClientID, in.SHA, store.ID)", "count": 1}]},
+    {"id": "F6", "title": "сравнение отпечатков наоборот: мешает другой файл", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\"client_id = ? AND sha256 = ? AND store_id <> ?\"", "new": "\"client_id = ? AND sha256 <> ? AND store_id <> ?\"", "count": 1}]},
+    {"id": "F7", "title": "пробный прогон защиту не проходит", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "if len(elsewhere) > 0 {", "new": "if len(elsewhere) > 0 && !in.DryRun {", "count": 1}]},
+    {"id": "F8", "title": "--allow-older снимает защиту", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "if len(elsewhere) > 0 {", "new": "if len(elsewhere) > 0 && !in.AllowOlder {", "count": 1}]},
+    {"id": "F9", "title": "--accept-diff снимает защиту", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "if len(elsewhere) > 0 {", "new": "if len(elsewhere) > 0 && !in.AcceptDiff {", "count": 1}]},
+    {"id": "F10", "title": "сверка исключений снимает защиту", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "if len(elsewhere) > 0 {", "new": "if len(elsewhere) > 0 && !in.SyncExclusions {", "count": 1}]},
+    {"id": "F11", "title": "отказ не подпадает под общий ErrSales (CLI не покажет его как отказ)", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "ErrSalesOtherStore = fmt.Errorf(\"%w: этот же файл", "new": "ErrSalesOtherStore = fmt.Errorf(\"%v: этот же файл", "count": 1}]},
+    {"id": "F12", "title": "защита стоит после «уже загружено» не в том порядке: свой повтор тоже отказ", "file": "backend/internal/loadclient/sales.go", "edits": [{"old": "\t\t\t\tout.AlreadyLoaded, out.SourceID = true, s.ID\n", "new": "\t\t\t\tout.AlreadyLoaded, out.SourceID = false, s.ID\n", "count": 1}]},
+    {"id": "F13", "title": "Limit(1) убран: результат тот же (эквивалент)", "file": "backend/internal/loadclient/sales.go", "equivalent": "Условие только len(elsewhere) > 0: нужна хотя бы одна строка, а число строк в выборке при нескольких совпадениях не используется, поэтому Limit(1) влияет лишь на объём чтения, не на результат.", "edits": [{"old": "store_id <> ?\", in.ClientID, in.SHA, store.ID).Limit(1).Find(&elsewhere)", "new": "store_id <> ?\", in.ClientID, in.SHA, store.ID).Find(&elsewhere)", "count": 1}]}
+  ]
+}

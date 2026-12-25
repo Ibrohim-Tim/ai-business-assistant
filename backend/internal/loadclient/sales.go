@@ -40,6 +40,7 @@ var (
 	ErrSalesChanged    = fmt.Errorf("%w: суммы уже загруженных дней изменятся", ErrSales)
 	ErrOlderSales      = fmt.Errorf("%w: файл заканчивается раньше уже загруженных продаж магазина", ErrSales)
 	ErrSalesConfirm    = fmt.Errorf("%w: замена данных требует подтверждения", ErrSales)
+	ErrSalesOtherStore = fmt.Errorf("%w: этот же файл уже загружен для другого магазина клиента (проверьте код магазина)", ErrSales)
 	ErrSalesControl    = fmt.Errorf("%w: контроль после записи нашёл расхождение", ErrSales)
 	ErrNoSource        = fmt.Errorf("%w: у клиента нет такого источника", ErrSales)
 	ErrSalesNoFile     = fmt.Errorf("%w: нет файла продаж или отпечатка", ErrSales)
@@ -249,6 +250,15 @@ func LoadSales(db *gorm.DB, in SalesInput) (SalesOutcome, error) {
 				}
 				return nil
 			}
+		}
+
+		// тот же файл у другого магазина клиента (любой статус источника): выбран не тот код магазина, выручка сети задвоилась бы; обхода флагом нет
+		var elsewhere []models.DataSource
+		if err := tx.Where("client_id = ? AND sha256 = ? AND store_id <> ?", in.ClientID, in.SHA, store.ID).Limit(1).Find(&elsewhere).Error; err != nil {
+			return err
+		}
+		if len(elsewhere) > 0 {
+			return ErrSalesOtherStore
 		}
 
 		var existing []models.SalesDaily
