@@ -193,8 +193,8 @@
       "file": "backend/tools/storesales/gen_synthetic.py",
       "edits": [
         {
-          "old": "if skip_every and (i + 1) % skip_every == 0:",
-          "new": "if skip_every and i % skip_every == 0:",
+          "old": "if skip_every and (i + 1) % skip_every == 0:\n            continue\n        items = []",
+          "new": "if skip_every and i % skip_every == 0:\n            continue\n        items = []",
           "count": 1
         }
       ]

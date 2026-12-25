@@ -182,3 +182,92 @@ class Synthetic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Shifts(unittest.TestCase):
+    """Генератор отчёта по сменам кассы: шапка из двух строк, смены, итог; выдуманные значения."""
+
+    def shifts(self):
+        d = datetime.datetime
+        return [g.Shift("Касса 1", d(2026, 7, 1, 9), d(2026, 7, 1, 21), Decimal("1000.50"), Decimal("200.25")),
+                g.Shift("Касса 1", d(2026, 7, 2, 9), None, Decimal("10.00"), Decimal("0.00"))]
+
+    def test_header_shifts_and_total_row(self):
+        wb = g.build_shifts_workbook(self.shifts())
+        r = rows(wb)
+        self.assertEqual(len(r), 5)
+        self.assertEqual(r[1][1:3], ["Дата/время открытия смены", "Дата/время закрытия смены"])
+        self.assertEqual(r[1][6:], ["Выручка наличными", "Выручка безналичными", "Выручка итого"])
+        self.assertEqual(sorted(str(m) for m in wb.active.merged_cells.ranges), ["A1:C1", "D1:I1"])
+        self.assertEqual(r[2][1], datetime.datetime(2026, 7, 1, 9))
+        self.assertEqual(r[2][6:], [1000.5, 200.25, 1200.75])
+        self.assertIsNone(r[3][2])
+        self.assertEqual(r[4][0], "Итого")
+        self.assertEqual(r[4][6:], [1010.5, 200.25, 1210.75])
+        self.assertIsNone(r[4][1])
+        self.assertIsNone(r[4][2])
+
+    def test_the_average_check_column_has_a_long_tail_like_the_real_report(self):
+        r = rows(g.build_shifts_workbook(self.shifts()))
+        self.assertGreater(len(repr(r[2][5])), 12)
+
+    def test_text_dates(self):
+        r = rows(g.build_shifts_workbook(self.shifts(), date_as_text=True))
+        self.assertEqual(r[2][1:3], ["01.07.2026 09:00:00", "01.07.2026 21:00:00"])
+        self.assertIsNone(r[3][2])
+
+    def test_every_fault_changes_exactly_what_it_names(self):
+        base = rows(g.build_shifts_workbook(self.shifts()))
+        faults = {f: rows(g.build_shifts_workbook(self.shifts(), faults=(f,))) for f in g.SHIFT_FAULTS}
+        self.assertEqual(faults["row"][2][8], base[2][8] + 1.0)
+        self.assertEqual(faults["row"][3:], base[3:])
+        self.assertEqual(faults["close_before_open"][2][2], base[2][1] - datetime.timedelta(hours=1))
+        self.assertEqual(faults["close_before_open"][3:], base[3:])
+        self.assertEqual(faults["no_open"][3:], base[3:])
+        self.assertEqual(faults["cash_card_swap"][4][6:], [base[4][6] - 1, base[4][7] + 1, base[4][8]])
+        self.assertEqual(faults["total_identity"][4][6:], [base[4][6], base[4][7], base[4][8] + 1])
+        self.assertEqual(len(faults["no_total_row"]), 4)
+        self.assertEqual(faults["two_total_rows"][4:], [base[4], base[4]])
+        self.assertIsNone(faults["no_open"][2][1])
+        self.assertIsNotNone(faults["no_open"][2][2])
+
+    def test_a_close_before_open_fault_works_with_text_dates_too(self):
+        r = rows(g.build_shifts_workbook(self.shifts(), faults=("close_before_open",), date_as_text=True))
+        self.assertEqual(r[2][2], "01.07.2026 00:00:00")
+
+    def test_unknown_fault_is_refused(self):
+        with self.assertRaises(ValueError):
+            g.build_shifts_workbook(self.shifts(), faults=("нет",))
+
+    def test_synthetic_shifts_are_deterministic_and_the_seed_changes_them(self):
+        self.assertEqual(g.synthetic_shifts(seed=3), g.synthetic_shifts(seed=3))
+        self.assertNotEqual(g.synthetic_shifts(seed=3), g.synthetic_shifts(seed=4))
+
+    def test_knobs_of_synthetic_shifts(self):
+        plain = g.synthetic_shifts(n_days=6)
+        self.assertEqual([s.opened.day for s in plain], [1, 2, 3, 4, 5, 6])
+        self.assertTrue(all(s.closed.day == s.opened.day and s.closed.hour == 21 for s in plain))
+        skip = g.synthetic_shifts(n_days=6, skip_every=3)
+        self.assertEqual([s.opened.day for s in skip], [1, 2, 4, 5])
+        double = g.synthetic_shifts(n_days=4, double_every=2)
+        self.assertEqual([(s.opened.day, s.opened.hour, s.opened.minute, s.closed.hour, s.closed.minute) for s in double],
+                         [(1, 9, 0, 21, 0), (2, 9, 0, 14, 0), (2, 14, 30, 21, 0), (3, 9, 0, 21, 0), (4, 9, 0, 14, 0), (4, 14, 30, 21, 0)])
+        night = g.synthetic_shifts(n_days=3, night_every=2)
+        self.assertEqual((night[1].closed.day, night[1].closed.hour), (3, 1))
+        unclosed = g.synthetic_shifts(n_days=3, unclosed_day=2)
+        self.assertEqual([s.closed is None for s in unclosed], [False, True, False])
+        self.assertEqual(g.synthetic_shifts(n_days=2, register="Касса 7")[0].register, "Касса 7")
+
+    def test_synthetic_amounts_are_whole_kopecks_and_positive(self):
+        for s in g.synthetic_shifts(n_days=30):
+            self.assertEqual(s.cash, s.cash.quantize(Decimal("0.01")))
+            self.assertEqual(s.card, s.card.quantize(Decimal("0.01")))
+            self.assertGreater(s.cash, 0)
+            self.assertGreater(s.card, 0)
+
+    def test_save_writes_a_readable_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, self.shifts())
+            self.assertEqual(len(rows(openpyxl.load_workbook(path))), 5)
+

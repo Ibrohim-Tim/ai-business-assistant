@@ -227,8 +227,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    if missing:\n",
-          "new": "    if False:\n",
+          "old": "    if missing:\n        raise FileError(\"в шапке нет колонок: \"",
+          "new": "    if False:\n        raise FileError(\"в шапке нет колонок: \"",
           "count": 1
         }
       ]

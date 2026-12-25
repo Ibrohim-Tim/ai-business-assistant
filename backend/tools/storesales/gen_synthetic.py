@@ -9,6 +9,7 @@
     позиция в первой колонке, единица во второй, наценка только в процентах к себестоимости;
   * «A» и «B»: первые придуманные раскладки (шапка «Период, день» в первой колонке и «Склад, День, Номенклатура»), остаются как
     дополнительные формы шапки для тестов разборщика, который определяет колонки по тексту шапки, а не по положению.
+Отдельно отчёт «выручка по сменам» кассы (ОФД): `synthetic_shifts` и `build_shifts_workbook`, строка = смена (раздел внизу файла).
 Иерархия «склад → день → позиция»; у отчёта «только по дням» строк позиций нет. Вид наценки разборщика: «A» рубли (D, A), «B»
 проценты (R, B): `KIND`.
 
@@ -237,3 +238,92 @@ def fixture_days():
     """Фиксированный набор для образцов нормализованного файла в Go-тестах (`backend/internal/storesales/testdata`)."""
     return synthetic_days(seed=11, start=datetime.date(2026, 3, 1), n_days=6, n_items=5, zero_cost_rate=0.2, loss_rate=0.15,
                           suspect_rate=0.1, return_rate=0.1, skip_every=4)
+
+
+# ------------------------------------------------------------------ выручка по сменам кассы (ОФД) ---------------------------------------
+
+SHIFT_FAULTS = ("row", "close_before_open", "cash_card_swap", "total_identity", "no_total_row", "two_total_rows", "no_open")
+Shift = namedtuple("Shift", "register opened closed cash card")
+
+
+def synthetic_shifts(seed=1, start=datetime.date(2026, 7, 1), n_days=10, register="Касса 1", double_every=0, skip_every=0, night_every=0,
+                     unclosed_day=0):
+    """Смены одной кассы: по одной в день (с 09:00 до 21:00); каждая `double_every`-я смена день делится на две; каждый `skip_every`-й день
+    без смен; каждая `night_every`-я смена закрывается в 01:00 следующего дня; смена номера `unclosed_day` (с единицы) без закрытия."""
+    rnd = random.Random(seed)
+    out = []
+    for i in range(n_days):
+        d = start + datetime.timedelta(days=i)
+        if skip_every and (i + 1) % skip_every == 0:
+            continue
+        at = lambda h, m=0, day=d: datetime.datetime(day.year, day.month, day.day, h, m)
+        if double_every and (i + 1) % double_every == 0:
+            spans = [(at(9), at(14)), (at(14, 30), at(21))]
+        elif night_every and (i + 1) % night_every == 0:
+            nxt = d + datetime.timedelta(days=1)
+            spans = [(at(9), datetime.datetime(nxt.year, nxt.month, nxt.day, 1))]
+        else:
+            spans = [(at(9), at(21))]
+        for opened, closed in spans:
+            cash = q(Decimal(rnd.randint(200000, 900000)) / 100)
+            card = q(Decimal(rnd.randint(100000, 700000)) / 100)
+            out.append(Shift(register, opened, closed, cash, card))
+    if unclosed_day:
+        x = out[unclosed_day - 1]
+        out[unclosed_day - 1] = x._replace(closed=None)
+    return out
+
+
+def _shift_row(register, opened, closed, cash, card, as_text):
+    total = cash + card
+    receipts = max(1, int(total / 450))
+    cash_receipts = max(1, int(cash / 450))
+    avg = float(total / receipts) + 1e-11  # настоящий отчёт хранит средний чек с длинным хвостом знаков; разборщик эту колонку не читает
+
+    def moment(x):
+        if x is None:
+            return None
+        return x.strftime("%d.%m.%Y %H:%M:%S") if as_text else x
+    return [register, moment(opened), moment(closed), float(cash_receipts), float(receipts), avg, _num(cash), _num(card), _num(total)]
+
+
+def build_shifts_workbook(shifts, faults=(), date_as_text=False):
+    """Книга Excel с отчётом по сменам (шапка из двух строк с объединёнными ячейками, затем смены, затем итог); `faults` из SHIFT_FAULTS
+    ломает ровно одно тождество или структуру (для тестов разборщика)."""
+    for f in faults:
+        if f not in SHIFT_FAULTS:
+            raise ValueError("неизвестный дефект: " + f)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Отчёт"
+    ws.append(["Организация", None, None, "Показатели: ККМ, Выручка"])
+    ws.append(["Кассовая смена", "Дата/время открытия смены", "Дата/время закрытия смены", "Кол-во наличных чеков", "Кол-во чеков всего",
+               "Средний чек", "Выручка наличными", "Выручка безналичными", "Выручка итого"])
+    ws.merge_cells("A1:C1")
+    ws.merge_cells("D1:I1")
+    for i, s in enumerate(shifts):
+        row = _shift_row(s.register, s.opened, s.closed, s.cash, s.card, date_as_text)
+        if i == 0 and "row" in faults:
+            row[8] += 1.0
+        if i == 0 and "close_before_open" in faults:
+            row[2] = row[1] - datetime.timedelta(hours=1) if not date_as_text else s.opened.replace(hour=0).strftime("%d.%m.%Y %H:%M:%S")
+        if i == 0 and "no_open" in faults:
+            row[1] = None
+        ws.append(row)
+    cash = sum((s.cash for s in shifts), Decimal(0))
+    card = sum((s.card for s in shifts), Decimal(0))
+    total = ["Итого", None, None, None, None, None, _num(cash), _num(card), _num(cash + card)]
+    if "cash_card_swap" in faults:
+        total[6], total[7] = _num(cash - 1), _num(card + 1)
+    if "total_identity" in faults:
+        total[8] = _num(cash + card + 1)
+    if "no_total_row" not in faults:
+        ws.append(total)
+    if "two_total_rows" in faults:
+        ws.append(total)
+    return wb
+
+
+def save_shifts(path, shifts, **kw):
+    build_shifts_workbook(shifts, **kw).save(path)
+

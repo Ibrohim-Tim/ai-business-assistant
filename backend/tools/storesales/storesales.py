@@ -13,6 +13,10 @@
 `check --input отчёт.xlsx` делает тот же разбор и те же проверки, но ничего не пишет: в stdout только счётчики (раскладка, детализация, дни,
 строки, период, строки с себестоимостью и без неё, возвраты, пустые дни внутри периода), в stderr только причина без значений из файла.
 
+`check` узнаёт по шапке и отчёт «выручка по сменам» кассы (ОФД: строка = смена, колонки «Дата/время открытия» и «закрытия», выручка наличными,
+безналичными, итого): тождества «наличные + безналичные = итого» в каждой смене и в итоговой строке, сумма смен равна итоговой строке; день смены
+это день открытия. `check-shifts --dir D` проверяет так все файлы .xlsx каталога. Только выручка и сверка, маржи у этого отчёта нет.
+
 Коды выхода: 0 разбор выполнен, 2 неверные аргументы или пути, 3 файл не разобран или нарушено тождество.
 """
 import argparse
@@ -103,7 +107,8 @@ STD_WORDS = frozenset(w.casefold() for w in (
     "изм", "шт", "п", "за", "по", "с", "и", "на", "от", "до", "нет", "да", "товаров", "товары", "отчет", "отчёт", "возврат", "возвраты",
     "валовая", "прибыль", "розница", "розничные", "организация", "отбор", "параметры", "показатели", "группа", "группировка", "магазин",
     "номер", "документ", "вид", "единица", "измерения", "ставка", "ндс", "дней", "год", "месяц", "неделя", "квартал", "валюта", "руб",
-    "характеристика", "серия", "партия", "контрагент", "покупатель", "поставщик", "касса", "смена", "оплата", "наличные", "безналичные"))
+    "характеристика", "серия", "партия", "контрагент", "покупатель", "поставщик", "касса", "смена", "оплата", "наличные", "безналичные",
+    "смены", "кассовая", "наличными", "безналичными", "чеков", "чек", "средний", "открытия", "закрытия", "время", "кол", "во"))
 
 _WORD = re.compile(r"[^\W\d_]+|\d")
 
@@ -431,11 +436,8 @@ def is_return(x):
     return x["revenue_kopecks"] < 0 or x["qty_milli"] < 0
 
 
-def summarize(meta, lines):
-    """Счётчики для `check`: только числа, ни одного значения из файла кроме границ периода."""
-    first = datetime.date.fromisoformat(meta["first_day"])
-    last = datetime.date.fromisoformat(meta["last_day"])
-    present = {x["day"] for x in lines}
+def gap_stats(present, first, last):
+    """Дни периода first…last (даты), которых нет среди present (ISO-строки): (пустых дней, самая длинная серия, серий от GAP_DAYS дней)."""
     span = (last - first).days + 1
     empty = longest = run = series = 0
     for i in range(span):
@@ -447,6 +449,15 @@ def summarize(meta, lines):
         longest = max(longest, run)
         if run == GAP_DAYS:
             series += 1
+    return empty, longest, series
+
+
+def summarize(meta, lines):
+    """Счётчики для `check`: только числа, ни одного значения из файла кроме границ периода."""
+    first = datetime.date.fromisoformat(meta["first_day"])
+    last = datetime.date.fromisoformat(meta["last_day"])
+    present = {x["day"] for x in lines}
+    empty, longest, series = gap_stats(present, first, last)
     return {"with_cost": sum(1 for x in lines if x["cost_kopecks"] is not None),
             "without_cost": sum(1 for x in lines if x["cost_kopecks"] is None),
             "returns": sum(1 for x in lines if is_return(x)),
@@ -489,6 +500,148 @@ def compare_returns(sales_lines, returns_lines):
     else:
         c["verdict"] = "картина смешанная: по этим файлам не понять, нужен вопрос бухгалтеру"
     return c
+
+
+# ------------------------------------------------------------------ выручка по сменам кассы (ОФД) ---------------------------------------
+
+_MOMENT = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})(?: (\d{2}):(\d{2})(?::(\d{2}))?)?")
+
+
+def parse_moment(v):
+    """Момент из ячейки: дата-время Excel или текст дд.мм.гггг [чч:мм[:сс]]; иначе None (в ячейке не момент)."""
+    if isinstance(v, datetime.datetime):
+        m = v
+    elif isinstance(v, datetime.date):
+        m = datetime.datetime(v.year, v.month, v.day)
+    elif isinstance(v, str) and _MOMENT.fullmatch(v.strip()):
+        g = _MOMENT.fullmatch(v.strip()).groups()
+        try:
+            m = datetime.datetime(int(g[2]), int(g[1]), int(g[0]), int(g[3] or 0), int(g[4] or 0), int(g[5] or 0))
+        except ValueError:
+            raise FileError("неразобранная дата смены")
+    else:
+        return None
+    if not MIN_YEAR <= m.year <= MAX_YEAR:
+        raise FileError("дата смены вне допустимого окна")
+    return m
+
+
+def detect_shifts(rows):
+    """Колонки отчёта «выручка по сменам»: (карта колонок, строк шапки) или None, если это не он (нет колонки открытия или закрытия смены).
+    Колонки находятся по основам слов шапки, а не по точным названиям: открыт, закрыт, налич, безнал, итого."""
+    end = header_end(rows)
+    paths = column_paths(rows[:end])
+    c = {
+        "open": _pick(paths, lambda last, g: "открыт" in last, "открытие смены"),
+        "close": _pick(paths, lambda last, g: "закрыт" in last, "закрытие смены"),
+        "cash": _pick(paths, lambda last, g: "выручка" in last and "налич" in last and "безнал" not in last, "выручка наличными"),
+        "card": _pick(paths, lambda last, g: "выручка" in last and "безнал" in last, "выручка безналичными"),
+        "total": _pick(paths, lambda last, g: "выручка" in last and "итого" in last, "выручка итого"),
+    }
+    if c["open"] is None or c["close"] is None:
+        return None
+    missing = [w for k, w in (("cash", "выручка наличными"), ("card", "выручка безналичными"), ("total", "выручка итого")) if c[k] is None]
+    if missing:
+        raise FileError("отчёт по сменам: в шапке нет колонок: " + ", ".join(missing) + header_hint(paths, end))
+    return c, end
+
+
+class Shift:
+    """Смена кассы: строка файла, касса (только для подсчёта числа касс), открытие и закрытие, суммы в копейках."""
+
+    def __init__(self, row, register, opened, closed, cash, card, total):
+        self.row, self.register, self.opened, self.closed = row, register, opened, closed
+        self.cash, self.card, self.total = cash, card, total
+
+
+def parse_shifts(rows):
+    """Смены и строка итога отчёта по сменам: (смены, итог) или None, если это не отчёт по сменам. Смена это строка с датой открытия;
+    строка без обеих дат, но с числами это итог (одна на файл); строка без дат и чисел (заголовок, примечание) пропускается."""
+    det = detect_shifts(rows)
+    if det is None:
+        return None
+    cols, start = det
+    shifts, total = [], None
+    for n, r in enumerate(rows[start:], start + 1):
+        def cell(k):
+            j = cols[k]
+            return r[j] if j < len(r) else None
+        opened, closed = parse_moment(cell("open")), parse_moment(cell("close"))
+        vals = {k: money(num(cell(k), "строка %d: %s" % (n, k)), "строка %d" % n) for k in ("cash", "card", "total")}
+        has_numbers = any(v is not None for v in vals.values())
+        if opened is None and closed is None:
+            if not has_numbers:
+                continue
+            if total is not None:
+                raise FileError("в отчёте больше одной строки итога")
+            total = vals
+            continue
+        if opened is None:
+            raise FileError("строка %d: у смены нет даты открытия" % n)
+        if vals["total"] is None:
+            raise FileError("строка %d: у смены нет выручки итого" % n)
+        reg = norm(r[0]) if r else ""
+        shifts.append(Shift(n, reg, opened, closed, zero(vals["cash"]), zero(vals["card"]), vals["total"]))
+    if total is None:
+        raise FileError("нет строки итога")
+    if not shifts:
+        raise FileError("в отчёте нет смен")
+    return shifts, total
+
+
+def check_shifts(shifts, total):
+    """Тождества отчёта по сменам (без значений в сообщениях): в каждой смене наличные плюс безналичные равны итогу, закрытие не раньше
+    открытия; в итоговой строке то же, и сумма смен равна итоговой строке по каждой из трёх колонок."""
+    for s in shifts:
+        if s.cash + s.card != s.total:
+            raise FileError("тождество нарушено: наличные и безналичные не равны итогу смены, строка %d" % s.row)
+        if s.closed is not None and s.closed < s.opened:
+            raise FileError("смена закрыта раньше открытия, строка %d" % s.row)
+    if zero(total["cash"]) + zero(total["card"]) != zero(total["total"]):
+        raise FileError("тождество нарушено: наличные и безналичные не равны итогу в итоговой строке")
+    for k, w in (("cash", "наличные"), ("card", "безналичные"), ("total", "итого")):
+        if sum(getattr(s, k) for s in shifts) != zero(total[k]):
+            raise FileError("тождество нарушено: сумма смен не равна итоговой строке: " + w)
+
+
+def shifts_info(shifts):
+    """Счётчики отчёта по сменам: день смены это день её открытия (смена через полночь остаётся за днём открытия, их число печатается)."""
+    by_day = {}
+    for s in shifts:
+        by_day.setdefault(s.opened.date(), []).append(s)
+    first, last = min(by_day), max(by_day)
+    empty, longest, series = gap_stats({d.isoformat() for d in by_day}, first, last)
+    ordered = sorted(shifts, key=lambda s: (s.opened, s.closed or s.opened))
+    return {"shifts": len(shifts), "days": len(by_day), "first_day": first.isoformat(), "last_day": last.isoformat(),
+            "registers": len({s.register for s in shifts}),
+            "multi_days": sum(1 for v in by_day.values() if len(v) > 1), "max_per_day": max(len(v) for v in by_day.values()),
+            "midnight": sum(1 for s in shifts if s.closed is not None and s.closed.date() != s.opened.date()),
+            "unclosed": sum(1 for s in shifts if s.closed is None),
+            "overlaps": sum(1 for a, b in zip(ordered, ordered[1:]) if a.closed is not None and b.opened < a.closed),
+            "zero_shifts": sum(1 for s in shifts if s.total == 0), "negative_shifts": sum(1 for s in shifts if s.total < 0),
+            "empty_days": empty, "longest_gap": longest, "gap_series": series}
+
+
+def build_shifts(rows):
+    """Разбор, тождества и счётчики отчёта по сменам; None, если это не отчёт по сменам."""
+    parsed = parse_shifts(rows)
+    if parsed is None:
+        return None
+    check_shifts(*parsed)
+    return shifts_info(parsed[0])
+
+
+def write_shifts(info, out):
+    out.write("отчёт по сменам: смен=%d, дней со сменами=%d, период=%s…%s, касс в файле=%d\n" % (
+        info["shifts"], info["days"], info["first_day"], info["last_day"], info["registers"]))
+    out.write("дней с несколькими сменами=%d (больше всего смен в дне=%d), смен через полночь=%d (день смены равен дню открытия), смен без закрытия=%d, "
+              "пересекающихся смен=%d, смен с нулевой выручкой=%d, с отрицательной=%d\n" % (
+                  info["multi_days"], info["max_per_day"], info["midnight"], info["unclosed"], info["overlaps"],
+                  info["zero_shifts"], info["negative_shifts"]))
+    out.write("пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\n" % (
+        info["empty_days"], info["longest_gap"], GAP_DAYS, info["gap_series"]))
+    out.write("тождества файла выполнены (наличные + безналичные = итого в каждой смене и в итоговой строке, сумма смен = итоговой строке), "
+              "файлов не записано\n")
 
 
 # ------------------------------------------------------------------ файлы и пути -------------------------------------------------
@@ -715,13 +868,19 @@ def _compare_returns_cmd(a, out, err):
 def _check_file(path, out, err, need_cost=True):
     """Разбор одного отчёта без записи: на экран только счётчики; код 0, 2 или 3."""
     try:
-        meta, lines, info = build_info(read_rows(path), need_cost)
+        rows = read_rows(path)
+        shifts = build_shifts(rows)
+        if shifts is None:
+            meta, lines, info = build_info(rows, need_cost)
     except FileError as e:
         err.write("файл не разобран: %s\n" % e)
         return 3
     except ImportError:
         err.write("нужен openpyxl (окружение profile1c)\n")
         return 2
+    if shifts is not None:
+        write_shifts(shifts, out)
+        return 0
     c = summarize(meta, lines)
     out.write("раскладка=%s детализация=%s дней=%d строк=%d период=%s…%s\n" % (
         meta["layout"], meta["granularity"], meta["days"], meta["lines"], meta["first_day"], meta["last_day"]))
@@ -789,6 +948,39 @@ def _check_all(a, out, err):
     return code
 
 
+def _check_shifts_dir(a, out, err):
+    """Все файлы .xlsx каталога (с вложенными) как отчёты по сменам: check по каждому, имена файлов замаскированы; файл другого вида даёт код 3."""
+    if not os.path.isdir(a.dir):
+        err.write("нужен существующий каталог\n")
+        return 2
+    if not check_paths([a.dir], err):
+        return 2
+    files = sorted(os.path.join(d, f) for d, _sub, names in os.walk(a.dir) for f in names
+                   if f.lower().endswith(".xlsx") and not f.startswith("~$"))
+    if not files:
+        err.write("в каталоге нет файлов .xlsx\n")
+        return 2
+    code = 0
+    out.write("===== CHECK: отчёты по сменам (файлов %d)\n" % len(files))
+    for i, f in enumerate(files, 1):
+        out.write("== смены %d: %s\n" % (i, _masked(f)))
+        try:
+            info = build_shifts(read_rows(f))
+        except FileError as e:
+            out.write("файл не разобран: %s\n" % e)
+            code = max(code, 3)
+            continue
+        except ImportError:
+            err.write("нужен openpyxl (окружение profile1c)\n")
+            return 2
+        if info is None:
+            out.write("файл не разобран: это не отчёт по сменам (нет колонок даты открытия и закрытия смены)\n")
+            code = max(code, 3)
+            continue
+        write_shifts(info, out)
+    return code
+
+
 def main(argv=None, out=None, err=None):
     out, err = out or sys.stdout, err or sys.stderr
     ap = argparse.ArgumentParser(prog="storesales", description=__doc__.split("\n")[0])
@@ -801,6 +993,8 @@ def main(argv=None, out=None, err=None):
     c.add_argument("--returns", action="store_true", help="отчёт возвратов: колонка себестоимости не требуется")
     k = sub.add_parser("check-all", help="check по всем отчётам продаж и возвратов каталога и compare-returns по парам; имена файлов замаскированы")
     k.add_argument("--dir", required=True)
+    sh = sub.add_parser("check-shifts", help="check по всем отчётам «выручка по сменам» каталога (с вложенными); имена файлов замаскированы")
+    sh.add_argument("--dir", required=True)
     h = sub.add_parser("shape", help="форма отчёта без значений: первые строки и виды строк, слова 1С видны, прочее замаскировано")
     h.add_argument("--input", required=True)
     h.add_argument("--rows", type=int, default=SHAPE_ROWS_DEFAULT)
@@ -815,6 +1009,8 @@ def main(argv=None, out=None, err=None):
         return _compare_returns_cmd(a, out, err)
     if a.cmd == "check-all":
         return _check_all(a, out, err)
+    if a.cmd == "check-shifts":
+        return _check_shifts_dir(a, out, err)
     if not os.path.isfile(a.input):
         err.write("входной файл не найден\n")
         return 2

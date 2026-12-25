@@ -1020,6 +1020,354 @@ class CheckAll(unittest.TestCase):
         self.assertEqual(s._name_words("/x/возвраты янв.xlsx"), set())
 
 
+def shift_rows(shifts, **kw):
+    return [list(r) for r in g.build_shifts_workbook(shifts, **kw).active.iter_rows(values_only=True)]
+
+
+def at(day, hour, minute=0):
+    return datetime.datetime(2026, 7, day, hour, minute)
+
+
+def sh(day, h1=9, h2=21, cash="1000.00", card="500.00", register="Касса 1", next_day=False):
+    """Смена за день `day` июля с h1 до h2 (если next_day, закрытие на следующий день)."""
+    close = at(day + 1, h2) if next_day else at(day, h2)
+    return g.Shift(register, at(day, h1), close, Decimal(cash), Decimal(card))
+
+
+class ShiftReport(unittest.TestCase):
+    """Отчёт «выручка по сменам» кассы (ОФД): тождества, покрытие по дням, несколько смен в день, день смены равен дню открытия."""
+
+    def info(self, shifts, **kw):
+        return s.build_shifts(shift_rows(shifts, **kw))
+
+    def test_counters_of_a_hand_built_file(self):
+        # 12 дней с 1 июля; 6-го и 12-го смен нет; 4-го и 8-го по две смены; 5-го и 10-го закрытие в 01:00 следующего дня; третья смена не закрыта
+        shifts = g.synthetic_shifts(n_days=12, double_every=4, skip_every=6, night_every=5, unclosed_day=3)
+        info = self.info(shifts)
+        self.assertEqual(info, {"shifts": 12, "days": 10, "first_day": "2026-07-01", "last_day": "2026-07-11", "registers": 1,
+                                "multi_days": 2, "max_per_day": 2, "midnight": 2, "unclosed": 1, "overlaps": 0, "zero_shifts": 0,
+                                "negative_shifts": 0, "empty_days": 1, "longest_gap": 1, "gap_series": 0})
+
+    def test_the_day_of_a_shift_is_the_day_of_its_opening(self):
+        info = self.info([sh(1, 23, 3, next_day=True), sh(2, 10, 20)])
+        self.assertEqual((info["first_day"], info["last_day"], info["days"], info["midnight"]), ("2026-07-01", "2026-07-02", 2, 1))
+        info = self.info([sh(1, 23, 3, next_day=True)])
+        self.assertEqual((info["first_day"], info["last_day"], info["days"]), ("2026-07-01", "2026-07-01", 1))
+
+    def test_a_shift_closed_exactly_at_midnight_is_a_midnight_shift_but_one_closed_before_it_is_not(self):
+        info = self.info([g.Shift("К", at(1, 9), datetime.datetime(2026, 7, 2, 0, 0), Decimal("10"), Decimal("5")),
+                          g.Shift("К", at(3, 9), at(3, 23, 59), Decimal("10"), Decimal("5"))])
+        self.assertEqual(info["midnight"], 1)
+
+    def test_text_dates_give_the_same_counters_as_excel_dates(self):
+        shifts = g.synthetic_shifts(n_days=9, double_every=4, night_every=5, unclosed_day=2)
+        self.assertEqual(self.info(shifts, date_as_text=True), self.info(shifts))
+
+    def test_a_series_of_three_empty_days_is_counted_and_two_are_not(self):
+        info = self.info([sh(1), sh(5), sh(8)])  # пропуски 2–4 (три дня) и 6–7 (два дня)
+        self.assertEqual((info["empty_days"], info["longest_gap"], info["gap_series"]), (5, 3, 1))
+        info = self.info([sh(1), sh(4)])
+        self.assertEqual((info["empty_days"], info["longest_gap"], info["gap_series"]), (2, 2, 0))
+
+    def test_several_shifts_in_a_day_are_counted_and_the_biggest_day_is_reported(self):
+        info = self.info([sh(1, 8, 12), sh(1, 12, 16), sh(1, 16, 20), sh(2), sh(3, 8, 12), sh(3, 12, 20)])
+        self.assertEqual((info["days"], info["multi_days"], info["max_per_day"], info["overlaps"]), (3, 2, 3, 0))
+
+    def test_overlapping_shifts_are_counted_but_touching_ones_are_not(self):
+        self.assertEqual(self.info([sh(1, 9, 21), sh(1, 20, 23)])["overlaps"], 1)
+        self.assertEqual(self.info([sh(1, 9, 21), sh(1, 21, 23)])["overlaps"], 0)
+        # порядок строк в файле не важен
+        self.assertEqual(self.info([sh(1, 20, 23), sh(1, 9, 21)])["overlaps"], 1)
+        # смена без закрытия пересечением не считается (её длина неизвестна), она считается как незакрытая
+        info = self.info([g.Shift("К", at(1, 9), None, Decimal("1"), Decimal("1")), sh(1, 10, 12)])
+        self.assertEqual((info["overlaps"], info["unclosed"]), (0, 1))
+
+    def test_zero_and_negative_shifts_are_counted(self):
+        info = self.info([sh(1, cash="0", card="0"), sh(2, cash="-100.00", card="0"), sh(3, cash="300", card="-50"), sh(4)])
+        self.assertEqual((info["zero_shifts"], info["negative_shifts"]), (1, 1))
+
+    def test_registers_are_counted_and_never_named(self):
+        shifts = [sh(1, register="Секретная касса"), sh(2, register="Другая касса"), sh(3, register="секретная  КАССА")]
+        self.assertEqual(self.info(shifts)["registers"], 2)
+
+    def test_every_identity_fault_stops_with_its_own_message_and_no_values(self):
+        cases = {
+            "row": "наличные и безналичные не равны итогу смены, строка 3",
+            "close_before_open": "смена закрыта раньше открытия, строка 3",
+            "cash_card_swap": "сумма смен не равна итоговой строке: наличные",
+            "total_identity": "наличные и безналичные не равны итогу в итоговой строке",
+            "no_total_row": "нет строки итога",
+            "two_total_rows": "в отчёте больше одной строки итога",
+            "no_open": "строка 3: у смены нет даты открытия",
+        }
+        self.assertEqual(set(cases), set(g.SHIFT_FAULTS))
+        shifts = [sh(1, cash="1234.56", card="789.01"), sh(2)]
+        for fault, text in cases.items():
+            with self.assertRaises(s.FileError, msg=fault) as cm:
+                self.info(shifts, faults=(fault,))
+            self.assertIn(text, str(cm.exception), fault)
+            self.assertNotIn("1234", str(cm.exception), fault)
+            self.assertNotIn("789", str(cm.exception), fault)
+
+    def test_a_shift_without_a_total_is_refused_and_a_file_without_shifts_too(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[2][8] = None
+        with self.assertRaisesRegex(s.FileError, "строка 3: у смены нет выручки итого"):
+            s.build_shifts(rows)
+        with self.assertRaisesRegex(s.FileError, "в отчёте нет смен"):
+            s.build_shifts(rows[:2] + [[None, None, None, None, None, None, 1.0, 2.0, 3.0]])
+
+    def test_a_blank_cash_or_card_cell_counts_as_zero(self):
+        rows = shift_rows([sh(1, cash="0", card="500.00"), sh(2, cash="800.00", card="0")])
+        rows[2][6] = None
+        rows[3][7] = None
+        self.assertEqual(s.build_shifts(rows)["shifts"], 2)
+
+    def test_text_rows_without_numbers_and_empty_rows_are_skipped(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows.insert(3, ["Примечание", None, None])
+        rows.insert(3, [None] * 9)
+        self.assertEqual(s.build_shifts(rows)["shifts"], 2)
+
+    def test_the_average_check_column_with_a_long_tail_is_not_read(self):
+        rows = shift_rows([sh(1), sh(2)])
+        self.assertTrue(all(isinstance(r[5], float) and len(repr(r[5])) > 12 for r in rows[2:4]))
+        self.assertEqual(s.build_shifts(rows)["shifts"], 2)
+
+    def test_a_sale_with_a_fraction_of_a_kopeck_is_refused(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[2][6] = 1000.005
+        with self.assertRaisesRegex(s.FileError, "сумма с долями копейки"):
+            s.build_shifts(rows)
+
+    def test_columns_are_found_by_word_stems_with_a_currency_mark_and_other_order(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[1][6], rows[1][7], rows[1][8] = "Выручка, наличные, ₽", "Выручка безналичная, ₽", "Выручка, итого, ₽"
+        self.assertEqual(s.build_shifts(rows)["shifts"], 2)
+
+    def test_a_missing_column_is_named_with_a_masked_header(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[1][7] = "Прочее поле"
+        with self.assertRaises(s.FileError) as cm:
+            s.build_shifts(rows)
+        msg = str(cm.exception)
+        self.assertIn("в шапке нет колонок: выручка безналичными", msg)
+        self.assertIn("в шапке:", msg)
+        self.assertNotIn("Прочее", msg)
+
+    def test_a_column_found_twice_is_named(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[1][5] = "Выручка наличными"
+        with self.assertRaisesRegex(s.FileError, "колонка встречается дважды и более: выручка наличными"):
+            s.build_shifts(rows)
+
+    def test_a_sales_report_is_not_a_shift_report(self):
+        self.assertIsNone(s.build_shifts(rows_of(small())))
+        self.assertIsNone(s.parse_shifts(rows_of(small(), "T")))
+
+    def test_a_header_with_only_one_of_the_open_and_close_columns_is_not_a_shift_report(self):
+        for col in (1, 2):
+            rows = shift_rows([sh(1), sh(2)])
+            rows[1][col] = "Время"
+            self.assertIsNone(s.build_shifts(rows), col)
+
+    def test_the_open_and_close_columns_are_found_without_the_date_slash(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[1][1], rows[1][2] = "Открытие смены", "Закрытие смены"
+        self.assertEqual(s.build_shifts(rows)["shifts"], 2)
+
+    def test_a_date_cell_without_time_and_texts_with_and_without_seconds_are_read(self):
+        rows = shift_rows([sh(1), sh(2), sh(3)])
+        rows[2][1], rows[2][2] = datetime.date(2026, 7, 1), datetime.date(2026, 7, 2)
+        rows[3][1], rows[3][2] = "02.07.2026 09:15", "03.07.2026"
+        rows[4][1], rows[4][2] = "03.07.2026 23:59:59", "04.07.2026 00:00:01"
+        info = s.build_shifts(rows)
+        self.assertEqual((info["first_day"], info["last_day"], info["days"], info["midnight"]), ("2026-07-01", "2026-07-03", 3, 3))
+
+    def test_missing_parts_of_a_text_moment_are_zero_not_one(self):
+        # открытие без секунд и закрытие с «:00» это один и тот же момент; то же для минут и для часа (текст без времени это полночь)
+        for opened, closed in (("01.07.2026 09:00", "01.07.2026 09:00:00"), ("01.07.2026", "01.07.2026 00:00:00")):
+            rows = shift_rows([sh(1)])
+            rows[2][1], rows[2][2] = opened, closed
+            self.assertEqual(s.build_shifts(rows)["shifts"], 1, opened)
+        rows = shift_rows([sh(1)])
+        rows[2][1], rows[2][2] = "01.07.2026 09:15", "01.07.2026 09:15:00"
+        self.assertEqual(s.build_shifts(rows)["shifts"], 1)
+
+    def test_columns_with_the_words_of_other_columns_but_not_the_revenue_are_ignored(self):
+        for col, text in ((5, "Чеков безналичными"), (4, "Чеков итого"), (3, "Чеков наличными")):
+            rows = shift_rows([sh(1), sh(2)])
+            rows[1][col] = text
+            self.assertEqual(s.build_shifts(rows)["shifts"], 2, text)
+
+    def test_shifts_given_in_reverse_order_that_do_not_overlap_are_not_counted_as_overlapping(self):
+        self.assertEqual(self.info([sh(1, 21, 23), sh(1, 9, 12)])["overlaps"], 0)
+        self.assertEqual(self.info([sh(3, 9, 12), sh(1, 9, 12), sh(2, 9, 12)])["overlaps"], 0)
+
+    def test_a_text_date_that_does_not_exist_is_a_file_error_not_a_crash(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[2][1] = "31.02.2026 09:00:00"
+        with self.assertRaisesRegex(s.FileError, "неразобранная дата смены"):
+            s.build_shifts(rows)
+        rows[2][1] = "01.07.2026 25:00:00"
+        with self.assertRaisesRegex(s.FileError, "неразобранная дата смены"):
+            s.build_shifts(rows)
+
+    def test_the_year_window_of_a_shift_date(self):
+        for text, ok in (("01.07.1999 09:00", False), ("01.07.2000 09:00", True), ("01.07.2100 09:00", True), ("01.07.2101 09:00", False)):
+            rows = shift_rows([sh(1)])
+            rows[2][1], rows[2][2] = text, None
+            if ok:
+                self.assertEqual(s.build_shifts(rows)["shifts"], 1, text)
+            else:
+                with self.assertRaisesRegex(s.FileError, "дата смены вне допустимого окна", msg=text):
+                    s.build_shifts(rows)
+
+    def test_a_shift_closed_at_the_moment_of_opening_is_allowed(self):
+        self.assertEqual(self.info([g.Shift("К", at(1, 9), at(1, 9), Decimal("1"), Decimal("1"))])["shifts"], 1)
+
+    def test_the_cash_card_and_total_sums_are_each_compared_with_the_total_row(self):
+        for col, word in ((6, "наличные"), (7, "безналичные")):
+            rows = shift_rows([sh(1), sh(2)])
+            rows[4][col] += 1.0
+            rows[4][8] += 1.0  # итоговая строка сама сходится: расходится только сумма смен по этой колонке
+            with self.assertRaisesRegex(s.FileError, "сумма смен не равна итоговой строке: " + word):
+                s.build_shifts(rows)
+
+    def test_the_whole_text_of_the_check_command_for_a_hand_built_file(self):
+        shifts = g.synthetic_shifts(n_days=12, double_every=4, skip_every=6, night_every=5, unclosed_day=3)
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, shifts)
+            out = io.StringIO()
+            self.assertEqual(s.main(["check", "--input", path], out, io.StringIO()), 0)
+        want = (
+            "отчёт по сменам: смен=12, дней со сменами=10, период=2026-07-01…2026-07-11, касс в файле=1\n"
+            "дней с несколькими сменами=2 (больше всего смен в дне=2), смен через полночь=2 (день смены равен дню открытия), смен без закрытия=1, "
+            "пересекающихся смен=0, смен с нулевой выручкой=0, с отрицательной=0\n"
+            "пустых дней внутри периода=1, самая длинная серия=1, серий от 3 дней=0\n"
+            "тождества файла выполнены (наличные + безналичные = итого в каждой смене и в итоговой строке, сумма смен = итоговой строке), "
+            "файлов не записано\n")
+        self.assertEqual(out.getvalue(), want)
+
+    def test_a_distinct_value_in_every_counter_of_the_printed_text(self):
+        info = {"shifts": 11, "days": 7, "first_day": "2026-07-01", "last_day": "2026-07-09", "registers": 3, "multi_days": 5, "max_per_day": 4,
+                "midnight": 6, "unclosed": 8, "overlaps": 9, "zero_shifts": 12, "negative_shifts": 13, "empty_days": 14, "longest_gap": 15,
+                "gap_series": 16}
+        out = io.StringIO()
+        s.write_shifts(info, out)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "отчёт по сменам: смен=11, дней со сменами=7, период=2026-07-01…2026-07-09, касс в файле=3")
+        self.assertEqual(lines[1], "дней с несколькими сменами=5 (больше всего смен в дне=4), смен через полночь=6 (день смены равен дню открытия), "
+                                   "смен без закрытия=8, пересекающихся смен=9, смен с нулевой выручкой=12, с отрицательной=13")
+        self.assertEqual(lines[2], "пустых дней внутри периода=14, самая длинная серия=15, серий от 3 дней=16")
+
+    def test_the_check_command_recognises_the_shift_report_and_prints_only_counters(self):
+        shifts = [sh(1, register="Секретная касса", cash="1234.56", card="789.01"), sh(2, register="Секретная касса")]
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, shifts)
+            out, err = io.StringIO(), io.StringIO()
+            code = s.main(["check", "--input", path], out, err)
+        text = out.getvalue()
+        self.assertEqual((code, err.getvalue()), (0, ""), text)
+        self.assertIn("отчёт по сменам: смен=2, дней со сменами=2, период=2026-07-01…2026-07-02, касс в файле=1", text)
+        self.assertIn("дней с несколькими сменами=0 (больше всего смен в дне=1), смен через полночь=0 (день смены равен дню открытия), смен без закрытия=0, "
+                      "пересекающихся смен=0, смен с нулевой выручкой=0, с отрицательной=0", text)
+        self.assertIn("пустых дней внутри периода=0, самая длинная серия=0, серий от 3 дней=0", text)
+        self.assertIn("файлов не записано", text)
+        for secret in ("Секретная", "секретная", "1234", "789", "2021"):
+            self.assertNotIn(secret, text)
+
+    def test_check_reports_a_broken_shift_report_with_code_3(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "смены.xlsx")
+            g.save_shifts(path, [sh(1), sh(2)], faults=("row",))
+            out, err = io.StringIO(), io.StringIO()
+            code = s.main(["check", "--input", path], out, err)
+        self.assertEqual((code, out.getvalue()), (3, ""))
+        self.assertIn("файл не разобран: тождество нарушено: наличные и безналичные не равны итогу смены, строка 3", err.getvalue())
+
+    def test_the_shape_of_a_shift_report_shows_the_standard_words_of_the_report(self):
+        out = io.StringIO()
+        s.shape(shift_rows([sh(1, register="Секретная касса")]), None, 10, out)
+        text = out.getvalue()
+        for word in ("Дата/время открытия смены", "Дата/время закрытия смены", "Выручка наличными", "Выручка безналичными", "Выручка итого",
+                     "Кол-во", "чеков", "Средний чек", "Кассовая смена"):
+            self.assertIn(word, text)
+        self.assertNotIn("Секретная", text)
+
+
+class CheckShifts(unittest.TestCase):
+    """check-shifts: все файлы каталога (с вложенными) как отчёты по сменам, имена замаскированы."""
+
+    def run_dir(self, t):
+        out, err = io.StringIO(), io.StringIO()
+        code = s.main(["check-shifts", "--dir", t], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def save(self, t, sub, name, shifts, **kw):
+        d = os.path.join(t, sub)
+        os.makedirs(d, exist_ok=True)
+        g.save_shifts(os.path.join(d, name), shifts, **kw)
+
+    def test_three_nested_files_are_checked_and_their_names_are_masked(self):
+        with tempfile.TemporaryDirectory() as t:
+            for i, n in enumerate(("48355667", "48355671", "48355672")):
+                self.save(t, n + "__2026__07__01", n + "__2026__07__01.xlsx", g.synthetic_shifts(seed=i + 1, n_days=5 + i))
+            code, out, err = self.run_dir(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("===== CHECK: отчёты по сменам (файлов 3)", out)
+        self.assertEqual(out.count("отчёт по сменам: смен="), 3)
+        self.assertEqual(out.count("тождества файла выполнены"), 3)
+        for i in (1, 2, 3):
+            self.assertIn("== смены %d: 99999999__9999__99__99" % i, out)
+        names = [x for x in out.splitlines() if x.startswith("== смены")]
+        self.assertEqual(len(names), 3)
+        for line in names:
+            self.assertNotIn("4835", line)
+            self.assertNotIn("2026", line)
+
+    def test_a_broken_file_is_named_and_the_rest_is_still_checked(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.save(t, "a", "1.xlsx", [sh(1), sh(2)])
+            self.save(t, "b", "2.xlsx", [sh(1), sh(2)], faults=("cash_card_swap",))
+            self.save(t, "c", "3.xlsx", [sh(1)])
+            code, out, err = self.run_dir(t)
+        self.assertEqual(code, 3)
+        self.assertEqual(out.count("отчёт по сменам: смен="), 2)
+        self.assertIn("файл не разобран: тождество нарушено: сумма смен не равна итоговой строке: наличные", out)
+
+    def test_a_file_of_another_kind_is_refused_with_code_3(self):
+        with tempfile.TemporaryDirectory() as t:
+            g.save(os.path.join(t, "продажи.xlsx"), small(), layout="T")
+            code, out, _ = self.run_dir(t)
+        self.assertEqual(code, 3)
+        self.assertIn("это не отчёт по сменам", out)
+
+    def test_temporary_excel_files_and_other_extensions_are_ignored(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.save(t, ".", "1.xlsx", [sh(1)])
+            for name in ("~$1.xlsx", "note.txt"):
+                with open(os.path.join(t, name), "wb") as fh:
+                    fh.write(b"x")
+            code, out, err = self.run_dir(t)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("(файлов 1)", out)
+
+    def test_a_missing_or_empty_directory_and_a_directory_inside_the_repository_are_refused_with_code_2(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(self.run_dir(os.path.join(t, "нет"))[0], 2)
+            code, _, err = self.run_dir(t)
+            self.assertEqual(code, 2)
+            self.assertIn("в каталоге нет файлов .xlsx", err)
+        root = s.repo_root()
+        d = os.path.join(root, "backend", "tools", "storesales")
+        code, out, err = self.run_dir(d)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("внутри репозитория", err)
+
+
 class Mask(unittest.TestCase):
     """В диагностике и в `shape` остаются только стандартные слова 1С: названия, имена и числа замаскированы."""
 

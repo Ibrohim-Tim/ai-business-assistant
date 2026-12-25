@@ -216,8 +216,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    c = summarize",
-          "new": "    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 3\n    c = summarize",
+          "old": "    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    if shifts is not None:",
+          "new": "    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 3\n    if shifts is not None:",
           "count": 1
         }
       ]
@@ -252,8 +252,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    c = summarize",
-          "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 2\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    c = summarize",
+          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    if shifts is not None:",
+          "new": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 2\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    if shifts is not None:",
           "count": 1
         }
       ]
@@ -264,8 +264,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    c = summarize",
-          "new": "    except FileError as e:\n        err.write(\"файл не разобран\\n\")\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    c = summarize",
+          "old": "    except FileError as e:\n        err.write(\"файл не разобран: %s\\n\" % e)\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    if shifts is not None:",
+          "new": "    except FileError as e:\n        err.write(\"файл не разобран\\n\")\n        return 3\n    except ImportError:\n        err.write(\"нужен openpyxl (окружение profile1c)\\n\")\n        return 2\n    if shifts is not None:",
           "count": 1
         }
       ]

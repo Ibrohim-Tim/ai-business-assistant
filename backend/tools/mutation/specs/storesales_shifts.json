@@ -1,0 +1,1513 @@
+{
+  "name": "storesales_shifts",
+  "title": "Выручка по сменам кассы (ОФД): разбор, тождества, покрытие, check-shifts, слова маски, генератор (storesales.py, gen_synthetic.py)",
+  "lang": "python",
+  "cwd": ".",
+  "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales test_gen_synthetic",
+  "mutants": [
+    {
+      "id": "S1",
+      "title": "дата без времени не читается как момент",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    elif isinstance(v, datetime.date):\n        m = datetime.datetime(v.year, v.month, v.day)\n",
+          "new": "    elif False:\n        m = datetime.datetime(v.year, v.month, v.day)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "title": "текст без секунд даёт секунды один",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "int(g[5] or 0))",
+          "new": "int(g[5] or 1))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "title": "текст без минут даёт минуты один",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "int(g[4] or 0), int(g[5]",
+          "new": "int(g[4] or 1), int(g[5]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "title": "текст без часа даёт час один",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "int(g[3] or 0), int(g[4]",
+          "new": "int(g[3] or 1), int(g[4]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S5",
+      "title": "день и месяц текста поменяны местами",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "int(g[2]), int(g[1]), int(g[0])",
+          "new": "int(g[2]), int(g[0]), int(g[1])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S6",
+      "title": "несуществующая дата текста падает не ошибкой файла",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        except ValueError:\n            raise FileError(\"неразобранная дата смены\")\n",
+          "new": "        except KeyError:\n            raise FileError(\"неразобранная дата смены\")\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S7",
+      "title": "нижняя граница года включена зря",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not MIN_YEAR <= m.year <= MAX_YEAR:\n        raise FileError(\"дата смены",
+          "new": "if not MIN_YEAR < m.year <= MAX_YEAR:\n        raise FileError(\"дата смены",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S8",
+      "title": "верхняя граница года включена зря",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not MIN_YEAR <= m.year <= MAX_YEAR:\n        raise FileError(\"дата смены",
+          "new": "if not MIN_YEAR <= m.year < MAX_YEAR:\n        raise FileError(\"дата смены",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "S9",
+      "title": "дата вне окна принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if not MIN_YEAR <= m.year <= MAX_YEAR:\n        raise FileError(\"дата смены",
+          "new": "if False:\n        raise FileError(\"дата смены",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "title": "колонка открытия ищется по слову «закрыт»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"open\": _pick(paths, lambda last, g: \"открыт\" in last,",
+          "new": "\"open\": _pick(paths, lambda last, g: \"закрыт\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "title": "колонка закрытия ищется по слову «открыт»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"close\": _pick(paths, lambda last, g: \"закрыт\" in last,",
+          "new": "\"close\": _pick(paths, lambda last, g: \"открыт\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "title": "наличные не исключают «безнал»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": " and \"налич\" in last and \"безнал\" not in last,",
+          "new": " and \"налич\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "title": "наличные ищутся без слова «выручка»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "lambda last, g: \"выручка\" in last and \"налич\" in last and \"безнал\" not in last,",
+          "new": "lambda last, g: \"налич\" in last and \"безнал\" not in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D5",
+      "title": "безналичные ищутся без слова «выручка»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "lambda last, g: \"выручка\" in last and \"безнал\" in last,",
+          "new": "lambda last, g: \"безнал\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D6",
+      "title": "итого ищется по слову «всего»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "lambda last, g: \"выручка\" in last and \"итого\" in last,",
+          "new": "lambda last, g: \"выручка\" in last and \"всего\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D7",
+      "title": "итого ищется без слова «выручка»",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "lambda last, g: \"выручка\" in last and \"итого\" in last,",
+          "new": "lambda last, g: \"итого\" in last,",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D8",
+      "title": "отчёт по сменам узнаётся, если есть любая из двух колонок",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if c[\"open\"] is None or c[\"close\"] is None:\n        return None",
+          "new": "if c[\"open\"] is None and c[\"close\"] is None:\n        return None",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D9",
+      "title": "нехватка колонок не замечается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if missing:\n        raise FileError(\"отчёт по сменам",
+          "new": "    if False:\n        raise FileError(\"отчёт по сменам",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D10",
+      "title": "в списке нехватки нет безналичных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "(\"card\", \"выручка безналичными\"), (\"total\", \"выручка итого\")) if c[k] is None]",
+          "new": "(\"total\", \"выручка итого\")) if c[k] is None]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "D11",
+      "title": "шапка без подсказки со словами",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\", \".join(missing) + header_hint(paths, end))\n    return c, end",
+          "new": "\", \".join(missing))\n    return c, end",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R1",
+      "title": "строки без чисел не пропускаются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if not has_numbers:\n                continue\n",
+          "new": "            if False:\n                continue\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R2",
+      "title": "вторая строка итога принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            if total is not None:\n                raise FileError(\"в отчёте больше одной строки итога\")\n",
+          "new": "            if False:\n                raise FileError(\"в отчёте больше одной строки итога\")\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R3",
+      "title": "смена без даты открытия принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if opened is None:\n            raise FileError(\"строка %d: у смены нет даты открытия\" % n)\n",
+          "new": "        if False:\n            raise FileError(\"строка %d: у смены нет даты открытия\" % n)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R4",
+      "title": "смена без выручки итого принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if vals[\"total\"] is None:\n            raise FileError(\"строка %d: у смены нет выручки итого\" % n)\n",
+          "new": "        if False:\n            raise FileError(\"строка %d: у смены нет выручки итого\" % n)\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R5",
+      "title": "пустые наличные не считаются нулём",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "Shift(n, reg, opened, closed, zero(vals[\"cash\"]), zero(vals[\"card\"]), vals[\"total\"])",
+          "new": "Shift(n, reg, opened, closed, vals[\"cash\"], zero(vals[\"card\"]), vals[\"total\"])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R6",
+      "title": "пустые безналичные не считаются нулём",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "zero(vals[\"cash\"]), zero(vals[\"card\"]), vals[\"total\"])",
+          "new": "zero(vals[\"cash\"]), vals[\"card\"], vals[\"total\"])",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R7",
+      "title": "касса без нормализации",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        reg = norm(r[0]) if r else \"\"\n",
+          "new": "        reg = r[0] if r else \"\"\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R8",
+      "title": "первая строка после шапки пропущена",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for n, r in enumerate(rows[start:], start + 1):\n        def cell(k):",
+          "new": "for n, r in enumerate(rows[start + 1:], start + 2):\n        def cell(k):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R9",
+      "title": "номера строк в сообщениях с нуля",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for n, r in enumerate(rows[start:], start + 1):\n        def cell(k):",
+          "new": "for n, r in enumerate(rows[start:], start):\n        def cell(k):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R10",
+      "title": "нет строки итога не замечается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if total is None:\n        raise FileError(\"нет строки итога\")\n    if not shifts:",
+          "new": "    if False:\n        raise FileError(\"нет строки итога\")\n    if not shifts:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R11",
+      "title": "файл без смен принимается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not shifts:\n        raise FileError(\"в отчёте нет смен\")",
+          "new": "    if False:\n        raise FileError(\"в отчёте нет смен\")",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R12",
+      "title": "итог не отличается от смены: строка с одной датой закрытия тоже итог",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if opened is None and closed is None:\n            if not has_numbers:",
+          "new": "        if opened is None:\n            if not has_numbers:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R13",
+      "title": "доли копейки молча округляются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "vals = {k: money(num(cell(k), \"строка %d: %s\" % (n, k)), \"строка %d\" % n) for k in (\"cash\", \"card\", \"total\")}",
+          "new": "vals = {k: (None if num(cell(k), \"x\") is None else int((num(cell(k), \"x\") * 100).to_integral_value())) for k in (\"cash\", \"card\", \"total\")}",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "R14",
+      "title": "колонка за границей строки читается как ошибка",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            return r[j] if j < len(r) else None\n        opened",
+          "new": "            return r[j]\n        opened",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K1",
+      "title": "тождество смены не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if s.cash + s.card != s.total:\n            raise",
+          "new": "        if False:\n            raise",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K2",
+      "title": "тождество смены сравнивает только наличные",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if s.cash + s.card != s.total:\n            raise FileError(\"тождество нарушено: наличные и безналичные не равны итогу смены",
+          "new": "if s.cash != s.total:\n            raise FileError(\"тождество нарушено: наличные и безналичные не равны итогу смены",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K3",
+      "title": "закрытие раньше открытия не замечается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if s.closed is not None and s.closed < s.opened:",
+          "new": "        if False:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K4",
+      "title": "закрытие в момент открытия считается ошибкой",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "s.closed is not None and s.closed < s.opened:",
+          "new": "s.closed is not None and s.closed <= s.opened:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K5",
+      "title": "незакрытая смена сравнивается без проверки на пустоту",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if s.closed is not None and s.closed < s.opened:",
+          "new": "        if s.closed < s.opened:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K6",
+      "title": "тождество итоговой строки не проверяется",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):\n        raise",
+          "new": "    if False:\n        raise",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K7",
+      "title": "тождество итоговой строки без безналичных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if zero(total[\"cash\"]) + zero(total[\"card\"]) != zero(total[\"total\"]):",
+          "new": "if zero(total[\"cash\"]) != zero(total[\"total\"]):",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K8",
+      "title": "сумма смен не сравнивается с итогом",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if sum(getattr(s, k) for s in shifts) != zero(total[k]):\n            raise",
+          "new": "        if False:\n            raise",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K9",
+      "title": "в сумме смен нет безналичных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "((\"cash\", \"наличные\"), (\"card\", \"безналичные\"), (\"total\", \"итого\"))",
+          "new": "((\"cash\", \"наличные\"), (\"total\", \"итого\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K10",
+      "title": "в сумме смен нет наличных",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "((\"cash\", \"наличные\"), (\"card\", \"безналичные\"), (\"total\", \"итого\"))",
+          "new": "((\"card\", \"безналичные\"), (\"total\", \"итого\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "K11",
+      "title": "в сумме смен нет колонки итого",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "((\"cash\", \"наличные\"), (\"card\", \"безналичные\"), (\"total\", \"итого\"))",
+          "new": "((\"cash\", \"наличные\"), (\"card\", \"безналичные\"))",
+          "count": 1
+        }
+      ],
+      "equivalent": "Колонка «итого» суммы смен сходится сама, когда выполнены тождества: в каждой смене наличные плюс безналичные равны итогу, в итоговой строке тоже, и суммы наличных и безналичных по сменам равны итоговым (проверяются двумя соседними пунктами цикла). Тогда сумма итого смен равна сумме наличных плюс сумма безналичных, то есть итоговой наличных плюс безналичные, то есть итоговому итого. Расхождение только по колонке итого невозможно."
+    },
+    {
+      "id": "I1",
+      "title": "период от последнего дня к первому",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "first, last = min(by_day), max(by_day)",
+          "new": "first, last = max(by_day), min(by_day)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I2",
+      "title": "день смены это день закрытия",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "by_day.setdefault(s.opened.date(), []).append(s)",
+          "new": "by_day.setdefault((s.closed or s.opened).date(), []).append(s)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I3",
+      "title": "дней считается по сменам",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"days\": len(by_day), \"first_day\"",
+          "new": "\"days\": len(shifts), \"first_day\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I4",
+      "title": "касс считается по сменам",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"registers\": len({s.register for s in shifts}),",
+          "new": "\"registers\": len(shifts),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I5",
+      "title": "дни с несколькими сменами от одной",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if len(v) > 1),",
+          "new": "if len(v) >= 1),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I6",
+      "title": "дни с несколькими сменами только от трёх",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if len(v) > 1),",
+          "new": "if len(v) > 2),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I7",
+      "title": "больше всего смен в дне берёт минимум",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"max_per_day\": max(len(v) for v in by_day.values())",
+          "new": "\"max_per_day\": min(len(v) for v in by_day.values())",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I8",
+      "title": "смена через полночь это смена в тот же день",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "s.closed.date() != s.opened.date())",
+          "new": "s.closed.date() == s.opened.date())",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I9",
+      "title": "через полночь считаются и незакрытые",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"midnight\": sum(1 for s in shifts if s.closed is not None and s.closed.date() != s.opened.date()),",
+          "new": "\"midnight\": sum(1 for s in shifts if s.closed is None or s.closed.date() != s.opened.date()),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I10",
+      "title": "незакрытые считаются закрытыми",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"unclosed\": sum(1 for s in shifts if s.closed is None),",
+          "new": "\"unclosed\": sum(1 for s in shifts if s.closed is not None),",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I11",
+      "title": "смены не упорядочены по открытию",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    ordered = sorted(shifts, key=lambda s: (s.opened, s.closed or s.opened))\n",
+          "new": "    ordered = shifts\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I12",
+      "title": "касание границ смен считается пересечением",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "and b.opened < a.closed)",
+          "new": "and b.opened <= a.closed)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I13",
+      "title": "пересечение считается и у незакрытой предыдущей",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if a.closed is not None and b.opened < a.closed)",
+          "new": "if b.opened < (a.closed or b.opened + datetime.timedelta(days=1)))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I14",
+      "title": "нулевые смены считаются как неположительные",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for s in shifts if s.total == 0)",
+          "new": "sum(1 for s in shifts if s.total <= 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I15",
+      "title": "отрицательные смены считаются как неположительные",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "sum(1 for s in shifts if s.total < 0)",
+          "new": "sum(1 for s in shifts if s.total <= 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "I16",
+      "title": "пустые дни считаются до предпоследнего",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "gap_stats({d.isoformat() for d in by_day}, first, last)",
+          "new": "gap_stats({d.isoformat() for d in by_day}, first, last - datetime.timedelta(days=1))",
+          "count": 1
+        }
+      ],
+      "equivalent": "Последний день периода это день открытия какой-то смены (last = max(by_day)), он всегда есть в наборе дней: в подсчёте пустых дней он сбрасывает серию (run = 0) после которой дней нет, поэтому исключение его из диапазона не меняет ни число пустых дней, ни самую длинную серию, ни число серий (то же свойство, что у C7 группы storesales_check)."
+    },
+    {
+      "id": "I17",
+      "title": "в пропуски не попадают дни первого дня",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "gap_stats({d.isoformat() for d in by_day}, first, last)",
+          "new": "gap_stats({d.isoformat() for d in by_day}, first + datetime.timedelta(days=1), last)",
+          "count": 1
+        }
+      ],
+      "equivalent": "Первый день периода это день открытия какой-то смены (first = min(by_day)), он всегда есть в наборе дней: на нём серия пустых дней ещё не началась (run = 0 с начала), поэтому исключение его из диапазона даёт тот же результат."
+    },
+    {
+      "id": "B1",
+      "title": "тождества не проверяются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    check_shifts(*parsed)\n",
+          "new": "    pass\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "title": "не отчёт по сменам даёт пустой разбор вместо None",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    parsed = parse_shifts(rows)\n    if parsed is None:\n        return None\n",
+          "new": "    parsed = parse_shifts(rows)\n    if parsed is None:\n        raise FileError('нет')\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "B3",
+      "title": "счётчики от списка в другом порядке",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "return shifts_info(parsed[0])",
+          "new": "return shifts_info(parsed[0][::-1])",
+          "count": 1
+        }
+      ],
+      "equivalent": "Счётчики не зависят от порядка смен в списке: по дням, суммам и спискам они собираются множествами и словарём, а пересечения считаются после собственной сортировки по открытию и закрытию."
+    },
+    {
+      "id": "W1",
+      "title": "в строке итога поменяны смены и дни",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "info[\"shifts\"], info[\"days\"], info[\"first_day\"], info[\"last_day\"], info[\"registers\"]))",
+          "new": "info[\"days\"], info[\"shifts\"], info[\"first_day\"], info[\"last_day\"], info[\"registers\"]))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "W2",
+      "title": "строка тождеств не печатается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    out.write(\"тождества файла выполнены (наличные",
+          "new": "    out.write(\"\")  # (наличные",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "W3",
+      "title": "в строке про пустые дни порог серии не печатается",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "out.write(\"пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\\n\" % (\n        info[\"empty_days\"], info[\"longest_gap\"], GAP_DAYS, info[\"gap_series\"]))",
+          "new": "out.write(\"пустых дней внутри периода=%d, самая длинная серия=%d, серий от %d дней=%d\\n\" % (\n        info[\"empty_days\"], info[\"longest_gap\"], 99, info[\"gap_series\"]))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C1",
+      "title": "check не узнаёт отчёт по сменам",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        shifts = build_shifts(rows)\n        if shifts is None:",
+          "new": "        shifts = None\n        if shifts is None:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "check отчёта по сменам печатает счётчики продаж и падает",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if shifts is not None:\n        write_shifts(shifts, out)\n        return 0\n",
+          "new": "    if False:\n        write_shifts(shifts, out)\n        return 0\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C3",
+      "title": "check-shifts ищет только в самом каталоге",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "for d, _sub, names in os.walk(a.dir) for f in names",
+          "new": "for d, _sub, names in [next(os.walk(a.dir))] for f in names",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C4",
+      "title": "check-shifts берёт временные файлы Excel",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "                   if f.lower().endswith(\".xlsx\") and not f.startswith(\"~$\"))",
+          "new": "                   if f.lower().endswith(\".xlsx\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C5",
+      "title": "check-shifts берёт файлы любого расширения",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "if f.lower().endswith(\".xlsx\") and not f.startswith(\"~$\"))",
+          "new": "if not f.startswith(\"~$\"))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C6",
+      "title": "check-shifts не различает пустой каталог",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not files:\n        err.write(\"в каталоге нет файлов .xlsx\\n\")\n        return 2\n",
+          "new": "    if False:\n        err.write(\"в каталоге нет файлов .xlsx\\n\")\n        return 2\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C7",
+      "title": "check-shifts принимает каталог внутри репозитория",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if not check_paths([a.dir], err):\n        return 2\n    files = sorted",
+          "new": "    files = sorted",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C8",
+      "title": "сбой одного файла останавливает остальные",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            out.write(\"файл не разобран: %s\\n\" % e)\n            code = max(code, 3)\n            continue",
+          "new": "            out.write(\"файл не разобран: %s\\n\" % e)\n            code = max(code, 3)\n            break",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C9",
+      "title": "сбой файла не меняет код выхода",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "            out.write(\"файл не разобран: %s\\n\" % e)\n            code = max(code, 3)",
+          "new": "            out.write(\"файл не разобран: %s\\n\" % e)\n            code = max(code, 0)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C10",
+      "title": "файл другого вида принимается молча",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        if info is None:\n            out.write(\"файл не разобран: это не отчёт по сменам (нет колонок даты открытия и закрытия смены)\\n\")\n            code = max(code, 3)\n            continue",
+          "new": "        if info is None:\n            continue",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C11",
+      "title": "имена файлов не маскируются",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "        out.write(\"== смены %d: %s\\n\" % (i, _masked(f)))",
+          "new": "        out.write(\"== смены %d: %s\\n\" % (i, os.path.basename(f)))",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "C12",
+      "title": "команда check-shifts не подключена",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "    if a.cmd == \"check-shifts\":\n        return _check_shifts_dir(a, out, err)",
+          "new": "    if a.cmd == \"check-shifts\":\n        return 0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T1",
+      "title": "слово «наличными» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"наличными\"",
+          "new": "\"наличными_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "слово «безналичными» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"безналичными\"",
+          "new": "\"безналичными_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "слово «открытия» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"открытия\"",
+          "new": "\"открытия_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "слово «закрытия» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"закрытия\"",
+          "new": "\"закрытия_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "слово «кассовая» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"кассовая\"",
+          "new": "\"кассовая_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "слово «средний» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"средний\"",
+          "new": "\"средний_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T7",
+      "title": "слово «чеков» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"чеков\"",
+          "new": "\"чеков_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T8",
+      "title": "слово «время» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"время\"",
+          "new": "\"время_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T9",
+      "title": "слово «кол» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"кол\"",
+          "new": "\"кол_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T10",
+      "title": "слово «во» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"во\"",
+          "new": "\"во_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T11",
+      "title": "слово «смены» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"смены\"",
+          "new": "\"смены_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "T12",
+      "title": "слово «чек» не входит в стандартные слова маски",
+      "file": "backend/tools/storesales/storesales.py",
+      "edits": [
+        {
+          "old": "\"чек\"",
+          "new": "\"чек_\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G1",
+      "title": "пропуск дня не по номеру",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if skip_every and (i + 1) % skip_every == 0:\n            continue\n        at = lambda",
+          "new": "if skip_every and i % skip_every == 0:\n            continue\n        at = lambda",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G2",
+      "title": "две смены в день не по номеру",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if double_every and (i + 1) % double_every == 0:",
+          "new": "if double_every and i % double_every == 0:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G3",
+      "title": "вторая смена дня начинается в 14:00",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "(at(14, 30), at(21))]",
+          "new": "(at(14), at(21))]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "title": "первая смена дня кончается в 15:00",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "spans = [(at(9), at(14)), (at(14, 30), at(21))]",
+          "new": "spans = [(at(9), at(15)), (at(14, 30), at(21))]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G5",
+      "title": "ночная смена не по номеру",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "elif night_every and (i + 1) % night_every == 0:",
+          "new": "elif night_every and i % night_every == 0:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G6",
+      "title": "ночная смена закрывается в 02:00",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "datetime.datetime(nxt.year, nxt.month, nxt.day, 1))]",
+          "new": "datetime.datetime(nxt.year, nxt.month, nxt.day, 2))]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G7",
+      "title": "ночная смена закрывается в тот же день",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "nxt = d + datetime.timedelta(days=1)",
+          "new": "nxt = d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G8",
+      "title": "незакрытая смена не по номеру",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "out[unclosed_day - 1] = x._replace(closed=None)",
+          "new": "out[unclosed_day] = x._replace(closed=None)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G9",
+      "title": "смена не закрывается без закрытия",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "x._replace(closed=None)",
+          "new": "x._replace(closed=x.opened)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G10",
+      "title": "наличные бывают отрицательными",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "cash = q(Decimal(rnd.randint(200000, 900000)) / 100)",
+          "new": "cash = q(Decimal(rnd.randint(-900000, 900000)) / 100)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G11",
+      "title": "безналичные бывают отрицательными",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "card = q(Decimal(rnd.randint(100000, 700000)) / 100)",
+          "new": "card = q(Decimal(rnd.randint(-700000, 700000)) / 100)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G12",
+      "title": "средний чек без длинного хвоста",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "avg = float(total / receipts) + 1e-11",
+          "new": "avg = float(total / receipts)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G13",
+      "title": "текстовая дата в другом формате",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "x.strftime(\"%d.%m.%Y %H:%M:%S\") if as_text else x",
+          "new": "x.strftime(\"%Y-%m-%d %H:%M:%S\") if as_text else x",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G14",
+      "title": "текстовая дата без секунд",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "x.strftime(\"%d.%m.%Y %H:%M:%S\") if as_text else x",
+          "new": "x.strftime(\"%d.%m.%Y %H:%M\") if as_text else x",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G15",
+      "title": "дефект «row» на всех сменах",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if i == 0 and \"row\" in faults:",
+          "new": "if \"row\" in faults:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G16",
+      "title": "дефект «row» на 2 рубля",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "row[8] += 1.0",
+          "new": "row[8] += 2.0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G17",
+      "title": "закрытие раньше открытия на два часа",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "datetime.timedelta(hours=1) if not date_as_text",
+          "new": "datetime.timedelta(hours=2) if not date_as_text",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G18",
+      "title": "в текстовом дефекте закрытие в тот же час",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "s.opened.replace(hour=0).strftime",
+          "new": "s.opened.strftime",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G19",
+      "title": "дефект «close_before_open» на всех сменах",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if i == 0 and \"close_before_open\" in faults:",
+          "new": "if \"close_before_open\" in faults:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G20",
+      "title": "дефект «no_open» на всех сменах",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "if i == 0 and \"no_open\" in faults:",
+          "new": "if \"no_open\" in faults:",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G21",
+      "title": "дефект «cash_card_swap» не меняет наличные",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "total[6], total[7] = _num(cash - 1), _num(card + 1)",
+          "new": "total[6], total[7] = _num(cash), _num(card + 1)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G22",
+      "title": "дефект «cash_card_swap» ломает итог",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "total[6], total[7] = _num(cash - 1), _num(card + 1)",
+          "new": "total[6], total[7] = _num(cash - 1), _num(card)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G23",
+      "title": "дефект «total_identity» на 2 рубля",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "total[8] = _num(cash + card + 1)",
+          "new": "total[8] = _num(cash + card + 2)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G24",
+      "title": "итоговая строка всегда есть",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    if \"no_total_row\" not in faults:\n        ws.append(total)",
+          "new": "    ws.append(total)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G25",
+      "title": "вторая итоговая строка не добавляется",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    if \"two_total_rows\" in faults:\n        ws.append(total)",
+          "new": "    if False:\n        ws.append(total)",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G26",
+      "title": "шапка без объединённых ячеек A1:C1",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    ws.merge_cells(\"A1:C1\")\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G27",
+      "title": "шапка без объединённых ячеек D1:I1",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    ws.merge_cells(\"D1:I1\")\n",
+          "new": "",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G28",
+      "title": "заголовок открытия другой",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Дата/время открытия смены\"",
+          "new": "\"Время открытия\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G29",
+      "title": "заголовок наличных другой",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "\"Выручка наличными\"",
+          "new": "\"Наличные\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G30",
+      "title": "итог по наличным не суммируется",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "total = [\"Итого\", None, None, None, None, None, _num(cash), _num(card), _num(cash + card)]",
+          "new": "total = [\"Итого\", None, None, None, None, None, _num(card), _num(card), _num(cash + card)]",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G31",
+      "title": "сохранение не сохраняет",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    build_shifts_workbook(shifts, **kw).save(path)",
+          "new": "    pass",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G32",
+      "title": "неизвестный дефект не отвергается",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "    for f in faults:\n        if f not in SHIFT_FAULTS:\n            raise ValueError(\"неизвестный дефект: \" + f)\n    wb = openpyxl.Workbook()\n    ws = wb.active\n    ws.title = \"Отчёт\"\n    ws.append([\"Организация\"",
+          "new": "    wb = openpyxl.Workbook()\n    ws = wb.active\n    ws.title = \"Отчёт\"\n    ws.append([\"Организация\"",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "G33",
+      "title": "касса записывается не в первую колонку",
+      "file": "backend/tools/storesales/gen_synthetic.py",
+      "edits": [
+        {
+          "old": "return [register, moment(opened), moment(closed), float(cash_receipts)",
+          "new": "return [None, moment(opened), moment(closed), float(cash_receipts)",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

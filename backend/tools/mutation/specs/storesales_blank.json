@@ -455,8 +455,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "        code = max(code, 3)\n",
-          "new": "        code = max(code, 0)\n",
+          "old": "        out.write(\"без пары: %s\\n\" % _masked(f))\n        code = max(code, 3)\n",
+          "new": "        out.write(\"без пары: %s\\n\" % _masked(f))\n        code = max(code, 0)\n",
           "count": 1
         }
       ]
@@ -479,8 +479,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "    if not check_paths([a.dir], err):\n        return 2\n",
-          "new": "",
+          "old": "    if not check_paths([a.dir], err):\n        return 2\n    sales, returns",
+          "new": "    sales, returns",
           "count": 1
         }
       ]
@@ -528,8 +528,8 @@
       "file": "backend/tools/storesales/storesales.py",
       "edits": [
         {
-          "old": "f.lower().endswith(\".xlsx\")",
-          "new": "True",
+          "old": "startswith(prefix) and f.lower().endswith(\".xlsx\")",
+          "new": "startswith(prefix) and True",
           "count": 1
         }
       ]
