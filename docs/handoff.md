@@ -90,7 +90,7 @@
 - Рабочая роль Postgres `assistant` суперпользователь (допустимо только для разработки); перед выкладкой пройти раздел ТЗ «Перед первым деплоем (обязательно)».
 - Сервер рассчитан на один экземпляр (лимиты и кэш модели в памяти процесса).
 - Живая оценка настоящей модели (`cmd/asklive`) и данные клиента в облаке только по слову владельца; режим `LLM_DATA_MODE=full` только для пилота на тестовых данных.
-- Шаг `profile1c`/`import1c` в `ci_local` пропускается без `openpyxl` (нужен `pip install -r backend/tools/profile1c/requirements.txt` в отдельном окружении и `CI_LOCAL_PYTHON=<путь>`).
+- Шаг `profile1c`/`import1c`/`storesales` в `ci_local` берёт python с `openpyxl` по порядку: `CI_LOCAL_PYTHON_XLSX`, venv `~/.venvs/profile1c` (создаётся `pip install -r backend/tools/profile1c/requirements.txt` в отдельном окружении), `CI_LOCAL_PYTHON`; пока CI на GitHub не работает, этот шаг и есть замена задания `pytools`. Без такого python шаг «пропущен», и `ci_local` завершается с кодом 1.
 
 ## 7. Как работать по умолчанию
 

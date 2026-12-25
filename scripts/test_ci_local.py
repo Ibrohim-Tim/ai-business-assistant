@@ -287,6 +287,70 @@ class Skips(Fake):
         self.assert_not_all_checked(self.ci(), 'нет flutter в PATH')
 
 
+class XlsxPython(Fake):
+    """Шаг с openpyxl (profile1c, import1c, storesales): python берётся из CI_LOCAL_PYTHON_XLSX, затем из venv ~/.venvs/profile1c, затем из CI_LOCAL_PYTHON."""
+
+    def wrapper(self, path, tag, with_openpyxl=True):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        marks = os.path.join(self.tmp, 'xlsx_python.log')
+        env = 'PYTHONPATH=%s ' % self.pylib if with_openpyxl else ''
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\necho %s >> %s\nexec env %spython3 "$@"\n' % (tag, marks, env))
+        os.chmod(path, 0o755)
+        return marks
+
+    def venv(self, **kw):
+        return self.wrapper(os.path.join(self.home, '.venvs', 'profile1c', 'bin', 'python'), 'venv', **kw)
+
+    def used(self, marks):
+        with open(marks) as f:
+            return set(f.read().split())
+
+    def needs_openpyxl(self):
+        """Тесты трёх каталогов сами импортируют openpyxl: запущенные не тем python, они упадут."""
+        for d in ('profile1c', 'import1c', 'storesales'):
+            self.write('backend/tools/%s/test_ok.py' % d,
+                       'import unittest\nimport openpyxl\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n')
+        self.commit('openpyxl')
+
+    def test_the_tests_of_the_three_directories_run_under_the_chosen_python(self):
+        self.needs_openpyxl()
+        marks = self.venv()
+        r = self.ci(xlsx=False)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.used(marks), {'venv'})
+
+    def test_the_profile1c_venv_is_used_when_the_default_python_has_no_openpyxl(self):
+        marks = self.venv()
+        r = self.ci(xlsx=False)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn('пропущен', r.stdout)
+        self.assertEqual(self.used(marks), {'venv'})
+
+    def test_a_venv_without_openpyxl_is_not_taken_and_the_step_is_skipped(self):
+        self.venv(with_openpyxl=False)
+        r = self.ci(xlsx=False)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('нет openpyxl', r.stdout)
+        self.assertIn('НЕ ВСЁ ПРОВЕРЕНО', r.stdout)
+
+    def test_the_explicit_python_wins_over_the_venv(self):
+        marks = self.venv()
+        self.wrapper(os.path.join(self.tmp, 'explicit', 'python'), 'explicit')
+        r = self.ci(xlsx=False, env={'CI_LOCAL_PYTHON_XLSX': os.path.join(self.tmp, 'explicit', 'python')})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.used(marks), {'explicit'})
+
+    def test_the_default_python_is_the_last_resort(self):
+        r = self.ci()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_without_any_python_with_openpyxl_the_step_is_skipped(self):
+        r = self.ci(xlsx=False)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('нет openpyxl', r.stdout)
+
+
 class Database(Fake):
     def test_url_from_env_file_reaches_go_test_and_is_not_printed(self):
         self.write('backend/.env', 'TEST_DATABASE_URL="%s"\n' % DB_SECRET)

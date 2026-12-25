@@ -22,7 +22,9 @@
 #
 # База для go test: TEST_DATABASE_URL из окружения или из backend/.env (значение не печатается). Без неё go test «пропущен».
 # Сеть не используется: Go с GOPROXY=off (кеш модулей должен быть полон), Flutter pub get --offline.
-# Переменные для тестов: CI_LOCAL_REPO, CI_LOCAL_BASE (по умолчанию origin/main), CI_LOCAL_PYTHON (python с openpyxl).
+# Переменные для тестов: CI_LOCAL_REPO, CI_LOCAL_BASE (по умолчанию origin/main), CI_LOCAL_PYTHON (python для остальных Python-тестов).
+# Шаг с openpyxl (profile1c, import1c, storesales) берёт python по порядку: CI_LOCAL_PYTHON_XLSX, venv ~/.venvs/profile1c, CI_LOCAL_PYTHON;
+# первый, где импортируется openpyxl; иначе шаг «пропущен».
 # Совместимо с bash 3.2.
 set -u
 
@@ -240,12 +242,18 @@ if step_wanted pytests; then
   fi
 else add_result pytests "не затронуто" "0" ""; fi
 
+# python с openpyxl для шага pyxlsx: CI_LOCAL_PYTHON_XLSX, затем venv ~/.venvs/profile1c (наша замена CI на GitHub), затем $PY
+XL_PY=""
+for cand in "${CI_LOCAL_PYTHON_XLSX:-}" "$HOME/.venvs/profile1c/bin/python" "$PY"; do
+  [ -n "$cand" ] || continue
+  if "$cand" -c 'import openpyxl' >/dev/null 2>&1; then XL_PY="$cand"; break; fi
+done
 if step_wanted pyxlsx; then
-  if "$PY" -c 'import openpyxl' >/dev/null 2>&1; then
-    xl_run() { "$PY" -m unittest discover -s backend/tools/profile1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/import1c -p 'test_*.py' && "$PY" -m unittest discover -s backend/tools/storesales -p 'test_*.py'; }
+  if [ -n "$XL_PY" ]; then
+    xl_run() { "$XL_PY" -m unittest discover -s backend/tools/profile1c -p 'test_*.py' && "$XL_PY" -m unittest discover -s backend/tools/import1c -p 'test_*.py' && "$XL_PY" -m unittest discover -s backend/tools/storesales -p 'test_*.py'; }
     run_step pyxlsx . xl_run
   else
-    skip_step pyxlsx "нет openpyxl (pip install -r backend/tools/profile1c/requirements.txt в отдельное окружение; CI_LOCAL_PYTHON=путь к его python)"
+    skip_step pyxlsx "нет openpyxl (venv ~/.venvs/profile1c не найден: pip install -r backend/tools/profile1c/requirements.txt в отдельное окружение; или CI_LOCAL_PYTHON_XLSX=путь к его python)"
   fi
 else add_result pyxlsx "не затронуто" "0" ""; fi
 

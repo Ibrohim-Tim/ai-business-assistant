@@ -1,0 +1,131 @@
+{
+  "name": "ci_local_xlsx",
+  "title": "scripts/ci_local: python с openpyxl для шага pyxlsx (venv profile1c)",
+  "lang": "bash",
+  "cwd": ".",
+  "git_init": true,
+  "test": "case \"$PWD\" in *mutate-*) ;; *) echo \"не копия дерева\"; exit 1;; esac; git add -A >/dev/null 2>&1; git -c user.name=t -c user.email=t@t commit -qm base >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; python3 -m unittest -f scripts.test_ci_local.XlsxPython",
+  "mutants": [
+    {
+      "id": "X1",
+      "title": "venv берётся раньше явного python",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$HOME/.venvs/profile1c/bin/python\" \"$PY\"; do",
+          "new": "for cand in \"$HOME/.venvs/profile1c/bin/python\" \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$PY\"; do",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X2",
+      "title": "venv не рассматривается",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$HOME/.venvs/profile1c/bin/python\" \"$PY\"; do",
+          "new": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$PY\"; do",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X3",
+      "title": "python по умолчанию не рассматривается",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$HOME/.venvs/profile1c/bin/python\" \"$PY\"; do",
+          "new": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$HOME/.venvs/profile1c/bin/python\"; do",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X4",
+      "title": "явный python не рассматривается",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "for cand in \"${CI_LOCAL_PYTHON_XLSX:-}\" \"$HOME/.venvs/profile1c/bin/python\" \"$PY\"; do",
+          "new": "for cand in \"$HOME/.venvs/profile1c/bin/python\" \"$PY\"; do",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X5",
+      "title": "импорт openpyxl не проверяется",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "  if \"$cand\" -c 'import openpyxl' >/dev/null 2>&1; then XL_PY=",
+          "new": "  if true; then XL_PY=",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X6",
+      "title": "после первого подходящего поиск не останавливается",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "XL_PY=\"$cand\"; break; fi",
+          "new": "XL_PY=\"$cand\"; fi",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X7",
+      "title": "тесты идут не тем python",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "xl_run() { \"$XL_PY\" -m unittest discover -s backend/tools/profile1c",
+          "new": "xl_run() { \"$PY\" -m unittest discover -s backend/tools/profile1c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X8",
+      "title": "шаг не пропускается без python",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "  if [ -n \"$XL_PY\" ]; then",
+          "new": "  if true; then",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "X9",
+      "title": "пустое значение в списке не пропускается",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "  [ -n \"$cand\" ] || continue\n",
+          "new": "",
+          "count": 1
+        }
+      ],
+      "equivalent": "пустая строка как команда не запускается (код 127), проверка импорта не проходит и кандидат отбрасывается так же, как при continue"
+    },
+    {
+      "id": "X10",
+      "title": "venv ищется не в HOME",
+      "file": "scripts/ci_local",
+      "edits": [
+        {
+          "old": "\"$HOME/.venvs/profile1c/bin/python\"",
+          "new": "\"/nonexistent/.venvs/profile1c/bin/python\"",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

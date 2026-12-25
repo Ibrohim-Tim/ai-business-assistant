@@ -3,7 +3,8 @@
  "title": "scripts/ci_local",
  "lang": "bash",
  "cwd": ".",
- "test": "python3 -m unittest discover -s scripts -p 'test_ci_local.py'",
+ "git_init": true,
+ "test": "case \"$PWD\" in *mutate-*) ;; *) echo 'не копия дерева'; exit 1;; esac; git add -A >/dev/null 2>&1; git -c user.name=t -c user.email=t@t commit -qm base >/dev/null 2>&1; git update-ref refs/remotes/origin/main HEAD; python3 -m unittest discover -s scripts -p 'test_ci_local.py'",
  "mutants": [
   {
    "id": "C1",
@@ -312,8 +313,8 @@
    "file": "scripts/ci_local",
    "edits": [
     {
-     "old": "if \"$PY\" -c 'import openpyxl' >/dev/null 2>&1; then",
-     "new": "if true; then",
+     "old": "if \"$cand\" -c 'import openpyxl' >/dev/null 2>&1; then XL_PY=",
+     "new": "if true; then XL_PY=",
      "count": 1
     }
    ]
