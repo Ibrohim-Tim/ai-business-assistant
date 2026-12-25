@@ -417,6 +417,10 @@ func TestConfigIsNotReadFromTheWorkingDatabaseVariable(t *testing.T) {
 	if err := os.WriteFile(loose, []byte("LOADER_DATABASE_URL='host=127.0.0.1 dbname=rehearsal'\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// права после записи: при umask 077 (scripts/ci_local) WriteFile сам даст 0600 и проверка ничего бы не проверяла
+	if err := os.Chmod(loose, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if code := run([]string{"status", "--config", loose, "--expect-role", "rehearsal", "--client", uuid.NewString()}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "chmod 600") {
 		t.Errorf("широкие права: %d %q", code, errOut.String())
 	}
