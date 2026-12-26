@@ -309,12 +309,3 @@ func TestReceiptsFallBackToTwentyEightDays(t *testing.T) {
 		t.Fatalf("в «как посчитано» нет 28 дней: %q", got.Included)
 	}
 }
-
-func hasLine(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}
