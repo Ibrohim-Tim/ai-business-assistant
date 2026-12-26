@@ -1,0 +1,352 @@
+{
+ "name": "shifts_models",
+ "title": "Выручка по сменам, S1: таблицы register_bindings, shift_sources, shift_daily (models/shifts.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/models -run 'Shift|RegisterBinding|CheckConstraintDefinitions' -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "S1",
+   "title": "связка: ключ кассы без проверки длины",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "check:chk_register_bindings_key,length(key_hash) = 64",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "связка: ключ кассы длиной 65",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "chk_register_bindings_key,length(key_hash) = 64",
+     "new": "chk_register_bindings_key,length(key_hash) = 65",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "связка: ключ не уникален у клиента",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_register_bindings_client_key,priority:1",
+     "new": "index:idx_rb_a",
+     "count": 1
+    },
+    {
+     "old": "uniqueIndex:uq_register_bindings_client_key,priority:2",
+     "new": "index:idx_rb_b",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "title": "связка: уникальность только по ключу без клиента",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_register_bindings_client_key,priority:1",
+     "new": "index:idx_rb_a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "title": "связка: уникальность только по клиенту без ключа",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_register_bindings_client_key,priority:2",
+     "new": "index:idx_rb_b",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "title": "связка: нет каскада при удалении магазина",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "index:idx_register_bindings_store\" json:\"-\"`\n\tStore    Store     `gorm:\"foreignKey:StoreID;constraint:OnDelete:CASCADE\"",
+     "new": "index:idx_register_bindings_store\" json:\"-\"`\n\tStore    Store     `gorm:\"foreignKey:StoreID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "title": "источник: ключ кассы без проверки длины",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "check:chk_shift_sources_key,length(key_hash) = 64",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S8",
+   "title": "источник: период в один день запрещён",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "last_day >= first_day",
+     "new": "last_day > first_day",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S9",
+   "title": "источник: отпечаток длиной 63",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "chk_shift_sources_sha,length(sha256) = 64",
+     "new": "chk_shift_sources_sha,length(sha256) = 63",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "title": "источник: допустимо ноль смен",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "chk_shift_sources_shifts,shifts >= 1",
+     "new": "chk_shift_sources_shifts,shifts >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "title": "источник: допустимо ноль дней",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "chk_shift_sources_days,days >= 1",
+     "new": "chk_shift_sources_days,days >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "title": "источник: допустимо состояние «удалён»",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "status IN ('loaded','superseded')",
+     "new": "status IN ('loaded','superseded','deleted')",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "title": "источник: отпечаток уникален на весь клиент без магазина",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_shift_sources_store_sha,priority:1",
+     "new": "index:idx_ss_a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "title": "источник: отпечаток может повторяться у магазина",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_shift_sources_store_sha,priority:2",
+     "new": "index:idx_ss_b",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S15",
+   "title": "день: ключ кассы без проверки длины",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "check:chk_shift_daily_key,length(key_hash) = 64",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S16",
+   "title": "день: итого не обязано равняться сумме",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "check:chk_shift_daily_total,total_kopecks = cash_kopecks + card_kopecks",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S17",
+   "title": "день: итого на копейку больше суммы",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "total_kopecks = cash_kopecks + card_kopecks",
+     "new": "total_kopecks = cash_kopecks + card_kopecks + 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S18",
+   "title": "день: чеков не меньше единицы",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "receipts >= 0",
+     "new": "receipts >= 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S19",
+   "title": "день: допустимо ноль смен",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "chk_shift_daily_shifts,shifts >= 1",
+     "new": "chk_shift_daily_shifts,shifts >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S20",
+   "title": "день: уникальность без ключа кассы",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_shift_daily_store_key_day,priority:2",
+     "new": "index:idx_sd_a",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S21",
+   "title": "день: уникальность без дня",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_shift_daily_store_key_day,priority:3;index:idx_shift_daily_client_day,priority:2",
+     "new": "index:idx_shift_daily_client_day,priority:2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S22",
+   "title": "день: уникальность без магазина",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "uniqueIndex:uq_shift_daily_store_key_day,priority:1",
+     "new": "index:idx_sd_b",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S23",
+   "title": "день: нет каскада при удалении источника",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "foreignKey:SourceID;constraint:OnDelete:CASCADE",
+     "new": "foreignKey:SourceID",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S24",
+   "title": "день: нет каскада при удалении магазина",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "Store        Store       `gorm:\"foreignKey:StoreID;constraint:OnDelete:CASCADE\"",
+     "new": "Store        Store       `gorm:\"foreignKey:StoreID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S25",
+   "title": "день: нет каскада при удалении клиента",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "Client       Client      `gorm:\"foreignKey:ClientID;constraint:OnDelete:CASCADE\"",
+     "new": "Client       Client      `gorm:\"foreignKey:ClientID\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S26",
+   "title": "день: таблица называется иначе",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "func (ShiftDaily) TableName() string { return \"shift_daily\" }",
+     "new": "func (ShiftDaily) TableName() string { return \"shift_dailies\" }",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S27",
+   "title": "день: колонка кассовой выручки допускает пусто",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "CashKopecks  int64       `gorm:\"not null\"",
+     "new": "CashKopecks  int64       `gorm:\"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S28",
+   "title": "источник: статус допускает пусто",
+   "file": "backend/internal/models/shifts.go",
+   "edits": [
+    {
+     "old": "Status   string    `gorm:\"type:varchar(16);not null;",
+     "new": "Status   string    `gorm:\"type:varchar(16);",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "isolated_db": true
+}

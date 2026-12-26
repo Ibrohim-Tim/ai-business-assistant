@@ -403,6 +403,17 @@ func TestCheckConstraintDefinitions(t *testing.T) {
 		"store_margin_days.chk_store_margin_loss_lines":                     "CHECK ((loss_lines >= 0))",
 		"store_margin_days.chk_store_margin_no_cost_lines":                  "CHECK ((no_cost_lines >= 0))",
 		"store_margin_days.chk_store_margin_suspect_lines":                  "CHECK ((suspect_lines >= 0))",
+		"register_bindings.chk_register_bindings_key":                       "CHECK ((length((key_hash)::text) = 64))",
+		"shift_sources.chk_shift_sources_key":                               "CHECK ((length((key_hash)::text) = 64))",
+		"shift_sources.chk_shift_sources_period":                            "CHECK ((last_day >= first_day))",
+		"shift_sources.chk_shift_sources_sha":                               "CHECK ((length((sha256)::text) = 64))",
+		"shift_sources.chk_shift_sources_shifts":                            "CHECK ((shifts >= 1))",
+		"shift_sources.chk_shift_sources_days":                              "CHECK ((days >= 1))",
+		"shift_sources.chk_shift_sources_status":                            "CHECK (((status)::text = ANY ((ARRAY['loaded'::character varying, 'superseded'::character varying])::text[])))",
+		"shift_daily.chk_shift_daily_key":                                   "CHECK ((length((key_hash)::text) = 64))",
+		"shift_daily.chk_shift_daily_total":                                 "CHECK ((total_kopecks = (cash_kopecks + card_kopecks)))",
+		"shift_daily.chk_shift_daily_receipts":                              "CHECK ((receipts >= 0))",
+		"shift_daily.chk_shift_daily_shifts":                                "CHECK ((shifts >= 1))",
 	}
 	var rows []struct{ Tbl, Name, Def string }
 	err := db.Raw(`SELECT c.conrelid::regclass::text AS tbl, c.conname AS name, pg_get_constraintdef(c.oid) AS def
