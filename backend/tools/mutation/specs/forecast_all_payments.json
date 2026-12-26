@@ -1,0 +1,321 @@
+{
+ "name": "forecast_all_payments",
+ "title": "Прогноз остатка: платежи по всем списаниям со счетов за три месяца",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/forecast ./internal/reports -run 'TestAllPayments|TestScheduledPayments|TestOtherPayments|TestAllAccount|TestScreenPayments|TestPaymentsFall|TestBacktestMatches|TestBacktestBase|TestForecastAt|TestTradingClient|TestKnownGoods|TestPurchases|TestNoPurchases|TestForecastCounts|TestForecastGoods|TestForecastUnnamed' -count=1 -timeout 500s",
+ "mutants": [
+  {
+   "id": "A1",
+   "title": "основа: сумма без нулей допускается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "*in.PaymentsPaid > 0\n}",
+     "new": "*in.PaymentsPaid >= 0\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "title": "основа не требует трёх месяцев",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "return in.RegularHistory && in.PaymentsPaid != nil",
+     "new": "return in.PaymentsPaid != nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "title": "основа не требует дней",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "in.PaymentsDays > 0 && *in.PaymentsPaid > 0",
+     "new": "*in.PaymentsPaid > 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A4",
+   "title": "ожидаемое без пересчёта на горизонт",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "o := &OtherPayments{Expected: *in.PaymentsPaid * int64(in.Horizon) / int64(in.PaymentsDays)}",
+     "new": "o := &OtherPayments{Expected: *in.PaymentsPaid / int64(in.PaymentsDays)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A5",
+   "title": "ожидаемое по 30 дням",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "o := &OtherPayments{Expected: *in.PaymentsPaid * int64(in.Horizon) / int64(in.PaymentsDays)}",
+     "new": "o := &OtherPayments{Expected: *in.PaymentsPaid * 30 / int64(in.PaymentsDays)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A6",
+   "title": "платежи на датах не вычитаются",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\t\to.Scheduled += e.Amount\n",
+     "new": "\t\to.Scheduled += e.Amount * 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A7",
+   "title": "вычитаются только налоги",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\tfor _, e := range events {\n\t\to.Scheduled += e.Amount",
+     "new": "\tfor _, e := range events {\n\t\tif e.Kind != KindTax {\n\t\t\tcontinue\n\t\t}\n\t\to.Scheduled += e.Amount",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A8",
+   "title": "остаток может быть отрицательным",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "o.Added = max(0, o.Expected-o.Scheduled)",
+     "new": "o.Added = o.Expected - o.Scheduled",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A9",
+   "title": "прочие платежи прибавляются к ожидаемому полностью",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "o.Added = max(0, o.Expected-o.Scheduled)",
+     "new": "o.Added = o.Expected",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A10",
+   "title": "закупки считаются и отдельно",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "|| *in.GoodsPaid <= 0 || allPayments(in) {",
+     "new": "|| *in.GoodsPaid <= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A11",
+   "title": "прочие платежи не доходят до сценария",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "project(in, res.Events, res.Purchases, res.OtherPayments, keys[i]",
+     "new": "project(in, res.Events, res.Purchases, nil, keys[i]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A12",
+   "title": "остаток деления теряется",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\t\t\t\t\trest += other.Added % int64(in.Horizon)",
+     "new": "\t\t\t\t\trest += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A13",
+   "title": "прочие платежи не входят в итог платежей",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\t\t\t\ts.OutflowTotal += rest\n",
+     "new": "\t\t\t\t_ = rest\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A14",
+   "title": "прочие платежи не считаются в OtherTotal",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\t\t\t\ts.OtherTotal += rest\n",
+     "new": "\t\t\t\t_ = rest\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A15",
+   "title": "прочие платежи в первый день вместо равномерно",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "rest := other.Added / int64(in.Horizon)",
+     "new": "rest := other.Added / int64(in.Horizon) * 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A16",
+   "title": "слова о прочих платежах не называются",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\tcase allPayments(in):\n\t\tr.Included = append(r.Included, coverOtherPayments)",
+     "new": "\tcase false && allPayments(in):\n\t\tr.Included = append(r.Included, coverOtherPayments)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A17",
+   "title": "прочие платежи не записываются в итог",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "res.OtherPayments = otherPayments(in, res.Events)",
+     "new": "res.OtherPayments = nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A18",
+   "title": "платежи экрана не читаются",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "in.PaymentsPaid, in.PaymentsDays = three.payments, three.days",
+     "new": "_, _ = three.payments, three.days",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A19",
+   "title": "окно платежей экрана на день короче",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "if total, n, ok := paymentsOver(byDay, first, last); ok && n > 0 {",
+     "new": "if total, n, ok := paymentsOver(byDay, first, last.AddDate(0, 0, -1)); ok && n > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A20",
+   "title": "платежи берутся из поступлений",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "return flowOver(snaps, first, last, func(r models.BalanceSnapshot) *int64 { return r.AccountPaymentsKopecks })",
+     "new": "return flowOver(snaps, first, last, func(r models.BalanceSnapshot) *int64 { return r.AccountReceiptsKopecks })",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A21",
+   "title": "день без цифры платежей считается нулём",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !found || pick(row) == nil {",
+     "new": "if !found {\n\t\t\treturn 0, 0, false\n\t\t}\n\t\tif pick(row) == nil {\n\t\t\tdays++\n\t\t\tcontinue\n\t\t}\n\t\tif false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A22",
+   "title": "история всегда по прежнему расчёту",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\tif !o.GoodsOnly {\n\t\tif total, n, ok := paymentsOver(h.snaps, from, last); ok && n > 0 {",
+     "new": "\tif false {\n\t\tif total, n, ok := paymentsOver(h.snaps, from, last); ok && n > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A23",
+   "title": "история игнорирует прежний расчёт",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\tif !o.GoodsOnly {\n\t\tif total, n, ok := paymentsOver(h.snaps, from, last); ok && n > 0 {",
+     "new": "\tif true {\n\t\tif total, n, ok := paymentsOver(h.snaps, from, last); ok && n > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A24",
+   "title": "закупки в проверке считаются по всем списаниям",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "h.input(d, BacktestHorizon, ForecastOptions{GoodsMonths: months, GoodsOnly: true})",
+     "new": "h.input(d, BacktestHorizon, ForecastOptions{GoodsMonths: months})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A25",
+   "title": "остаток с закупками 3 мес. считается по всем списаниям",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "balance(ForecastOptions{GoodsMonths: 3, GoodsOnly: true})",
+     "new": "balance(ForecastOptions{GoodsMonths: 3})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "A26",
+   "title": "остаток без закупок считается по всем списаниям",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "balance(ForecastOptions{NoGoods: true, GoodsOnly: true})",
+     "new": "balance(ForecastOptions{NoGoods: true})",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

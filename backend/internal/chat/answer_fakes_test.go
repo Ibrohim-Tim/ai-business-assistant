@@ -25,6 +25,8 @@ type fakeReports struct {
 	exp  map[string]reports.ExpensesReport // по ключу периода роутера; нет ключа — ErrInvalidPeriod
 	prof map[string]reports.ProfitReport
 	err  error
+	// backtest — проверка прогноза на прошлых месяцах (сервер передаёт её движку); nil — не оценивалась
+	backtest *forecast.Backtest
 	// lenient: неизвестный период даёт пустой отчёт, а не ErrInvalidPeriod (так читает отчёты Evaluate для карточки «Обзора»)
 	lenient bool
 	// чужой клиент: отчёты другого клиента отдаются только ему
@@ -245,7 +247,7 @@ func (f *fakeReports) Forecast(_ context.Context, _ uuid.UUID, horizon int) (rep
 		return p, f.err
 	}
 	// как сервер, но без поступлений и регулярных платежей: известные долги и налоги фикстуры
-	in := forecast.Input{AsOf: f.bal.AsOf.Time(), Balance: f.bal.BalanceKopecks, Horizon: horizon}
+	in := forecast.Input{AsOf: f.bal.AsOf.Time(), Balance: f.bal.BalanceKopecks, Horizon: horizon, Backtest: f.backtest}
 	for _, it := range f.pay.Items {
 		pp := forecast.Payable{Supplier: it.Counterparty, Amount: it.AmountKopecks}
 		if it.DueDate != nil {

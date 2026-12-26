@@ -897,3 +897,100 @@ func TestReceiptsWordsFollowTheirBasis(t *testing.T) {
 		}
 	}
 }
+
+func allPaymentsInput(paid int64) forecast.Input {
+	in := tradingInput(nil)
+	in.PaymentsPaid, in.PaymentsDays = &paid, 92
+	return in
+}
+
+// Платежи по всем списаниям: за 92 дня оплачено 92 × 20 000, на 30 дней 600 000; уже стоящие на датах платежи вычитаются из этой суммы, а не
+// прибавляются, остаток делится по дням ровно. Закупки отдельно не добавляются.
+func TestAllPaymentsAreTheAverageMinusWhatStandsOnDates(t *testing.T) {
+	asOf := day(2026, time.September, 30)
+	tax := int64(50_000)
+	in := allPaymentsInput(92 * 20_000)
+	in.GoodsPaid = ptr(int64(92 * 11_000))
+	in.Payables = []forecast.Payable{{Supplier: "Поставщик", Amount: 100_000, Due: asOf.AddDate(0, 0, 5), Goods: true}}
+	in.Deadlines = []forecast.Deadline{{Due: asOf.AddDate(0, 0, 9), Label: "Налог", Amount: &tax}}
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ожидаемое 600 000, стоит на датах 150 000, остаётся 450 000
+	if got.OtherPayments == nil || *got.OtherPayments != (forecast.OtherPayments{Expected: 600_000, Scheduled: 150_000, Added: 450_000}) {
+		t.Fatalf("прочие платежи: %+v", got.OtherPayments)
+	}
+	if got.Purchases != nil {
+		t.Fatalf("закупки отдельно не считаются: %+v", got.Purchases)
+	}
+	for i, s := range got.Scenarios {
+		if s.OtherTotal != 450_000 || s.PurchasesTotal != 0 || s.OutflowTotal != 600_000 || s.TaxTotal != 50_000 {
+			t.Fatalf("сценарий %d: прочие %d, закупки %d, платежи %d, налоги %d", i, s.OtherTotal, s.PurchasesTotal, s.OutflowTotal, s.TaxTotal)
+		}
+	}
+	// 20 000 + 30 × 10 000 (ожидаемый сценарий) − 600 000
+	if s := got.Scenarios[1]; s.Series[30].Balance != 20_000+30*10_000-600_000 {
+		t.Fatalf("остаток на 30-й день %d", s.Series[30].Balance)
+	}
+	if !slices.Contains(got.Included, "Прочие платежи со счетов (материалы, реклама, транспорт, налоги, выплаты собственнику и другое) по среднему за три полных месяца, за вычетом платежей, уже стоящих на своих датах") {
+		t.Fatalf("в учтённом нет прочих платежей: %q", got.Included)
+	}
+	if slices.Contains(got.Included, "Закупки товара у поставщиков по среднему за три полных месяца, за вычетом уже известных долгов поставщикам") {
+		t.Fatalf("в учтённом остались закупки отдельно: %q", got.Included)
+	}
+}
+
+// Платежи на датах больше среднего: прочих платежей нет (не отрицательные), даты остаются.
+func TestScheduledPaymentsAboveTheAverageLeaveNothingExtra(t *testing.T) {
+	asOf := day(2026, time.September, 30)
+	in := allPaymentsInput(92 * 1_000) // на 30 дней 30 000
+	in.Payables = []forecast.Payable{{Supplier: "Поставщик", Amount: 100_000, Due: asOf.AddDate(0, 0, 5)}}
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OtherPayments == nil || got.OtherPayments.Added != 0 || got.OtherPayments.Scheduled != 100_000 || got.Scenarios[1].OtherTotal != 0 || got.Scenarios[1].OutflowTotal != 100_000 {
+		t.Fatalf("%+v %d", got.OtherPayments, got.Scenarios[1].OutflowTotal)
+	}
+}
+
+// Без трёх месяцев данных, без платежей по счетам или с нулевой суммой платежи считаются прежним способом (регулярные категории и закупки).
+func TestAllPaymentsNeedACompleteBasis(t *testing.T) {
+	zero := int64(0)
+	for name, mutate := range map[string]func(*forecast.Input){
+		"нет истории":   func(in *forecast.Input) { in.RegularHistory = false },
+		"нет суммы":     func(in *forecast.Input) { in.PaymentsPaid = nil },
+		"нет дней":      func(in *forecast.Input) { in.PaymentsDays = 0 },
+		"нулевая сумма": func(in *forecast.Input) { in.PaymentsPaid = &zero },
+	} {
+		in := allPaymentsInput(92 * 20_000)
+		in.GoodsPaid = ptr(int64(92 * 11_000))
+		mutate(&in)
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OtherPayments != nil || got.Scenarios[1].OtherTotal != 0 {
+			t.Errorf("%s: прочие платежи %+v", name, got.OtherPayments)
+		}
+	}
+}
+
+// Делится по дням ровно: остаток от деления на последний день, сумма точная при любом горизонте.
+func TestOtherPaymentsAreEvenByDaysWithExactTotal(t *testing.T) {
+	for _, h := range []int{30, 60, 90} {
+		in := allPaymentsInput(92*20_000 + 17)
+		in.Horizon = h
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := (92*20_000 + 17) * int64(h) / 92
+		if got.OtherPayments.Added != want || got.Scenarios[1].OtherTotal != want {
+			t.Fatalf("h=%d: %d и %d, нужно %d", h, got.OtherPayments.Added, got.Scenarios[1].OtherTotal, want)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

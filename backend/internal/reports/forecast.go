@@ -80,13 +80,14 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 	in.RegularHistory = profit.DataFrom != nil && !profit.DataFrom.Time().After(from)
 	// поступления по среднему за те же три месяца, что и регулярные платежи (проверка задним числом показала, что так точнее); если по
 	// какому-то дню окна нет цифры по счетам, остаётся окно в 28 дней
-	three, err := s.threeMonthReceipts(ctx, id, from, lastComplete)
+	three, err := s.threeMonthFlows(ctx, id, from, lastComplete)
 	if err != nil {
 		return r, err
 	}
-	if three != nil {
-		in.Receipts, in.ReceiptsThreeMonths = three, true
+	if three.receipts != nil {
+		in.Receipts, in.ReceiptsThreeMonths = three.receipts, true
 	}
+	in.PaymentsPaid, in.PaymentsDays = three.payments, three.days
 	if in.RegularHistory {
 		if err := s.DB.WithContext(ctx).Raw(`
 			SELECT category, counterparty AS supplier, payroll_part, date, amount_kopecks AS amount
@@ -226,18 +227,29 @@ func (s *Service) withdrawals30d(ctx context.Context, id uuid.UUID, asOf time.Ti
 	return &total, nil
 }
 
-// threeMonthReceipts is the account receipts of the window first..last scaled to ReceiptDays days; nil when some day of the window has no figure.
-func (s *Service) threeMonthReceipts(ctx context.Context, id uuid.UUID, first, last time.Time) (*int64, error) {
+// threeFlows are the account flows of the three completed months: the receipts scaled to ReceiptDays days and the total of the payments with
+// the number of days; each is nil when some day of the window has no figure.
+type threeFlows struct {
+	receipts *int64
+	payments *int64
+	days     int
+}
+
+func (s *Service) threeMonthFlows(ctx context.Context, id uuid.UUID, first, last time.Time) (threeFlows, error) {
+	var out threeFlows
 	var rows []models.BalanceSnapshot
 	if err := s.DB.WithContext(ctx).Where("client_id = ? AND date BETWEEN ? AND ?", id, first, last).Find(&rows).Error; err != nil {
-		return nil, err
+		return out, err
 	}
 	byDay := make(map[time.Time]models.BalanceSnapshot, len(rows))
 	for _, m := range rows {
 		byDay[day(m.Date)] = m
 	}
 	if total, n, ok := receiptsOver(byDay, first, last); ok && n > 0 {
-		return ScaleReceipts(total, n), nil
+		out.receipts = ScaleReceipts(total, n)
 	}
-	return nil, nil
+	if total, n, ok := paymentsOver(byDay, first, last); ok && n > 0 {
+		out.payments, out.days = &total, n
+	}
+	return out, nil
 }

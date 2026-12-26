@@ -74,7 +74,7 @@ func TestBacktestMatchesTheIndependentCalculation(t *testing.T) {
 	want := map[string]*int64{"Receipts28": june.Receipts28Bps, "Receipts3m": june.Receipts3mBps, "Goods3m": june.Goods3mBps, "Goods6m": june.Goods6mBps,
 		"Balance": june.BalanceBps, "Balance3m": june.Balance3mBps, "Balance6m": june.Balance6mBps, "BalanceNoGoods": june.BalanceNoGoodsBps}
 	expect := map[string]int64{"Receipts28": 0, "Receipts3m": -1153, "Goods3m": 0, "Goods6m": -1325,
-		"Balance": 570, "Balance3m": 570, "Balance6m": 772, "BalanceNoGoods": 2093}
+		"Balance": -140, "Balance3m": 570, "Balance6m": 772, "BalanceNoGoods": 2093}
 	for name, got := range want {
 		if got == nil || *got != expect[name] {
 			t.Errorf("%s: получено %v, ожидалось %d (июнь)", name, got, expect[name])
@@ -131,8 +131,8 @@ func TestForecastAtEqualsTheForecastOfThatDay(t *testing.T) {
 			t.Errorf("сценарий %d: на тот день %+v, на экране %+v", i, a, b)
 		}
 	}
-	if at.Purchases == nil || screen.Purchases == nil || *at.Purchases != *screen.Purchases {
-		t.Errorf("закупки: %+v и %+v", at.Purchases, screen.Purchases)
+	if at.OtherPayments == nil || screen.OtherPayments == nil || *at.OtherPayments != *screen.OtherPayments || at.Scenarios[0].OtherTotal != screen.Scenarios[0].OtherTotal {
+		t.Errorf("прочие платежи: %+v и %+v", at.OtherPayments, screen.OtherPayments)
 	}
 	if _, found, err := svc.ForecastAt(ctx, c.ID, time.Date(2025, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{}); err != nil || found {
 		t.Errorf("день без данных: %v %v", err, found)
@@ -151,7 +151,7 @@ func TestBacktestBaseIsMonthlyPaymentsWhenTheBalanceIsLower(t *testing.T) {
 		if r.Month != "2026-06" {
 			continue
 		}
-		if r.BalanceBps == nil || *r.BalanceBps != 2552 || *r.Balance6mBps != 3456 || *r.BalanceNoGoodsBps != 9370 {
+		if r.BalanceBps == nil || *r.BalanceBps != -629 || *r.Balance3mBps != 2552 || *r.Balance6mBps != 3456 || *r.BalanceNoGoodsBps != 9370 {
 			t.Fatalf("июнь: %v %v %v", r.BalanceBps, r.Balance6mBps, r.BalanceNoGoodsBps)
 		}
 		return
@@ -190,20 +190,20 @@ func TestBacktestMonthNeedsAllThirtyDaysAfterIt(t *testing.T) {
 // Окно закупок в шесть месяцев берётся из данных за шесть месяцев (расчёт отдельно: оплаты с 1 января по 30 июня за 181 день, на 30 дней 390 331).
 func TestForecastAtSixMonthGoodsWindow(t *testing.T) {
 	svc, c := seedBacktest(t, 5_000_000)
-	res, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6})
+	res, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6, GoodsOnly: true})
 	if err != nil || !ok || res.Purchases == nil || res.Purchases.Expected != 390_331 {
 		t.Fatalf("%v %v %+v", err, ok, res.Purchases)
 	}
-	three, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{})
+	three, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsOnly: true})
 	if three.Purchases == nil || three.Purchases.Expected != 450_000 {
 		t.Fatalf("три месяца: %+v", three.Purchases)
 	}
-	none, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{NoGoods: true})
+	none, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{NoGoods: true, GoodsOnly: true})
 	if none.Purchases != nil {
 		t.Fatalf("без закупок: %+v", none.Purchases)
 	}
 	// в марте шести месяцев истории ещё нет: окно шесть месяцев недоступно, закупок нет, а не считаются по меньшему окну
-	march, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6})
+	march, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6, GoodsOnly: true})
 	if err != nil || !ok || march.Purchases != nil {
 		t.Fatalf("март, шесть месяцев: %v %v %+v", err, ok, march.Purchases)
 	}
@@ -307,5 +307,62 @@ func TestReceiptsFallBackToTwentyEightDays(t *testing.T) {
 	}
 	if !contains(got.Included, "Поступления на расчётные счета по среднему за последние 28 дней") {
 		t.Fatalf("в «как посчитано» нет 28 дней: %q", got.Included)
+	}
+}
+
+// Платежи прогноза идут по всем списаниям со счетов за три полных месяца: с 1 апреля по 30 июня 91 день по 22 000 (закупки 15 000 и реклама 7 000),
+// на 30 дней ровно 660 000; платежей на своих датах нет, всё это остаётся «прочими платежами». Закупки отдельно не добавляются.
+func TestAllAccountPaymentsAreTheBasisOfThePayments(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	at, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{})
+	if err != nil || !ok || at.OtherPayments == nil || *at.OtherPayments != (forecast.OtherPayments{Expected: 660_000, Scheduled: 0, Added: 660_000}) {
+		t.Fatalf("%v %v %+v", err, ok, at.OtherPayments)
+	}
+	if at.Purchases != nil || at.Scenarios[1].PurchasesTotal != 0 || at.Scenarios[1].OtherTotal != 660_000 {
+		t.Fatalf("закупки отдельно не считаются: %+v, итог прочих %d", at.Purchases, at.Scenarios[1].OtherTotal)
+	}
+	if !hasWord(at.Included, "Прочие платежи со счетов") {
+		t.Fatalf("в «как посчитано» нет прочих платежей: %q", at.Included)
+	}
+	// прежний расчёт (только регулярные категории и закупки) остаётся по параметру
+	old, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsOnly: true})
+	if old.OtherPayments != nil || old.Purchases == nil || old.Scenarios[1].OtherTotal != 0 {
+		t.Fatalf("прежний расчёт: %+v %+v", old.OtherPayments, old.Purchases)
+	}
+}
+
+// Если по какому-то дню трёх месяцев нет цифры платежей по счетам, остаётся прежний расчёт (регулярные категории и закупки), прочих платежей нет.
+func TestPaymentsFallBackToGoodsWhenAnAccountDayIsMissing(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	if err := svc.DB.Model(&models.BalanceSnapshot{}).Where("client_id = ? AND date = ?", c.ID, "2026-08-15").Update("account_payments_kopecks", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Forecast(context.Background(), c.ID, 30)
+	if err != nil || got.OtherPayments != nil || got.Purchases == nil {
+		t.Fatalf("%v %+v %+v", err, got.OtherPayments, got.Purchases)
+	}
+}
+
+func hasWord(list []string, prefix string) bool {
+	for _, s := range list {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// Окно платежей экрана — три полных месяца с первого по последний день включительно (1 августа – 31 октября, 92 дня): первый и последний день входят.
+// По 22 000 в день, в первый день 72 000, в последний 122 000: 2 174 000 за 92 дня, на 30 дней 708 913 (отсечение к нулю).
+func TestScreenPaymentsWindowIncludesTheFirstAndLastDay(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	for date, amount := range map[string]int64{"2026-08-01": 72_000, "2026-10-31": 122_000} {
+		if err := svc.DB.Model(&models.BalanceSnapshot{}).Where("client_id = ? AND date = ?", c.ID, date).Update("account_payments_kopecks", amount).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := svc.Forecast(context.Background(), c.ID, 30)
+	if err != nil || got.OtherPayments == nil || got.OtherPayments.Expected != 708_913 {
+		t.Fatalf("%v %+v", err, got.OtherPayments)
 	}
 }

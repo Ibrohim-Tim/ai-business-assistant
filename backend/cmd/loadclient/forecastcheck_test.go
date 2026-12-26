@@ -58,10 +58,10 @@ func TestForecastCheckPrintsPercentsAndCounters(t *testing.T) {
 			june = line
 		}
 	}
-	// поступления 28 дней, 3 мес.; закупки 3, 6 мес.; остаток без закупок, 3, 6 мес.
-	want := []string{"0,0 %", "-11,5 %", "0,0 %", "-13,3 %", "20,9 %", "5,7 %", "7,7 %"}
+	// поступления 28 дней, 3 мес.; закупки 3, 6 мес.; остаток без закупок, закупки 3, 6 мес., все списания
+	want := []string{"0,0 %", "-11,5 %", "0,0 %", "-13,3 %", "20,9 %", "5,7 %", "7,7 %", "-1,4 %"}
 	cells := strings.Split(june, "|")
-	if len(cells) != 8 {
+	if len(cells) != 9 {
 		t.Fatalf("строка июня: %q", june)
 	}
 	for i, w := range want {
@@ -79,7 +79,7 @@ func TestForecastCheckPrintsPercentsAndCounters(t *testing.T) {
 			}
 		}
 	}
-	for _, w := range []string{"закупки 3 мес. или закупки 6 мес.: точнее «закупки 3 мес.»", "надёжность прогноза экрана", "известные долги и налоговые сроки"} {
+	for _, w := range []string{"закупки 3 мес. или закупки 6 мес.: точнее «закупки 3 мес.»", "остаток, закупки 3 мес. или остаток, все списания: точнее «остаток, все списания»", "надёжность прогноза экрана", "известные долги и налоговые сроки"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("в выводе нет %q:\n%s", w, text)
 		}
@@ -154,7 +154,7 @@ func TestForecastCheckMonthsFlagLimitsTheTable(t *testing.T) {
 	}
 	rows := 0
 	for _, line := range strings.Split(out.String(), "\n") {
-		if strings.HasPrefix(line, "2026-") && strings.Count(line, "|") == 7 {
+		if strings.HasPrefix(line, "2026-") && strings.Count(line, "|") == 8 {
 			rows++
 			if line[:7] < "2026-07" {
 				t.Errorf("лишний месяц: %s", line[:7])

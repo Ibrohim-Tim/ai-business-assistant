@@ -22,10 +22,10 @@ func seedTrading(t *testing.T) (*reports.Service, models.Client, time.Time) {
 	if err := db.Create(&c).Error; err != nil {
 		t.Fatal(err)
 	}
-	receipts, payments := int64(10_000), int64(18_000)
+	receipts := int64(10_000) // платежей по счетам в снимках нет: прогноз считает закупки отдельно (с платежами по счетам закупки входят в общее среднее)
 	for d := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC); !d.After(asOf); d = d.AddDate(0, 0, 1) {
 		bal := int64(20_000)
-		if err := db.Create(&models.BalanceSnapshot{ClientID: c.ID, Date: d, BalanceKopecks: bal, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments}).Error; err != nil {
+		if err := db.Create(&models.BalanceSnapshot{ClientID: c.ID, Date: d, BalanceKopecks: bal, AccountReceiptsKopecks: &receipts}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

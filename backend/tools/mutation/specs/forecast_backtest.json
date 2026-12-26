@@ -107,8 +107,8 @@
    "file": "backend/internal/reports/forecast_history.go",
    "edits": [
     {
-     "old": "\t\tif _, ok := h.snaps[d]; ok {\n\t\t\trows = append(rows, h.backtestRow(d))\n\t\t}",
-     "new": "\t\trows = append(rows, h.backtestRow(d))",
+     "old": "\t\tif _, ok := h.snaps[d]; ok {\n\t\t\trows = append(rows, h.backtestRow(d, full))\n\t\t}",
+     "new": "\t\trows = append(rows, h.backtestRow(d, full))",
      "count": 1
     }
    ]
@@ -191,8 +191,8 @@
    "file": "backend/internal/reports/forecast_history.go",
    "edits": [
     {
-     "old": "normalised := total * forecast.ReceiptDays / int64(n)",
-     "new": "normalised := total",
+     "old": "v := total * forecast.ReceiptDays / int64(days)",
+     "new": "v := total",
      "count": 1
     }
    ]
@@ -203,8 +203,8 @@
    "file": "backend/internal/reports/forecast_history.go",
    "edits": [
     {
-     "old": "normalised := total * forecast.ReceiptDays / int64(n)",
-     "new": "normalised := total * 30 / int64(n)",
+     "old": "v := total * forecast.ReceiptDays / int64(days)",
+     "new": "v := total * 30 / int64(days)",
      "count": 1
     }
    ]
@@ -319,12 +319,12 @@
   },
   {
    "id": "H27",
-   "title": "месяц отклонения по ожидаемому сценарию без закупок и с ними не различается",
+   "title": "остаток экрана по прежнему расчёту",
    "file": "backend/internal/reports/forecast_history.go",
    "edits": [
     {
      "old": "row.BalanceBps = balance(ForecastOptions{})",
-     "new": "row.BalanceBps = balance(ForecastOptions{NoGoods: true})",
+     "new": "row.BalanceBps = balance(ForecastOptions{GoodsOnly: true})",
      "count": 1
     }
    ]

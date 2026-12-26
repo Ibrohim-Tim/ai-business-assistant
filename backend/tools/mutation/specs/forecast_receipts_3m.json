@@ -11,7 +11,7 @@
    "file": "backend/internal/reports/forecast.go",
    "edits": [
     {
-     "old": "in.Receipts, in.ReceiptsThreeMonths = three, true",
+     "old": "in.Receipts, in.ReceiptsThreeMonths = three.receipts, true",
      "new": "_ = three",
      "count": 1
     }
@@ -23,8 +23,8 @@
    "file": "backend/internal/reports/forecast.go",
    "edits": [
     {
-     "old": "in.Receipts, in.ReceiptsThreeMonths = three, true",
-     "new": "in.Receipts, in.ReceiptsThreeMonths = three, false",
+     "old": "in.Receipts, in.ReceiptsThreeMonths = three.receipts, true",
+     "new": "in.Receipts, in.ReceiptsThreeMonths = three.receipts, false",
      "count": 1
     }
    ]
@@ -35,8 +35,8 @@
    "file": "backend/internal/reports/forecast.go",
    "edits": [
     {
-     "old": "s.threeMonthReceipts(ctx, id, from, lastComplete)",
-     "new": "s.threeMonthReceipts(ctx, id, from, lastComplete.AddDate(0, 0, -1))",
+     "old": "s.threeMonthFlows(ctx, id, from, lastComplete)",
+     "new": "s.threeMonthFlows(ctx, id, from, lastComplete.AddDate(0, 0, -1))",
      "count": 1
     }
    ]

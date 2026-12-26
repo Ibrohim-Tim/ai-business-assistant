@@ -155,8 +155,8 @@
    "file": "backend/internal/forecast/forecast.go",
    "edits": [
     {
-     "old": "|| *in.GoodsPaid <= 0 {",
-     "new": "|| *in.GoodsPaid < 0 {",
+     "old": "|| *in.GoodsPaid <= 0 ||",
+     "new": "|| *in.GoodsPaid < 0 ||",
      "count": 1
     }
    ]
@@ -239,8 +239,8 @@
    "file": "backend/internal/forecast/forecast.go",
    "edits": [
     {
-     "old": "\tif purchases(in) != nil {\n\t\tr.Included",
-     "new": "\tif true {\n\t\tr.Included",
+     "old": "\tcase purchases(in) != nil:\n\t\tr.Included",
+     "new": "\tcase true:\n\t\tr.Included",
      "count": 1
     }
    ]
@@ -251,7 +251,7 @@
    "file": "backend/internal/forecast/forecast.go",
    "edits": [
     {
-     "old": "\tif purchases(in) != nil {\n\t\toneOffs",
+     "old": "\tif purchases(in) != nil || allPayments(in) {\n\t\toneOffs",
      "new": "\tif false {\n\t\toneOffs",
      "count": 1
     }

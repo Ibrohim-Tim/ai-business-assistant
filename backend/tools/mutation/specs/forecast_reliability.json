@@ -3,7 +3,7 @@
  "title": "Прогноз остатка: вердикт экрана и чат читают проверку задним числом",
  "lang": "go",
  "cwd": "backend",
- "test": "go test ./internal/reports ./internal/chat -run 'TestForecastVerdictFollowsTheBacktest|TestUnreliabilityNeverHidesAGap|TestBacktestSummary|TestБДОтветыПроРазрыв|TestBacktestMatches|TestBacktestReadFailure|TestReliabilityWindow' -count=1 -timeout 400s",
+ "test": "go test ./internal/reports ./internal/chat -run 'TestForecastVerdictFollowsTheBacktest|TestUnreliabilityNeverHidesAGap|TestBacktestSummary|TestБДОтветыПроРазрыв|TestRunwayAnswerNames|TestBacktestMatches|TestBacktestReadFailure|TestReliabilityWindow' -count=1 -timeout 400s",
  "mutants": [
   {
    "id": "W1",

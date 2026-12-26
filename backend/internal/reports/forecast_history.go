@@ -27,6 +27,9 @@ type ForecastOptions struct {
 	GoodsMonths int
 	// NoGoods drops the purchases (the forecast as it was before they were counted).
 	NoGoods bool
+	// GoodsOnly counts only the regular categories and the goods purchases as the payments of the horizon (the forecast before the whole
+	// account payments became the basis); the default takes the average of all the account payments.
+	GoodsOnly bool
 	// Receipts28Days takes the receipts from the last 28 days (the way the forecast was before) instead of the three completed months.
 	Receipts28Days bool
 }
@@ -101,12 +104,21 @@ func ScaleReceipts(total int64, days int) *int64 {
 
 // receiptsOver is the shared sum of the account receipts over first..last: every day of the window must be present with the figure.
 func receiptsOver(snaps map[time.Time]models.BalanceSnapshot, first, last time.Time) (total int64, days int, ok bool) {
+	return flowOver(snaps, first, last, func(r models.BalanceSnapshot) *int64 { return r.AccountReceiptsKopecks })
+}
+
+// paymentsOver is the same for the account payments (moves between the own accounts are not in the figure).
+func paymentsOver(snaps map[time.Time]models.BalanceSnapshot, first, last time.Time) (total int64, days int, ok bool) {
+	return flowOver(snaps, first, last, func(r models.BalanceSnapshot) *int64 { return r.AccountPaymentsKopecks })
+}
+
+func flowOver(snaps map[time.Time]models.BalanceSnapshot, first, last time.Time, pick func(models.BalanceSnapshot) *int64) (total int64, days int, ok bool) {
 	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
 		row, found := snaps[d]
-		if !found || row.AccountReceiptsKopecks == nil {
+		if !found || pick(row) == nil {
 			return 0, 0, false
 		}
-		total += *row.AccountReceiptsKopecks
+		total += *pick(row)
 		days++
 	}
 	return total, days, true
@@ -129,6 +141,11 @@ func (h *history) input(d time.Time, horizon int, o ForecastOptions) (forecast.I
 	if in.Receipts == nil {
 		if total, _, ok := h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d); ok {
 			in.Receipts = &total
+		}
+	}
+	if !o.GoodsOnly {
+		if total, n, ok := paymentsOver(h.snaps, from, last); ok && n > 0 {
+			in.PaymentsPaid, in.PaymentsDays = &total, n
 		}
 	}
 	if in.RegularHistory {
@@ -251,7 +268,7 @@ func (h *history) backtestRow(d time.Time, full bool) BacktestRow {
 		return deviationBps(*in.Receipts*BacktestHorizon/forecast.ReceiptDays, factReceipts, factReceipts)
 	}
 	goods := func(months int) *int64 {
-		in, ok := h.input(d, BacktestHorizon, ForecastOptions{GoodsMonths: months})
+		in, ok := h.input(d, BacktestHorizon, ForecastOptions{GoodsMonths: months, GoodsOnly: true})
 		if !ok {
 			return nil
 		}
@@ -268,9 +285,9 @@ func (h *history) backtestRow(d time.Time, full bool) BacktestRow {
 	row.Receipts28Bps = receipts(ForecastOptions{Receipts28Days: true})
 	row.Receipts3mBps = receipts(ForecastOptions{})
 	row.Goods3mBps, row.Goods6mBps = goods(3), goods(6)
-	row.Balance3mBps = balance(ForecastOptions{GoodsMonths: 3})
-	row.Balance6mBps = balance(ForecastOptions{GoodsMonths: 6})
-	row.BalanceNoGoodsBps = balance(ForecastOptions{NoGoods: true})
+	row.Balance3mBps = balance(ForecastOptions{GoodsMonths: 3, GoodsOnly: true})
+	row.Balance6mBps = balance(ForecastOptions{GoodsMonths: 6, GoodsOnly: true})
+	row.BalanceNoGoodsBps = balance(ForecastOptions{NoGoods: true, GoodsOnly: true})
 	return row
 }
 

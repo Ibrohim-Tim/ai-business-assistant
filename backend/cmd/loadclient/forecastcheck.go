@@ -71,6 +71,7 @@ var forecastMetrics = []metric{
 	{"остаток без закупок", func(r reports.BacktestRow) *int64 { return r.BalanceNoGoodsBps }},
 	{"остаток, закупки 3 мес.", func(r reports.BacktestRow) *int64 { return r.Balance3mBps }},
 	{"остаток, закупки 6 мес.", func(r reports.BacktestRow) *int64 { return r.Balance6mBps }},
+	{"остаток, все списания", func(r reports.BacktestRow) *int64 { return r.BalanceBps }},
 }
 
 func printForecastCheck(out io.Writer, rows []reports.BacktestRow) {
@@ -96,7 +97,7 @@ func printForecastCheck(out io.Writer, rows []reports.BacktestRow) {
 		say(out, "  %-26s %2d, %s, %s\n", m.name+":", n, percent(&med), percent(&mx))
 	}
 	say(out, "\nточнее (по медиане модуля на тех месяцах, где проверены оба варианта; при равенстве меньшее окно):\n")
-	for _, pair := range [][3]int{{0, 1, 0}, {2, 3, 0}, {5, 6, 0}} {
+	for _, pair := range [][3]int{{0, 1, 0}, {2, 3, 0}, {5, 6, 0}, {5, 7, 0}} {
 		a, b := forecastMetrics[pair[0]], forecastMetrics[pair[1]]
 		say(out, "  %s или %s: %s\n", a.name, b.name, moreAccurate(rows, a, b))
 	}
