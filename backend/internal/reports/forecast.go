@@ -115,6 +115,12 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 	for _, d := range dl.Items {
 		in.Deadlines = append(in.Deadlines, forecast.Deadline{Due: d.DueDate.Time(), Label: d.Title, Amount: d.AmountKopecks, Estimated: d.Estimated})
 	}
+	// проверка прогноза на прошлых месяцах: при малой истории или больших промахах «Денег хватает» заменяется словом «ненадёжен»
+	bt, err := s.BacktestSummary(ctx, id, ReliabilityMonths)
+	if err != nil {
+		return r, err
+	}
+	in.Backtest = &bt
 	r.Result, err = forecast.Run(in)
 	if err != nil {
 		return r, err

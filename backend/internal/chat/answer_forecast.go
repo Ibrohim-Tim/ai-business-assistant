@@ -62,6 +62,11 @@ func (b *builder) verdictNote(p reports.ForecastReport) string {
 	if v == nil {
 		return ""
 	}
+	if v.Kind == "unreliable" { // forecast.VerdictUnreliable: пакет chat не импортирует forecast (guard_test)
+		// В предложении «ненадёжен» нет суммы и даты прогноза, а числа (месяцы проверки, проценты промаха) посчитаны сервером в этом же предложении:
+		// проверка чисел пропускает ровно их.
+		return b.reg(v.Text)
+	}
 	b.reg(format.Rubles(v.Amount))
 	if day, err := time.Parse(time.DateOnly, v.Date); err == nil {
 		b.reg(format.DayMonth(day))

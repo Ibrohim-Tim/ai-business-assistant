@@ -18,6 +18,9 @@ const GoodsMonths = 3
 // BacktestHorizon is the horizon of the back-test: the forecast of 30 days made at the end of a past month against the real balance.
 const BacktestHorizon = 30
 
+// ReliabilityMonths is how many past months the verdict «ненадёжен» looks at.
+const ReliabilityMonths = 6
+
 // ForecastOptions chooses the variant of the forecast that the back-test compares. The zero value is the forecast of the screen.
 type ForecastOptions struct {
 	// GoodsMonths is the window of the purchases (3 or 6); zero means GoodsMonths.
@@ -186,21 +189,22 @@ func (s *Service) Backtest(ctx context.Context, id uuid.UUID, months int) ([]Bac
 	if err != nil {
 		return nil, err
 	}
-	return h.backtest(latest, months), nil
+	return h.backtest(latest, months, true), nil
 }
 
-func (h *history) backtest(latest time.Time, months int) []BacktestRow {
+// backtest lists the rows; with full false only the balance of the screen's forecast is checked (what the verdict needs).
+func (h *history) backtest(latest time.Time, months int, full bool) []BacktestRow {
 	var rows []BacktestRow
 	for _, d := range monthEnds(latest, BacktestHorizon, months) {
 		if _, ok := h.snaps[d]; ok {
-			rows = append(rows, h.backtestRow(d))
+			rows = append(rows, h.backtestRow(d, full))
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Month < rows[j].Month })
 	return rows
 }
 
-func (h *history) backtestRow(d time.Time) BacktestRow {
+func (h *history) backtestRow(d time.Time, full bool) BacktestRow {
 	row := BacktestRow{Month: d.Format("2006-01")}
 	next := d.AddDate(0, 0, 1)
 	end := d.AddDate(0, 0, BacktestHorizon)
@@ -245,10 +249,13 @@ func (h *history) backtestRow(d time.Time) BacktestRow {
 		}
 		return deviationBps(p.Expected, factGoods, factGoods)
 	}
+	row.BalanceBps = balance(ForecastOptions{})
+	if !full {
+		return row
+	}
 	row.Receipts28Bps = receipts(ForecastOptions{})
 	row.Receipts3mBps = receipts(ForecastOptions{ReceiptsThreeMonths: true})
 	row.Goods3mBps, row.Goods6mBps = goods(3), goods(6)
-	row.BalanceBps = balance(ForecastOptions{})
 	row.Balance3mBps = balance(ForecastOptions{GoodsMonths: 3})
 	row.Balance6mBps = balance(ForecastOptions{GoodsMonths: 6})
 	row.BalanceNoGoodsBps = balance(ForecastOptions{NoGoods: true})
@@ -299,10 +306,15 @@ func (s *Service) ForecastAt(ctx context.Context, id uuid.UUID, d time.Time, hor
 // BacktestSummary is what the verdict needs: the misses of the forecast of the screen over the last `months` past months. Months that could
 // not be checked (not enough history at that day) are not counted: with few of them the forecast is «ненадёжен».
 func (s *Service) BacktestSummary(ctx context.Context, id uuid.UUID, months int) (forecast.Backtest, error) {
-	rows, err := s.Backtest(ctx, id, months)
+	latest, ok, err := s.AsOf(ctx, id)
+	if err != nil || !ok {
+		return forecast.Backtest{}, err
+	}
+	h, err := s.loadHistory(ctx, id, latest.AddDate(-1, -(months+7), 0))
 	if err != nil {
 		return forecast.Backtest{}, err
 	}
+	rows := h.backtest(latest, months, false)
 	var misses []int64
 	for _, r := range rows {
 		if r.BalanceBps != nil {

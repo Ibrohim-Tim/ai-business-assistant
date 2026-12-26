@@ -2,12 +2,17 @@ package reports_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"assistant-backend/internal/forecast"
 	"assistant-backend/internal/models"
 	"assistant-backend/internal/reports"
 	"assistant-backend/internal/testutil"
+
+	"gorm.io/gorm"
 )
 
 // Выдуманный торговый клиент на десять месяцев: остаток на 1 января 5 000 000, поступления 10 000 в день, с 3 июня 12 000; закупки у поставщика
@@ -201,5 +206,72 @@ func TestForecastAtSixMonthGoodsWindow(t *testing.T) {
 	march, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6})
 	if err != nil || !ok || march.Purchases != nil {
 		t.Fatalf("март, шесть месяцев: %v %v %+v", err, ok, march.Purchases)
+	}
+}
+
+// Вердикт экрана читает проверку задним числом: на ровной истории из десяти месяцев он остаётся «денег хватает», на истории короче трёх проверенных
+// месяцев становится «ненадёжен», а настоящий разрыв ненадёжностью не закрывается.
+func TestForecastVerdictFollowsTheBacktest(t *testing.T) {
+	ctx := context.Background()
+	svc, c := seedBacktest(t, 5_000_000)
+	long, err := svc.Forecast(ctx, c.ID, 30)
+	if err != nil || long.Verdict == nil || long.Verdict.Kind != forecast.VerdictEnough {
+		t.Fatalf("длинная ровная история: %v %+v", err, long.Verdict)
+	}
+	// остаются только данные с 1 июля: проверенных месяцев меньше трёх
+	if err := svc.DB.Where("client_id = ? AND date < ?", c.ID, "2026-07-01").Delete(&models.BalanceSnapshot{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	short, err := svc.Forecast(ctx, c.ID, 30)
+	if err != nil || short.Verdict == nil || short.Verdict.Kind != forecast.VerdictUnreliable ||
+		!strings.HasPrefix(short.Verdict.Text, "Прогноз ненадёжен: истории мало") || short.Verdict.Headline != "Прогноз ненадёжен" {
+		t.Fatalf("короткая история: %v %+v", err, short.Verdict)
+	}
+	// ненадёжность не прячет цифры прогноза: сценарии и остаток те же
+	if len(short.Scenarios) != 3 || short.BalanceKopecks == nil {
+		t.Fatalf("сценарии пропали: %+v", short.Scenarios)
+	}
+}
+
+// Разрыв остаётся разрывом, даже если проверка задним числом плохая: «ненадёжен» заменяет только «денег хватает».
+func TestUnreliabilityNeverHidesAGap(t *testing.T) {
+	svc, c := seedBacktest(t, 300_000)
+	gap, err := svc.Forecast(context.Background(), c.ID, 30)
+	if err != nil || gap.Verdict == nil || (gap.Verdict.Kind != forecast.VerdictGap && gap.Verdict.Kind != forecast.VerdictGapCautious) {
+		t.Fatalf("разрыв: %v %+v", err, gap.Verdict)
+	}
+}
+
+// Сбой чтения при проверке задним числом не превращается в «Денег хватает»: прогноз возвращает ошибку. Сбой подставляется в чтение рядов остатков
+// с условием «date >=» (так читает только история проверки), другие чтения за вызов целы.
+func TestBacktestReadFailureFailsTheForecast(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	var fail bool
+	var hits int
+	const name = "test:fail_history_read"
+	if err := svc.DB.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table == "balance_snapshots" && strings.Contains(tx.Statement.SQL.String(), "date >=") {
+			hits++
+			if fail {
+				_ = tx.AddError(errors.New("сбой чтения"))
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = svc.DB.Callback().Query().Remove(name) }()
+	if _, err := svc.Forecast(context.Background(), c.ID, 30); err != nil || hits != 1 {
+		t.Fatalf("первый прогон: %v, чтений истории %d", err, hits)
+	}
+	fail = true
+	if got, err := svc.Forecast(context.Background(), c.ID, 30); err == nil || got.Verdict != nil {
+		t.Fatalf("сбой чтения истории не дошёл до вызывающего: %v %+v", err, got.Verdict)
+	}
+}
+
+// Окно надёжности зафиксировано решением: последние шесть месяцев.
+func TestReliabilityWindowIsSixMonths(t *testing.T) {
+	if reports.ReliabilityMonths != 6 {
+		t.Fatalf("окно надёжности %d месяцев, решение владельца — 6", reports.ReliabilityMonths)
 	}
 }

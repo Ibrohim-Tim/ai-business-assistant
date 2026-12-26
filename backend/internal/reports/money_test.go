@@ -61,7 +61,7 @@ func TestMoneyReportsUseOneClientAndAccountReceipts(t *testing.T) {
 		got.History[reports.HistoryDays].Balance != 2030 || got.History[0].Balance != 2016 {
 		t.Fatalf("history: %d points, first %+v, last %+v", len(got.History), got.History[0], got.History[len(got.History)-1])
 	}
-	if got.ReceiptsWindow == nil || *got.ReceiptsWindow != 2800 || got.Verdict == nil || got.Verdict.Kind != forecast.VerdictEnough {
+	if got.ReceiptsWindow == nil || *got.ReceiptsWindow != 2800 || got.Verdict == nil || got.Verdict.Kind != forecast.VerdictUnreliable { // истории для проверки задним числом нет: «Денег хватает» заменено на «ненадёжен»
 		t.Fatalf("window %v, verdict %+v", got.ReceiptsWindow, got.Verdict)
 	}
 	flow, err := svc.MoneyFlow(ctx, c.ID, "this_month")

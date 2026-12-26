@@ -1,0 +1,105 @@
+{
+ "name": "forecast_reliability",
+ "title": "Прогноз остатка: вердикт экрана и чат читают проверку задним числом",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/reports ./internal/chat -run 'TestForecastVerdictFollowsTheBacktest|TestUnreliabilityNeverHidesAGap|TestBacktestSummary|TestБДОтветыПроРазрыв|TestBacktestMatches|TestBacktestReadFailure|TestReliabilityWindow' -count=1 -timeout 400s",
+ "mutants": [
+  {
+   "id": "W1",
+   "title": "вердикт экрана не читает проверку",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "in.Backtest = &bt",
+     "new": "_ = bt",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W2",
+   "title": "окно надёжности один месяц",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "const ReliabilityMonths = 6",
+     "new": "const ReliabilityMonths = 1",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W3",
+   "title": "окно надёжности двенадцать месяцев с историей короче",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "const ReliabilityMonths = 6",
+     "new": "const ReliabilityMonths = 24",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W4",
+   "title": "сводка надёжности без данных считает проверенными нули",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if err != nil || !ok {\n\t\treturn forecast.Backtest{}, err\n\t}\n\th, err := s.loadHistory(ctx, id, latest.AddDate(-1, -(months+7), 0))\n\tif err != nil {\n\t\treturn forecast.Backtest{}, err\n\t}\n\trows := h.backtest(latest, months, false)",
+     "new": "if err != nil || !ok {\n\t\treturn forecast.Backtest{}, err\n\t}\n\th, err := s.loadHistory(ctx, id, latest.AddDate(0, 0, 0))\n\tif err != nil {\n\t\treturn forecast.Backtest{}, err\n\t}\n\trows := h.backtest(latest, months, false)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W5",
+   "title": "сводка берёт полный разбор вместо короткого и теряет остаток",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\tif !full {\n\t\treturn row\n\t}",
+     "new": "\tif !full {\n\t\trow.BalanceBps = nil\n\t\treturn row\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W6",
+   "title": "чат не регистрирует числа предложения «ненадёжен»",
+   "file": "backend/internal/chat/answer_forecast.go",
+   "edits": [
+    {
+     "old": "\t\treturn b.reg(v.Text)",
+     "new": "\t\treturn v.Text",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W7",
+   "title": "чат считает «ненадёжен» обычным вердиктом",
+   "file": "backend/internal/chat/answer_forecast.go",
+   "edits": [
+    {
+     "old": "if v.Kind == \"unreliable\" {",
+     "new": "if v.Kind == \"never\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W8",
+   "title": "ошибка проверки задним числом глотается",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "bt, err := s.BacktestSummary(ctx, id, ReliabilityMonths)\n\tif err != nil {\n\t\treturn r, err\n\t}",
+     "new": "bt, _ := s.BacktestSummary(ctx, id, ReliabilityMonths)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

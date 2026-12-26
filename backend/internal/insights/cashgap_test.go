@@ -285,7 +285,7 @@ func TestBDCashGapMatchesTheForecastVerdictOnDatabase(t *testing.T) {
 	for name, want := range map[string]struct {
 		id  uuid.UUID
 		gap bool
-	}{"с разрывом": {gap.ID, true}, "без разрыва": {fine.ID, false}, "демо": {demo.ID, demoFC.Verdict.Kind != forecast.VerdictEnough}} {
+	}{"с разрывом": {gap.ID, true}, "без разрыва": {fine.ID, false}, "демо": {demo.ID, demoFC.Verdict.Kind == forecast.VerdictGap || demoFC.Verdict.Kind == forecast.VerdictGapCautious}} {
 		fc, err := svc.Forecast(context.Background(), want.id, 30)
 		if err != nil || fc.Verdict == nil {
 			t.Fatalf("%s: %v %+v", name, err, fc.Verdict)
@@ -302,7 +302,7 @@ func TestBDCashGapMatchesTheForecastVerdictOnDatabase(t *testing.T) {
 			}
 		}
 		if !want.gap {
-			if gapFlag != nil || fc.Verdict.Kind != forecast.VerdictEnough {
+			if gapFlag != nil || fc.Verdict.Kind == forecast.VerdictGap || fc.Verdict.Kind == forecast.VerdictGapCautious { // на короткой истории вместо «enough» вердикт «unreliable»: разрыва в нём нет
 				t.Fatalf("%s: флаг %+v, вердикт %+v", name, gapFlag, fc.Verdict)
 			}
 			continue

@@ -420,7 +420,7 @@ func TestShiftCommandsAreListedInUsage(t *testing.T) {
 		t.Errorf("использование: %d %q", code, errOut.String())
 	}
 	errOut.Reset()
-	if code := run([]string{"nonsense"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "shifts-load, shifts-status, shifts-unload или shifts-suggest") {
+	if code := run([]string{"nonsense"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "shifts-load, shifts-status, shifts-unload, shifts-suggest или forecast-check") {
 		t.Errorf("неизвестная команда: %d %q", code, errOut.String())
 	}
 }
