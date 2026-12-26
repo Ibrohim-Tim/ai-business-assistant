@@ -154,6 +154,14 @@ func (s *Service) withoutEmptySources(ctx context.Context, clientID uuid.UUID, r
 	for _, id := range have {
 		has[id] = true
 	}
+	// магазин, у которого загружены только смены связанной кассы, тоже показывается: выручка по кассе у него есть
+	withRegister, err := s.registerStores(ctx, clientID)
+	if err != nil {
+		return nil, err
+	}
+	for id := range withRegister {
+		has[id] = true
+	}
 	kept := rows[:0:0]
 	for _, st := range rows {
 		if st.Origin == models.OriginSource && !has[st.ID] {
@@ -207,6 +215,8 @@ type StoreRow struct {
 	Margin *MarginView `json:"margin"`
 	// DataUntil — последний день загруженных продаж магазина, если он раньше конца окна (данные кончаются раньше других); иначе null. Только при method = sales.
 	DataUntil *Date `json:"data_until"`
+	// Register — выручка магазина по кассе ОФД за окно (смены связанных касс); null, если смен в окне нет. Только при method = sales.
+	Register *RegisterView `json:"register"`
 }
 
 // StoreMonth — выручка месяца по магазинам для столбцов.
@@ -219,6 +229,8 @@ type StoreMonth struct {
 type StoreMonthPart struct {
 	StoreID        uuid.UUID `json:"store_id"`
 	RevenueKopecks int64     `json:"revenue_kopecks"`
+	// RegisterKopecks — выручка магазина по кассе ОФД за месяц (ноль, если смен нет); месяц без товарных продаж остаётся в списке с нулевой выручкой по продажам.
+	RegisterKopecks int64 `json:"register_kopecks"`
 }
 
 // Totals — итоги периода.
@@ -249,9 +261,11 @@ type OverviewReport struct {
 	// Filtered — выбран один магазин: список, столбцы и итог только по нему, склад и офис не показываются.
 	Filtered bool `json:"filtered"`
 	// Margin — валовая прибыль выбранного набора магазинов за окно (сумма строк Stores.Margin); null, если свёртки в окне нет ни у одного магазина.
-	Margin  *MarginView `json:"margin"`
-	Origin  string      `json:"origin"`
-	Message string      `json:"message,omitempty"`
+	Margin *MarginView `json:"margin"`
+	// Register — выручка по кассе ОФД у показанных магазинов; null, если ни у одного нет смен в окне.
+	Register *RegisterTotals `json:"register"`
+	Origin   string          `json:"origin"`
+	Message  string          `json:"message,omitempty"`
 }
 
 const originTest = "test"
@@ -335,8 +349,16 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 	}
 	staff := map[uuid.UUID]int{}
 	until := map[uuid.UUID]time.Time{}
+	regSum := map[uuid.UUID]registerSum{}
+	regUntil := map[uuid.UUID]time.Time{}
 	if sales {
 		if until, err = s.salesUntil(ctx, clientID, w.To); err != nil {
+			return out, err
+		}
+		if regSum, err = s.registerSums(ctx, clientID, w.From, w.To); err != nil {
+			return out, err
+		}
+		if regUntil, err = s.registerUntil(ctx, clientID, w.To); err != nil {
 			return out, err
 		}
 	} else if staff, err = s.activeStaff(ctx, clientID, w.To); err != nil {
@@ -348,13 +370,23 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		}
 		// магазин без выручки и расходов в окне (ещё не открыт или уже закрыт до окна) в списке периода не показывается; магазин источника, у которого
 		// данные кончились до окна, а сам он работает, показывается с подписью «данные до …»
-		if revBy[st.ID] == 0 && expBy[st.ID] == 0 && (!sales || !dataEndedBefore(st, until, w.From, w.To)) {
+		_, hasRegister := regSum[st.ID]
+		if revBy[st.ID] == 0 && expBy[st.ID] == 0 && !hasRegister && (!sales || !dataEndedBefore(st, until, w.From, w.To)) {
 			continue
 		}
 		row := StoreRow{StoreView: storeViewOf(st), RevenueKopecks: revBy[st.ID], ExpensesKopecks: expBy[st.ID], ProfitKopecks: revBy[st.ID] - expBy[st.ID], Employees: staff[st.ID]}
 		if sales {
 			row.ProfitKopecks = 0 // прибыли магазина в данных нет: расходов по магазину нет, показывать её нельзя
 			row.DataUntil = dataUntilOf(until, st.ID, w.To)
+			_, hasSales := revBy[st.ID]
+			if row.Register = registerViewOf(regSum, regUntil, st.ID, w.To, hasSales); row.Register != nil {
+				if out.Register == nil {
+					out.Register = &RegisterTotals{}
+				}
+				out.Register.CashKopecks += row.Register.CashKopecks
+				out.Register.CardKopecks += row.Register.CardKopecks
+				out.Register.TotalKopecks += row.Register.TotalKopecks
+			}
 		}
 		out.Stores = append(out.Stores, row)
 		out.Total.RevenueKopecks += row.RevenueKopecks
@@ -392,17 +424,59 @@ func (s *Service) Overview(ctx context.Context, clientID uuid.UUID, rng, period 
 		return out, err
 	}
 	index := map[string]int{}
+	add := func(month string, part StoreMonthPart) {
+		i, ok := index[month]
+		if !ok {
+			i = len(out.Months)
+			index[month] = i
+			out.Months = append(out.Months, StoreMonth{Month: month, ByStore: []StoreMonthPart{}})
+		}
+		out.Months[i].ByStore = append(out.Months[i].ByStore, part)
+	}
 	for _, m := range mrows {
 		if len(pick) > 0 && !pick[m.StoreID] {
 			continue
 		}
-		i, ok := index[m.Month]
-		if !ok {
-			i = len(out.Months)
-			index[m.Month] = i
-			out.Months = append(out.Months, StoreMonth{Month: m.Month, ByStore: []StoreMonthPart{}})
+		add(m.Month, StoreMonthPart{StoreID: m.StoreID, RevenueKopecks: m.Amount})
+	}
+	if sales {
+		// выручка по кассе по месяцам: к месяцу с продажами добавляется её сумма, месяц без товарных продаж появляется с нулевой выручкой по продажам
+		regMonths, err := s.registerMonths(ctx, clientID, from, w.To)
+		if err != nil {
+			return out, err
 		}
-		out.Months[i].ByStore = append(out.Months[i].ByStore, StoreMonthPart{StoreID: m.StoreID, RevenueKopecks: m.Amount})
+		months := make([]string, 0, len(regMonths))
+		for m := range regMonths {
+			months = append(months, m)
+		}
+		sort.Strings(months)
+		for _, month := range months {
+			ids := make([]uuid.UUID, 0, len(regMonths[month]))
+			for id := range regMonths[month] {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(a, b int) bool { return ids[a].String() < ids[b].String() })
+			for _, id := range ids {
+				if len(pick) > 0 && !pick[id] {
+					continue
+				}
+				kop := regMonths[month][id].Total
+				if i, ok := index[month]; ok {
+					set := false
+					for k := range out.Months[i].ByStore {
+						if out.Months[i].ByStore[k].StoreID == id {
+							out.Months[i].ByStore[k].RegisterKopecks = kop
+							set = true
+						}
+					}
+					if set {
+						continue
+					}
+				}
+				add(month, StoreMonthPart{StoreID: id, RegisterKopecks: kop})
+			}
+		}
+		sort.SliceStable(out.Months, func(a, b int) bool { return out.Months[a].Month < out.Months[b].Month })
 	}
 	return out, nil
 }
@@ -497,17 +571,20 @@ type StoreReport struct {
 	ProfitKopecks   int64     `json:"profit_kopecks"`
 	Employees       int       `json:"employees"`
 	// Margin — валовая прибыль магазина за окно, MarginMonths — по месяцам окна; null и пустой список, если свёртки продаж с себестоимостью нет.
-	Margin       *MarginView    `json:"margin"`
-	MarginMonths []MarginMonth  `json:"margin_months"`
-	Categories   []CategoryLine `json:"categories"`
-	Compare      Compare        `json:"compare"`
-	Origin       string         `json:"origin"`
-	Message      string         `json:"message,omitempty"`
+	Margin       *MarginView   `json:"margin"`
+	MarginMonths []MarginMonth `json:"margin_months"`
+	// Register — выручка магазина по кассе ОФД за окно, RegisterMonths — по месяцам окна (месяц без товарных продаж помечен); null и пустой список, если смен в окне нет.
+	Register       *RegisterView   `json:"register"`
+	RegisterMonths []RegisterMonth `json:"register_months"`
+	Categories     []CategoryLine  `json:"categories"`
+	Compare        Compare         `json:"compare"`
+	Origin         string          `json:"origin"`
+	Message        string          `json:"message,omitempty"`
 }
 
 // Store — карточка магазина за период; категории те же эффективные, что на экране «Расходы» (с решениями пользователя).
 func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, period string) (StoreReport, error) {
-	out := StoreReport{Method: MethodAllocated, Categories: []CategoryLine{}, MarginMonths: []MarginMonth{}, Origin: originTest}
+	out := StoreReport{Method: MethodAllocated, Categories: []CategoryLine{}, MarginMonths: []MarginMonth{}, RegisterMonths: []RegisterMonth{}, Origin: originTest}
 	all, err := s.loadStores(ctx, clientID)
 	if err != nil {
 		return out, err
@@ -546,9 +623,18 @@ func (s *Service) Store(ctx context.Context, clientID, storeID uuid.UUID, rng, p
 	}
 	if row, ok := totalsFor(storeID); ok {
 		out.RevenueKopecks, out.ExpensesKopecks, out.ProfitKopecks, out.Employees = row.RevenueKopecks, row.ExpensesKopecks, row.ProfitKopecks, row.Employees
-		out.Margin, out.DataUntil = row.Margin, row.DataUntil
+		out.Margin, out.DataUntil, out.Register = row.Margin, row.DataUntil, row.Register
 	}
 	from, to := ov.From.Time(), ov.To.Time()
+	if sales {
+		monthsFrom := from
+		if rng == "" || rng == reports.RangeMonth {
+			monthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)
+		}
+		if out.RegisterMonths, err = s.registerMonthsOf(ctx, clientID, storeID, monthsFrom, to); err != nil {
+			return out, err
+		}
+	}
 	if out.Margin != nil {
 		monthsFrom := from
 		if rng == "" || rng == reports.RangeMonth {

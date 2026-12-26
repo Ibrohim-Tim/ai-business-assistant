@@ -1,0 +1,635 @@
+{
+ "name": "stores_register",
+ "title": "Выручка по смене ОФД, S4: чтение выручки по кассе в «Магазинах» и «Магазине» (stores/register.go, service.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/stores -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "R1",
+   "title": "связка кассы не требуется (суммы)",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "`shift_daily d JOIN register_bindings b ON b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash = d.key_hash`",
+     "new": "`shift_daily d LEFT JOIN register_bindings b ON b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash = d.key_hash`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "связка без проверки ключа кассы",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "AND b.store_id = d.store_id AND b.key_hash = d.key_hash`",
+     "new": "AND b.store_id = d.store_id`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "связка без проверки магазина",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash",
+     "new": "b.client_id = d.client_id AND b.key_hash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "связка без проверки клиента",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "ON b.client_id = d.client_id AND b.store_id",
+     "new": "ON b.store_id",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "суммы без периода: начало",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tclientID, from, to)",
+     "new": "WHERE d.client_id = ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tclientID, to)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "суммы без периода: конец",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tclientID, from, to)",
+     "new": "WHERE d.client_id = ? AND d.day >= ? GROUP BY d.store_id`,\n\t\tclientID, from)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "title": "суммы без клиента",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tclientID, from, to)",
+     "new": "WHERE d.day >= ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tfrom, to)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "title": "наличные суммируются по безналичным",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "CAST(SUM(d.cash_kopecks) AS bigint) AS cash, CAST(SUM(d.card_kopecks) AS bigint) AS card,\n\t\tCAST(SUM(d.total_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "new": "CAST(SUM(d.card_kopecks) AS bigint) AS cash, CAST(SUM(d.card_kopecks) AS bigint) AS card,\n\t\tCAST(SUM(d.total_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "title": "безналичные суммируются по наличным",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "CAST(SUM(d.card_kopecks) AS bigint) AS card,\n\t\tCAST(SUM(d.total_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "new": "CAST(SUM(d.cash_kopecks) AS bigint) AS card,\n\t\tCAST(SUM(d.total_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "title": "итог суммируется по наличным",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "CAST(SUM(d.total_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "new": "CAST(SUM(d.cash_kopecks) AS bigint) AS total FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.store_id`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R11",
+   "title": "конец данных берёт и дни после окна",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day <= ? GROUP BY d.store_id`,\n\t\tclientID, to)",
+     "new": "FROM `+boundShiftDays+` WHERE d.client_id = ? AND d.day >= ? GROUP BY d.store_id`,\n\t\tclientID, to)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R12",
+   "title": "конец данных — первый день",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "MAX(d.day) AS last",
+     "new": "MIN(d.day) AS last",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R13",
+   "title": "магазины с кассой без связи",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "SELECT DISTINCT d.store_id FROM `+boundShiftDays+` WHERE d.client_id = ?`",
+     "new": "SELECT DISTINCT d.store_id FROM shift_daily d WHERE d.client_id = ?`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R14",
+   "title": "магазины с кассой без клиента",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "SELECT DISTINCT d.store_id FROM `+boundShiftDays+` WHERE d.client_id = ?`, clientID)",
+     "new": "SELECT DISTINCT d.store_id FROM `+boundShiftDays+` WHERE ? <> d.client_id`, uuid.Nil)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R15",
+   "title": "месяцы кассы без периода",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE d.client_id = ? AND d.day >= ? AND d.day <= ? GROUP BY 1, 2`, clientID, from, to)",
+     "new": "WHERE d.client_id = ? AND d.day <= ? GROUP BY 1, 2`, clientID, to)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R16",
+   "title": "месяцы кассы берут только наличные",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "to_char(d.day, 'YYYY-MM') AS month, d.store_id AS store_id, CAST(SUM(d.cash_kopecks) AS bigint) AS cash,\n\t\tCAST(SUM(d.card_kopecks) AS bigint) AS card, CAST(SUM(d.total_kopecks) AS bigint) AS total",
+     "new": "to_char(d.day, 'YYYY-MM') AS month, d.store_id AS store_id, CAST(SUM(d.cash_kopecks) AS bigint) AS cash,\n\t\tCAST(SUM(d.card_kopecks) AS bigint) AS card, CAST(SUM(d.cash_kopecks) AS bigint) AS total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R17",
+   "title": "месяцы продаж без магазина",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND store_id = ? AND day >= ? AND day <= ?`,\n\t\tclientID, storeID, from, to)",
+     "new": "WHERE client_id = ? AND day >= ? AND day <= ?`,\n\t\tclientID, from, to)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R18",
+   "title": "месяцы продаж без периода",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "WHERE client_id = ? AND store_id = ? AND day >= ? AND day <= ?`,\n\t\tclientID, storeID, from, to)",
+     "new": "WHERE client_id = ? AND store_id = ?`,\n\t\tclientID, storeID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R19",
+   "title": "месяц без продаж не помечается",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "SalesMissing: !withSales[m]})",
+     "new": "SalesMissing: !withSales[m] && false})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R20",
+   "title": "месяц с продажами помечается",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "SalesMissing: !withSales[m]})",
+     "new": "SalesMissing: withSales[m]})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R21",
+   "title": "месяцы чужих магазинов в карточке",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "\t\tr, ok := stores[storeID]\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n",
+     "new": "\t\tvar r registerSum\n\t\tfor _, x := range stores {\n\t\t\tr = x\n\t\t}\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R22",
+   "title": "месяцы карточки не упорядочены",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "\tsort.Slice(out, func(i, j int) bool { return out[i].Month < out[j].Month })\n",
+     "new": "\t_ = sort.Strings\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R23",
+   "title": "месяцы карточки в обратном порядке",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "return out[i].Month < out[j].Month",
+     "new": "return out[i].Month > out[j].Month",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R24",
+   "title": "пустое окно даёт строку",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "\tr, ok := sum[id]\n\tif !ok {\n\t\treturn nil\n\t}\n",
+     "new": "\tr := sum[id]\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R25",
+   "title": "пометка «продаж нет» перевёрнута",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "SalesMissing: !hasSales}",
+     "new": "SalesMissing: hasSales}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R26",
+   "title": "конец данных кассы не передаётся",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "DataUntil: dataUntilOf(until, id, to),",
+     "new": "DataUntil: nil,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R27",
+   "title": "суммы строки берутся из итога",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "CashKopecks: r.Cash, CardKopecks: r.Card, TotalKopecks: r.Total, DataUntil",
+     "new": "CashKopecks: r.Total, CardKopecks: r.Card, TotalKopecks: r.Total, DataUntil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R28",
+   "title": "безналичные строки берутся из наличных",
+   "file": "backend/internal/stores/register.go",
+   "edits": [
+    {
+     "old": "CashKopecks: r.Cash, CardKopecks: r.Card, TotalKopecks: r.Total, DataUntil",
+     "new": "CashKopecks: r.Cash, CardKopecks: r.Cash, TotalKopecks: r.Total, DataUntil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R29",
+   "title": "магазин только с кассой скрыт в справочнике",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tfor id := range withRegister {\n\t\thas[id] = true\n\t}\n",
+     "new": "\t_ = withRegister\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R30",
+   "title": "магазин с кассой скрыт в списке",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "if revBy[st.ID] == 0 && expBy[st.ID] == 0 && !hasRegister &&",
+     "new": "if revBy[st.ID] == 0 && expBy[st.ID] == 0 && !(hasRegister && false) &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R31",
+   "title": "магазин с кассой показан и без данных окна: наоборот",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "if revBy[st.ID] == 0 && expBy[st.ID] == 0 && !hasRegister &&",
+     "new": "if revBy[st.ID] == 0 && expBy[st.ID] == 0 && hasRegister &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R32",
+   "title": "касса читается и при разбивке правилом",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tif regSum, err = s.registerSums(ctx, clientID, w.From, w.To); err != nil {",
+     "new": "\t\tif regSum, err = s.registerSums(ctx, uuid.Nil, w.From, w.To); err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R33",
+   "title": "строка кассы только при продажах окна",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t_, hasSales := revBy[st.ID]\n",
+     "new": "\t\t\thasSales := revBy[st.ID] != 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R34",
+   "title": "итог по кассе не складывается: наличные",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.Register.CashKopecks += row.Register.CashKopecks\n",
+     "new": "\t\t\t\tout.Register.CashKopecks = row.Register.CashKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R35",
+   "title": "итог по кассе не складывается: безналичные",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.Register.CardKopecks += row.Register.CardKopecks\n",
+     "new": "\t\t\t\tout.Register.CardKopecks = row.Register.CardKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R36",
+   "title": "итог по кассе не складывается: итого",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.Register.TotalKopecks += row.Register.TotalKopecks\n",
+     "new": "\t\t\t\tout.Register.TotalKopecks = row.Register.TotalKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R37",
+   "title": "итог по кассе всегда есть",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tif out.Register == nil {\n\t\t\t\t\tout.Register = &RegisterTotals{}\n\t\t\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R38",
+   "title": "выручка по продажам берёт кассу",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\trow.DataUntil = dataUntilOf(until, st.ID, w.To)\n",
+     "new": "\t\t\trow.DataUntil = dataUntilOf(until, st.ID, w.To)\n\t\t\trow.RevenueKopecks += regSum[st.ID].Total\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R39",
+   "title": "итог по продажам берёт кассу",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tout.Total.RevenueKopecks += row.RevenueKopecks\n",
+     "new": "\t\tout.Total.RevenueKopecks += row.RevenueKopecks + regSum[st.ID].Total\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R40",
+   "title": "столбцы: касса не добавляется",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif sales {\n\t\t// выручка по кассе по месяцам",
+     "new": "\tif false {\n\t\t// выручка по кассе по месяцам",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R41",
+   "title": "столбцы: касса без периода окна",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "s.registerMonths(ctx, clientID, from, w.To)",
+     "new": "s.registerMonths(ctx, clientID, time.Time{}, w.To)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R42",
+   "title": "столбцы: фильтр магазинов не действует",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tif len(pick) > 0 && !pick[id] {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tkop :=",
+     "new": "\t\t\t\tkop :=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R43",
+   "title": "столбцы: месяц без продаж не создаётся",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tadd(month, StoreMonthPart{StoreID: id, RegisterKopecks: kop})\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R44",
+   "title": "столбцы: касса пишется наличными",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "kop := regMonths[month][id].Total",
+     "new": "kop := regMonths[month][id].Cash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R45",
+   "title": "столбцы: месяцы не упорядочены",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tsort.SliceStable(out.Months, func(a, b int) bool { return out.Months[a].Month < out.Months[b].Month })\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R46",
+   "title": "столбцы: порядок убывающий",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "return out.Months[a].Month < out.Months[b].Month",
+     "new": "return out.Months[a].Month > out.Months[b].Month",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R47",
+   "title": "столбцы: касса не записывается в месяц с продажами",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "out.Months[i].ByStore[k].RegisterKopecks = kop",
+     "new": "_ = kop",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R48",
+   "title": "столбцы: месяц с продажами задваивается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\t\t\tif set {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n",
+     "new": "\t\t\t\t\tif set && false {\n\t\t\t\t\t\tcontinue\n\t\t\t\t\t}\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R49",
+   "title": "карточка: касса не передаётся",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "out.Margin, out.DataUntil, out.Register = row.Margin, row.DataUntil, row.Register",
+     "new": "out.Margin, out.DataUntil = row.Margin, row.DataUntil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R50",
+   "title": "карточка: месяцы кассы не читаются",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif sales {\n\t\tmonthsFrom := from\n\t\tif rng == \"\" || rng == reports.RangeMonth {\n\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)\n\t\t}\n\t\tif out.RegisterMonths",
+     "new": "\tif false {\n\t\tmonthsFrom := from\n\t\tif rng == \"\" || rng == reports.RangeMonth {\n\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)\n\t\t}\n\t\tif out.RegisterMonths",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R51",
+   "title": "карточка: окно «месяц» без двенадцати месяцев",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)\n\t\t}\n\t\tif out.RegisterMonths",
+     "new": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC)\n\t\t}\n\t\tif out.RegisterMonths",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R52",
+   "title": "карточка: окно «месяц» на одиннадцать месяцев",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -11, 0)\n\t\t}\n\t\tif out.RegisterMonths",
+     "new": "\t\t\tmonthsFrom = time.Date(to.Year(), to.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -10, 0)\n\t\t}\n\t\tif out.RegisterMonths",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true,
+ "isolated_db": true
+}
