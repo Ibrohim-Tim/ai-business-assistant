@@ -743,3 +743,9 @@
 <!-- mutate:loadclient_shifts_cmd 2026-12-26 -->
 **Выручка по сменам, S3: команды shifts-load, shifts-status, shifts-unload, shifts-suggest (cmd/loadclient/shifts.go, main.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 48 (убито 47, эквивалентов 1).
 Эквиваленты (1): **C14** `backend/cmd/loadclient/shifts.go`: роль передаётся в проверку резервной копии только ради сообщения: пока `open()` пропускает запись только роль rehearsal, проверка свежести не зависит от роли (TestRoleGuards и тест «боевая роль» закрепляют, что запись под другой ролью отвергается раньше).
+
+<!-- mutate:staff_section 2026-12-26 -->
+**Раздел «Сотрудники» по штату: три признака, отметка профиля, заглушка (stores/staff.go, service.go, clientprofile.go, cmd/clientprofile) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 36 (убито 36).
+
+<!-- mutate:staff_section_ui 2026-12-26 -->
+**Раздел «Сотрудники» по штату: строка в «Ещё», заглушка, блок сотрудников в карточке магазина (more_screen.dart, stores_screens.dart, stores_models.dart) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Dart 17 (убито 17).

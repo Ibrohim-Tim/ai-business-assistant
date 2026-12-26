@@ -1,0 +1,213 @@
+{
+ "name": "staff_section_ui",
+ "title": "Раздел «Сотрудники» по штату: строка в «Ещё», заглушка, блок сотрудников в карточке магазина (more_screen.dart, stores_screens.dart, stores_models.dart)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/stores/ui/staff_screens_test.dart test/features/stores/ui/stores_screens_test.dart test/features/stores/ui/sales_screens_test.dart",
+ "mutants": [
+  {
+   "id": "D1",
+   "title": "«Сотрудники» зависят от магазинов",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (d?.hasStaff ?? false)",
+     "new": "if (d?.hasSplit ?? false)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "title": "«Магазины» зависят от штата",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (d?.hasSplit ?? false)\n",
+     "new": "if (d?.hasStaff ?? false)\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "title": "строка «Сотрудники» перевёрнута",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (d?.hasStaff ?? false)",
+     "new": "if (!(d?.hasStaff ?? false))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "title": "пустая карточка рисуется",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "if (rows.isEmpty) return const SizedBox.shrink();\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "title": "строки в разных карточках не нужны: без карточки",
+   "file": "app/lib/features/more/ui/more_screen.dart",
+   "edits": [
+    {
+     "old": "child: Column(children: rows),",
+     "new": "child: Column(children: rows.take(1).toList()),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "title": "штат по умолчанию есть",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "hasStaff = json['has_staff'] as bool? ?? false",
+     "new": "hasStaff = json['has_staff'] as bool? ?? true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "title": "пустой справочник со штатом",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      hasStaff = false,\n",
+     "new": "      hasStaff = true,\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D8",
+   "title": "заглушка с пустым заголовком принимается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "|| title.isEmpty) return null;",
+     "new": "|| false) return null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D9",
+   "title": "заглушка принимается без текста-строки",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "if (title is! String || text is! String ||",
+     "new": "if (title is! String ||\n      text == null ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D10",
+   "title": "поиск и сортировка при заглушке",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "if (placeholder == null) ...[",
+     "new": "if (placeholder != null) ...[",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "title": "заглушка выбирается наоборот",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "builder: (data) => data.placeholder != null\n",
+     "new": "builder: (data) => data.placeholder == null\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D12",
+   "title": "текст заглушки пустой",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "        placeholder.text,\n",
+     "new": "        '',\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D13",
+   "title": "заголовок заглушки свой",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "    title: placeholder.title,",
+     "new": "    title: 'Сотрудники',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D14",
+   "title": "заглушка не читается из ответа",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "final placeholder = state.section.data?.placeholder;",
+     "new": "final EmployeesPlaceholder? placeholder = null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D15",
+   "title": "ноль сотрудников показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.employees > 0)",
+     "new": "if (data.employees >= 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D16",
+   "title": "пометка вместо нуля с другим текстом",
+   "file": "app/lib/features/stores/ui/store_filter.dart",
+   "edits": [
+    {
+     "old": "'Данных о сотрудниках пока нет';",
+     "new": "'Сотрудников нет';",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "D17",
+   "title": "пометка всегда вместо числа",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "if (data.employees > 0)",
+     "new": "if (data.employees < 0)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

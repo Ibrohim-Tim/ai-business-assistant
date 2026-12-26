@@ -372,7 +372,7 @@ func TestNoSplitClient(t *testing.T) {
 		t.Fatalf("обзор без разбивки: %+v %v", ov, err)
 	}
 	emp, err := svc.Employees(ctx, c.ID, "", nil, "", "")
-	if err != nil || emp.HasSplit || emp.Message == "" {
+	if err != nil || emp.HasSplit || emp.Placeholder == nil || emp.Message != "" {
 		t.Fatalf("сотрудники без разбивки: %+v %v", emp, err)
 	}
 }

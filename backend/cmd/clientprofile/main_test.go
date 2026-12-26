@@ -150,6 +150,8 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"set", "--client", c, "--tax-regime", "usn"}, "недопустимое значение"},
 		{[]string{"set", "--client", c, "--accounting", "both"}, "недопустимое значение"},
 		{[]string{"set", "--client", c, "--vat", "maybe"}, "--vat"},
+		{[]string{"set", "--client", c, "--staff", "maybe"}, "--staff"},
+		{[]string{"set", "--client", c, "--staff", ""}, "--staff"},
 		{[]string{"show", "--client", c, "лишнее"}, "лишние аргументы"},
 		{[]string{"show", "--client", c, "--kind", "retail"}, "flag provided but not defined"},
 	}
@@ -272,5 +274,29 @@ func TestPeriodSetRefusesAnObjectChangeInsideTheYear(t *testing.T) {
 	}
 	if code, _, errOut, _ := exec(t, gdb, "period-set", "--client", c.ID.String(), "--from", "2027-01-01", "--tax-regime", "usn_income", "--rate-bps", "100"); code != 0 {
 		t.Errorf("смена с 1 января: код %d, %q", code, errOut)
+	}
+}
+
+func TestStaffMarkSetShowAndKeepsTheRest(t *testing.T) {
+	gdb := newDB(t)
+	c := mkClient(t, gdb, "Клиент 1")
+	other := mkClient(t, gdb, "Клиент 2")
+	code, out, _, _ := exec(t, gdb, "show", "--client", c.ID.String())
+	if code != 0 || !strings.Contains(out, "Штат: не задано") {
+		t.Fatalf("без отметки: %d\n%s", code, out)
+	}
+	for _, tc := range []struct{ flag, want string }{{"yes", "Штат: есть"}, {"no", "Штат: отметки нет"}, {"unknown", "Штат: не задано"}, {"yes", "Штат: есть"}} {
+		code, out, errOut, _ := exec(t, gdb, "set", "--client", c.ID.String(), "--staff", tc.flag)
+		if code != 0 || errOut != "" || !strings.Contains(out, tc.want) {
+			t.Fatalf("--staff %s: %d %q\n%s", tc.flag, code, errOut, out)
+		}
+	}
+	// другие поля не затираются и сами не затирают отметку
+	code, out, _, _ = exec(t, gdb, "set", "--client", c.ID.String(), "--kind", "services")
+	if code != 0 || !strings.Contains(out, "Штат: есть") || !strings.Contains(out, "Вид бизнеса: services") {
+		t.Errorf("set другого поля: %d\n%s", code, out)
+	}
+	if p, _ := clientprofile.Get(gdb, other.ID); p.HasRow || p.HasStaff != nil {
+		t.Errorf("отметка затронула другого клиента: %+v", p)
 	}
 }

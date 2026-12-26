@@ -75,6 +75,9 @@ type DimensionsReport struct {
 	Stores      []StoreView      `json:"stores"`
 	Departments []DepartmentView `json:"departments"`
 	Employees   []EmployeeView   `json:"employees"`
+	// HasStaff — у бизнеса есть штат (есть сотрудники, зарплата в учёте или отметка в профиле): приложение показывает раздел «Сотрудники».
+	// Не зависит от магазинов, поэтому заполнено и у клиента без разбивки.
+	HasStaff bool `json:"has_staff"`
 }
 
 func storeStatus(closed *time.Time) string {
@@ -175,6 +178,11 @@ func (s *Service) withoutEmptySources(ctx context.Context, clientID uuid.UUID, r
 // Dimensions — справочники клиента.
 func (s *Service) Dimensions(ctx context.Context, clientID uuid.UUID) (DimensionsReport, error) {
 	out := DimensionsReport{Method: MethodAllocated, Stores: []StoreView{}, Departments: []DepartmentView{}, Employees: []EmployeeView{}}
+	staff, err := s.StaffOf(ctx, clientID)
+	if err != nil {
+		return out, err
+	}
+	out.HasStaff = staff.HasStaff
 	stores, err := s.loadStores(ctx, clientID)
 	if err != nil || len(stores) == 0 {
 		return out, err
@@ -718,6 +726,8 @@ type EmployeesReport struct {
 	Employees      []EmployeeView    `json:"employees"`
 	Origin         string            `json:"origin"`
 	Message        string            `json:"message,omitempty"`
+	// Placeholder — заглушка, когда данных по сотрудникам нет вообще (не путать с «в этом месяце никого» и с ошибкой загрузки, это отдельные случаи).
+	Placeholder *Placeholder `json:"placeholder,omitempty"`
 }
 
 // Сортировки списка сотрудников.
@@ -739,6 +749,14 @@ func (s *Service) Employees(ctx context.Context, clientID uuid.UUID, q string, d
 		return EmployeesReport{}, ErrInvalidSort
 	}
 	out := EmployeesReport{Sort: sortBy, Departments: []DepartmentGroup{}, Employees: []EmployeeView{}, Origin: originTest}
+	staff, err := s.StaffOf(ctx, clientID)
+	if err != nil {
+		return out, err
+	}
+	if !staff.HasEmployees {
+		out.Placeholder = noEmployeesPlaceholder(staff.Trading)
+		return out, nil
+	}
 	dim, err := s.Dimensions(ctx, clientID)
 	if err != nil {
 		return out, err

@@ -57,7 +57,8 @@ class MoreScreen extends StatefulWidget {
   /// «Налоги» есть, когда экраны подключены; строка видна только клиенту с налоговым профилем (`tax_profile` в `/me`).
   final bool showTax;
 
-  /// «Магазины» и «Сотрудники»: строки видны, когда экраны подключены и у клиента есть тестовая разбивка (`has_split` в справочниках).
+  /// «Магазины» и «Сотрудники»: строки видны, когда экраны подключены. «Магазины» ещё и при разбивке (`has_split` в справочниках),
+  /// «Сотрудники» при штате (`has_staff`: есть данные по сотрудникам, зарплата в учёте или отметка в профиле), от магазинов не зависят.
   final bool showStores;
 
   @override
@@ -135,32 +136,35 @@ class _MoreScreenState extends State<MoreScreen> {
               ],
               if (widget.showStores)
                 BlocBuilder<DimensionsCubit, Section<Dimensions>>(
-                  builder: (context, dims) => dims.data?.hasSplit ?? false
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: cardGap),
-                          child: Container(
-                            decoration: cardDecoration(context),
-                            clipBehavior: Clip.antiAlias,
-                            child: Column(
-                              children: [
-                                _ActionRow(
-                                  key: const Key('open-stores'),
-                                  icon: Icons.storefront_outlined,
-                                  label: 'Магазины',
-                                  onTap: () => context.push(storesPath),
-                                ),
-                                if (!dims.data!.salesBased)
-                                  _ActionRow(
-                                    key: const Key('open-employees'),
-                                    icon: Icons.groups_outlined,
-                                    label: 'Сотрудники',
-                                    onTap: () => context.push(employeesPath),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
+                  builder: (context, dims) {
+                    final d = dims.data;
+                    final rows = <Widget>[
+                      if (d?.hasSplit ?? false)
+                        _ActionRow(
+                          key: const Key('open-stores'),
+                          icon: Icons.storefront_outlined,
+                          label: 'Магазины',
+                          onTap: () => context.push(storesPath),
+                        ),
+                      if (d?.hasStaff ?? false)
+                        _ActionRow(
+                          key: const Key('open-employees'),
+                          icon: Icons.groups_outlined,
+                          label: 'Сотрудники',
+                          onTap: () => context.push(employeesPath),
+                        ),
+                    ];
+                    if (rows.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: cardGap),
+                      child: Container(
+                        key: const Key('more-sections-card'),
+                        decoration: cardDecoration(context),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(children: rows),
+                      ),
+                    );
+                  },
                 ),
               BlocBuilder<AuthCubit, AuthState>(
                 builder: (context, state) =>

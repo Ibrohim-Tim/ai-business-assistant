@@ -1,0 +1,443 @@
+{
+ "name": "staff_section",
+ "title": "Раздел «Сотрудники» по штату: три признака, отметка профиля, заглушка (stores/staff.go, service.go, clientprofile.go, cmd/clientprofile)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/stores ./internal/clientprofile ./cmd/clientprofile -run 'Staff|Payroll|Placeholder|Employees|NoSplit|SalesModeHas|UsageErrors|Mark' -count=1 -timeout 900s",
+ "mutants": [
+  {
+   "id": "S1",
+   "title": "категория зарплаты другая",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "const salaryCategory = \"Зарплата\"",
+     "new": "const salaryCategory = \"Аренда\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "title": "зарплата по загруженной категории, а не по эффективной",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "x WHERE x.category = ?)",
+     "new": "x WHERE x.loaded_category = ?)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "title": "зарплата в учёте признаком не считается",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "out.HasStaff = payroll",
+     "new": "out.HasStaff = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "title": "зарплата в учёте затирает другие признаки",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "\tif out.HasStaff {\n\t\treturn out, nil\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "title": "сотрудники считаются без клиента",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "Where(\"client_id = ?\", clientID).Limit(1).Count(&n)",
+     "new": "Where(\"1 = 1\").Limit(1).Count(&n)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S6",
+   "title": "сотрудники есть всегда",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "out.HasEmployees = n > 0",
+     "new": "out.HasEmployees = n >= 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S7",
+   "title": "сотрудники признаком штата не считаются",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "out.HasStaff = out.HasEmployees || (prof.HasStaff != nil && *prof.HasStaff)",
+     "new": "out.HasStaff = prof.HasStaff != nil && *prof.HasStaff",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S8",
+   "title": "отметка профиля игнорируется",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "out.HasEmployees || (prof.HasStaff != nil && *prof.HasStaff)",
+     "new": "out.HasEmployees || false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S9",
+   "title": "отметка «нет» считается признаком",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "(prof.HasStaff != nil && *prof.HasStaff)",
+     "new": "prof.HasStaff != nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "title": "торговля перевёрнута",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "Trading: clientprofile.StoresApplicable(prof.BusinessKind)",
+     "new": "Trading: !clientprofile.StoresApplicable(prof.BusinessKind)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "title": "заголовок заглушки другой",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "noEmployeesTitle        = \"Данных о сотрудниках пока нет\"",
+     "new": "noEmployeesTitle        = \"Сотрудников пока нет\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "title": "текст торгующего другой",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "Продажи по сотрудникам не загружены. Когда они появятся, здесь будет выручка по каждому.",
+     "new": "Продажи по сотрудникам не загружены.",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "title": "текст без торговли другой",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "noEmployeesTextNoTrades = \"Когда они появятся, они будут здесь.\"",
+     "new": "noEmployeesTextNoTrades = \"Данных нет.\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "title": "тексты заглушки перепутаны",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "\tif trading {\n\t\ttext = noEmployeesTextTrading",
+     "new": "\tif !trading {\n\t\ttext = noEmployeesTextTrading",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "S15",
+   "title": "имя поля заглушки другое",
+   "file": "backend/internal/stores/staff.go",
+   "edits": [
+    {
+     "old": "Title string `json:\"title\"`",
+     "new": "Title string `json:\"head\"`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V1",
+   "title": "has_staff в справочнике не заполняется",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "out.HasStaff = staff.HasStaff",
+     "new": "out.HasStaff = false && staff.HasStaff",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V2",
+   "title": "has_staff в справочнике только по сотрудникам",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "out.HasStaff = staff.HasStaff",
+     "new": "out.HasStaff = staff.HasEmployees",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V3",
+   "title": "поле справочника названо иначе",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "HasStaff bool `json:\"has_staff\"`",
+     "new": "HasStaff bool `json:\"staff\"`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V4",
+   "title": "заглушка по любому признаку штата, а не по данным",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\tif !staff.HasEmployees {\n\t\tout.Placeholder",
+     "new": "\tif !staff.HasStaff {\n\t\tout.Placeholder",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V5",
+   "title": "заглушка всегда с текстом торговли",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "noEmployeesPlaceholder(staff.Trading)",
+     "new": "noEmployeesPlaceholder(true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V6",
+   "title": "после заглушки отчёт продолжается",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tout.Placeholder = noEmployeesPlaceholder(staff.Trading)\n\t\treturn out, nil\n",
+     "new": "\t\tout.Placeholder = noEmployeesPlaceholder(staff.Trading)\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V7",
+   "title": "поле заглушки уходит и пустым",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "`json:\"placeholder,omitempty\"`",
+     "new": "`json:\"placeholder\"`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V8",
+   "title": "заглушки нет совсем",
+   "file": "backend/internal/stores/service.go",
+   "edits": [
+    {
+     "old": "\t\tout.Placeholder = noEmployeesPlaceholder(staff.Trading)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P1",
+   "title": "отметка штата не читается из профиля",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "AccountingMethod: row.AccountingMethod, HasStaff: row.HasStaff, HasRow: true}",
+     "new": "AccountingMethod: row.AccountingMethod, HasRow: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "одна отметка штата не создаёт профиль",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "c.AccountingMethod != nil || c.Staff != nil {",
+     "new": "c.AccountingMethod != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "сброс отметки пишет false",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"has_staff\"] = nil",
+     "new": "upd[\"has_staff\"] = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "отметка записывается наоборот",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "upd[\"has_staff\"] = c.Staff.Has",
+     "new": "upd[\"has_staff\"] = !c.Staff.Has",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "отметка штата не записывается",
+   "file": "backend/internal/clientprofile/clientprofile.go",
+   "edits": [
+    {
+     "old": "\t\t\tif c.Staff != nil {\n\t\t\t\tif c.Staff.Unknown {",
+     "new": "\t\t\tif false {\n\t\t\t\tif c.Staff.Unknown {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "title": "yes без отметки",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "case \"yes\":\n\t\t\t\tcmd.change.Staff = &clientprofile.StaffChange{Has: true}",
+     "new": "case \"yes\":\n\t\t\t\tcmd.change.Staff = &clientprofile.StaffChange{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "no с отметкой",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "case \"no\":\n\t\t\t\tcmd.change.Staff = &clientprofile.StaffChange{}",
+     "new": "case \"no\":\n\t\t\t\tcmd.change.Staff = &clientprofile.StaffChange{Has: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "unknown без сброса",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "&clientprofile.StaffChange{Unknown: true}",
+     "new": "&clientprofile.StaffChange{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "лишнее значение принимается",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "return command{}, usageError(\"--staff: yes, no или unknown\")",
+     "new": "cmd.change.Staff = &clientprofile.StaffChange{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "вывод «есть» и «отметки нет» наоборот",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "map[bool]string{true: \"есть\", false: \"отметки нет\"}",
+     "new": "map[bool]string{true: \"отметки нет\", false: \"есть\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "без отметки в выводе «нет»",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "staff := \"не задано\"",
+     "new": "staff := \"нет\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "флаг --staff не объявлен",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "\t\tfs.StringVar(&staff, \"staff\", \"\", \"\")\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "флаг обрабатывается без указания",
+   "file": "backend/cmd/clientprofile/main.go",
+   "edits": [
+    {
+     "old": "if given[\"staff\"] {",
+     "new": "if !given[\"staff\"] {",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true,
+ "isolated_db": true
+}

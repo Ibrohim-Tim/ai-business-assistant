@@ -2,7 +2,7 @@
 // только наша сторона, пользователь в приложении его не меняет; приложение читает его из GET /v1/me.
 //
 //	clientprofile show --client <uuid>
-//	clientprofile set  --client <uuid> [--kind K] [--tax-regime R] [--rate-bps N] [--min-tax-bps N] [--vat payer|not_payer|unknown] [--accounting cash|accrual]
+//	clientprofile set  --client <uuid> [--kind K] [--tax-regime R] [--rate-bps N] [--min-tax-bps N] [--vat payer|not_payer|unknown] [--accounting cash|accrual] [--staff yes|no|unknown]
 //	clientprofile period-set --client <uuid> --from YYYY-MM-DD --tax-regime R [--rate-bps N] [--min-tax-bps N] [--vat payer|not_payer|unknown]
 //	clientprofile period-remove --client <uuid> --from YYYY-MM-DD
 //
@@ -53,6 +53,7 @@ const usage = `Использование: clientprofile <команда> --clie
   --min-tax-bps N  минимальный налог в базисных пунктах (только «доходы минус расходы»)
   --vat V          плательщик НДС: payer, not_payer, unknown
   --accounting M   метод учёта: cash, accrual
+  --staff S        штат: yes (штат есть: раздел «Сотрудники» виден), no (отметки нет), unknown (сбросить)
 
 Коды возврата: 0 — готово, 1 — ошибка или отказ, 2 — неверное использование.
 `
@@ -109,7 +110,7 @@ func parseArgs(args []string) (command, error) {
 	cmd := command{name: args[0]}
 	fs := flag.NewFlagSet(cmd.name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var client, kind, regime, vat, accounting, from string
+	var client, kind, regime, vat, accounting, from, staff string
 	var rateBps, minTaxBps int
 	switch cmd.name {
 	case "show":
@@ -120,6 +121,7 @@ func parseArgs(args []string) (command, error) {
 		fs.StringVar(&regime, "tax-regime", "", "")
 		fs.StringVar(&vat, "vat", "", "")
 		fs.StringVar(&accounting, "accounting", "", "")
+		fs.StringVar(&staff, "staff", "", "")
 		fs.IntVar(&rateBps, "rate-bps", 0, "")
 		fs.IntVar(&minTaxBps, "min-tax-bps", 0, "")
 	case "period-set":
@@ -223,6 +225,18 @@ func parseArgs(args []string) (command, error) {
 				return command{}, err
 			}
 			cmd.change.VAT = v
+		}
+		if given["staff"] {
+			switch staff {
+			case "yes":
+				cmd.change.Staff = &clientprofile.StaffChange{Has: true}
+			case "no":
+				cmd.change.Staff = &clientprofile.StaffChange{}
+			case "unknown":
+				cmd.change.Staff = &clientprofile.StaffChange{Unknown: true}
+			default:
+				return command{}, usageError("--staff: yes, no или unknown")
+			}
 		}
 		if cmd.change == (clientprofile.Change{}) {
 			return command{}, usageError("set: укажите хотя бы одно поле")
@@ -345,6 +359,11 @@ func printProfile(out io.Writer, p clientprofile.Profile) {
 	}
 	_, _ = fmt.Fprintf(out, "НДС: %s\n", vat)
 	_, _ = fmt.Fprintf(out, "Метод учёта: %s\n", orUnset(p.AccountingMethod))
+	staff := "не задано"
+	if p.HasStaff != nil {
+		staff = map[bool]string{true: "есть", false: "отметки нет"}[*p.HasStaff]
+	}
+	_, _ = fmt.Fprintf(out, "Штат: %s\n", staff)
 	if p.TaxRegime != "" && !clientprofile.SupportedTaxRegime(p.TaxRegime) {
 		_, _ = fmt.Fprintln(out, "Режим не поддерживается расчётом: блок «Налоги» клиенту не показывается.")
 	}

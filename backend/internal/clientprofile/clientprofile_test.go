@@ -285,3 +285,29 @@ func TestMissingRowsGiveTheSameResultWithoutLogNoise(t *testing.T) {
 		t.Errorf("в журнале базы шум:\n%s", buf.String())
 	}
 }
+
+func TestSetStaffMarkKeepsOtherFieldsAndResets(t *testing.T) {
+	db := testutil.NewDB(t)
+	c := testutil.CreateClient(t, db, "Клиент 1", "тест")
+	if _, err := clientprofile.Set(db, c.ID, clientprofile.Change{BusinessKind: str("retail"), VAT: &clientprofile.VATChange{Payer: true}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := clientprofile.Set(db, c.ID, clientprofile.Change{Staff: &clientprofile.StaffChange{Has: true}})
+	if err != nil || p.HasStaff == nil || !*p.HasStaff || p.BusinessKind != "retail" || p.VATPayer == nil || !*p.VATPayer {
+		t.Fatalf("отметка «есть»: %+v %v", p, err)
+	}
+	p, err = clientprofile.Set(db, c.ID, clientprofile.Change{Staff: &clientprofile.StaffChange{}})
+	if err != nil || p.HasStaff == nil || *p.HasStaff {
+		t.Fatalf("отметка «нет» это false, а не nil: %+v %v", p, err)
+	}
+	p, err = clientprofile.Set(db, c.ID, clientprofile.Change{Staff: &clientprofile.StaffChange{Unknown: true}})
+	if err != nil || p.HasStaff != nil || p.BusinessKind != "retail" {
+		t.Fatalf("сброс: %+v %v", p, err)
+	}
+	// только отметка у клиента без строки профиля создаёт строку
+	d := testutil.CreateClient(t, db, "Клиент 2", "тест")
+	p, err = clientprofile.Set(db, d.ID, clientprofile.Change{Staff: &clientprofile.StaffChange{Has: true}})
+	if err != nil || !p.HasRow || p.HasStaff == nil || !*p.HasStaff {
+		t.Fatalf("только отметка: %+v %v", p, err)
+	}
+}

@@ -280,7 +280,7 @@ func TestSalesModeHasNoEmployeesScreen(t *testing.T) {
 	a := addSalesStore(t, db, c, "S1", day(2025, 1, 1), nil)
 	a.sell(t, db, day(2025, 3, 3), rub(10))
 	emp, err := svc.Employees(context.Background(), c.ID, "", nil, "", "")
-	if err != nil || emp.HasSplit || emp.Message == "" || len(emp.Employees) != 0 {
+	if err != nil || emp.HasSplit || emp.Placeholder == nil || emp.Message != "" || len(emp.Employees) != 0 {
 		t.Fatalf("сотрудники при продажах: %+v %v", emp, err)
 	}
 }

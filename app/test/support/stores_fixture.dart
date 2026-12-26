@@ -48,12 +48,15 @@ final _s4 = _store(
   closed: '2025-12-31',
 );
 
-/// Справочники клиента; [storeCount] (1–4) задаёт число магазинов: первый работает, второй и четвёртый закрыты.
+/// Справочники клиента; [storeCount] (1–4) задаёт число магазинов: первый работает, второй и четвёртый закрыты. Штат ([hasStaff]) без
+/// явного значения есть у клиента с разбивкой (как до появления признака).
 Map<String, Object?> dimensionsJson({
   bool hasSplit = true,
   int storeCount = 2,
+  bool? hasStaff,
 }) => {
   'has_split': hasSplit,
+  'has_staff': hasStaff ?? hasSplit,
   'stores': hasSplit
       ? [_s1, _s2, _s3, _s4].take(storeCount).toList()
       : <Object?>[],
@@ -333,6 +336,25 @@ Map<String, Object?> _emp(
   'origin': 'invented',
 };
 
+/// Ответ «Сотрудников», когда данных по сотрудникам нет: заглушка с текстом сервера (у торгующего бизнеса и у бизнеса без торговли разный).
+Map<String, Object?> employeesPlaceholderJson({bool trading = true}) => {
+  'as_of': null,
+  'has_split': false,
+  'period': '',
+  'label': '',
+  'sort': 'name',
+  'payroll_kopecks': 0,
+  'departments': <Object?>[],
+  'employees': <Object?>[],
+  'origin': 'test',
+  'placeholder': {
+    'title': 'Данных о сотрудниках пока нет',
+    'text': trading
+        ? 'Продажи по сотрудникам не загружены. Когда они появятся, здесь будет выручка по каждому.'
+        : 'Когда они появятся, они будут здесь.',
+  },
+};
+
 Map<String, Object?> employeesJson({
   String query = '',
   String? department,
@@ -529,6 +551,9 @@ class StoresFixture {
     Set<String> marginStores = const {},
     bool sales = false,
     bool withRegister = false,
+    bool? hasStaff,
+    bool noEmployeeData = false,
+    bool trading = true,
     String? salesDataUntil = '2026-06-20',
     void Function(Map<String, Object?> json)? spoilOverview,
     void Function(Map<String, Object?> json)? spoilStore,
@@ -550,7 +575,11 @@ class StoresFixture {
 
     when(() => api.dimensions()).thenAnswer((_) async {
       dimensionsCalls++;
-      final j = dimensionsJson(hasSplit: hasSplit, storeCount: storeCount);
+      final j = dimensionsJson(
+        hasSplit: hasSplit,
+        storeCount: storeCount,
+        hasStaff: hasStaff ?? (hasSplit && !sales),
+      );
       return Dimensions.fromJson(sales ? {...j, 'method': 'sales'} : j);
     });
     when(() => api.overview(any(), storeIds: any(named: 'storeIds')))
@@ -592,6 +621,11 @@ class StoresFixture {
       final d = call.namedArguments[#departmentId] as String?;
       final s = call.namedArguments[#sort] as String;
       employeeCalls.add((q, d, s));
+      if (noEmployeeData) {
+        return EmployeesReport.fromJson(
+          employeesPlaceholderJson(trading: trading),
+        );
+      }
       return EmployeesReport.fromJson(
         employeesJson(query: q, department: d, sort: s),
       );

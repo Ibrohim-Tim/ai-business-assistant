@@ -45,4 +45,7 @@ type ClientProfile struct {
 	BusinessKind     string    `gorm:"type:varchar(16);not null;default:''" json:"business_kind"`
 	VATPayer         *bool     `json:"vat_payer"`
 	AccountingMethod string    `gorm:"type:varchar(16);not null;default:''" json:"accounting_method"`
+	// HasStaff — у бизнеса есть штат (отметка нашей стороны): nil — не задано, true — штат есть, false — отметки «есть» нет. Один из трёх признаков,
+	// по которым в приложении появляется раздел «Сотрудники» (остальные: данные по сотрудникам и зарплата в учёте).
+	HasStaff *bool `json:"has_staff"`
 }

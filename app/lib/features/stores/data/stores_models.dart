@@ -52,12 +52,14 @@ class Dimensions {
   Dimensions.fromJson(Map<String, dynamic> json)
     : hasSplit = json['has_split'] as bool? ?? false,
       salesBased = _isSales(json['method']),
+      hasStaff = json['has_staff'] as bool? ?? false,
       stores = _list(json['stores'], StoreInfo.fromJson),
       departments = _list(json['departments'], DepartmentInfo.fromJson);
 
   const Dimensions.empty()
     : hasSplit = false,
       salesBased = false,
+      hasStaff = false,
       stores = const [],
       departments = const [];
 
@@ -65,6 +67,9 @@ class Dimensions {
 
   /// Выручка магазинов из продаж баз: экран «Сотрудники» и расходы по магазинам не показываются.
   final bool salesBased;
+
+  /// Есть штат: строка «Сотрудники» в «Ещё» видна (данные по сотрудникам, зарплата в учёте или отметка в профиле), магазины не нужны.
+  final bool hasStaff;
   final List<StoreInfo> stores;
   final List<DepartmentInfo> departments;
 
@@ -410,7 +415,8 @@ class EmployeesReport {
       payroll = json['payroll_kopecks'] as int? ?? 0,
       departments = _list(json['departments'], DepartmentGroup.fromJson),
       employees = _list(json['employees'], EmployeeInfo.fromJson),
-      message = json['message'] as String?;
+      message = json['message'] as String?,
+      placeholder = _placeholder(json['placeholder']);
 
   final CalendarDate? asOf;
   final bool hasSplit;
@@ -419,6 +425,25 @@ class EmployeesReport {
   final List<DepartmentGroup> departments;
   final List<EmployeeInfo> employees;
   final String? message;
+
+  /// Данных по сотрудникам нет вообще: вместо списка заглушка с текстом сервера (не ошибка загрузки и не пустой месяц).
+  final EmployeesPlaceholder? placeholder;
+}
+
+/// Заглушка раздела «Сотрудники»: заголовок и текст пишет сервер. Пустой или неполный блок заглушкой не считается.
+class EmployeesPlaceholder {
+  const EmployeesPlaceholder(this.title, this.text);
+
+  final String title;
+  final String text;
+}
+
+EmployeesPlaceholder? _placeholder(Object? value) {
+  if (value is! Map<String, dynamic>) return null;
+  final title = value['title'];
+  final text = value['text'];
+  if (title is! String || text is! String || title.isEmpty) return null;
+  return EmployeesPlaceholder(title, text);
 }
 
 /// Разбор «по приведению»: плохое значение даёт ошибку приведения или FormatException (cubit читает их как «ответ повреждён»).

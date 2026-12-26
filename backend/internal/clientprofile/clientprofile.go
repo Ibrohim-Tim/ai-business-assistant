@@ -46,6 +46,8 @@ type Profile struct {
 	TaxRegime        string
 	VATPayer         *bool
 	AccountingMethod string
+	// HasStaff — отметка «штат есть» (nil — не задано); см. models.ClientProfile.HasStaff.
+	HasStaff *bool
 	// HasRow — строка профиля есть; без неё поля пусты, а клиент ведёт себя по-старому.
 	HasRow bool
 }
@@ -60,7 +62,7 @@ func Get(db *gorm.DB, clientID uuid.UUID) (Profile, error) {
 	}
 	if len(rows) == 1 {
 		row := rows[0]
-		out = Profile{BusinessKind: row.BusinessKind, VATPayer: row.VATPayer, AccountingMethod: row.AccountingMethod, HasRow: true}
+		out = Profile{BusinessKind: row.BusinessKind, VATPayer: row.VATPayer, AccountingMethod: row.AccountingMethod, HasStaff: row.HasStaff, HasRow: true}
 	}
 	var tps []models.TaxProfile
 	if err := db.Where("client_id = ?", clientID).Limit(1).Find(&tps).Error; err != nil {
@@ -90,6 +92,8 @@ type Change struct {
 	TaxRegime        *string
 	VAT              *VATChange
 	AccountingMethod *string
+	// Staff — отметка «штат есть»: nil — не менять.
+	Staff *StaffChange
 	// RateBps и MinTaxBps — ставка и минимальный налог налогового профиля «с начала учёта» в базисных пунктах; nil — не задавать.
 	// Без явной ставки режим «доходы» не принимается: умолчания для него в коде нет (региональная ставка своя у каждого клиента).
 	RateBps, MinTaxBps *int
@@ -99,6 +103,12 @@ type Change struct {
 type VATChange struct {
 	Unknown bool
 	Payer   bool
+}
+
+// StaffChange — новое значение отметки штата: Unknown сбрасывает её в «не задано», иначе Has = «штат есть» или «отметки нет».
+type StaffChange struct {
+	Unknown bool
+	Has     bool
 }
 
 // Validate проверяет значения Change до записи.
@@ -138,7 +148,7 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 		if n == 0 {
 			return ErrClientNotFound
 		}
-		if c.BusinessKind != nil || c.VAT != nil || c.AccountingMethod != nil {
+		if c.BusinessKind != nil || c.VAT != nil || c.AccountingMethod != nil || c.Staff != nil {
 			row := models.ClientProfile{ClientID: clientID}
 			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "client_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
 				return err
@@ -155,6 +165,13 @@ func Set(db *gorm.DB, clientID uuid.UUID, c Change) (Profile, error) {
 					upd["vat_payer"] = nil
 				} else {
 					upd["vat_payer"] = c.VAT.Payer
+				}
+			}
+			if c.Staff != nil {
+				if c.Staff.Unknown {
+					upd["has_staff"] = nil
+				} else {
+					upd["has_staff"] = c.Staff.Has
 				}
 			}
 			if err := tx.Model(&models.ClientProfile{}).Where("client_id = ?", clientID).Updates(upd).Error; err != nil {

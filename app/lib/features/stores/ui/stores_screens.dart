@@ -495,7 +495,19 @@ class _StoreBody extends StatelessWidget {
                 label: 'Прибыль',
                 value: context.maskedRubles(data.profit),
               ),
-              DetailValueRow(label: 'Сотрудников', value: '${data.employees}'),
+              if (data.employees > 0)
+                DetailValueRow(label: 'Сотрудников', value: '${data.employees}')
+              else
+                // ноль без данных не показываем: у магазина нет ни одного сотрудника в данных
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    storeNoEmployeesNote,
+                    key: const Key('store-no-employees'),
+                    mask: false,
+                    style: muted,
+                  ),
+                ),
             ],
             if (data.salesBased) ...[
               const SizedBox(height: 4),
@@ -592,6 +604,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           final c = context.read<EmployeesCubit>();
           final muted = Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: context.palette.textSecondary);
+          // Заглушка (данных по сотрудникам нет): поиск и сортировка без списка были бы пустыми, их не показываем.
+          final placeholder = state.section.data?.placeholder;
           return ChartDetailPage(
             longList: true,
             title: 'Сотрудники',
@@ -604,38 +618,42 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                 mask: false,
                 style: muted,
               ),
-              const SizedBox(height: 8),
-              // поле на карточке (как поле чата): подсказка на фоне экрана не дотягивала бы до 4,5:1
-              Container(
-                decoration: BoxDecoration(
-                  color: context.palette.card,
-                  borderRadius: BorderRadius.circular(controlRadius),
-                ),
-                child: TextField(
-                  key: const Key('employees-search'),
-                  controller: _controller,
-                  textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    hintText: 'Найти сотрудника или должность',
-                    prefixIcon: Icon(Icons.search),
-                    filled: false,
+              if (placeholder == null) ...[
+                const SizedBox(height: 8),
+                // поле на карточке (как поле чата): подсказка на фоне экрана не дотягивала бы до 4,5:1
+                Container(
+                  decoration: BoxDecoration(
+                    color: context.palette.card,
+                    borderRadius: BorderRadius.circular(controlRadius),
                   ),
-                  onChanged: c.setQuery,
+                  child: TextField(
+                    key: const Key('employees-search'),
+                    controller: _controller,
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(
+                      hintText: 'Найти сотрудника или должность',
+                      prefixIcon: Icon(Icons.search),
+                      filled: false,
+                    ),
+                    onChanged: c.setQuery,
+                  ),
                 ),
-              ),
-              const SizedBox(height: cardGap),
-              OptionSwitch<String>(
-                options: employeeSorts,
-                selected: state.sort,
-                onSelect: c.setSort,
-                label: 'Сортировка сотрудников',
-                keyOf: (key) => 'employees-sort-$key',
-              ),
+                const SizedBox(height: cardGap),
+                OptionSwitch<String>(
+                  options: employeeSorts,
+                  selected: state.sort,
+                  onSelect: c.setSort,
+                  label: 'Сортировка сотрудников',
+                  keyOf: (key) => 'employees-sort-$key',
+                ),
+              ],
               const SizedBox(height: cardGap),
               SectionView(
                 section: state.section,
                 onRetry: c.load,
-                builder: (data) => data.asOf == null || !data.hasSplit
+                builder: (data) => data.placeholder != null
+                    ? _EmployeesPlaceholderCard(data.placeholder!)
+                    : data.asOf == null || !data.hasSplit
                     ? MoneyEmpty(data.message)
                     : _EmployeesBody(
                         data: data,
@@ -646,6 +664,26 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           );
         },
       );
+}
+
+/// Заглушка «Сотрудников»: заголовок и текст сервера, без нулей, графиков и придуманных значений.
+class _EmployeesPlaceholderCard extends StatelessWidget {
+  const _EmployeesPlaceholderCard(this.placeholder);
+
+  final EmployeesPlaceholder placeholder;
+
+  @override
+  Widget build(BuildContext context) => DetailCard(
+    key: const Key('employees-placeholder'),
+    title: placeholder.title,
+    children: [
+      Text(
+        placeholder.text,
+        key: const Key('employees-placeholder-text'),
+        mask: false,
+      ),
+    ],
+  );
 }
 
 class _EmployeesBody extends StatelessWidget {
