@@ -5,6 +5,7 @@
 //	loadclient status --expect-role ROLE --client UUID
 //	loadclient stores add | sales-load | sales-status | sales-unload | sales-suggest   (продажи магазинных баз, см. sales.go)
 //	loadclient shifts-load | shifts-status | shifts-unload | shifts-suggest   (выручка по сменам кассы ОФД, см. shifts.go)
+//	loadclient forecast-check --expect-role ROLE --client UUID [--months N]   (проверка прогноза остатка задним числом, только чтение, см. forecastcheck.go)
 //	loadclient migrate --expect-role ROLE   (обновляет схему базы до моделей; для prod отказ, схема боевой базы меняется при выкладке)
 //
 // База берётся из LOADER_DATABASE_URL (переменная окружения или файл ~/ClientData/work/loader.env, права 600); DATABASE_URL рабочей базы не читается.
@@ -219,7 +220,7 @@ func parseClient(raw string, errw io.Writer) (uuid.UUID, bool) {
 
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		say(errw, "использование: loadclient init|load|status|migrate|stores|sales-load|sales-status|sales-unload|shifts-load|shifts-status|shifts-unload|shifts-suggest --expect-role ROLE …\n")
+		say(errw, "использование: loadclient init|load|status|migrate|stores|sales-load|sales-status|sales-unload|shifts-load|shifts-status|shifts-unload|shifts-suggest|forecast-check --expect-role ROLE …\n")
 		return 2
 	}
 	switch args[0] {
@@ -251,8 +252,10 @@ func run(args []string, out, errw io.Writer) int {
 		return runShiftsUnload(args[1:], out, errw)
 	case "shifts-suggest":
 		return runShiftsSuggest(args[1:], out, errw)
+	case "forecast-check":
+		return runForecastCheck(args[1:], out, errw)
 	}
-	say(errw, "неизвестная команда %q: init, load, status, migrate, rules-suggest, stores, sales-load, sales-status, sales-unload, sales-suggest, shifts-load, shifts-status, shifts-unload или shifts-suggest\n", args[0])
+	say(errw, "неизвестная команда %q: init, load, status, migrate, rules-suggest, stores, sales-load, sales-status, sales-unload, sales-suggest, shifts-load, shifts-status, shifts-unload, shifts-suggest или forecast-check\n", args[0])
 	return 2
 }
 

@@ -765,3 +765,6 @@
 
 <!-- mutate:forecast_backtest 2026-12-26 -->
 **Прогноз остатка: проверка задним числом (reports/forecast_history.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 27 (убито 27).
+
+<!-- mutate:forecast_check_cmd 2026-12-26 -->
+**Команда loadclient forecast-check: проверка прогноза задним числом (cmd/loadclient/forecastcheck.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 18 (убито 18).

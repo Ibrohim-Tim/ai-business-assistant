@@ -1,0 +1,225 @@
+{
+ "name": "forecast_check_cmd",
+ "title": "Команда loadclient forecast-check: проверка прогноза задним числом (cmd/loadclient/forecastcheck.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./cmd/loadclient -run 'TestForecastCheck|TestPercentAndReliability|TestSummarize' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "C1",
+   "title": "проценты без округления",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "tenths := (v + 5) / 10",
+     "new": "tenths := v / 10",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "знак пропадает",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "sign, v = \"-\", -v",
+     "new": "sign, v = \"\", -v",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "десятые округляются вниз на 6",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "tenths := (v + 5) / 10",
+     "new": "tenths := (v + 4) / 10",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "нет значения печатается нулём",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if bps == nil {\n\t\treturn \"нет\"",
+     "new": "if bps == nil {\n\t\treturn \"0,0 %\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "месяцев 0 допустимо",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if *months < 1 || *months > 36 {",
+     "new": "if *months < 0 || *months > 36 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "месяцев 37 допустимо",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if *months < 1 || *months > 36 {",
+     "new": "if *months < 1 || *months > 37 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "сравнение вариантов выбирает больший промах",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "case mb < ma:",
+     "new": "case mb > ma:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "при равенстве выбирается больший вариант",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "case mb < ma:",
+     "new": "case mb <= ma:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "title": "сравнение по всем месяцам, не по общим",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if a.get(r) != nil && b.get(r) != nil {",
+     "new": "if a.get(r) != nil || b.get(r) != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "title": "сводка считает пустые месяцы нулями",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "\t\tif v := get(r); v != nil {\n\t\t\tvalues = append(values, *v)\n\t\t}",
+     "new": "\t\tvar z int64\n\t\tif v := get(r); v != nil {\n\t\t\tz = *v\n\t\t}\n\t\tvalues = append(values, z)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C11",
+   "title": "столбец закупок 6 мес. берёт 3 мес.",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "return r.Goods6mBps }}",
+     "new": "return r.Goods3mBps }}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "title": "столбец остатка 3 мес. берёт 6 мес.",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "return r.Balance3mBps }}",
+     "new": "return r.Balance6mBps }}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C13",
+   "title": "столбец остатка без закупок берёт с закупками",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "return r.BalanceNoGoodsBps }}",
+     "new": "return r.BalanceBps }}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C14",
+   "title": "надёжность печатает «надёжен» всегда",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if reason, bad := bt.Unreliable(); bad {",
+     "new": "if reason, bad := bt.Unreliable(); false && bad {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C15",
+   "title": "команда не передаёт месяцы",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "svc.Backtest(context.Background(), id, *months)",
+     "new": "svc.Backtest(context.Background(), id, 12)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C16",
+   "title": "надёжность по трём месяцам вместо шести",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "svc.BacktestSummary(context.Background(), id, 6)",
+     "new": "svc.BacktestSummary(context.Background(), id, 3)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C17",
+   "title": "в вывод попадает слово о сумме",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "say(out, \"известные долги и налоговые сроки в прогноз прошлых дней не входят (в таблицах они только на сегодня)\\n\")",
+     "new": "say(out, \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C18",
+   "title": "пустая проверка молчит",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "say(out, \"проверять нечего: нет месяцев, у которых 30 дней после конца лежат в данных\\n\")",
+     "new": "say(out, \"\")",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
