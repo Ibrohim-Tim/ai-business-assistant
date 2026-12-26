@@ -149,10 +149,14 @@ func percent(bps *int64) string {
 		return "нет"
 	}
 	v := *bps
-	sign := ""
-	if v < 0 {
-		sign, v = "-", -v
+	negative := v < 0
+	if negative {
+		v = -v
 	}
 	tenths := (v + 5) / 10
+	sign := ""
+	if negative && tenths > 0 {
+		sign = "-" // минус у нуля («-0,0 %») не печатается
+	}
 	return fmt.Sprintf("%s%d,%d %%", sign, tenths/10, tenths%10)
 }

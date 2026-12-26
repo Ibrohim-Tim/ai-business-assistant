@@ -23,8 +23,8 @@
    "file": "backend/cmd/loadclient/forecastcheck.go",
    "edits": [
     {
-     "old": "sign, v = \"-\", -v",
-     "new": "sign, v = \"\", -v",
+     "old": "sign = \"-\" // минус у нуля («-0,0 %») не печатается",
+     "new": "sign = \"\"",
      "count": 1
     }
    ]
@@ -217,6 +217,18 @@
     {
      "old": "say(out, \"проверять нечего: нет месяцев, у которых 30 дней после конца лежат в данных\\n\")",
      "new": "say(out, \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C19",
+   "title": "минус у нуля печатается",
+   "file": "backend/cmd/loadclient/forecastcheck.go",
+   "edits": [
+    {
+     "old": "if negative && tenths > 0 {",
+     "new": "if negative {",
      "count": 1
     }
    ]
