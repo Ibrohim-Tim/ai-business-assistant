@@ -1,0 +1,572 @@
+{
+ "name": "import1c_opening",
+ "title": "Остатки по дням: расчётный счёт, деньги в пути, начальные остатки из ОСВ, «уже загружено» с отсечкой",
+ "lang": "go",
+ "cwd": "backend",
+ "git_init": true,
+ "test": "go test ./internal/import1c ./internal/loadclient -count=1 -timeout 600s && go test ./cmd/loadclient -run 'Opening|LoadApplies|LoadWithout|SameBook' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "P1",
+   "title": "файл остатков: версия 2 принимается",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "if f.Version != 1 {",
+     "new": "if f.Version < 1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "файл остатков: лишние поля не отвергаются",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "\tdec.DisallowUnknownFields()\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "файл остатков: отрицательное сальдо допустимо",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "if v < 0 {",
+     "new": "if v < -5 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "файл остатков: нулевое сальдо отвергается",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "if v < 0 {",
+     "new": "if v <= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "файл остатков: касса пишется в расчётный счёт",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "o.Cash50 = v",
+     "new": "o.Account51 = v",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P6",
+   "title": "файл остатков: счёт 57 пишется в 51",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "o.Transit57 = v",
+     "new": "o.Account51 += v",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P7",
+   "title": "файл остатков: чужой счёт принимается",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "default:\n\t\t\treturn nil, fmt.Errorf(\"%w: счёт %s не поддерживается (только 50, 51 и 57)\", ErrOpening, acc)",
+     "new": "default:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P8",
+   "title": "файл остатков: остаток приложения без денег в пути",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "return o.Account51 + o.Transit57",
+     "new": "return o.Account51",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P9",
+   "title": "файл остатков: остаток приложения 51 минус 57",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "return o.Account51 + o.Transit57",
+     "new": "return o.Account51 - o.Transit57",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P10",
+   "title": "отпечаток записи: остатки не входят",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "sum := sha256.Sum256([]byte(rules + \"|opening:\" + o.SHA))",
+     "new": "sum := sha256.Sum256([]byte(rules + \"|opening:\"))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P11",
+   "title": "отпечаток записи: без остатков пустой",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "\tif o == nil {\n\t\treturn rules\n\t}",
+     "new": "\tif o == nil {\n\t\treturn \"\"\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P12",
+   "title": "отпечаток файла остатков считается не по содержимому",
+   "file": "backend/internal/import1c/opening.go",
+   "edits": [
+    {
+     "old": "sum := sha256.Sum256(raw)",
+     "new": "sum := sha256.Sum256(raw[:1])",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P13",
+   "title": "дата остатков не обязана быть первым днём окна",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if o.Opening != nil && !o.Opening.Date.Equal(o.WindowStart) {",
+     "new": "if o.Opening != nil && o.Opening.Date.After(o.WindowStart) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P14",
+   "title": "дата остатков позже начала окна допустима",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "if o.Opening != nil && !o.Opening.Date.Equal(o.WindowStart) {",
+     "new": "if o.Opening != nil && o.Opening.Date.Before(o.WindowStart) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P15",
+   "title": "проводки 000 по денежным счетам при файле остатков не отвергаются",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "(e.DtKind == KindOpening || e.KtKind == KindOpening) && (isCash(e.DtAcc()) || isCash(e.KtAcc()))",
+     "new": "(e.DtKind == KindOpening && e.KtKind == KindOpening) && (isCash(e.DtAcc()) || isCash(e.KtAcc()))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P16",
+   "title": "любая проводка 000 при файле остатков отвергается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "(e.DtKind == KindOpening || e.KtKind == KindOpening) && (isCash(e.DtAcc()) || isCash(e.KtAcc()))",
+     "new": "(e.DtKind == KindOpening || e.KtKind == KindOpening)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P17",
+   "title": "остаток начинается без начального остатка 51+57",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "money, cash50, acc51, tr57 = op.Money(), op.Cash50, op.Account51, op.Transit57",
+     "new": "money, cash50, acc51, tr57 = 0, op.Cash50, op.Account51, op.Transit57",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P18",
+   "title": "касса начинается без начального остатка",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "money, cash50, acc51, tr57 = op.Money(), op.Cash50, op.Account51, op.Transit57",
+     "new": "money, cash50, acc51, tr57 = op.Money(), 0, op.Account51, op.Transit57",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P19",
+   "title": "расчётный счёт и деньги в пути в начале перепутаны",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "money, cash50, acc51, tr57 = op.Money(), op.Cash50, op.Account51, op.Transit57",
+     "new": "money, cash50, acc51, tr57 = op.Money(), op.Cash50, op.Transit57, op.Account51",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P20",
+   "title": "проводка по 51 не двигает расчётный счёт",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tv[0] += p.sign * a\n\t\t\tv[2] += p.sign * a\n",
+     "new": "\t\t\tv[0] += p.sign * a\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P21",
+   "title": "проводка по 57 не двигает деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tv[0] += p.sign * a\n\t\t\tv[3] += p.sign * a\n",
+     "new": "\t\t\tv[0] += p.sign * a\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P22",
+   "title": "проводка по 57 пишется в расчётный счёт",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tv[3] += p.sign * a\n",
+     "new": "\t\t\tv[2] += p.sign * a\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P23",
+   "title": "проводка по 51 пишется в деньги в пути",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tv[2] += p.sign * a\n",
+     "new": "\t\t\tv[3] += p.sign * a\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P24",
+   "title": "до окна расчётный счёт не накапливается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tacc51 += v[2]\n\t\t\ttr57 += v[3]\n\t\t}\n\t}\n\tg.res.OpeningMoney",
+     "new": "\t\t\ttr57 += v[3]\n\t\t}\n\t}\n\tg.res.OpeningMoney",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P25",
+   "title": "до окна деньги в пути не накапливаются",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\t\tacc51 += v[2]\n\t\t\ttr57 += v[3]\n\t\t}\n\t}\n\tg.res.OpeningMoney",
+     "new": "\t\t\tacc51 += v[2]\n\t\t}\n\t}\n\tg.res.OpeningMoney",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P26",
+   "title": "в окне расчётный счёт не накапливается",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tcash50 += v[1]\n\t\tacc51 += v[2]\n\t\ttr57 += v[3]\n\t\tf :=",
+     "new": "\t\tcash50 += v[1]\n\t\ttr57 += v[3]\n\t\tf :=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P27",
+   "title": "в окне деньги в пути не накапливаются",
+   "file": "backend/internal/import1c/engine.go",
+   "edits": [
+    {
+     "old": "\t\tcash50 += v[1]\n\t\tacc51 += v[2]\n\t\ttr57 += v[3]\n\t\tf :=",
+     "new": "\t\tcash50 += v[1]\n\t\tacc51 += v[2]\n\t\tf :=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P28",
+   "title": "снимок: расчётный счёт не пишется",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "AccountBalanceKopecks: &account, TransitBalanceKopecks: &transit}",
+     "new": "TransitBalanceKopecks: &transit}",
+     "count": 1
+    },
+    {
+     "old": "\t\tsnap := models.BalanceSnapshot{",
+     "new": "\t\t_ = account\n\t\tsnap := models.BalanceSnapshot{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P29",
+   "title": "снимок: деньги в пути не пишутся",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "AccountBalanceKopecks: &account, TransitBalanceKopecks: &transit}",
+     "new": "AccountBalanceKopecks: &account}",
+     "count": 1
+    },
+    {
+     "old": "\t\tsnap := models.BalanceSnapshot{",
+     "new": "\t\t_ = transit\n\t\tsnap := models.BalanceSnapshot{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P30",
+   "title": "снимок: расчётный счёт и деньги в пути перепутаны",
+   "file": "backend/internal/import1c/build.go",
+   "edits": [
+    {
+     "old": "AccountBalanceKopecks: &account, TransitBalanceKopecks: &transit}",
+     "new": "AccountBalanceKopecks: &transit, TransitBalanceKopecks: &account}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P31",
+   "title": "контроль: перевод 57↔51 не попадает в проверку составляющих",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "if m.a51 != 0 || m.t57 != 0 || m.cash != 0 {",
+     "new": "if m.d != 0 || m.cash != 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P32",
+   "title": "контроль: деньги в пути считаются как расчётный счёт",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tm.t57 += p.sign * e.Amt()",
+     "new": "\t\t\t\tm.a51 += p.sign * e.Amt()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P33",
+   "title": "контроль: начальный остаток не входит в ожидаемый",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "b = bal{op.Money(), op.Account51, op.Transit57, op.Cash50}",
+     "new": "b = bal{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P34",
+   "title": "контроль: начальный расчётный счёт не входит в ожидаемый",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "b = bal{op.Money(), op.Account51, op.Transit57, op.Cash50}",
+     "new": "b = bal{op.Money(), 0, op.Transit57, op.Cash50}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P35",
+   "title": "контроль: пустая составляющая не считается расхождением",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "\tif got == nil {\n\t\tc.Findings = append(c.Findings, Finding{check, key, 0, want, \"составляющая остатка не записана\"})\n\t\treturn\n\t}",
+     "new": "\tif got == nil {\n\t\treturn\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P36",
+   "title": "контроль: расхождение составляющей не фиксируется",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "\tif *got != want {\n\t\tc.Findings = append(c.Findings, Finding{check, key, *got, want, \"\"})",
+     "new": "\tif *got != want+1<<40 {\n\t\tc.Findings = append(c.Findings, Finding{check, key, *got, want, \"\"})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P37",
+   "title": "контроль: касса не сверяется",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "\t\tc.cmpPart(\"С6 касса 50\", key, g.CashBalanceKopecks, w.cash)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P38",
+   "title": "контроль: расчётный счёт не сверяется",
+   "file": "backend/internal/import1c/control.go",
+   "edits": [
+    {
+     "old": "\t\tc.cmpPart(\"С6 расчётный счёт 51\", key, g.AccountBalanceKopecks, w.a51)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P39",
+   "title": "«уже загружено»: отсечка не сравнивается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "runs[0].Cutoff.Equal(in.Cutoff) && runs[0].ClosedThrough == in.ClosedThrough {",
+     "new": "runs[0].ClosedThrough == in.ClosedThrough {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P40",
+   "title": "«уже загружено»: закрытый месяц не сравнивается",
+   "file": "backend/internal/loadclient/loadclient.go",
+   "edits": [
+    {
+     "old": "runs[0].Cutoff.Equal(in.Cutoff) && runs[0].ClosedThrough == in.ClosedThrough {",
+     "new": "runs[0].Cutoff.Equal(in.Cutoff) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P41",
+   "title": "загрузчик: файл остатков по умолчанию не читается",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "(*openingPath != \"\" || statErr == nil)",
+     "new": "(*openingPath != \"\" || statErr == nil && false)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P42",
+   "title": "загрузчик: --no-opening не действует",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "!*noOpening && ",
+     "new": "!*noOpening || true && ",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P43",
+   "title": "загрузчик: остатки не передаются в расчёт",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "opts := import1c.Options{Rules: rules, Opening: opening,",
+     "new": "opts := import1c.Options{Rules: rules,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P44",
+   "title": "загрузчик: отпечаток остатков не входит в запись загрузки",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "RulesSHA: import1c.CombineSHA(rulesSHA(rules), opening),",
+     "new": "RulesSHA: rulesSHA(rules),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P45",
+   "title": "загрузчик: файл остатков внутри репозитория допускается",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "\tif insideRepo(openingFile, root) {\n\t\treturn fail(\"путь внутри репозитория запрещён: данные клиента не должны попадать в репозиторий\")\n\t}\n\tif _, statErr",
+     "new": "\tif _, statErr",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P46",
+   "title": "загрузчик: в выводе загрузки нет строки об остатках",
+   "file": "backend/cmd/loadclient/load.go",
+   "edits": [
+    {
+     "old": "\tsay(out, \"начальные остатки: %s\\n\", openingWord(opening))\n\tsay(out, \"as_of",
+     "new": "\tsay(out, \"as_of",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

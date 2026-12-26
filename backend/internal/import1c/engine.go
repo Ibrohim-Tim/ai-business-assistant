@@ -2,6 +2,7 @@ package import1c
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"sort"
 	"strconv"
@@ -21,6 +22,8 @@ type Options struct {
 	ClosedThrough string
 	// Rules — правила категорий клиента (файл вне репозитория); nil — только общие правила. Применяются раньше общих.
 	Rules *ClientRules
+	// Opening — начальные остатки денежных счетов на WindowStart (файл вне репозитория); nil — остатки стартуют с нуля (пилот и демо).
+	Opening *Opening
 }
 
 // Flow — строка дохода или расхода кассового метода (до агрегирования по дню и категории).
@@ -57,11 +60,14 @@ type Excl struct {
 	Effect int64
 }
 
-// DayBalance — остаток на конец дня: Money это 51+57 (остаток приложения), Cash50 касса 50 («в учёте, не реальный остаток»).
+// DayBalance — остаток на конец дня: Money это 51+57 (остаток приложения), Account51 и Transit57 его составляющие (Money = Account51 + Transit57),
+// Cash50 касса 50 («в учёте, не реальный остаток»).
 type DayBalance struct {
 	Date               time.Time
 	Money              int64
 	Cash50             int64
+	Account51          int64
+	Transit57          int64
 	Receipts, Payments int64
 }
 
@@ -158,7 +164,7 @@ type engine struct {
 	o            Options
 	res          *Result
 	f60, f62     *fifo
-	delta        map[time.Time][2]int64 // день -> {51+57, 50}
+	delta        map[time.Time][4]int64 // день -> {51+57, 50, 51, 57}
 	accountFlows map[time.Time][2]int64 // день -> {поступления, платежи} по границе 51+57
 	taxCredit    map[string]int64
 	// docVAT — НДС и выручка документа, ещё не отнесённые к строкам: из них берётся НДС доходной строки документа.
@@ -206,6 +212,16 @@ func Run(entries []Entry, o Options) (*Result, error) {
 	if o.DebtTermDays < 0 {
 		return nil, errors.New("срок оплаты не может быть отрицательным")
 	}
+	if o.Opening != nil && !o.Opening.Date.Equal(o.WindowStart) {
+		return nil, fmt.Errorf("%w: дата не равна первому дню окна", ErrOpening)
+	}
+	if o.Opening != nil {
+		for _, e := range entries {
+			if (e.DtKind == KindOpening || e.KtKind == KindOpening) && (isCash(e.DtAcc()) || isCash(e.KtAcc())) {
+				return nil, fmt.Errorf("%w: в книге уже есть начальные остатки денежных счетов (проводки по счёту 000), второй раз они не задаются", ErrOpening)
+			}
+		}
+	}
 	sorted := make([]Entry, 0, len(entries))
 	for _, e := range entries {
 		if !e.Day.After(o.Cutoff) {
@@ -218,7 +234,7 @@ func Run(entries []Entry, o Options) (*Result, error) {
 		}
 		return sorted[i].Seq < sorted[j].Seq
 	})
-	g := &engine{o: o, delta: map[time.Time][2]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{},
+	g := &engine{o: o, delta: map[time.Time][4]int64{}, accountFlows: map[time.Time][2]int64{}, taxCredit: map[string]int64{},
 		docVAT: map[string]*docVAT{}, transit: map[string]*transitPool{}}
 	g.prepare(sorted)
 	g.res = &Result{Opts: o, AdvancePaid: map[string]int64{}, AdvanceReceived: map[string]int64{}, Unrecognized: map[string]int64{}, UnrecognizedCount: map[string]int{}, OtherArticles: map[string]int64{}, OtherCount: map[string]int{}, Entries: len(sorted)}
@@ -414,7 +430,7 @@ func (g *engine) unrec(d time.Time, key string, amt int64) {
 	}
 }
 
-// balance накапливает изменение 51+57 и кассы 50 по дням.
+// balance накапливает изменение 51+57 (и отдельно 51 и 57) и кассы 50 по дням.
 func (g *engine) balance(e Entry) {
 	a := e.Amt()
 	if a == 0 {
@@ -426,8 +442,12 @@ func (g *engine) balance(e Entry) {
 		sign int64
 	}{{e.DtAcc(), 1}, {e.KtAcc(), -1}} {
 		switch p.acc {
-		case "51", "57":
+		case "51":
 			v[0] += p.sign * a
+			v[2] += p.sign * a
+		case "57":
+			v[0] += p.sign * a
+			v[3] += p.sign * a
 		case "50":
 			v[1] += p.sign * a
 		}
@@ -910,7 +930,10 @@ func min64(a, b int64) int64 {
 
 // finish строит остатки по дням, открытые счета и авансы на отсечку.
 func (g *engine) finish() {
-	var money, cash50 int64
+	var money, cash50, acc51, tr57 int64
+	if op := g.o.Opening; op != nil {
+		money, cash50, acc51, tr57 = op.Money(), op.Cash50, op.Account51, op.Transit57
+	}
 	days := make([]time.Time, 0, len(g.delta))
 	for d := range g.delta {
 		days = append(days, d)
@@ -921,6 +944,8 @@ func (g *engine) finish() {
 			v := g.delta[d]
 			money += v[0]
 			cash50 += v[1]
+			acc51 += v[2]
+			tr57 += v[3]
 		}
 	}
 	g.res.OpeningMoney, g.res.OpeningCash50 = money, cash50
@@ -928,8 +953,10 @@ func (g *engine) finish() {
 		v := g.delta[d]
 		money += v[0]
 		cash50 += v[1]
+		acc51 += v[2]
+		tr57 += v[3]
 		f := g.accountFlows[d]
-		g.res.Balances = append(g.res.Balances, DayBalance{Date: d, Money: money, Cash50: cash50, Receipts: f[0], Payments: f[1]})
+		g.res.Balances = append(g.res.Balances, DayBalance{Date: d, Money: money, Cash50: cash50, Account51: acc51, Transit57: tr57, Receipts: f[0], Payments: f[1]})
 	}
 	for _, f := range []*fifo{g.f60, g.f62} {
 		for _, key := range f.order {

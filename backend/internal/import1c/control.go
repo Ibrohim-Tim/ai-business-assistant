@@ -48,6 +48,18 @@ func (c *ControlResult) cmp(check, key string, got, want int64, note string) {
 	}
 }
 
+// cmpPart сверяет составляющую остатка снимка с прямой суммой по проводкам; пустое поле (nil) это расхождение: загрузчик пишет составляющие всегда.
+func (c *ControlResult) cmpPart(check, key string, got *int64, want int64) {
+	c.Compared[check]++
+	if got == nil {
+		c.Findings = append(c.Findings, Finding{check, key, 0, want, "составляющая остатка не записана"})
+		return
+	}
+	if *got != want {
+		c.Findings = append(c.Findings, Finding{check, key, *got, want, ""})
+	}
+}
+
 // Control пересчитывает (o — ожидаемые параметры окна и сдвига, независимые от того, как считал движок) показатели из книги проводок другим путём, чем движок (прямые суммы по проводкам, без FIFO), и сверяет с содержимым базы.
 //
 //	С6  остаток 51+57 на каждый день окна
@@ -107,51 +119,71 @@ func UnverifiedMonths(o Options) []string {
 // С6: остаток считается прямой суммой по всем проводкам до конца каждого дня, а не накоплением по отсортированным дням, как в движке.
 func (c *ControlResult) balances(live []Entry, o Options, db Rows) {
 	type mv struct {
-		day time.Time
-		d   int64
+		day         time.Time
+		d, a51, t57 int64
+		cash        int64
 	}
 	var moves []mv
 	for _, e := range live {
-		var d int64
+		var m mv
+		m.day = e.Day
 		for _, p := range []struct {
 			acc  string
 			sign int64
 		}{{e.DtAcc(), 1}, {e.KtAcc(), -1}} {
-			if p.acc == "51" || p.acc == "57" {
-				d += p.sign * e.Amt()
+			switch p.acc {
+			case "51":
+				m.d += p.sign * e.Amt()
+				m.a51 += p.sign * e.Amt()
+			case "57":
+				m.d += p.sign * e.Amt()
+				m.t57 += p.sign * e.Amt()
+			case "50":
+				m.cash += p.sign * e.Amt()
 			}
 		}
-		if d != 0 {
-			moves = append(moves, mv{e.Day, d})
+		if m.a51 != 0 || m.t57 != 0 || m.cash != 0 { // перевод 57↔51 не меняет 51+57 (m.d = 0), но двигает составляющие
+			moves = append(moves, m)
 		}
 	}
-	want := map[time.Time]int64{}
+	type bal struct{ sum, a51, t57, cash int64 }
+	want := map[time.Time]bal{}
 	for d := o.WindowStart; !d.After(o.Cutoff); d = d.AddDate(0, 0, 1) {
-		var sum int64
+		var b bal
+		if op := o.Opening; op != nil {
+			b = bal{op.Money(), op.Account51, op.Transit57, op.Cash50}
+		}
 		for _, m := range moves {
 			if !m.day.After(d) {
-				sum += m.d
+				b.sum += m.d
+				b.a51 += m.a51
+				b.t57 += m.t57
+				b.cash += m.cash
 			}
 		}
-		want[ShiftDate(d, o.ShiftYears)] = sum // 28 и 29 февраля: побеждает последний день
+		want[ShiftDate(d, o.ShiftYears)] = b // 28 и 29 февраля: побеждает последний день
 	}
-	got := map[time.Time]int64{}
+	got := map[time.Time]models.BalanceSnapshot{}
 	for _, b := range db.Balances {
-		got[b.Date] = b.BalanceKopecks
+		got[b.Date] = b
 	}
 	for d, w := range want {
+		key := d.Format("2006-01-02")
 		g, ok := got[d]
 		if !ok {
 			c.Compared["С6"]++
-			c.Findings = append(c.Findings, Finding{"С6", d.Format("2006-01-02"), 0, w, "нет снимка на эту дату"})
+			c.Findings = append(c.Findings, Finding{"С6", key, 0, w.sum, "нет снимка на эту дату"})
 			continue
 		}
-		c.cmp("С6", d.Format("2006-01-02"), g, w, "")
+		c.cmp("С6", key, g.BalanceKopecks, w.sum, "")
+		c.cmpPart("С6 расчётный счёт 51", key, g.AccountBalanceKopecks, w.a51)
+		c.cmpPart("С6 деньги в пути 57", key, g.TransitBalanceKopecks, w.t57)
+		c.cmpPart("С6 касса 50", key, g.CashBalanceKopecks, w.cash)
 	}
 	for d, g := range got {
 		if _, ok := want[d]; !ok {
 			c.Compared["С6"]++
-			c.Findings = append(c.Findings, Finding{"С6", d.Format("2006-01-02"), g, 0, "лишний снимок вне окна"})
+			c.Findings = append(c.Findings, Finding{"С6", d.Format("2006-01-02"), g.BalanceKopecks, 0, "лишний снимок вне окна"})
 		}
 	}
 }

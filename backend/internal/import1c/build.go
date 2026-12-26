@@ -118,8 +118,9 @@ func BuildRows(r *Result, al *Aliases) Rows {
 	// остаток по дням: два дня оригинала, попавшие на одну дату сдвига (28 и 29 февраля), дают одну строку, берётся последний (конец дня)
 	for _, b := range r.Balances {
 		d := ShiftDate(b.Date, o.ShiftYears)
-		receipts, payments, cash := b.Receipts, b.Payments, b.Cash50
-		snap := models.BalanceSnapshot{Date: d, BalanceKopecks: b.Money, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments, CashBalanceKopecks: &cash}
+		receipts, payments, cash, account, transit := b.Receipts, b.Payments, b.Cash50, b.Account51, b.Transit57
+		snap := models.BalanceSnapshot{Date: d, BalanceKopecks: b.Money, AccountReceiptsKopecks: &receipts, AccountPaymentsKopecks: &payments, CashBalanceKopecks: &cash,
+			AccountBalanceKopecks: &account, TransitBalanceKopecks: &transit}
 		if n := len(rows.Balances); n > 0 && rows.Balances[n-1].Date.Equal(d) {
 			receipts += *rows.Balances[n-1].AccountReceiptsKopecks
 			payments += *rows.Balances[n-1].AccountPaymentsKopecks
