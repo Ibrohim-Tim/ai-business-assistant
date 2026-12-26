@@ -1,0 +1,339 @@
+{
+ "name": "make_opening",
+ "title": "Начальные остатки из ОСВ в opening.json (backend/tools/import1c/make_opening.py)",
+ "lang": "python",
+ "cwd": ".",
+ "test": "cd backend/tools/import1c && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_make_opening",
+ "mutants": [
+  {
+   "id": "O1",
+   "title": "двойной перевод в копейки",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "bal[acc] = int(start)",
+     "new": "bal[acc] = to_kopecks(start)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O2",
+   "title": "перевод в копейки отсутствует",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "return int((decimal.Decimal(str(v)) * 100).to_integral_value(rounding=decimal.ROUND_HALF_UP))",
+     "new": "return int(decimal.Decimal(str(v)).to_integral_value(rounding=decimal.ROUND_HALF_UP))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O3",
+   "title": "округление вниз",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "rounding=decimal.ROUND_HALF_UP",
+     "new": "rounding=decimal.ROUND_DOWN",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O4",
+   "title": "перевод через float",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "decimal.Decimal(str(v)) * 100",
+     "new": "decimal.Decimal(float(v) * 100)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O5",
+   "title": "кредитовое сальдо не останавливает",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "        if start < 0:\n",
+     "new": "        if False:\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O6",
+   "title": "сальдо на конец вместо начала",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "start = osv.get(acc, (0, 0))[0]",
+     "new": "start = osv.get(acc, (0, 0))[1]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O7",
+   "title": "кредит не вычитается",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "(_num(r[1]) or 0) - (_num(r[2]) or 0)",
+     "new": "(_num(r[1]) or 0) + (_num(r[2]) or 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O8",
+   "title": "начало: кредит и дебет перепутаны",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "(_num(r[1]) or 0) - (_num(r[2]) or 0)",
+     "new": "(_num(r[2]) or 0) - (_num(r[1]) or 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O9",
+   "title": "нет строки счёта: остаток не ноль",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "osv.get(acc, (0, 0))[0]",
+     "new": "osv.get(acc, (5, 0))[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O10",
+   "title": "счета второго порядка принимаются",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "if not m or len(m.group(1)) != 2:",
+     "new": "if not m:",
+     "count": 1
+    }
+   ],
+   "equivalent": "трёхзначные счета (501, 571 и т. п.) попадают в словарь ведомости под своим трёхзначным ключом, а balances_from_osv читает только ключи «50», «51» и «57»: на результат это не влияет (TestBalances.test_start_not_end_and_other_accounts_ignored закрепляет, что строки 60 и 571 в остатки не попадают)"
+  },
+  {
+   "id": "O11",
+   "title": "строка «NN» без названия не читается",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "ACC_RE = re.compile(r\"^(\\d{2,3})(?:\\s*,|$)\")",
+     "new": "ACC_RE = re.compile(r\"^(\\d{2,3})\\s*,\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O12",
+   "title": "булевы ячейки считаются числами",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "and not isinstance(v, bool) else None",
+     "new": "else None",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O13",
+   "title": "в файл попадает лишний счёт",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "ACCOUNTS = (\"50\", \"51\", \"57\")",
+     "new": "ACCOUNTS = (\"50\", \"51\", \"57\", \"60\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O14",
+   "title": "нет счёта 57 в результате",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "ACCOUNTS = (\"50\", \"51\", \"57\")",
+     "new": "ACCOUNTS = (\"50\", \"51\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O15",
+   "title": "версия файла другая",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "\"version\": 1, \"date\": date",
+     "new": "\"version\": 2, \"date\": date",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O16",
+   "title": "права файла не 600",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "    os.chmod(path, 0o600)\n",
+     "new": "    os.chmod(path, 0o644)\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O17",
+   "title": "временный файл с правами 644 и без chmod",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "os.O_TRUNC, 0o600)",
+     "new": "os.O_TRUNC, 0o644)",
+     "count": 1
+    },
+    {
+     "old": "    os.chmod(path, 0o600)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O18",
+   "title": "временный файл остаётся",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "os.replace(path + \".tmp\", path)",
+     "new": "import shutil; shutil.copy(path + \".tmp\", path)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O19",
+   "title": "путь внутри репозитория разрешён для результата",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "if inside_repo(a.out) or inside_repo(a.osv):",
+     "new": "if inside_repo(a.osv):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O20",
+   "title": "путь внутри репозитория разрешён для ведомости",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "if inside_repo(a.out) or inside_repo(a.osv):",
+     "new": "if inside_repo(a.out):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O21",
+   "title": "граница репозитория без разделителя",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "p.startswith(REPO + os.sep)",
+     "new": "p.startswith(REPO)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O22",
+   "title": "неверная дата принимается",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "        datetime.date.fromisoformat(a.date)\n",
+     "new": "        pass\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O23",
+   "title": "ведомость не найдена не останавливает",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "    if not os.path.isfile(os.path.expanduser(a.osv)):\n        print(\"ведомость не найдена\")\n        return 2\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O24",
+   "title": "в вывод попадают значения",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "print(\"opening.json записан: дата %s, счета %s, права 600\" % (a.date, \",\".join(sorted(bal))))",
+     "new": "print(\"opening.json записан: дата %s, счета %s, права 600 %s\" % (a.date, \",\".join(sorted(bal)), bal))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O25",
+   "title": "проверка записанного не удаляет файл",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "        os.remove(path)\n        raise ValueError",
+     "new": "        raise ValueError",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O26",
+   "title": "дата записывается не та",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "\"date\": date, \"balances\"",
+     "new": "\"date\": \"2025-01-01\", \"balances\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "O27",
+   "title": "ограничение каталога результата убрано",
+   "file": "backend/tools/import1c/make_opening.py",
+   "edits": [
+    {
+     "old": "os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)",
+     "new": "os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

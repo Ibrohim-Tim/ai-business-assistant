@@ -749,3 +749,7 @@
 
 <!-- mutate:staff_section_ui 2026-12-26 -->
 **Раздел «Сотрудники» по штату: строка в «Ещё», заглушка, блок сотрудников в карточке магазина (more_screen.dart, stores_screens.dart, stores_models.dart) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Dart 17 (убито 17).
+
+<!-- mutate:make_opening 2026-12-26 -->
+**Начальные остатки из ОСВ в opening.json (backend/tools/import1c/make_opening.py) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Python 27 (убито 26, эквивалентов 1).
+Эквиваленты (1): **O10** `backend/tools/import1c/make_opening.py`: трёхзначные счета (501, 571 и т. п.) попадают в словарь ведомости под своим трёхзначным ключом, а balances_from_osv читает только ключи «50», «51» и «57»: на результат это не влияет (TestBalances.test_start_not_end_and_other_accounts_ignored закрепляет, что строки 60 и 571 в остатки не попадают).
