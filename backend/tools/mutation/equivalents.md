@@ -726,3 +726,20 @@
 
 <!-- mutate:storesales_shifts_go 2026-12-26 -->
 **Выручка по сменам, S2: чтение файла смен и свёртка по дням (internal/storesales/shifts.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 44 (убито 44).
+
+<!-- mutate:register_vs_sales 2026-12-26 -->
+**Выручка по смене ОФД, S6: сверка «касса против продаж» по дням, находка и строка «Качества данных» (salesrecon/register.go, control/registerfindings.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 61 (убито 61).
+
+<!-- mutate:stores_register 2026-12-26 -->
+**Выручка по смене ОФД, S4: чтение выручки по кассе в «Магазинах» и «Магазине» (stores/register.go, service.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 52 (убито 52).
+
+<!-- mutate:stores_register_ui 2026-12-26 -->
+**Выручка по смене ОФД, S5: экраны «Магазины» и «Магазин» (register_cards.dart, stores_screens.dart, stores_models.dart) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Dart 40 (убито 40).
+
+<!-- mutate:loadclient_shifts 2026-12-26 -->
+**Выручка по сменам, S3: загрузка, статус, снятие и подсказка кассы (internal/loadclient/shifts.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 103 (убито 96, эквивалентов 7).
+Эквиваленты (7): **L19** `backend/internal/loadclient/shifts.go`: наличные отдельно не сверяются: итого каждой смены равно наличные плюс безналичные (CHECK chk_shift_daily_total в базе и проверка читателя файла), поэтому при равных безналичных и итого наличные равны; если различаются наличные, различается и один из двух других итогов, который контроль сверяет (TestVerifyShiftsCatchesEveryKindOfMismatch). **L20** `backend/internal/loadclient/shifts.go`: безналичные отдельно не сверяются по той же причине: итого равно наличные плюс безналичные (chk_shift_daily_total), при равных наличных и итого безналичные равны. **L21** `backend/internal/loadclient/shifts.go`: итого отдельно не сверяется по той же причине: оно равно наличные плюс безналичные (chk_shift_daily_total), при равных наличных и безналичных итого равно. **L49** `backend/internal/loadclient/shifts.go`: размер куска только делит удаление дней на несколько запросов: набор удалённых строк от него не зависит; свойство «замена больше пятисот дней не теряет и не оставляет дней» закреплено TestShiftReplacementOfMoreThanFiveHundredDaysKeepsEveryDay. **L51** `backend/internal/loadclient/shifts.go`: в строке ниже `out.SourceID = src.ID` уже присвоен, а значение out.SourceID из того же src.ID; запись дня получает тот же идентификатор источника (TestShiftSourceNotFullyCoveredByTheNewFileStaysLoadedWithItsDays проверяет источник у каждого дня). **L77** `backend/internal/loadclient/shifts.go`: ORDER BY оставлен как защита: порядок результата DISTINCT без него стандартом не гарантирован, но Postgres на столбце day, по которому есть уникальный индекс (store_id, key_hash, day), отдаёт различающиеся дни упорядоченно при любом числе строк, которое можно прогнать в тесте (проверено на 1500 днях, TestShiftsStatusOrdersManyDaysBeforeCountingCoverage); убить мутант тестом нельзя, пока планировщик не выберет хеш-агрегацию. **L100** `backend/internal/loadclient/shifts.go`: фильтр периода только ограничивает выборку строк продаж: день продаж вне периода файла всё равно отсекается следующей проверкой наличия дня в файле, а период файла равен периоду его смен (ReadShifts отвергает файл, у которого период шапки не совпадает с днями смен: TestReadShiftsRefusals, «период шапки»).
+
+<!-- mutate:loadclient_shifts_cmd 2026-12-26 -->
+**Выручка по сменам, S3: команды shifts-load, shifts-status, shifts-unload, shifts-suggest (cmd/loadclient/shifts.go, main.go) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 48 (убито 47, эквивалентов 1).
+Эквиваленты (1): **C14** `backend/cmd/loadclient/shifts.go`: роль передаётся в проверку резервной копии только ради сообщения: пока `open()` пропускает запись только роль rehearsal, проверка свежести не зависит от роли (TestRoleGuards и тест «боевая роль» закрепляют, что запись под другой ролью отвергается раньше).
