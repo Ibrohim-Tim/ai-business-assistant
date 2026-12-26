@@ -1,0 +1,743 @@
+{
+ "name": "register_vs_sales",
+ "title": "Выручка по смене ОФД, S6: сверка «касса против продаж» по дням, находка и строка «Качества данных» (salesrecon/register.go, control/registerfindings.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/control ./internal/salesrecon -run Register -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "V1",
+   "title": "порог процента изменён: 2",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "RegisterDayPercent       = 1",
+     "new": "RegisterDayPercent       = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V2",
+   "title": "порог процента: 0",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "RegisterDayPercent       = 1",
+     "new": "RegisterDayPercent       = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V3",
+   "title": "порог рублей: 500",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "RegisterDayKopecks int64 = 100_000",
+     "new": "RegisterDayKopecks int64 = 50_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V4",
+   "title": "порог рублей: 2000",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "RegisterDayKopecks int64 = 100_000",
+     "new": "RegisterDayKopecks int64 = 200_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V5",
+   "title": "день расходится при любом из двух порогов",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "return diff >= RegisterDayKopecks && diff*100 >= register*RegisterDayPercent",
+     "new": "return diff >= RegisterDayKopecks || diff*100 >= register*RegisterDayPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V6",
+   "title": "порог рублей строгий",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "diff >= RegisterDayKopecks &&",
+     "new": "diff > RegisterDayKopecks &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V7",
+   "title": "порог процента строгий",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "diff*100 >= register*RegisterDayPercent",
+     "new": "diff*100 > register*RegisterDayPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V8",
+   "title": "разница без модуля",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "diff := abs(register - sales)\n\treturn",
+     "new": "diff := register - sales\n\treturn",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V9",
+   "title": "процент от продаж, а не от кассы",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "diff*100 >= register*RegisterDayPercent",
+     "new": "diff*100 >= sales*RegisterDayPercent",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V10",
+   "title": "дни без продаж считаются общими",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "\t\ts, ok := sales[d]\n\t\tif !ok {\n\t\t\tcontinue\n\t\t}",
+     "new": "\t\ts := sales[d]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V11",
+   "title": "общие дни не считаются",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "\t\tm.CommonDays++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V12",
+   "title": "расходящиеся дни не считаются",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "\t\tm.MismatchDays++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V13",
+   "title": "день с несовпадением считается совпавшим",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "\t\tif !RegisterDayMismatch(r, s) {\n\t\t\tcontinue\n\t\t}",
+     "new": "\t\tif RegisterDayMismatch(r, s) {\n\t\t\tcontinue\n\t\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V14",
+   "title": "сумма кассы по расходящимся без накопления",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "m.RegisterKopecks += r",
+     "new": "m.RegisterKopecks = r",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V15",
+   "title": "сумма продаж по расходящимся без накопления",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "m.SalesKopecks += s",
+     "new": "m.SalesKopecks = s",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V16",
+   "title": "знак разницы перевёрнут",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "m.DiffKopecks += r - s",
+     "new": "m.DiffKopecks += s - r",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V17",
+   "title": "модули без модуля",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "m.AbsDiffKopecks += abs(r - s)",
+     "new": "m.AbsDiffKopecks += r - s",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V18",
+   "title": "месяц по первому числу другого формата",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "key := dayOf(d).Format(\"2006-01\")",
+     "new": "key := dayOf(d).Format(\"2006-01-02\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V19",
+   "title": "месяцы по убыванию",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "return out[i].Month < out[j].Month",
+     "new": "return out[i].Month > out[j].Month",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "V20",
+   "title": "месяц без общих дней в итоге",
+   "file": "backend/internal/salesrecon/register.go",
+   "edits": [
+    {
+     "old": "\t\tm := by[key]\n\t\tif m == nil {",
+     "new": "\t\tm := by[key]\n\t\tif m != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W1",
+   "title": "связка не требуется",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "JOIN register_bindings b ON b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash = d.key_hash",
+     "new": "LEFT JOIN register_bindings b ON b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash = d.key_hash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W2",
+   "title": "связка без ключа кассы",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": " AND b.key_hash = d.key_hash\n\t\tJOIN stores",
+     "new": "\n\t\tJOIN stores",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W3",
+   "title": "связка без магазина",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "b.client_id = d.client_id AND b.store_id = d.store_id AND b.key_hash",
+     "new": "b.client_id = d.client_id AND b.key_hash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W4",
+   "title": "связка без клиента",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "ON b.client_id = d.client_id AND b.store_id",
+     "new": "ON b.store_id",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W5",
+   "title": "дни не только своего клиента",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "WHERE d.client_id = ? GROUP BY s.code, d.day",
+     "new": "WHERE 1 = 1 OR d.client_id = ? GROUP BY s.code, d.day",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W6",
+   "title": "выручка одной кассы вместо суммы",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "CAST(SUM(d.total_kopecks) AS bigint) AS total",
+     "new": "CAST(MAX(d.total_kopecks) AS bigint) AS total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W7",
+   "title": "наличные вместо итога",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "CAST(SUM(d.total_kopecks) AS bigint) AS total",
+     "new": "CAST(SUM(d.cash_kopecks) AS bigint) AS total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W8",
+   "title": "магазин без проверки клиента",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "JOIN stores s ON s.id = d.store_id AND s.client_id = d.client_id",
+     "new": "JOIN stores s ON s.id = d.store_id",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W9",
+   "title": "магазин без связанной кассы не пропускается",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tif !has {\n\t\t\tcontinue\n\t\t}\n\t\tbound = true",
+     "new": "\t\t_ = has\n\t\tbound = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W10",
+   "title": "признак связки не ставится",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tbound = true\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W11",
+   "title": "признак связки всегда истина",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\tfor _, s := range data.Stores {\n\t\tdays, has := reg[s.Code]",
+     "new": "\tbound = true\n\tfor _, s := range data.Stores {\n\t\tdays, has := reg[s.Code]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W12",
+   "title": "месяцы без расхождения в находках",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tif m.MismatchDays == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif _, seen",
+     "new": "\t\tif _, seen",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W13",
+   "title": "окно находок: 3 месяца",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "RegisterReconMonths       = 6",
+     "new": "RegisterReconMonths       = 3",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W14",
+   "title": "окно находок без обрезки",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tif len(list) > RegisterReconMonths {\n\t\t\tlist = list[len(list)-RegisterReconMonths:]\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W15",
+   "title": "окно находок: первые месяцы",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "list = list[len(list)-RegisterReconMonths:]",
+     "new": "list = list[:RegisterReconMonths]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W16",
+   "title": "порог важности: 40",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "RegisterReconImportantPct = 30",
+     "new": "RegisterReconImportantPct = 40",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W17",
+   "title": "порог важности: 20",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "RegisterReconImportantPct = 30",
+     "new": "RegisterReconImportantPct = 20",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W18",
+   "title": "важность строго больше",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "if m.MismatchDays*100 >= m.CommonDays*RegisterReconImportantPct",
+     "new": "if m.MismatchDays*100 > m.CommonDays*RegisterReconImportantPct",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W19",
+   "title": "важность всегда обычная",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "imp := Attention\n\t\t\tif m.MismatchDays*100 >= m.CommonDays*RegisterReconImportantPct {\n\t\t\t\timp = Important\n\t\t\t}",
+     "new": "imp := Attention",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W20",
+   "title": "важность всегда важная",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "imp := Attention\n\t\t\tif m.MismatchDays*100",
+     "new": "imp := Important\n\t\t\tif m.MismatchDays*100",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W21",
+   "title": "знак «касса больше» перевёрнут",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "case m.DiffKopecks > 0:\n\t\t\t\tside = \"касса больше продаж на \"",
+     "new": "case m.DiffKopecks < 0:\n\t\t\t\tside = \"касса больше продаж на \"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W22",
+   "title": "сторона «меньше» без минуса",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "side = \"касса меньше продаж на \" + format.Rubles(-m.DiffKopecks)",
+     "new": "side = \"касса меньше продаж на \" + format.Rubles(m.DiffKopecks)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W23",
+   "title": "ключ без кода магазина",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "Key: keyOf(RuleRegisterVsSales, m.Store.Code, m.Month)",
+     "new": "Key: keyOf(RuleRegisterVsSales, \"network\", m.Month)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W24",
+   "title": "ключ без месяца",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "keyOf(RuleRegisterVsSales, m.Store.Code, m.Month)",
+     "new": "keyOf(RuleRegisterVsSales, m.Store.Code, \"\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W25",
+   "title": "сумма находки не по модулям",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "amount: m.AbsDiffKopecks,",
+     "new": "amount: m.DiffKopecks,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W26",
+   "title": "в заголовке продажи вместо расхождений",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "format.Days(m.MismatchDays), format.Days(m.CommonDays))",
+     "new": "format.Days(m.CommonDays), format.Days(m.CommonDays))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W27",
+   "title": "факт «Дней с расхождением» из сверенных",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "{\"Дней с расхождением\", format.Days(m.MismatchDays)}",
+     "new": "{\"Дней с расхождением\", format.Days(m.CommonDays)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W28",
+   "title": "факт кассы показывает продажи",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "{\"Выручка по кассе ОФД за эти дни\", format.Rubles(m.RegisterKopecks)}",
+     "new": "{\"Выручка по кассе ОФД за эти дни\", format.Rubles(m.SalesKopecks)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W29",
+   "title": "факт продаж показывает кассу",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "{\"Продажи по базе за эти дни\", format.Rubles(m.SalesKopecks)}",
+     "new": "{\"Продажи по базе за эти дни\", format.Rubles(m.RegisterKopecks)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W30",
+   "title": "факта «главное» нет",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\t\t\t\t{\"Что считается главным\", \"выручка по кассе ОФД, расхождение не скрывается\"},\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W31",
+   "title": "порог в фактах без рублей",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "format.Rubles(salesrecon.RegisterDayKopecks))},",
+     "new": "format.Rubles(salesrecon.RegisterDayKopecks*2))},",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W32",
+   "title": "проверка есть и без связанных касс",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\tif err != nil || !bound {\n\t\treturn nil, err\n\t}",
+     "new": "\t_ = bound\n\tif err != nil {\n\t\treturn nil, err\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W33",
+   "title": "проверка не запускалась при общих днях",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\tif common == 0 {",
+     "new": "\tif common > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W34",
+   "title": "проверка «ok» при расхождениях",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\tif diffs > 0 {\n\t\tc.Result = \"issues\"\n\t}\n\tc.Detail",
+     "new": "\tc.Detail",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W35",
+   "title": "проверка считает не все дни",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tcommon += m.CommonDays\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W36",
+   "title": "проверка не считает расхождения",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "\t\tdiffs += m.MismatchDays\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W37",
+   "title": "подпись проверки изменена",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "Label: \"Касса ОФД и продажи магазинов\"}",
+     "new": "Label: \"Касса и продажи\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "W38",
+   "title": "идентификатор проверки изменён",
+   "file": "backend/internal/control/registerfindings.go",
+   "edits": [
+    {
+     "old": "ID: \"register_recon\"",
+     "new": "ID: \"register\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X1",
+   "title": "правило не в списке",
+   "file": "backend/internal/control/rules.go",
+   "edits": [
+    {
+     "old": "RuleReconGaps, RuleSalesRecon, RuleSalesSourceGap, RuleRegisterVsSales,\n}",
+     "new": "RuleReconGaps, RuleSalesRecon, RuleSalesSourceGap,\n}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X2",
+   "title": "вопрос правила изменён",
+   "file": "backend/internal/control/rules.go",
+   "edits": [
+    {
+     "old": "возвратами, отгрузками юрлицам, сроками проведения документов или неполной выгрузкой?",
+     "new": "возвратами или отгрузками юрлицам?",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "X3",
+   "title": "идентификатор правила изменён",
+   "file": "backend/internal/control/rules.go",
+   "edits": [
+    {
+     "old": "RuleRegisterVsSales  = \"register_vs_sales\"",
+     "new": "RuleRegisterVsSales  = \"register_sales\"",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true,
+ "isolated_db": true
+}

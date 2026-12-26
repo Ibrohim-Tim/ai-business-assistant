@@ -241,7 +241,7 @@ func compute(ctx context.Context, tx *gorm.DB, clientID uuid.UUID, cfg Config) (
 	asOfDate := reports.NewDate(asOf)
 	var all []Finding
 	for _, rule := range []func(context.Context, *gorm.DB, uuid.UUID, time.Time, Config) ([]Finding, error){
-		cashAccumulates, overduePayables, uncategorized, supplierAdvances, oldReceivables, negativeBalance, duplicateEntries, reconGaps, salesRecon, salesSourceGap,
+		cashAccumulates, overduePayables, uncategorized, supplierAdvances, oldReceivables, negativeBalance, duplicateEntries, reconGaps, salesRecon, salesSourceGap, registerVsSales,
 	} {
 		fs, err := rule(ctx, tx, clientID, asOf, cfg)
 		if err != nil {
