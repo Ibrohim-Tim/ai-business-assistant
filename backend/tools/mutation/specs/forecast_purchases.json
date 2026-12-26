@@ -1,0 +1,285 @@
+{
+ "name": "forecast_purchases",
+ "title": "Прогноз остатка: закупки у поставщиков товара (internal/forecast)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/forecast -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "P1",
+   "title": "закупки не добавляются в сценарии",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if pur != nil && pur.Added > 0 {",
+     "new": "if false && pur != nil && pur.Added > 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P2",
+   "title": "известные долги не вычитаются",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "p.Known += d.Amount",
+     "new": "p.Known += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P3",
+   "title": "долг не поставщика товара тоже вычитается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {",
+     "new": "if !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P4",
+   "title": "долг без срока вычитается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {",
+     "new": "if d.Goods && days(in.AsOf, d.Due) <= in.Horizon {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P5",
+   "title": "долг после горизонта вычитается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {",
+     "new": "if d.Goods && !d.Due.IsZero() {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P6",
+   "title": "последний день горизонта не входит",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "days(in.AsOf, d.Due) <= in.Horizon {\n\t\t\tp.Known",
+     "new": "days(in.AsOf, d.Due) < in.Horizon {\n\t\t\tp.Known",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P7",
+   "title": "просроченный долг не вычитается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {",
+     "new": "if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) >= 0 && days(in.AsOf, d.Due) <= in.Horizon {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P8",
+   "title": "добавка может быть отрицательной",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "p.Added = max(0, p.Expected-p.Known)",
+     "new": "p.Added = p.Expected - p.Known",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P9",
+   "title": "добавка равна ожидаемому без вычета",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "p.Added = max(0, p.Expected-p.Known)",
+     "new": "p.Added = p.Expected",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P10",
+   "title": "ожидаемое не зависит от горизонта",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "Expected: *in.GoodsPaid * int64(in.Horizon) / int64(in.GoodsDays)}",
+     "new": "Expected: *in.GoodsPaid * 30 / int64(in.GoodsDays)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P11",
+   "title": "окно в днях неверное",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "/ int64(in.GoodsDays)}",
+     "new": "/ int64(in.GoodsDays+1)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P12",
+   "title": "без истории закупки считаются",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if !in.RegularHistory || in.GoodsPaid == nil",
+     "new": "if in.GoodsPaid == nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P13",
+   "title": "нулевые оплаты дают пустую оценку",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "|| *in.GoodsPaid <= 0 {",
+     "new": "|| *in.GoodsPaid < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P14",
+   "title": "остаток от деления теряется",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "buy += pur.Added % int64(in.Horizon)",
+     "new": "buy += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P15",
+   "title": "остаток от деления на каждый день",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if d == in.Horizon {\n\t\t\t\t\tbuy +=",
+     "new": "if d >= 1 {\n\t\t\t\t\tbuy +=",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P16",
+   "title": "закупки в нулевой день",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\t\t\tbalance += daily\n\t\t\treceiptTotal += daily\n\t\t\tif pur",
+     "new": "\t\t\tbalance += daily\n\t\t\treceiptTotal += daily\n\t\t}\n\t\tif d == 0 && pur != nil && pur.Added > 0 {\n\t\t\tbalance -= 1\n\t\t}\n\t\tif d != 0 {\n\t\t\tif pur",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P17",
+   "title": "закупки не входят в сумму платежей",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "s.OutflowTotal += buy\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P18",
+   "title": "сумма закупок сценария не считается",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "s.PurchasesTotal += buy",
+     "new": "s.PurchasesTotal += 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P19",
+   "title": "строки о закупках нет в «Что учтено»",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "r.Included = append(r.Included, coverPurchases)",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P20",
+   "title": "строка о закупках всегда в «Что учтено»",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\tif purchases(in) != nil {\n\t\tr.Included",
+     "new": "\tif true {\n\t\tr.Included",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P21",
+   "title": "строка о закупках в «Не учтено» остаётся",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\tif purchases(in) != nil {\n\t\toneOffs",
+     "new": "\tif false {\n\t\toneOffs",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P22",
+   "title": "окно закупок берётся как окно поступлений (28 дней)",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "/ int64(in.GoodsDays)}",
+     "new": "/ ReceiptDays}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "P23",
+   "title": "результат без пояснения закупок",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "res.Purchases = purchases(in)",
+     "new": "res.Purchases = nil",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

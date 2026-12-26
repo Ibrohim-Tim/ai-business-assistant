@@ -608,3 +608,171 @@ func TestGapFromTheDataDateReadsAsRightNow(t *testing.T) {
 	// а в осторожном сценарии разрыв всегда со следующего дня или позже
 
 }
+
+// Выдуманный торговый клиент: поступления 10 000 в день, закупки у поставщиков в среднем 11 000 в день (по трём полным месяцам, 92 дня),
+// остаток 20 000. Без учёта закупок денег «хватает» с запасом, с учётом закупок ожидаемый сценарий уходит в минус. Этот тест падает,
+// если закупки из прогноза убрать (тот самый завышенный остаток у торговли).
+func tradingInput(goodsPaid *int64) forecast.Input {
+	receipts := int64(28 * 10_000)
+	return forecast.Input{
+		AsOf: day(2026, time.September, 30), Horizon: 30, Balance: 20_000, Receipts: &receipts,
+		RegularHistory: true, GoodsPaid: goodsPaid, GoodsDays: 92,
+	}
+}
+
+func TestTradingClientForecastCountsPurchases(t *testing.T) {
+	without, err := forecast.Run(tradingInput(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if without.Verdict.Kind != forecast.VerdictEnough || without.Purchases != nil {
+		t.Fatalf("без закупок денег хватает: %+v %+v", without.Verdict, without.Purchases)
+	}
+	paid := int64(92 * 11_000)
+	got, err := forecast.Run(tradingInput(&paid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict.Kind != forecast.VerdictGap {
+		t.Fatalf("с закупками ожидаемый сценарий уходит в минус: %+v", got.Verdict)
+	}
+	if got.Purchases == nil || *got.Purchases != (forecast.Purchases{Expected: 330_000, Known: 0, Added: 330_000}) {
+		t.Fatalf("закупки: %+v", got.Purchases)
+	}
+	for i, rate := range []int64{8_000, 10_000, 12_000} {
+		s := got.Scenarios[i]
+		if s.PurchasesTotal != 330_000 || s.OutflowTotal != 330_000 {
+			t.Fatalf("сценарий %d: закупки %d, платежи %d", i, s.PurchasesTotal, s.OutflowTotal)
+		}
+		// 30 дней: 20 000 + 30 × поступления − 330 000
+		if want := 20_000 + 30*rate - 330_000; s.Series[30].Balance != want {
+			t.Errorf("сценарий %d: остаток на 30-й день %d, ожидалось %d", i, s.Series[30].Balance, want)
+		}
+	}
+	if got.Scenarios[1].FirstNegativeDate == nil || *got.Scenarios[1].FirstNegativeDate != "2026-10-21" {
+		t.Errorf("первый минус ожидаемого сценария: %v", got.Scenarios[1].FirstNegativeDate)
+	}
+	if !slices.Contains(got.Included, "Закупки товара у поставщиков по среднему за три полных месяца, за вычетом уже известных долгов поставщикам") {
+		t.Errorf("в «Как посчитано» нет строки о закупках: %v", got.Included)
+	}
+	if slices.Contains(got.Excluded, "Закупки сверх известных счетов, разовые расходы и сезонность") {
+		t.Errorf("«Не учтено» всё ещё говорит, что закупки не учтены: %v", got.Excluded)
+	}
+	if !slices.Contains(got.Excluded, "Разовые расходы и сезонность") {
+		t.Errorf("в «Не учтено» нет строки о разовых расходах: %v", got.Excluded)
+	}
+}
+
+// Известные долги поставщикам товара не считаются дважды: они вычитаются из ожидаемых закупок. Долг не поставщику товара, долг без срока и
+// долг после горизонта в вычитание не входят; просроченный долг поставщику товара входит.
+func TestKnownGoodsDebtsAreNotCountedTwice(t *testing.T) {
+	paid := int64(92 * 11_000)
+	in := tradingInput(&paid)
+	asOf := in.AsOf
+	in.Payables = []forecast.Payable{
+		{Supplier: "Товар 1", Amount: 100_000, Due: asOf.AddDate(0, 0, 5), Goods: true},
+		{Supplier: "Товар 2", Amount: 50_000, Due: asOf.AddDate(0, 0, -3), Goods: true},
+		{Supplier: "Услуги", Amount: 70_000, Due: asOf.AddDate(0, 0, 7)},
+		{Supplier: "Товар 3", Amount: 999_999, Due: asOf.AddDate(0, 0, 31), Goods: true},
+		{Supplier: "Товар 4", Amount: 888_888, Goods: true},
+	}
+	got, err := forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got.Purchases != (forecast.Purchases{Expected: 330_000, Known: 150_000, Added: 180_000}) {
+		t.Fatalf("закупки: %+v", got.Purchases)
+	}
+	// платежи: три известных долга (100 000 + 50 000 + 70 000) и добавленные закупки 180 000
+	if s := got.Scenarios[1]; s.OutflowTotal != 400_000 || s.PurchasesTotal != 180_000 {
+		t.Fatalf("платежи %d, закупки %d", s.OutflowTotal, s.PurchasesTotal)
+	}
+	// известные долги больше ожидаемого: закупки не уходят в минус и не добавляют поступлений
+	in.Payables = []forecast.Payable{{Supplier: "Товар 1", Amount: 500_000, Due: asOf.AddDate(0, 0, 5), Goods: true}}
+	got, err = forecast.Run(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got.Purchases != (forecast.Purchases{Expected: 330_000, Known: 500_000, Added: 0}) || got.Scenarios[1].PurchasesTotal != 0 || got.Scenarios[1].OutflowTotal != 500_000 {
+		t.Fatalf("долги больше ожидаемого: %+v %+v", got.Purchases, got.Scenarios[1])
+	}
+	// долг ровно в последний день горизонта входит, на следующий день не входит
+	in.Payables = []forecast.Payable{{Supplier: "Товар 1", Amount: 10_000, Due: asOf.AddDate(0, 0, 30), Goods: true}}
+	if got, _ = forecast.Run(in); got.Purchases.Known != 10_000 {
+		t.Errorf("долг в последний день горизонта: %+v", got.Purchases)
+	}
+	in.Payables = []forecast.Payable{{Supplier: "Товар 1", Amount: 10_000, Due: asOf.AddDate(0, 0, 31), Goods: true}}
+	if got, _ = forecast.Run(in); got.Purchases.Known != 0 {
+		t.Errorf("долг после горизонта: %+v", got.Purchases)
+	}
+}
+
+// Закупки идут равномерно по дням, остаток от деления уходит на последний день, итог точный; сумма от горизонта зависит пропорционально.
+func TestPurchasesAreEvenByDaysWithExactTotal(t *testing.T) {
+	paid := int64(92 * 11_000)
+	for _, h := range []int{30, 60, 90} {
+		in := tradingInput(&paid)
+		in.Horizon = h
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := paid * int64(h) / 92; got.Purchases.Expected != want || got.Purchases.Added != want {
+			t.Fatalf("h=%d: %+v, ожидалось %d", h, got.Purchases, want)
+		}
+		s := got.Scenarios[1]
+		if s.PurchasesTotal != got.Purchases.Added {
+			t.Fatalf("h=%d: сумма по дням %d, нужно %d", h, s.PurchasesTotal, got.Purchases.Added)
+		}
+		daily := got.Purchases.Added / int64(h)
+		rest := got.Purchases.Added % int64(h)
+		for d := 1; d <= h; d++ {
+			step := s.Series[d-1].Balance - s.Series[d].Balance + *s.IncomeDaily
+			want := daily
+			if d == h {
+				want += rest
+			}
+			if step != want {
+				t.Fatalf("h=%d день %d: закупки %d, ожидалось %d", h, d, step, want)
+			}
+		}
+	}
+	// остаток от деления: 100 на 30 дней = по 3, последний день 13
+	small := int64(307) // 307 × 30 / 92 = 100 (остаток от деления на 30 дней: 10)
+	in := tradingInput(&small)
+	got, _ := forecast.Run(in)
+	if got.Purchases.Added != 100 || got.Scenarios[1].Series[1].Balance != 20_000+10_000-3 || got.Scenarios[1].Series[30].Balance-got.Scenarios[1].Series[29].Balance != 10_000-13 {
+		t.Fatalf("остаток от деления: %+v %+v", got.Purchases, got.Scenarios[1].Series[28:])
+	}
+}
+
+// Нет основы для закупок (нет истории, нет оплат поставщикам, нет окна): прогноз прежний, строк о закупках нет.
+func TestNoPurchasesWithoutABasis(t *testing.T) {
+	base, _ := forecast.Run(tradingInput(nil))
+	zero, negative, paid := int64(0), int64(-5), int64(92*11_000)
+	cases := map[string]forecast.Input{}
+	for name, mod := range map[string]func(*forecast.Input){
+		"нет оплат":    func(in *forecast.Input) { in.GoodsPaid = &zero },
+		"отрицательно": func(in *forecast.Input) { in.GoodsPaid = &negative },
+		"нет истории":  func(in *forecast.Input) { in.GoodsPaid, in.RegularHistory = &paid, false },
+		"нет окна":     func(in *forecast.Input) { in.GoodsPaid, in.GoodsDays = &paid, 0 },
+	} {
+		in := tradingInput(nil)
+		mod(&in)
+		cases[name] = in
+	}
+	for name, in := range cases {
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Purchases != nil || got.Scenarios[1].PurchasesTotal != 0 || got.Scenarios[1].Series[30].Balance != base.Scenarios[1].Series[30].Balance {
+			t.Errorf("%s: закупки не должны учитываться: %+v", name, got.Purchases)
+		}
+		for _, l := range got.Included {
+			if strings.HasPrefix(l, "Закупки товара") {
+				t.Errorf("%s: лишняя строка «Что учтено»: %q", name, l)
+			}
+		}
+	}
+}

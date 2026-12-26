@@ -58,6 +58,9 @@ type Payable struct {
 	Due      time.Time
 	// TermAssumed — срок оплаты принят по умолчанию (в договоре не указан): дата оценочная, событие помечается оценкой.
 	TermAssumed bool
+	// Goods — the supplier is a goods supplier (its payments are expenses of the category «Закупка товара»): the debt is a known part
+	// of the expected purchases and is not counted twice.
+	Goods bool
 }
 
 type Deadline struct {
@@ -83,7 +86,11 @@ type Input struct {
 	RegularPayments []RegularPayment
 	RegularHistory  bool
 	// Receipts is the total of the last ReceiptDays days on the accounts; nil when the window is incomplete.
-	Receipts    *int64
+	Receipts *int64
+	// GoodsPaid is what was paid to goods suppliers over the GoodsDays days of the three completed months (the window of the regular
+	// payments); nil when there is no three-month history. Purchases are the same in all scenarios, like the other payments.
+	GoodsPaid   *int64
+	GoodsDays   int
 	Horizon     int
 	Multipliers Multipliers
 }
@@ -113,8 +120,10 @@ type Scenario struct {
 	FirstNegativeDate *string `json:"first_negative_date"`
 	IncomeDaily       *int64  `json:"income_daily_kopecks"`
 	IncomeTotal       *int64  `json:"income_total"`
-	OutflowTotal      int64   `json:"outflow_total"` // Includes TaxTotal.
+	OutflowTotal      int64   `json:"outflow_total"` // Includes TaxTotal and PurchasesTotal.
 	TaxTotal          int64   `json:"tax_total"`
+	// PurchasesTotal is the expected purchases from goods suppliers over the horizon beyond the known debts, spread evenly by days.
+	PurchasesTotal int64 `json:"purchases_total"`
 }
 
 // Verdict is the one-sentence answer: enough money for the whole period, or a possible gap. Text is the sentence itself: the
@@ -139,10 +148,35 @@ type Result struct {
 	Scenarios []Scenario `json:"scenarios"`
 	Verdict   *Verdict   `json:"verdict"`
 	// ReceiptsWindow is the 28-day total behind the daily receipts, nil when unknown.
-	ReceiptsWindow *int64   `json:"receipts_window_kopecks"`
-	Events         []Event  `json:"events"`
-	Included       []string `json:"included"`
-	Excluded       []string `json:"excluded"`
+	ReceiptsWindow *int64 `json:"receipts_window_kopecks"`
+	// Purchases explains the expected purchases: nil when the client has no goods purchases in the three completed months.
+	Purchases *Purchases `json:"purchases"`
+	Events    []Event    `json:"events"`
+	Included  []string   `json:"included"`
+	Excluded  []string   `json:"excluded"`
+}
+
+// Purchases is how the expected purchases of the horizon were found: the average over the three completed months for the horizon,
+// minus the debts to goods suppliers that already stand as dated payments (so no debt is counted twice).
+type Purchases struct {
+	Expected int64 `json:"expected_kopecks"` // average daily payments to goods suppliers × horizon days
+	Known    int64 `json:"known_kopecks"`    // goods suppliers' debts due within the horizon or overdue (already in the events)
+	Added    int64 `json:"added_kopecks"`    // max(0, Expected - Known): spread evenly over the days of the horizon
+}
+
+// purchases returns the estimate, or nil when there is no basis (no history, no goods payments).
+func purchases(in Input) *Purchases {
+	if !in.RegularHistory || in.GoodsPaid == nil || in.GoodsDays <= 0 || *in.GoodsPaid <= 0 {
+		return nil
+	}
+	p := &Purchases{Expected: *in.GoodsPaid * int64(in.Horizon) / int64(in.GoodsDays)}
+	for _, d := range in.Payables {
+		if d.Goods && !d.Due.IsZero() && days(in.AsOf, d.Due) <= in.Horizon {
+			p.Known += d.Amount
+		}
+	}
+	p.Added = max(0, p.Expected-p.Known)
+	return p
 }
 
 // Run builds the three scenarios. Payments are the same in all of them: scenarios differ only in the receipts multiplier.
@@ -192,6 +226,7 @@ func Run(in Input) (Result, error) {
 		}
 	}
 	res.addEstimates(in)
+	res.Purchases = purchases(in)
 	sort.SliceStable(res.Events, func(i, j int) bool {
 		a, b := res.Events[i], res.Events[j]
 		if a.day != b.day {
@@ -208,7 +243,7 @@ func Run(in Input) (Result, error) {
 	labels := [3]string{"Осторожный", "Ожидаемый", "Оптимистичный"}
 	keys := [3]string{"conservative", "expected", "optimistic"}
 	for i, m := range in.Multipliers {
-		res.Scenarios = append(res.Scenarios, project(in, res.Events, keys[i], labels[i], m))
+		res.Scenarios = append(res.Scenarios, project(in, res.Events, res.Purchases, keys[i], labels[i], m))
 	}
 	var overdueTotal int64
 	for _, p := range overdue {
@@ -250,6 +285,9 @@ func (r *Result) addEstimates(in Input) {
 		return
 	}
 	r.Included = append(r.Included, "Зарплата, аренда, коммунальные услуги и связь по среднему за три полных месяца")
+	if purchases(in) != nil {
+		r.Included = append(r.Included, coverPurchases)
+	}
 	items, salaryCombined := recurring(in)
 	if salaryCombined {
 		r.Excluded = append(r.Excluded, "Отдельные даты аванса и расчёта по зарплате: подтверждена только общая выплата")
@@ -275,7 +313,7 @@ func (r *Result) addEstimates(in Input) {
 	}
 }
 
-func project(in Input, events []Event, key, label string, multiplier int64) Scenario {
+func project(in Input, events []Event, pur *Purchases, key, label string, multiplier int64) Scenario {
 	s := Scenario{Key: key, Label: label, Multiplier: float64(multiplier) / 1000, Series: make([]Point, 0, in.Horizon+1)}
 	var daily, receiptTotal int64
 	if in.Receipts != nil {
@@ -288,6 +326,16 @@ func project(in Input, events []Event, key, label string, multiplier int64) Scen
 		if d != 0 {
 			balance += daily
 			receiptTotal += daily
+			if pur != nil && pur.Added > 0 {
+				// even by days; the remainder of the division goes to the last day, so the total is exact
+				buy := pur.Added / int64(in.Horizon)
+				if d == in.Horizon {
+					buy += pur.Added % int64(in.Horizon)
+				}
+				balance -= buy
+				s.OutflowTotal += buy
+				s.PurchasesTotal += buy
+			}
 		}
 		for next < len(events) && events[next].day == d {
 			e := events[next]
@@ -533,6 +581,8 @@ const (
 	coverTaxUnknown       = "Налоги и взносы без известной суммы"
 	coverPayablesNoTerm   = "Долги поставщикам без срока оплаты"
 	coverOneOffs          = "Закупки сверх известных счетов, разовые расходы и сезонность"
+	coverOneOffsNoBuying  = "Разовые расходы и сезонность"
+	coverPurchases        = "Закупки товара у поставщиков по среднему за три полных месяца, за вычетом уже известных долгов поставщикам"
 	coverDebtorsPayments  = "Оплата долгов покупателями как отдельное поступление: она уже входит в среднее"
 )
 
@@ -580,5 +630,9 @@ func baseCoverage(in Input) (included, excluded []string) {
 	if noTerm {
 		excluded = append(excluded, coverPayablesNoTerm)
 	}
-	return included, append(excluded, coverOneOffs, coverDebtorsPayments)
+	oneOffs := coverOneOffs
+	if purchases(in) != nil {
+		oneOffs = coverOneOffsNoBuying
+	}
+	return included, append(excluded, oneOffs, coverDebtorsPayments)
 }

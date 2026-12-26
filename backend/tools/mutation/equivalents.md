@@ -753,3 +753,6 @@
 <!-- mutate:make_opening 2026-12-26 -->
 **Начальные остатки из ОСВ в opening.json (backend/tools/import1c/make_opening.py) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Python 27 (убито 26, эквивалентов 1).
 Эквиваленты (1): **O10** `backend/tools/import1c/make_opening.py`: трёхзначные счета (501, 571 и т. п.) попадают в словарь ведомости под своим трёхзначным ключом, а balances_from_osv читает только ключи «50», «51» и «57»: на результат это не влияет (TestBalances.test_start_not_end_and_other_accounts_ignored закрепляет, что строки 60 и 571 в остатки не попадают).
+
+<!-- mutate:forecast_purchases 2026-12-26 -->
+**Прогноз остатка: закупки у поставщиков товара (internal/forecast) (2026-12-26), единый раннер `mutate.py`, копия вне репозитория:** Go 23 (убито 23).
