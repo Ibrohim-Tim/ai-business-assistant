@@ -678,6 +678,16 @@ func TestUnclosedMonthsAreLoadedListedAndRecorded(t *testing.T) {
 	}
 }
 
+func TestDryRunPrintsTheDataWindow(t *testing.T) {
+	e := setup(t)
+	e.newClient(t)
+	writeBook(t, e.dir, bookWithAnUnclosedFebruary())
+	code, out, msg := e.load(t, "--cutoff", "2026-02-28", "--closed-through", "2026-01", "--dry-run")
+	if code != 0 || !strings.Contains(out, "окно данных: 2025-01-01 … 2026-02-28") {
+		t.Errorf("пробный прогон не назвал окно: %d\n%s%s", code, out, msg)
+	}
+}
+
 func TestDryRunListsTheUnverifiedMonthsToo(t *testing.T) {
 	e := setup(t)
 	e.newClient(t)

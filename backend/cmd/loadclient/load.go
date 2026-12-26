@@ -204,6 +204,7 @@ func runLoad(args []string, out, errw io.Writer) int {
 		return 0
 	case outcome.DryRun:
 		say(out, "пробный прогон, в базу не писалось: заменяется строк %d, будет записано %d (%s)\n", outcome.Replaced, outcome.Counts.Total(), outcome.Counts)
+		say(out, "окно данных: %s … %s\n", opts.WindowStart.Format("2006-01-02"), opts.Cutoff.Format("2006-01-02"))
 		sayUnverified(out, opts.ClosedThrough, unverified)
 		say(out, "правила клиента: %s; доли: %s\n", rulesWord(rules), import1c.SharesOf(rows))
 		say(out, "начальные остатки: %s\n", openingWord(opening))
