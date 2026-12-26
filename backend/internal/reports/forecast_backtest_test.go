@@ -1,0 +1,205 @@
+package reports_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"assistant-backend/internal/models"
+	"assistant-backend/internal/reports"
+	"assistant-backend/internal/testutil"
+)
+
+// Выдуманный торговый клиент на десять месяцев: остаток на 1 января 5 000 000, поступления 10 000 в день, с 3 июня 12 000; закупки у поставщика
+// товара 11 000 в день, с 1 апреля 15 000; реклама (не регулярная категория и не закупки) 7 000 в день. Остаток на конец дня равен остатку
+// предыдущего дня плюс поступления минус платежи. Ожидаемые отклонения на конец июня посчитаны отдельно по этому описанию (python, не кодом отчёта).
+func seedBacktest(t *testing.T, start int64) (*reports.Service, models.Client) {
+	t.Helper()
+	db := testutil.NewDB(t)
+	c := models.Client{Name: "Синтетика проверки задним числом"}
+	if err := db.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	balance := start
+	var snaps []models.BalanceSnapshot
+	var expenses []models.Expense
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		receipts, goods := int64(10_000), int64(11_000)
+		if !d.Before(time.Date(2026, 6, 3, 0, 0, 0, 0, time.UTC)) {
+			receipts = 12_000
+		}
+		if !d.Before(time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)) {
+			goods = 15_000
+		}
+		payments := goods + 7_000
+		r, p, b := receipts, payments, balance
+		snaps = append(snaps, models.BalanceSnapshot{ClientID: c.ID, Date: d, BalanceKopecks: b, AccountReceiptsKopecks: &r, AccountPaymentsKopecks: &p})
+		expenses = append(expenses,
+			models.Expense{ClientID: c.ID, Category: reports.GoodsCategory, AmountKopecks: goods, Date: d, Counterparty: "Поставщик товара 1"},
+			models.Expense{ClientID: c.ID, Category: "Реклама", AmountKopecks: 7_000, Date: d, Counterparty: "Агентство"})
+		balance += receipts - payments
+	}
+	if err := db.CreateInBatches(&snaps, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateInBatches(&expenses, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	return &reports.Service{DB: db}, c
+}
+
+func TestBacktestMatchesTheIndependentCalculation(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	rows, err := svc.Backtest(context.Background(), c.ID, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// последний день данных 31 октября: месяцы, у которых 30 дней после конца лежат в данных, это январь–сентябрь
+	if len(rows) != 9 || rows[0].Month != "2026-01" || rows[8].Month != "2026-09" {
+		t.Fatalf("месяцы: %d, %+v", len(rows), rows)
+	}
+	var june reports.BacktestRow
+	for _, r := range rows {
+		if r.Month == "2026-06" {
+			june = r
+		}
+	}
+	want := map[string]*int64{"Receipts28": june.Receipts28Bps, "Receipts3m": june.Receipts3mBps, "Goods3m": june.Goods3mBps, "Goods6m": june.Goods6mBps,
+		"Balance": june.BalanceBps, "Balance3m": june.Balance3mBps, "Balance6m": june.Balance6mBps, "BalanceNoGoods": june.BalanceNoGoodsBps}
+	expect := map[string]int64{"Receipts28": 0, "Receipts3m": -1153, "Goods3m": 0, "Goods6m": -1325,
+		"Balance": 710, "Balance3m": 710, "Balance6m": 912, "BalanceNoGoods": 2234}
+	for name, got := range want {
+		if got == nil || *got != expect[name] {
+			t.Errorf("%s: получено %v, ожидалось %d (июнь)", name, got, expect[name])
+		}
+	}
+	// без закупок прогноз хуже: проверка видит, что учёт закупок улучшил остаток
+	if *june.BalanceNoGoodsBps <= *june.Balance3mBps {
+		t.Errorf("без закупок промах должен быть больше: %d и %d", *june.BalanceNoGoodsBps, *june.Balance3mBps)
+	}
+	// в январе и феврале истории для регулярных платежей ещё нет: остаток не проверяется, а не считается нулём
+	if rows[0].BalanceBps != nil || rows[1].BalanceBps != nil {
+		t.Errorf("январь и февраль не проверяются: %+v %+v", rows[0], rows[1])
+	}
+}
+
+// Сводка для вердикта считает только проверенные месяцы; прогноз прошлого дня равен прогнозу, который экран показал бы в тот день.
+func TestBacktestSummaryCountsCheckedMonthsOnly(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	sum, err := svc.BacktestSummary(context.Background(), c.ID, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// март–сентябрь: у января и февраля нет трёх месяцев истории (в марте окно январь–март начинается с первого дня данных)
+	if sum.Months != 7 {
+		t.Fatalf("проверено месяцев: %+v", sum)
+	}
+	few, err := svc.BacktestSummary(context.Background(), c.ID, 2)
+	if err != nil || few.Months != 2 {
+		t.Fatalf("за два месяца: %v %+v", err, few)
+	}
+}
+
+func TestForecastAtEqualsTheForecastOfThatDay(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	ctx := context.Background()
+	at, ok, err := svc.ForecastAt(ctx, c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{})
+	if err != nil || !ok {
+		t.Fatalf("%v %v", err, ok)
+	}
+	// те же данные, обрезанные на 30 июня: экранный прогноз без известных долгов и налогов обязан совпасть
+	if err := svc.DB.Where("client_id = ? AND date > ?", c.ID, "2026-06-30").Delete(&models.BalanceSnapshot{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DB.Where("client_id = ? AND date > ?", c.ID, "2026-06-30").Delete(&models.Expense{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	screen, err := svc.Forecast(ctx, c.ID, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range at.Scenarios {
+		a, b := at.Scenarios[i], screen.Scenarios[i]
+		if a.MinBalance != b.MinBalance || a.OutflowTotal != b.OutflowTotal || a.PurchasesTotal != b.PurchasesTotal || a.Series[30].Balance != b.Series[30].Balance {
+			t.Errorf("сценарий %d: на тот день %+v, на экране %+v", i, a, b)
+		}
+	}
+	if at.Purchases == nil || screen.Purchases == nil || *at.Purchases != *screen.Purchases {
+		t.Errorf("закупки: %+v и %+v", at.Purchases, screen.Purchases)
+	}
+	if _, found, err := svc.ForecastAt(ctx, c.ID, time.Date(2025, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{}); err != nil || found {
+		t.Errorf("день без данных: %v %v", err, found)
+	}
+}
+
+// Остаток ниже месячных платежей: основа отклонения это месячные платежи, а не остаток (иначе проценты раздуются). Ожидаемые числа посчитаны отдельно:
+// остаток на 30 июля минус 1 746 000, платежи за 28 дней 616 000, то есть за месяц 660 000.
+func TestBacktestBaseIsMonthlyPaymentsWhenTheBalanceIsLower(t *testing.T) {
+	svc, c := seedBacktest(t, 300_000)
+	rows, err := svc.Backtest(context.Background(), c.ID, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Month != "2026-06" {
+			continue
+		}
+		if r.BalanceBps == nil || *r.BalanceBps != 3181 || *r.Balance6mBps != 4085 || *r.BalanceNoGoodsBps != 10_000 {
+			t.Fatalf("июнь: %v %v %v", r.BalanceBps, r.Balance6mBps, r.BalanceNoGoodsBps)
+		}
+		return
+	}
+	t.Fatal("нет июня")
+}
+
+// Месяц проверяется, если 30 дней после его конца целиком лежат в данных: ровно тридцатый день включён, на день раньше нельзя.
+func TestBacktestMonthNeedsAllThirtyDaysAfterIt(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	last := func() string {
+		rows, err := svc.Backtest(context.Background(), c.ID, 12)
+		if err != nil || len(rows) == 0 {
+			t.Fatalf("%v %d", err, len(rows))
+		}
+		return rows[len(rows)-1].Month
+	}
+	if got := last(); got != "2026-09" {
+		t.Fatalf("данные по 31 октября: последний месяц %s", got)
+	}
+	del := func(from string) {
+		if err := svc.DB.Where("client_id = ? AND date >= ?", c.ID, from).Delete(&models.BalanceSnapshot{}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	del("2026-10-31") // данные по 30 октября: 30 сентября + 30 дней = 30 октября, сентябрь ещё проверяется
+	if got := last(); got != "2026-09" {
+		t.Fatalf("данные по 30 октября: последний месяц %s", got)
+	}
+	del("2026-10-30") // по 29 октября: сентябрь уже нельзя
+	if got := last(); got != "2026-08" {
+		t.Fatalf("данные по 29 октября: последний месяц %s", got)
+	}
+}
+
+// Окно закупок в шесть месяцев берётся из данных за шесть месяцев (расчёт отдельно: оплаты с 1 января по 30 июня за 181 день, на 30 дней 390 331).
+func TestForecastAtSixMonthGoodsWindow(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	res, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6})
+	if err != nil || !ok || res.Purchases == nil || res.Purchases.Expected != 390_331 {
+		t.Fatalf("%v %v %+v", err, ok, res.Purchases)
+	}
+	three, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{})
+	if three.Purchases == nil || three.Purchases.Expected != 450_000 {
+		t.Fatalf("три месяца: %+v", three.Purchases)
+	}
+	none, _, _ := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{NoGoods: true})
+	if none.Purchases != nil {
+		t.Fatalf("без закупок: %+v", none.Purchases)
+	}
+	// в марте шести месяцев истории ещё нет: окно шесть месяцев недоступно, закупок нет, а не считаются по меньшему окну
+	march, ok, err := svc.ForecastAt(context.Background(), c.ID, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 30, reports.ForecastOptions{GoodsMonths: 6})
+	if err != nil || !ok || march.Purchases != nil {
+		t.Fatalf("март, шесть месяцев: %v %v %+v", err, ok, march.Purchases)
+	}
+}

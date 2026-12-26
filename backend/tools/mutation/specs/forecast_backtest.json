@@ -1,0 +1,333 @@
+{
+ "name": "forecast_backtest",
+ "title": "Прогноз остатка: проверка задним числом (reports/forecast_history.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/reports -run 'TestBacktest|TestForecastAt|TestDeviationBps' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "H1",
+   "title": "знак отклонения обратный",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "v := (forecastValue - fact) * 10_000 / base",
+     "new": "v := (fact - forecastValue) * 10_000 / base",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H2",
+   "title": "основа отклонения только остаток",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if p, ok := h.payments28(d); ok && p*30/forecast.ReceiptDays > base {",
+     "new": "if p, ok := h.payments28(d); false && ok && p*30/forecast.ReceiptDays > base {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H3",
+   "title": "платежи месяца не пересчитаны с 28 дней",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "p*30/forecast.ReceiptDays > base {\n\t\tbase = p * 30 / forecast.ReceiptDays",
+     "new": "p*30/forecast.ReceiptDays > base {\n\t\tbase = p",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H4",
+   "title": "окно платежей 27 дней",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "for i := 0; i < forecast.ReceiptDays; i++ {\n\t\trow, ok := h.snaps[d.AddDate(0, 0, -i)]",
+     "new": "for i := 0; i < forecast.ReceiptDays-1; i++ {\n\t\trow, ok := h.snaps[d.AddDate(0, 0, -i)]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H5",
+   "title": "нулевая основа допускается",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if base <= 0 {\n\t\treturn nil",
+     "new": "if base < 0 {\n\t\treturn nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H6",
+   "title": "месяц ровно в 30 дней от данных не проверяется",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !end.AddDate(0, 0, horizon).After(latest) {",
+     "new": "if end.AddDate(0, 0, horizon).Before(latest) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H7",
+   "title": "месяц за пределом данных проверяется",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !end.AddDate(0, 0, horizon).After(latest) {",
+     "new": "if !end.AddDate(0, 0, horizon-1).After(latest) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H8",
+   "title": "месяцы не по возрастанию",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "return rows[i].Month < rows[j].Month",
+     "new": "return rows[i].Month > rows[j].Month",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H9",
+   "title": "месяц без остатка на конец проверяется",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\t\tif _, ok := h.snaps[d]; ok {\n\t\t\trows = append(rows, h.backtestRow(d))\n\t\t}",
+     "new": "\t\trows = append(rows, h.backtestRow(d))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H10",
+   "title": "факт на 29-й день вместо 30-го",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "end := d.AddDate(0, 0, BacktestHorizon)\n\tactual",
+     "new": "end := d.AddDate(0, 0, BacktestHorizon-1)\n\tactual",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H11",
+   "title": "факт поступлений включает день прогноза",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "factReceipts, _, receiptsOK := h.receipts(next, end)",
+     "new": "factReceipts, _, receiptsOK := h.receipts(d, end)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H12",
+   "title": "факт закупок включает день прогноза",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "factGoods := h.sumGoods(next, end)",
+     "new": "factGoods := h.sumGoods(d, end)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H13",
+   "title": "остаток прогноза берётся за 29-й день",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "res.Scenarios[1].Series[BacktestHorizon].Balance",
+     "new": "res.Scenarios[1].Series[BacktestHorizon-1].Balance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H14",
+   "title": "остаток прогноза по осторожному сценарию",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "res.Scenarios[1].Series[BacktestHorizon].Balance",
+     "new": "res.Scenarios[0].Series[BacktestHorizon].Balance",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H15",
+   "title": "окно поступлений 29 дней",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d)",
+     "new": "h.receipts(d.AddDate(0, 0, -forecast.ReceiptDays), d)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H16",
+   "title": "поступления за три месяца не приведены к 28 дням",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "normalised := total * forecast.ReceiptDays / int64(n)",
+     "new": "normalised := total",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H17",
+   "title": "приведение по 30 дням",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "normalised := total * forecast.ReceiptDays / int64(n)",
+     "new": "normalised := total * 30 / int64(n)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H18",
+   "title": "история для регулярных платежей не требуется",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "in.RegularHistory = h.hasFrom && !h.dataFrom.After(from)",
+     "new": "in.RegularHistory = true",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H19",
+   "title": "граница истории: первый день данных не годится",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "in.RegularHistory = h.hasFrom && !h.dataFrom.After(from)",
+     "new": "in.RegularHistory = h.hasFrom && h.dataFrom.Before(from)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H20",
+   "title": "окно закупок шести месяцев начинается на три месяца позже",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "goodsFrom := from.AddDate(0, -(months - forecast.RegularMonths), 0)",
+     "new": "goodsFrom := from.AddDate(0, -(months - forecast.RegularMonths - 3), 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H21",
+   "title": "короткая история тоже даёт шестимесячное окно",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !h.dataFrom.After(goodsFrom) {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H22",
+   "title": "вариант без закупок их всё равно считает",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !o.NoGoods {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H23",
+   "title": "дней в окне закупок на один меньше",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "in.GoodsPaid, in.GoodsDays = &paid, int(last.Sub(goodsFrom)/(24*time.Hour))+1",
+     "new": "in.GoodsPaid, in.GoodsDays = &paid, int(last.Sub(goodsFrom)/(24*time.Hour))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H24",
+   "title": "оплаты закупок за окно с лишним днём",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "paid := h.sumGoods(goodsFrom, last)",
+     "new": "paid := h.sumGoods(goodsFrom.AddDate(0, 0, -1), last)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H25",
+   "title": "сводка считает непроверенные месяцы нулями",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\t\tif r.BalanceBps != nil {\n\t\t\tmisses = append(misses, *r.BalanceBps)\n\t\t}",
+     "new": "\t\tvar z int64\n\t\tif r.BalanceBps != nil {\n\t\t\tz = *r.BalanceBps\n\t\t}\n\t\tmisses = append(misses, z)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H26",
+   "title": "прогноз прошлого дня учитывает данные будущего",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if d := day(g.Date); !d.Before(first) && !d.After(last) {",
+     "new": "if d := day(g.Date); !d.Before(first) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "H27",
+   "title": "месяц отклонения по ожидаемому сценарию без закупок и с ними не различается",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "row.BalanceBps = balance(ForecastOptions{})",
+     "new": "row.BalanceBps = balance(ForecastOptions{NoGoods: true})",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}
