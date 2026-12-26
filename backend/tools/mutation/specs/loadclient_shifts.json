@@ -1,0 +1,1254 @@
+{
+ "name": "loadclient_shifts",
+ "title": "Выручка по сменам, S3: загрузка, статус, снятие и подсказка кассы (internal/loadclient/shifts.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/loadclient -run 'Shift|Suggest' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "L1",
+   "title": "пустой файл смен принимается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "len(in.File.Shifts) == 0 ||",
+     "new": "false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "отпечаток любой длины",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "len(in.SHA) != 64 ||",
+     "new": "len(in.SHA) == 0 ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "ключ кассы любой длины",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "|| len(in.File.RegisterKey) != 64 {",
+     "new": "|| len(in.File.RegisterKey) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "клиент не проверяется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif _, err := CheckClient(tx, in.ClientID); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tvar found []models.Store",
+     "new": "\t\tvar found []models.Store",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "магазин ищется без клиента",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND code = ? AND origin = ?\", in.ClientID, in.StoreCode, models.OriginSource)",
+     "new": "tx.Where(\"code = ? AND origin = ?\", in.StoreCode, models.OriginSource)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "магазин ищется без происхождения",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND code = ? AND origin = ?\", in.ClientID, in.StoreCode, models.OriginSource)",
+     "new": "tx.Where(\"client_id = ? AND code = ?\", in.ClientID, in.StoreCode)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "связка кассы ищется без клиента",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND key_hash = ?\", in.ClientID, file.RegisterKey).Limit(1).Find(&bound)",
+     "new": "tx.Where(\"key_hash = ?\", file.RegisterKey).Limit(1).Find(&bound)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L8",
+   "title": "касса другого магазина допускается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "len(bound) > 0 && bound[0].StoreID != store.ID",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L9",
+   "title": "связка не отмечается новой",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "out.NewBinding = len(bound) == 0",
+     "new": "out.NewBinding = false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L10",
+   "title": "источники ищутся без ключа кассы",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"store_id = ? AND key_hash = ?\", store.ID, file.RegisterKey).Order(\"first_day, created_at\")",
+     "new": "tx.Where(\"store_id = ?\", store.ID).Order(\"first_day, created_at\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L11",
+   "title": "уже загружено без проверки отпечатка",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if s.SHA256 == in.SHA && s.Status == models.SourceStatusLoaded {",
+     "new": "if s.Status == models.SourceStatusLoaded {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L12",
+   "title": "замещённый источник считается загруженным",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if s.SHA256 == in.SHA && s.Status == models.SourceStatusLoaded {",
+     "new": "if s.SHA256 == in.SHA {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L13",
+   "title": "тот же файл у другого магазина допускается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if len(elsewhere) > 0 {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L14",
+   "title": "тот же файл ищется без клиента",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND sha256 = ? AND store_id <> ?\", in.ClientID, in.SHA, store.ID)",
+     "new": "tx.Where(\"sha256 = ? AND store_id <> ?\", in.SHA, store.ID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L15",
+   "title": "тот же файл ищется в том же магазине",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"client_id = ? AND sha256 = ? AND store_id <> ?\", in.ClientID, in.SHA, store.ID)",
+     "new": "tx.Where(\"client_id = ? AND sha256 = ? AND store_id = ?\", in.ClientID, in.SHA, store.ID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L16",
+   "title": "существующие дни берутся без периода",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"store_id = ? AND key_hash = ? AND day >= ? AND day <= ?\", store.ID, file.RegisterKey, file.FirstDay, file.LastDay).Find(&existing)",
+     "new": "tx.Where(\"store_id = ? AND key_hash = ?\", store.ID, file.RegisterKey).Find(&existing)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L17",
+   "title": "существующие дни берутся без ключа кассы",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"store_id = ? AND key_hash = ? AND day >= ? AND day <= ?\", store.ID, file.RegisterKey, file.FirstDay, file.LastDay).Find(&existing)",
+     "new": "tx.Where(\"store_id = ? AND day >= ? AND day <= ?\", store.ID, file.FirstDay, file.LastDay).Find(&existing)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L18",
+   "title": "период без последнего дня",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "day >= ? AND day <= ?\", store.ID, file.RegisterKey, file.FirstDay, file.LastDay).Find(&existing)",
+     "new": "day >= ? AND day < ?\", store.ID, file.RegisterKey, file.FirstDay, file.LastDay).Find(&existing)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L19",
+   "title": "наличные не сравниваются",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "e.CashKopecks == t.CashKopecks && ",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "наличные отдельно не сверяются: итого каждой смены равно наличные плюс безналичные (CHECK chk_shift_daily_total в базе и проверка читателя файла), поэтому при равных безналичных и итого наличные равны; если различаются наличные, различается и один из двух других итогов, который контроль сверяет (TestVerifyShiftsCatchesEveryKindOfMismatch)"
+  },
+  {
+   "id": "L20",
+   "title": "безналичные не сравниваются",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "e.CardKopecks == t.CardKopecks && ",
+     "new": "",
+     "count": 1
+    }
+   ],
+   "equivalent": "безналичные отдельно не сверяются по той же причине: итого равно наличные плюс безналичные (chk_shift_daily_total), при равных наличных и итого безналичные равны"
+  },
+  {
+   "id": "L21",
+   "title": "итого не сравнивается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "e.TotalKopecks == t.TotalKopecks && e.Receipts",
+     "new": "e.Receipts",
+     "count": 1
+    }
+   ],
+   "equivalent": "итого отдельно не сверяется по той же причине: оно равно наличные плюс безналичные (chk_shift_daily_total), при равных наличных и безналичных итого равно"
+  },
+  {
+   "id": "L22",
+   "title": "чеки не сравниваются",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "e.Receipts == int(t.Receipts) && e.Shifts == t.Shifts:",
+     "new": "e.Shifts == t.Shifts:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L23",
+   "title": "число смен дня не сравнивается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": " && e.Shifts == t.Shifts:",
+     "new": ":",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L24",
+   "title": "изменённый день не заменяется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.ChangedDays++\n\t\t\t\twrite = append(write, t)\n\t\t\t\treplaced = append(replaced, t.Day)\n",
+     "new": "\t\t\t\tout.ChangedDays++\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L25",
+   "title": "изменённый день не пишется заново",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.ChangedDays++\n\t\t\t\twrite = append(write, t)\n",
+     "new": "\t\t\t\tout.ChangedDays++\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L26",
+   "title": "изменённый день не считается в процентах",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\toldBy[m] += e.TotalKopecks\n\t\t\t\tnewBy[m] += t.TotalKopecks\n",
+     "new": "\t\t\t\toldBy[m] += e.TotalKopecks\n\t\t\t\tnewBy[m] += e.TotalKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L27",
+   "title": "пропавший день не убирается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.RemovedDays++\n\t\t\t\treplaced = append(replaced, d)\n",
+     "new": "\t\t\t\tout.RemovedDays++\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L28",
+   "title": "пропавший день не считается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\tout.RemovedDays++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L29",
+   "title": "пропавший день не входит в процент",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\t\toldBy[m] += e.TotalKopecks\n\t\t\t\tnewBy[m] += 0\n",
+     "new": "\t\t\t\t_ = e\n\t\t\t\tnewBy[m] += 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L30",
+   "title": "месяцы изменений не упорядочены",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tslices.SortFunc(out.Changes, func(a, b MonthChange) int { return strings.Compare(a.Month, b.Month) })\n",
+     "new": "\t\t_ = strings.Compare\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L31",
+   "title": "самая поздняя загрузка берётся по первому дню",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if s.LastDay.After(newest) {",
+     "new": "if s.FirstDay.After(newest) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L32",
+   "title": "откат во времени допускается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(newest) && !in.AllowOlder",
+     "new": "false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L33",
+   "title": "откат во времени и при равном конце",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(newest) && !in.AllowOlder",
+     "new": "!file.LastDay.After(newest) && !in.AllowOlder",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L34",
+   "title": "--allow-older не действует",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "file.LastDay.Before(newest) && !in.AllowOlder",
+     "new": "file.LastDay.Before(newest)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L35",
+   "title": "изменение без --accept-diff допускается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if out.ChangedDays+out.RemovedDays > 0 && !in.AcceptDiff {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L36",
+   "title": "пропавшие дни не требуют --accept-diff",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if out.ChangedDays+out.RemovedDays > 0 && !in.AcceptDiff {",
+     "new": "if out.ChangedDays > 0 && !in.AcceptDiff {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L37",
+   "title": "изменение без подтверждения допускается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if out.ChangedDays+out.RemovedDays > 0 && in.Confirm != ConfirmCode(in.ClientID) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L38",
+   "title": "пропавшие дни не требуют подтверждения",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if out.ChangedDays+out.RemovedDays > 0 && in.Confirm != ConfirmCode(in.ClientID) {",
+     "new": "if out.ChangedDays > 0 && in.Confirm != ConfirmCode(in.ClientID) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L39",
+   "title": "пробный прогон пишет",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif in.DryRun {\n\t\t\tout.DryRun = true\n\t\t\treturn nil\n\t\t}\n",
+     "new": "\t\tif in.DryRun {\n\t\t\tout.DryRun = true\n\t\t}\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L40",
+   "title": "пробный прогон не помечается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tout.DryRun = true\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L41",
+   "title": "замещённый источник с тем же отпечатком остаётся",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif err := tx.Where(\"store_id = ? AND sha256 = ? AND status = ?\", store.ID, in.SHA, models.SourceStatusSuperseded).Delete(&models.ShiftSource{}).Error; err != nil {\n\t\t\treturn err\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L42",
+   "title": "источник пишется без ключа кассы",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "StoreID: store.ID, KeyHash: file.RegisterKey, FirstDay: file.FirstDay,",
+     "new": "StoreID: store.ID, KeyHash: strings.Repeat(\"0\", 64), FirstDay: file.FirstDay,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L43",
+   "title": "источник пишется без числа смен",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Shifts: len(file.Shifts), Days: len(totals)",
+     "new": "Shifts: 1, Days: len(totals)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L44",
+   "title": "источник пишется с числом дней записанных",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Shifts: len(file.Shifts), Days: len(totals)",
+     "new": "Shifts: len(file.Shifts), Days: len(write)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L45",
+   "title": "связка не записывается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif len(bound) == 0 {\n\t\t\tif err := tx.Create(&models.RegisterBinding{",
+     "new": "\t\tif false {\n\t\t\tif err := tx.Create(&models.RegisterBinding{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L46",
+   "title": "связка пишется каждый раз",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif len(bound) == 0 {\n\t\t\tif err := tx.Create(&models.RegisterBinding{",
+     "new": "\t\tif true {\n\t\t\tif err := tx.Create(&models.RegisterBinding{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L47",
+   "title": "замена дней без ключа кассы",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"store_id = ? AND key_hash = ? AND day IN ?\", store.ID, file.RegisterKey, chunk).Delete(&models.ShiftDaily{})",
+     "new": "tx.Where(\"store_id = ? AND day IN ?\", store.ID, chunk).Delete(&models.ShiftDaily{})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L48",
+   "title": "замена дней без магазина",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"store_id = ? AND key_hash = ? AND day IN ?\", store.ID, file.RegisterKey, chunk).Delete(&models.ShiftDaily{})",
+     "new": "tx.Where(\"key_hash = ? AND day IN ?\", file.RegisterKey, chunk).Delete(&models.ShiftDaily{})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L49",
+   "title": "замена дней идёт кусками по одному дню",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "slices.Chunk(replaced, 500)",
+     "new": "slices.Chunk(replaced, 1)",
+     "count": 1
+    }
+   ],
+   "equivalent": "размер куска только делит удаление дней на несколько запросов: набор удалённых строк от него не зависит; свойство «замена больше пятисот дней не теряет и не оставляет дней» закреплено TestShiftReplacementOfMoreThanFiveHundredDaysKeepsEveryDay"
+  },
+  {
+   "id": "L50",
+   "title": "день пишется без клиента",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "models.ShiftDaily{ClientID: in.ClientID, StoreID: store.ID, KeyHash: file.RegisterKey, Day: t.Day, SourceID: src.ID,",
+     "new": "models.ShiftDaily{StoreID: store.ID, KeyHash: file.RegisterKey, Day: t.Day, SourceID: src.ID,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L51",
+   "title": "день пишется без источника",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Day: t.Day, SourceID: src.ID,\n",
+     "new": "Day: t.Day, SourceID: out.SourceID,\n",
+     "count": 1
+    }
+   ],
+   "equivalent": "в строке ниже `out.SourceID = src.ID` уже присвоен, а значение out.SourceID из того же src.ID; запись дня получает тот же идентификатор источника (TestShiftSourceNotFullyCoveredByTheNewFileStaysLoadedWithItsDays проверяет источник у каждого дня)"
+  },
+  {
+   "id": "L52",
+   "title": "чеки дня не пишутся",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Receipts: int(t.Receipts), Shifts: t.Shifts})\n\t\t\twantCash",
+     "new": "Shifts: t.Shifts})\n\t\t\twantCash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L53",
+   "title": "смены дня не пишутся",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Receipts: int(t.Receipts), Shifts: t.Shifts})\n\t\t\twantCash",
+     "new": "Receipts: int(t.Receipts), Shifts: 1})\n\t\t\twantCash",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L54",
+   "title": "контроль записи не вызывается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif err := verifyShifts(tx, src, len(rows), wantCash, wantCard, wantTotal); err != nil {\n\t\t\treturn err\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L55",
+   "title": "старые источники замещаются без проверки покрытия",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if s.Status != models.SourceStatusLoaded || s.FirstDay.Before(file.FirstDay) || s.LastDay.After(file.LastDay) {",
+     "new": "if s.Status != models.SourceStatusLoaded {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L56",
+   "title": "покрытие по первому дню не проверяется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "|| s.FirstDay.Before(file.FirstDay) ||",
+     "new": "||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L57",
+   "title": "покрытие по последнему дню не проверяется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "|| s.LastDay.After(file.LastDay) {",
+     "new": "{",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L58",
+   "title": "замещённый источник снова замещается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if s.Status != models.SourceStatusLoaded ||",
+     "new": "if false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L59",
+   "title": "дни замещённого источника не переходят",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tif err := tx.Model(&models.ShiftDaily{}).Where(\"source_id = ?\", s.ID).Update(\"source_id\", src.ID).Error; err != nil {\n\t\t\t\treturn err\n\t\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L60",
+   "title": "замещённый источник не помечается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tif err := tx.Model(&models.ShiftSource{}).Where(\"id = ?\", s.ID).Update(\"status\", models.SourceStatusSuperseded).Error; err != nil {\n\t\t\t\treturn err\n\t\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L61",
+   "title": "замещения не считаются",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tout.Superseded++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L62",
+   "title": "проверка вызывающего не выполняется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif in.Verify != nil {\n\t\t\treturn in.Verify(tx)\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L63",
+   "title": "контроль не сверяет число дней",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if got.N != int64(wantRows) {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L64",
+   "title": "контроль не сверяет наличные",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if got.Cash != wantCash || got.Card != wantCard || got.Total != wantTotal {",
+     "new": "if got.Card != wantCard || got.Total != wantTotal {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L65",
+   "title": "контроль не сверяет безналичные",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if got.Cash != wantCash || got.Card != wantCard || got.Total != wantTotal {",
+     "new": "if got.Cash != wantCash || got.Total != wantTotal {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L66",
+   "title": "контроль не сверяет итого",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if got.Cash != wantCash || got.Card != wantCard || got.Total != wantTotal {",
+     "new": "if got.Cash != wantCash || got.Card != wantCard {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L67",
+   "title": "контроль считает чужие дни источника",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "WHERE source_id = ? AND client_id = ? AND store_id = ?`, src.ID, src.ClientID, src.StoreID)",
+     "new": "WHERE client_id = ?`, src.ClientID)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L68",
+   "title": "пропуски считаются не по дням смен",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "out.Gaps, out.LongestGap = gapsOf(days)",
+     "new": "out.Gaps, out.LongestGap = 0, 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L69",
+   "title": "сверка итога не отражается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "out.TotalsUnverified = len(totals), len(file.Shifts), !file.TotalsVerified",
+     "new": "out.TotalsUnverified = len(totals), len(file.Shifts), false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L70",
+   "title": "число смен считается по дням",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "out.Days, out.Shifts, out.TotalsUnverified = len(totals), len(file.Shifts),",
+     "new": "out.Days, out.Shifts, out.TotalsUnverified = len(totals), len(totals),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L71",
+   "title": "статус: неизвестный клиент не отвергается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif len(found) == 0 {\n\t\treturn nil, ErrClientNotFound\n\t}\n\tvar stores []models.Store\n\tif err := db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tout := make([]ShiftStoreView",
+     "new": "\tvar stores []models.Store\n\tif err := db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tout := make([]ShiftStoreView",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L72",
+   "title": "статус: магазины без происхождения",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tout := make([]ShiftStoreView",
+     "new": "db.Where(\"client_id = ?\", clientID).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tout := make([]ShiftStoreView",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L73",
+   "title": "статус: касс не считает",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "v.Registers = int(n)",
+     "new": "v.Registers = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L74",
+   "title": "статус: ключ кассы показывается целиком",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "KeyShort: s.KeyHash[:8]",
+     "new": "KeyShort: s.KeyHash[:9]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L75",
+   "title": "статус: источники в обратном порядке",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Where(\"store_id = ?\", st.ID).Order(\"first_day, created_at\")",
+     "new": "Where(\"store_id = ?\", st.ID).Order(\"first_day DESC, created_at\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L76",
+   "title": "статус: замещённые источники без дней тоже считаются днями",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Model(&models.ShiftDaily{}).Where(\"store_id = ?\", st.ID).Distinct().Order(\"day\")",
+     "new": "Model(&models.ShiftDaily{}).Where(\"store_id = ?\", st.ID).Order(\"day\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L77",
+   "title": "статус: покрытие без упорядочения дней",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Distinct().Order(\"day\").Pluck(\"day\", &days)",
+     "new": "Distinct().Pluck(\"day\", &days)",
+     "count": 1
+    }
+   ],
+   "equivalent": "ORDER BY оставлен как защита: порядок результата DISTINCT без него стандартом не гарантирован, но Postgres на столбце day, по которому есть уникальный индекс (store_id, key_hash, day), отдаёт различающиеся дни упорядоченно при любом числе строк, которое можно прогнать в тесте (проверено на 1500 днях, TestShiftsStatusOrdersManyDaysBeforeCountingCoverage); убить мутант тестом нельзя, пока планировщик не выберет хеш-агрегацию"
+  },
+  {
+   "id": "L78",
+   "title": "статус: последний день берётся первым",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "v.FirstDay, v.LastDay = days[0], days[len(days)-1]",
+     "new": "v.FirstDay, v.LastDay = days[0], days[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L79",
+   "title": "статус: пропуски не считаются",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "v.Gaps, v.LongestGap = gapsOf(days)",
+     "new": "v.Gaps, v.LongestGap = 0, 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L80",
+   "title": "снятие без подтверждения",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if confirm != ConfirmCode(clientID) {\n\t\t\treturn fmt.Errorf(\"%w: будет убрано дней",
+     "new": "if false {\n\t\t\treturn fmt.Errorf(\"%w: будет убрано дней",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L81",
+   "title": "снятие чужого источника",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Where(\"id = ? AND client_id = ?\", sourceID, clientID).Limit(1).Find(&found)",
+     "new": "tx.Where(\"id = ?\", sourceID).Limit(1).Find(&found)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L82",
+   "title": "снятие настоящего клиента не проверяется",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif _, err := CheckClient(tx, clientID); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tvar found []models.ShiftSource",
+     "new": "\t\tvar found []models.ShiftSource",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L83",
+   "title": "снятие неизвестного источника не отвергается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif len(found) == 0 {\n\t\t\treturn ErrNoShiftSource\n\t\t}\n\t\tvar d int64",
+     "new": "\t\tif len(found) == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tvar d int64",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L84",
+   "title": "снятие не удаляет источник",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif err := tx.Delete(&models.ShiftSource{}, \"id = ?\", sourceID).Error; err != nil {\n\t\t\treturn err\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L85",
+   "title": "связка снимается всегда",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif rest == 0 {\n\t\t\tif err := tx.Delete(&models.RegisterBinding{}",
+     "new": "\t\tif true {\n\t\t\tif err := tx.Delete(&models.RegisterBinding{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L86",
+   "title": "связка не снимается",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif rest == 0 {\n\t\t\tif err := tx.Delete(&models.RegisterBinding{}",
+     "new": "\t\tif false {\n\t\t\tif err := tx.Delete(&models.RegisterBinding{}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L87",
+   "title": "остаток источников кассы считается без ключа",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Model(&models.ShiftSource{}).Where(\"store_id = ? AND key_hash = ?\", src.StoreID, src.KeyHash).Count(&rest)",
+     "new": "tx.Model(&models.ShiftSource{}).Where(\"store_id = ?\", src.StoreID).Count(&rest)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L88",
+   "title": "снятие связки без клиента",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "tx.Delete(&models.RegisterBinding{}, \"client_id = ? AND key_hash = ?\", clientID, src.KeyHash)",
+     "new": "tx.Delete(&models.RegisterBinding{}, \"key_hash = ?\", src.KeyHash)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L89",
+   "title": "снятие не сообщает число дней",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "out = ShiftsUnloadOutcome{Days: int(d), SourceFound: true, LastOfKey: rest == 0}",
+     "new": "out = ShiftsUnloadOutcome{Days: 0, SourceFound: true, LastOfKey: rest == 0}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L90",
+   "title": "подсказка: допуск в два рубля",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestTolKopecks = 100",
+     "new": "SuggestTolKopecks = 200",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L91",
+   "title": "подсказка: допуск в 99 копеек",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestTolKopecks = 100",
+     "new": "SuggestTolKopecks = 99",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L92",
+   "title": "подсказка: минимум общих дней 9",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestMinDays    = 10",
+     "new": "SuggestMinDays    = 9",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L93",
+   "title": "подсказка: минимум общих дней 11",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestMinDays    = 10",
+     "new": "SuggestMinDays    = 11",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L94",
+   "title": "подсказка: доля 69",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestMinShare   = 70",
+     "new": "SuggestMinShare   = 69",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L95",
+   "title": "подсказка: доля 71",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "SuggestMinShare   = 70",
+     "new": "SuggestMinShare   = 71",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L96",
+   "title": "подсказка: строгое сравнение доли",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "s.MatchDays*100 >= SuggestMinShare*s.CommonDays",
+     "new": "s.MatchDays*100 > SuggestMinShare*s.CommonDays",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L97",
+   "title": "подсказка: строгое сравнение дней",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "s.CommonDays >= SuggestMinDays &&",
+     "new": "s.CommonDays > SuggestMinDays &&",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L98",
+   "title": "подсказка: допуск только в плюс",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if d := r.RevenueKopecks - o; d >= -SuggestTolKopecks && d <= SuggestTolKopecks {",
+     "new": "if d := r.RevenueKopecks - o; d >= 0 && d <= SuggestTolKopecks {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L99",
+   "title": "подсказка: допуск только в минус",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if d := r.RevenueKopecks - o; d >= -SuggestTolKopecks && d <= SuggestTolKopecks {",
+     "new": "if d := r.RevenueKopecks - o; d >= -SuggestTolKopecks && d <= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L100",
+   "title": "подсказка: продажи вне периода файла",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Where(\"store_id = ? AND day >= ? AND day <= ?\", st.ID, file.FirstDay, file.LastDay).Find(&rows)",
+     "new": "Where(\"store_id = ?\", st.ID).Find(&rows)",
+     "count": 1
+    }
+   ],
+   "equivalent": "фильтр периода только ограничивает выборку строк продаж: день продаж вне периода файла всё равно отсекается следующей проверкой наличия дня в файле, а период файла равен периоду его смен (ReadShifts отвергает файл, у которого период шапки не совпадает с днями смен: TestReadShiftsRefusals, «период шапки»)"
+  },
+  {
+   "id": "L101",
+   "title": "подсказка: общие дни без сверки с файлом",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\to, ok := byDay[dayOf(r.Day)]\n\t\t\tif !ok {\n\t\t\t\tcontinue\n\t\t\t}\n",
+     "new": "\t\t\to := byDay[dayOf(r.Day)]\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L102",
+   "title": "подсказка: магазины без происхождения",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "db.Where(\"client_id = ? AND origin = ?\", clientID, models.OriginSource).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tbyDay",
+     "new": "db.Where(\"client_id = ?\", clientID).Order(\"code\").Find(&stores).Error; err != nil {\n\t\treturn nil, err\n\t}\n\tbyDay",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "L103",
+   "title": "подсказка: без файла не отказывает",
+   "file": "backend/internal/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif file == nil || len(file.Shifts) == 0 {\n\t\treturn nil, ErrShiftsNoFile\n\t}\n\tvar stores",
+     "new": "\tvar stores",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true,
+ "isolated_db": true
+}

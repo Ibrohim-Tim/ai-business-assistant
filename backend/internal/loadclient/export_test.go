@@ -6,3 +6,6 @@ var VerifySalesForTest = verifySales
 
 // PercentChangeForTest — расчёт процента изменения суммы дня.
 var PercentChangeForTest = percentChange
+
+// VerifyShiftsForTest открывает контроль записи смен для прямой проверки в тестах (см. VerifySalesForTest).
+var VerifyShiftsForTest = verifyShifts

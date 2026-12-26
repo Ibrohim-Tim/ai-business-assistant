@@ -1,0 +1,588 @@
+{
+ "name": "loadclient_shifts_cmd",
+ "title": "Выручка по сменам, S3: команды shifts-load, shifts-status, shifts-unload, shifts-suggest (cmd/loadclient/shifts.go, main.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./cmd/loadclient -run 'Shift' -count=1 -timeout 600s",
+ "mutants": [
+  {
+   "id": "C1",
+   "title": "файл смен не обязан быть обычным файлом",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if err != nil || !st.Mode().IsRegular() {",
+     "new": "if err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "title": "пустой файл смен не отвергается заранее",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if st.Size() == 0 || st.Size() > maxShiftsFile {",
+     "new": "if st.Size() > maxShiftsFile {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "title": "предел размера не действует",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if st.Size() == 0 || st.Size() > maxShiftsFile {",
+     "new": "if st.Size() == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "title": "отпечаток файла считается по чужим байтам",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "sum := sha256.Sum256(b)\n\treturn f, hex.EncodeToString(sum[:]), nil",
+     "new": "sum := sha256.Sum256(b[1:])\n\treturn f, hex.EncodeToString(sum[:]), nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "title": "код магазина не проверяется",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if !loadclient.ValidStoreCode(code) {\n\t\treturn fail(\"нужен --store с кодом магазина (заглавные латинские буквы и цифры)\")\n\t}\n\tif strings.TrimSpace(*file) == \"\" {\n\t\treturn fail(\"нужен --file с нормализованным файлом смен\")",
+     "new": "if strings.TrimSpace(*file) == \"\" {\n\t\treturn fail(\"нужен --file с нормализованным файлом смен\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "title": "файл не обязателен",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if strings.TrimSpace(*file) == \"\" {\n\t\treturn fail(\"нужен --file с нормализованным файлом смен\")\n\t}\n\troot := repoRoot()\n\tpath := expand(*file)\n\tfor _, p := range []string{path, expand(*backupDir)}",
+     "new": "root := repoRoot()\n\tpath := expand(*file)\n\tfor _, p := range []string{path, expand(*backupDir)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C7",
+   "title": "файл смен внутри репозитория допускается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "for _, p := range []string{path, expand(*backupDir)} {",
+     "new": "for _, p := range []string{expand(*backupDir)} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C8",
+   "title": "каталог копий внутри репозитория допускается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "for _, p := range []string{path, expand(*backupDir)} {",
+     "new": "for _, p := range []string{path} {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C9",
+   "title": "схема не проверяется",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif err := loadclient.CheckSchema(s.gorm); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tif _, err := loadclient.CheckClient(s.gorm, id); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tif err := loadclient.CheckBackup",
+     "new": "\tif _, err := loadclient.CheckClient(s.gorm, id); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tif err := loadclient.CheckBackup",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C10",
+   "title": "клиент не проверяется до чтения копий",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif _, err := loadclient.CheckClient(s.gorm, id); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tif err := loadclient.CheckBackup",
+     "new": "\tif err := loadclient.CheckBackup",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C11",
+   "title": "резервная копия не проверяется",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if err := loadclient.CheckBackup(*c.expectRole, *noBackup, *dry, expand(*backupDir), time.Now()); err != nil {",
+     "new": "if err := loadclient.CheckBackup(*c.expectRole, *noBackup, *dry, expand(*backupDir), time.Now()); err != nil && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C12",
+   "title": "пробный прогон требует копию",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "CheckBackup(*c.expectRole, *noBackup, *dry,",
+     "new": "CheckBackup(*c.expectRole, *noBackup, false,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C13",
+   "title": "--no-backup-check не действует",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "CheckBackup(*c.expectRole, *noBackup, *dry,",
+     "new": "CheckBackup(*c.expectRole, *noBackup && false, *dry,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C14",
+   "title": "роль не передаётся в проверку копии",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "CheckBackup(*c.expectRole,",
+     "new": "CheckBackup(\"rehearsal\",",
+     "count": 1
+    }
+   ],
+   "equivalent": "роль передаётся в проверку резервной копии только ради сообщения: пока `open()` пропускает запись только роль rehearsal, проверка свежести не зависит от роли (TestRoleGuards и тест «боевая роль» закрепляют, что запись под другой ролью отвергается раньше)"
+  },
+  {
+   "id": "C15",
+   "title": "отказ копии даёт код 2",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tsay(errw, \"отказ: нет свежей резервной копии базы (файл *.sql, *.sql.gz, *.dump или *.pgdump не старше 24 часов в каталоге копий); на репетиции можно --no-backup-check\\n\")\n\t\t}\n\t\treturn 1",
+     "new": "\t\t\tsay(errw, \"отказ: нет свежей резервной копии базы (файл *.sql, *.sql.gz, *.dump или *.pgdump не старше 24 часов в каталоге копий); на репетиции можно --no-backup-check\\n\")\n\t\t}\n\t\treturn 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C16",
+   "title": "--confirm не передаётся",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Confirm: *confirm, AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry})",
+     "new": "Confirm: (*confirm)[:0], AcceptDiff: *acceptDiff, AllowOlder: *allowOlder, DryRun: *dry})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C17",
+   "title": "--accept-diff не передаётся",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "Confirm: *confirm, AcceptDiff: *acceptDiff,",
+     "new": "Confirm: *confirm, AcceptDiff: *acceptDiff && false,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C18",
+   "title": "--allow-older не передаётся",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "AllowOlder: *allowOlder, DryRun: *dry})",
+     "new": "AllowOlder: *allowOlder && false, DryRun: *dry})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C19",
+   "title": "--dry-run не передаётся",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "AllowOlder: *allowOlder, DryRun: *dry})",
+     "new": "AllowOlder: *allowOlder, DryRun: false})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C20",
+   "title": "код магазина берётся без обрезки пробелов",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "code := strings.TrimSpace(*store)\n\tif !loadclient.ValidStoreCode(code)",
+     "new": "code := *store\n\tif !loadclient.ValidStoreCode(code)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C21",
+   "title": "изменения месяцев не печатаются",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tfor _, m := range outc.Changes {\n\t\t\tsay(out, \"месяц %s: выручка уже загруженных дней изменится на %d%%\\n\", m.Month, m.Percent)\n\t\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C22",
+   "title": "отказ даёт код 0",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\trc := refuse(errw, err)\n\t\tif rc == 2 {\n\t\t\tsay(errw, \"загрузка не выполнена: %s\\n\", sanitize(err))\n\t\t}\n\t\treturn rc\n\t}\n\tsay(out, \"магазин %s: касса",
+     "new": "\t\trc := refuse(errw, err)\n\t\tif rc == 2 {\n\t\t\tsay(errw, \"загрузка не выполнена: %s\\n\", sanitize(err))\n\t\t}\n\t\treturn 0\n\t}\n\tsay(out, \"магазин %s: касса",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C23",
+   "title": "ключ кассы печатается целиком",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "code, f.RegisterKey[:8],\n\t\tf.FirstDay",
+     "new": "code, f.RegisterKey,\n\t\tf.FirstDay",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C24",
+   "title": "«уже загружено» не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tsay(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 0\n",
+     "new": "\t\treturn 0\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C25",
+   "title": "«уже загружено» продолжает вывод",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tsay(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n\t\treturn 0\n",
+     "new": "\t\tsay(out, \"уже загружено: этот файл загружен, данные не изменены\\n\")\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C26",
+   "title": "пробный прогон не помечается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tsay(out, \"пробный прогон, в базу не писалось\\n\")\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C27",
+   "title": "первая связка не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif outc.NewBinding {\n\t\tsay(out,",
+     "new": "\tif false {\n\t\tsay(out,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C28",
+   "title": "пропуски дней не печатаются",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif outc.Gaps > 0 {\n\t\tsay(out, \"пустые серии",
+     "new": "\tif false {\n\t\tsay(out, \"пустые серии",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C29",
+   "title": "несверенный итог не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif outc.TotalsUnverified {\n",
+     "new": "\tif false {\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C30",
+   "title": "статус: пустой магазин не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif v.Days == 0 {\n\t\t\tsay(out, \"магазин %s: смен нет, касс %d\\n\", v.Code, v.Registers)",
+     "new": "\t\tif false {\n\t\t\tsay(out, \"магазин %s: смен нет, касс %d\\n\", v.Code, v.Registers)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C31",
+   "title": "статус: ключ кассы печатается целиком",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "sv.ID, sv.KeyShort, sv.FirstDay",
+     "new": "sv.ID, sv.ID, sv.FirstDay",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C32",
+   "title": "статус: источники не печатаются",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tfor _, sv := range v.Sources {\n",
+     "new": "\t\tfor _, sv := range v.Sources[:0] {\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C33",
+   "title": "снятие: источник не UUID не отвергается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "if err != nil || sid == uuid.Nil {\n\t\tsay(errw, \"нужен --source с UUID источника смен\\n\")\n\t\treturn 2\n\t}",
+     "new": "if false {\n\t\tsay(errw, \"нужен --source с UUID источника смен\\n\")\n\t\treturn 2\n\t}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C34",
+   "title": "снятие: --confirm не передаётся",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "UnloadShifts(s.gorm, id, sid, *confirm)",
+     "new": "UnloadShifts(s.gorm, id, sid, (*confirm)[:0]+loadclient.ConfirmCode(id))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C35",
+   "title": "снятие: сообщение о связке не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif res.LastOfKey {\n",
+     "new": "\tif false {\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C36",
+   "title": "снятие: число дней не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "say(out, \"источник снят: убрано дней %d\\n\", res.Days)",
+     "new": "say(out, \"источник снят: убрано дней %d\\n\", 0)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C37",
+   "title": "подсказка: без файла не отказывает",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif strings.TrimSpace(*file) == \"\" {\n\t\tsay(errw, \"нужен --file с нормализованным файлом смен\\n\")\n\t\treturn 2\n\t}\n\troot := repoRoot()\n\tpath := expand(*file)\n\tif insideRepo",
+     "new": "\troot := repoRoot()\n\tpath := expand(*file)\n\tif insideRepo",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C38",
+   "title": "подсказка: файл в репозитории допускается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif insideRepo(path, root) {\n\t\tsay(errw, \"путь внутри репозитория запрещён: данные клиента не должны попадать в репозиторий\\n\")\n\t\treturn 2\n\t}\n\tf, sha, err := readShiftsFile(path)\n\tif err != nil {\n\t\tsay(errw, \"%s\\n\", sanitize(err))",
+     "new": "\tf, sha, err := readShiftsFile(path)\n\tif err != nil {\n\t\tsay(errw, \"%s\\n\", sanitize(err))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C39",
+   "title": "подсказка: клиент не проверяется",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tif _, err := loadclient.CheckClient(s.gorm, id); err != nil {\n\t\treturn refuse(errw, err)\n\t}\n\tres, err := loadclient.SuggestRegister",
+     "new": "\tres, err := loadclient.SuggestRegister",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C40",
+   "title": "подсказка: пометка «подходит» не печатается",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tmark = \"  ← подходит\"\n\t\t\tsuggested++",
+     "new": "\t\t\tsuggested++",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C41",
+   "title": "подсказка: подходящие не считаются",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\t\t\tsuggested++\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C42",
+   "title": "подсказка: «подсказки нет» всегда",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tcase suggested == 0:",
+     "new": "\tcase suggested >= 0:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C43",
+   "title": "подсказка: «больше одного» уже при одном",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "\tcase suggested > 1:",
+     "new": "\tcase suggested > 0:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C44",
+   "title": "подсказка: полный ключ кассы",
+   "file": "backend/cmd/loadclient/shifts.go",
+   "edits": [
+    {
+     "old": "say(out, \"касса %s…, файл %s…, период %s … %s, смен %d\\n\", f.RegisterKey[:8], sha[:12]",
+     "new": "say(out, \"касса %s…, файл %s…, период %s … %s, смен %d\\n\", f.RegisterKey, sha[:12]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C45",
+   "title": "shifts-load не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "\tcase \"shifts-load\":\n\t\treturn runShiftsLoad(args[1:], out, errw)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C46",
+   "title": "shifts-status не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "\tcase \"shifts-status\":\n\t\treturn runShiftsStatus(args[1:], out, errw)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C47",
+   "title": "shifts-unload не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "\tcase \"shifts-unload\":\n\t\treturn runShiftsUnload(args[1:], out, errw)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "C48",
+   "title": "shifts-suggest не подключена",
+   "file": "backend/cmd/loadclient/main.go",
+   "edits": [
+    {
+     "old": "\tcase \"shifts-suggest\":\n\t\treturn runShiftsSuggest(args[1:], out, errw)\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true,
+ "isolated_db": true
+}
