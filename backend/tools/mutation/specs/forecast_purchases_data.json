@@ -1,0 +1,165 @@
+{
+ "name": "forecast_purchases_data",
+ "title": "Прогноз остатка: сбор оплат поставщикам товара из базы (reports/forecast.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/reports -run 'TestForecastCounts|TestForecastGoods|TestForecastWithout|TestForecastClientWithout|TestForecastUnnamed|TestGoodsCategory' -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "R1",
+   "title": "оплаты считаются по всем категориям",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "AS e WHERE e.date BETWEEN ? AND ? AND e.category = ?`,\n\t\tid, first, last, GoodsCategory)",
+     "new": "AS e WHERE e.date BETWEEN ? AND ? AND ?::text IS NOT NULL`,\n\t\tid, first, last, GoodsCategory)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "title": "оплаты по загруженной категории, не по эффективной",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "`SELECT COALESCE(SUM(e.amount_kopecks), 0) FROM `+EffectiveExpensesSQL+` AS e",
+     "new": "`SELECT COALESCE(SUM(e.amount_kopecks), 0) FROM (SELECT id, date, amount_kopecks, counterparty, category FROM expenses WHERE client_id = ?) AS e",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "title": "окно оплат начинается на день раньше",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "id, first, last, GoodsCategory).Scan(&total)",
+     "new": "id, first.AddDate(0, 0, -1), last, GoodsCategory).Scan(&total)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R4",
+   "title": "окно оплат кончается на день раньше",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "id, first, last, GoodsCategory).Scan(&total)",
+     "new": "id, first, last.AddDate(0, 0, -1), GoodsCategory).Scan(&total)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R5",
+   "title": "дней в окне на один меньше",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "int(lastComplete.Sub(from)/(24*time.Hour))+1",
+     "new": "int(lastComplete.Sub(from) / (24 * time.Hour))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R6",
+   "title": "оплаты не передаются в прогноз",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "in.GoodsPaid, in.GoodsDays = &paid,",
+     "new": "_, in.GoodsDays = &paid,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R7",
+   "title": "долг любого поставщика считается долгом товара",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "Goods: goods[p.Counterparty]}",
+     "new": "Goods: goods[p.Counterparty] || p.Counterparty != \"\"}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R8",
+   "title": "ни один долг не считается долгом товара",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "Goods: goods[p.Counterparty]}",
+     "new": "Goods: goods[p.Counterparty] && false}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R9",
+   "title": "поставщик товара по загруженной категории",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "`SELECT DISTINCT e.counterparty FROM `+EffectiveExpensesSQL+` AS e WHERE e.date <= ? AND e.category = ? AND e.counterparty <> ''`",
+     "new": "`SELECT DISTINCT e.counterparty FROM (SELECT id, date, counterparty, category FROM expenses WHERE client_id = ?) AS e WHERE e.date <= ? AND e.category = ? AND e.counterparty <> ''`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R10",
+   "title": "поставщиком товара считается любой, кому платили",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "AS e WHERE e.date <= ? AND e.category = ? AND e.counterparty <> ''`,\n\t\tid, asOf, GoodsCategory)",
+     "new": "AS e WHERE e.date <= ? AND ?::text IS NOT NULL AND e.counterparty <> ''`,\n\t\tid, asOf, GoodsCategory)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R11",
+   "title": "платежи после даты данных делают поставщика поставщиком товара",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "AS e WHERE e.date <= ? AND e.category = ?",
+     "new": "AS e WHERE e.date >= ? AND e.category = ?",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R12",
+   "title": "пустое название поставщика попадает в набор",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "AND e.category = ? AND e.counterparty <> ''`",
+     "new": "AND e.category = ?`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "R13",
+   "title": "категория закупки названа иначе",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "const GoodsCategory = \"Закупка товара\"",
+     "new": "const GoodsCategory = \"Закупка товаров\"",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

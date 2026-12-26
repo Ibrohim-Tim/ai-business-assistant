@@ -87,6 +87,15 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 			Scan(&in.RegularPayments).Error; err != nil {
 			return r, err
 		}
+		paid, err := s.goodsPaid(ctx, id, from, lastComplete)
+		if err != nil {
+			return r, err
+		}
+		in.GoodsPaid, in.GoodsDays = &paid, int(lastComplete.Sub(from)/(24*time.Hour))+1
+	}
+	goods, err := s.goodsSuppliers(ctx, id, asOf)
+	if err != nil {
+		return r, err
 	}
 	pay, err := s.Payables(ctx, id)
 	if err != nil {
@@ -97,7 +106,7 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 		return r, err
 	}
 	for _, p := range pay.Items {
-		it := forecast.Payable{Supplier: p.Counterparty, Amount: p.AmountKopecks, TermAssumed: p.TermAssumed}
+		it := forecast.Payable{Supplier: p.Counterparty, Amount: p.AmountKopecks, TermAssumed: p.TermAssumed, Goods: goods[p.Counterparty]}
 		if p.DueDate != nil {
 			it.Due = p.DueDate.Time()
 		}
@@ -112,6 +121,29 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 	}
 	r.Withdrawals30d, err = s.withdrawals30d(ctx, id, asOf)
 	return r, err
+}
+
+// GoodsCategory is the expense category of payments to goods suppliers (the loader's own name).
+const GoodsCategory = "Закупка товара"
+
+// goodsPaid is the sum of the payments to goods suppliers over the days first..last (effective category, so the user's fixes and rules count).
+func (s *Service) goodsPaid(ctx context.Context, id uuid.UUID, first, last time.Time) (int64, error) {
+	var total int64
+	err := s.DB.WithContext(ctx).Raw(`SELECT COALESCE(SUM(e.amount_kopecks), 0) FROM `+EffectiveExpensesSQL+` AS e WHERE e.date BETWEEN ? AND ? AND e.category = ?`,
+		id, first, last, GoodsCategory).Scan(&total).Error
+	return total, err
+}
+
+// goodsSuppliers is the set of the counterparties that got payments of the goods category up to the data date: their debts are goods debts.
+func (s *Service) goodsSuppliers(ctx context.Context, id uuid.UUID, asOf time.Time) (map[string]bool, error) {
+	var names []string
+	err := s.DB.WithContext(ctx).Raw(`SELECT DISTINCT e.counterparty FROM `+EffectiveExpensesSQL+` AS e WHERE e.date <= ? AND e.category = ? AND e.counterparty <> ''`,
+		id, asOf, GoodsCategory).Scan(&names).Error
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	return set, err
 }
 
 func accountTotals(rows []models.BalanceSnapshot, days int) (receipts, payments *int64) {
