@@ -1,0 +1,345 @@
+{
+ "name": "storesales_shiftfile",
+ "title": "Выручка по сменам, S2: parse-shifts, нормализованный файл смен (storesales.py)",
+ "lang": "python",
+ "cwd": ".",
+ "test": "cd backend/tools/storesales && PY=$HOME/.venvs/profile1c/bin/python; [ -x \"$PY\" ] || PY=python3; \"$PY\" -m unittest -f test_storesales.ShiftFileOutput",
+ "mutants": [
+  {
+   "id": "F1",
+   "title": "ключ кассы: хэш от названия с припиской",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "hashlib.sha256(name.encode(\"utf-8\")).hexdigest()",
+     "new": "hashlib.sha256((name + \"x\").encode(\"utf-8\")).hexdigest()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "title": "ключ кассы: sha1 вместо sha256",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "hashlib.sha256(name.encode(\"utf-8\")).hexdigest()",
+     "new": "hashlib.sha1(name.encode(\"utf-8\")).hexdigest()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F3",
+   "title": "несколько касс в файле допустимы",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "if len(names) != 1:",
+     "new": "if len(names) > 2:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "title": "пустое название кассы допустимо",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "    if not name:\n        raise FileError(\"у смен нет названия кассы\")\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F5",
+   "title": "смены не упорядочены",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "ordered = sorted(shifts, key=lambda sh: (sh.opened, sh.closed or sh.opened))",
+     "new": "ordered = list(shifts)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F6",
+   "title": "день смены по закрытию",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "days = sorted({sh.opened.date() for sh in ordered})",
+     "new": "days = sorted({(sh.closed or sh.opened).date() for sh in ordered})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F7",
+   "title": "число чеков в шапке нулевое",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"receipts\": sum(x[\"receipts\"] for x in lines)",
+     "new": "\"receipts\": 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F8",
+   "title": "наличные и безналичные в шапке перепутаны",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"cash_kopecks\": sum(x[\"cash_kopecks\"] for x in lines),",
+     "new": "\"cash_kopecks\": sum(x[\"card_kopecks\"] for x in lines),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F9",
+   "title": "итоговая строка всегда сверена",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"totals_verified\": not skip}",
+     "new": "\"totals_verified\": True}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "title": "незакрытая смена получает момент закрытия",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "if sh.closed else None, \"receipts\"",
+     "new": "if sh.closed else \"1970-01-01T00:00:00\", \"receipts\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F11",
+   "title": "колонка чеков берётся и при неоднозначности",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "return found[0] if len(found) == 1 else None",
+     "new": "return found[0] if found else None",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F12",
+   "title": "колонка чеков не читается",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "rcol = receipts_column(rows)",
+     "new": "rcol = None",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F13",
+   "title": "отрицательное число чеков допустимо",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "if v < 0 or v != v.to_integral_value():",
+     "new": "if v < -1 or v != v.to_integral_value():",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F14",
+   "title": "дробное число чеков допустимо",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "if v < 0 or v != v.to_integral_value():",
+     "new": "if v < 0:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F15",
+   "title": "число чеков смены теряется",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "rc = int(v)",
+     "new": "rc = 0",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F16",
+   "title": "путь внутри репозитория для parse-shifts не проверяется",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "[a.out] if a.cmd in (\"parse\", \"parse-shifts\") else []",
+     "new": "[a.out] if a.cmd in (\"parse\",) else []",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F17",
+   "title": "не отчёт по сменам даёт код 0",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "это не отчёт по сменам (нет колонок даты открытия и закрытия смены)\\n\")\n        return 3\n    meta, lines = built",
+     "new": "это не отчёт по сменам (нет колонок даты открытия и закрытия смены)\\n\")\n        return 0\n    meta, lines = built",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F18",
+   "title": "версия файла 2",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "SHIFT_FILE_VERSION = 1",
+     "new": "SHIFT_FILE_VERSION = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F19",
+   "title": "вид файла «shift»",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"kind\": \"shifts\", \"register_key\"",
+     "new": "\"kind\": \"shift\", \"register_key\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F20",
+   "title": "первый день из последней смены",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"first_day\": days[0].isoformat()",
+     "new": "\"first_day\": days[-1].isoformat()",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F21",
+   "title": "дней по числу смен",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"days\": len(days), \"shifts\": len(lines)",
+     "new": "\"days\": len(lines), \"shifts\": len(lines)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F22",
+   "title": "смен по числу дней",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"days\": len(days), \"shifts\": len(lines)",
+     "new": "\"days\": len(days), \"shifts\": len(days)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F23",
+   "title": "формулы итога не передаются в проверку",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "skip = check_shifts(shifts, total, formulas=formulas)\n    names",
+     "new": "skip = check_shifts(shifts, total, formulas=None)\n    names",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F24",
+   "title": "вывод: итог всегда «сверены»",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"сверены\" if meta[\"totals_verified\"] else",
+     "new": "\"сверены\" if True else",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F25",
+   "title": "момент открытия с пробелом вместо T",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"opened\": sh.opened.strftime(\"%Y-%m-%dT%H:%M:%S\")",
+     "new": "\"opened\": sh.opened.strftime(\"%Y-%m-%d %H:%M:%S\")",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F26",
+   "title": "итого смены в файле равно наличным",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"total_kopecks\": sh.total} for sh in ordered]",
+     "new": "\"total_kopecks\": sh.cash} for sh in ordered]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F27",
+   "title": "безналичные смены в файле равны нулю",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "\"card_kopecks\": sh.card, \"total_kopecks\"",
+     "new": "\"card_kopecks\": 0, \"total_kopecks\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "F28",
+   "title": "файл пишется не приватно",
+   "file": "backend/tools/storesales/storesales.py",
+   "edits": [
+    {
+     "old": "    write_private(a.out, \"\".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + \"\\n\" for x in [meta] + lines))\n    out.write(\"смен=",
+     "new": "    open(a.out, \"w\").write(\"\".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + \"\\n\" for x in [meta] + lines))\n    out.write(\"смен=",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

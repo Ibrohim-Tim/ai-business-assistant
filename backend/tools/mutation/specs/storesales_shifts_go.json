@@ -1,0 +1,558 @@
+{
+ "name": "storesales_shifts_go",
+ "title": "Выручка по сменам, S2: чтение файла смен и свёртка по дням (internal/storesales/shifts.go)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/storesales -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "G1",
+   "title": "версия формата 2 допустима",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if m.Version != ShiftFormatVersion {",
+     "new": "if m.Version < ShiftFormatVersion {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G2",
+   "title": "любой вид файла допустим",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if m.Kind != \"shifts\" {",
+     "new": "if m.Kind == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G3",
+   "title": "ключ кассы не проверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if !keyRe.MatchString(m.RegisterKey) {",
+     "new": "if len(m.RegisterKey) == 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G4",
+   "title": "ключ допускает верхний регистр",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "`^[0-9a-f]{64}$`",
+     "new": "`^[0-9a-fA-F]{64}$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "title": "ключ допускает любые знаки",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "`^[0-9a-f]{64}$`",
+     "new": "`^[0-9a-z]{64}$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "title": "ключ длиной 63",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "`^[0-9a-f]{64}$`",
+     "new": "`^[0-9a-f]{63,64}$`",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G7",
+   "title": "лишние поля шапки допустимы",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\tif err := strict(sc.Bytes(), &m); err != nil || m.Type != \"meta\" {",
+     "new": "\tif err := json.Unmarshal(sc.Bytes(), &m); err != nil || m.Type != \"meta\" {",
+     "count": 1
+    },
+    {
+     "old": "import (\n\t\"bufio\"",
+     "new": "import (\n\t\"encoding/json\"\n\t\"bufio\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G8",
+   "title": "период наоборот допустим",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if last.Before(first) {",
+     "new": "if last.Before(first.AddDate(-1, 0, 0)) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G9",
+   "title": "ноль смен в шапке допустим",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if m.Shifts < 1 ||",
+     "new": "if m.Shifts < 0 ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "title": "ноль дней в шапке допустим",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "|| m.Days < 1 {",
+     "new": "|| m.Days < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G11",
+   "title": "предел числа смен снят",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "m.Shifts > MaxShifts",
+     "new": "m.Shifts > MaxShifts*1000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "title": "смен больше шапки допустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if len(f.Shifts) >= m.Shifts {",
+     "new": "if len(f.Shifts) > m.Shifts {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G13",
+   "title": "смен меньше шапки допустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case len(f.Shifts) != m.Shifts:",
+     "new": "case len(f.Shifts) > m.Shifts:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G14",
+   "title": "число дней шапки не сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case len(days) != m.Days:",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G15",
+   "title": "период шапки не сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case !first.Equal(minDay(days)) || !last.Equal(maxDay(days)):",
+     "new": "case false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G16",
+   "title": "только первый день шапки сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case !first.Equal(minDay(days)) || !last.Equal(maxDay(days)):",
+     "new": "case !first.Equal(minDay(days)):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G17",
+   "title": "только последний день шапки сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case !first.Equal(minDay(days)) || !last.Equal(maxDay(days)):",
+     "new": "case !last.Equal(maxDay(days)):",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G18",
+   "title": "чеки шапки не сверяются",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "case rc != m.Receipts ||",
+     "new": "case false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G19",
+   "title": "наличные шапки не сверяются",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "|| cash != m.CashKopecks ||",
+     "new": "|| false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G20",
+   "title": "безналичные шапки не сверяются",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "|| card != m.CardKopecks ||",
+     "new": "|| false ||",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G21",
+   "title": "итого шапки не сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "|| total != m.TotalKopecks:",
+     "new": "|| false:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G22",
+   "title": "в строке лишние поля допустимы",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif err := strict(sc.Bytes(), &l); err != nil || l.Type != \"shift\" {",
+     "new": "\t\tif err := json.Unmarshal(sc.Bytes(), &l); err != nil || l.Type != \"shift\" {",
+     "count": 1
+    },
+    {
+     "old": "import (\n\t\"bufio\"",
+     "new": "import (\n\t\"encoding/json\"\n\t\"bufio\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G23",
+   "title": "тип строки не проверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "|| l.Type != \"shift\" {",
+     "new": "|| l.Type == \"\" {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G24",
+   "title": "момент открытия принимает любой формат",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if err != nil || opened.Format(shiftMoment) != l.Opened {",
+     "new": "if err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G25",
+   "title": "момент закрытия принимает любой формат",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if err != nil || closed.Format(shiftMoment) != *l.Closed {",
+     "new": "if err != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G26",
+   "title": "закрытие раньше открытия допустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if closed.Before(opened) {",
+     "new": "if closed.Before(opened.AddDate(-1, 0, 0)) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G27",
+   "title": "закрытие в момент открытия недопустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if closed.Before(opened) {",
+     "new": "if !closed.After(opened) {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G28",
+   "title": "отрицательное число чеков допустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if s.Receipts < 0 {",
+     "new": "if s.Receipts < -1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G29",
+   "title": "нулевое число чеков недопустимо",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if s.Receipts < 0 {",
+     "new": "if s.Receipts <= 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G30",
+   "title": "итого смены не сверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if s.CashKopecks+s.CardKopecks != s.TotalKopecks {",
+     "new": "if false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G31",
+   "title": "итого смены сверяется с запасом в копейку",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if s.CashKopecks+s.CardKopecks != s.TotalKopecks {",
+     "new": "if s.CashKopecks+s.CardKopecks-s.TotalKopecks > 1 || s.TotalKopecks-s.CashKopecks-s.CardKopecks > 1 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G32",
+   "title": "порядок смен не проверяется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif opened.Before(prev) {\n\t\t\treturn nil, bad(\"смены идут не по порядку\")\n\t\t}\n",
+     "new": "\t\t_ = prev\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G33",
+   "title": "равное открытие считается нарушением порядка",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "if opened.Before(prev) {",
+     "new": "if !opened.After(prev) && !prev.IsZero() {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G34",
+   "title": "день смены по закрытию",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tdays[dayOnly(opened)] = true\n",
+     "new": "\t\tif s.Closed != nil {\n\t\t\tdays[dayOnly(*s.Closed)] = true\n\t\t} else {\n\t\t\tdays[dayOnly(opened)] = true\n\t\t}\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G35",
+   "title": "незакрытая смена получает закрытие",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tif l.Closed != nil {",
+     "new": "\t\tif l.Closed != nil || true {",
+     "count": 1
+    },
+    {
+     "old": "closed, err := time.Parse(shiftMoment, *l.Closed)",
+     "new": "cl := \"2026-07-01T00:00:00\"\n\t\t\tif l.Closed != nil {\n\t\t\t\tcl = *l.Closed\n\t\t\t}\n\t\t\tclosed, err := time.Parse(shiftMoment, cl)",
+     "count": 1
+    },
+    {
+     "old": "closed.Format(shiftMoment) != *l.Closed",
+     "new": "closed.Format(shiftMoment) != cl",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G36",
+   "title": "признак сверки итога теряется",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "TotalsVerified: m.TotalsVerified}",
+     "new": "TotalsVerified: true}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G37",
+   "title": "свёртка не складывает наличные",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tt.CashKopecks += s.CashKopecks\n",
+     "new": "\t\tt.CashKopecks = s.CashKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G38",
+   "title": "свёртка не складывает безналичные",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tt.CardKopecks += s.CardKopecks\n",
+     "new": "\t\tt.CardKopecks = s.CardKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G39",
+   "title": "свёртка не складывает итого",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tt.TotalKopecks += s.TotalKopecks\n",
+     "new": "\t\tt.TotalKopecks = s.TotalKopecks\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G40",
+   "title": "свёртка не складывает чеки",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tt.Receipts += s.Receipts\n",
+     "new": "\t\tt.Receipts = s.Receipts\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G41",
+   "title": "свёртка не считает смены",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\tt.Shifts++\n",
+     "new": "\t\tt.Shifts = 1\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G42",
+   "title": "дни свёртки не упорядочены",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\tsort.Slice(res, func(i, j int) bool { return res[i].Day.Before(res[j].Day) })\n",
+     "new": "\t_ = sort.Slice\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G43",
+   "title": "пустая шапка принимается",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "\t\treturn nil, bad(\"файл пуст\")",
+     "new": "\t\treturn &ShiftFile{}, nil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "G44",
+   "title": "предел длины строки снят",
+   "file": "backend/internal/storesales/shifts.go",
+   "edits": [
+    {
+     "old": "sc.Buffer(make([]byte, 0, 64*1024), maxLine)",
+     "new": "sc.Buffer(make([]byte, 0, 64*1024), 64)",
+     "count": 1
+    }
+   ]
+  }
+ ],
+ "git_init": true
+}

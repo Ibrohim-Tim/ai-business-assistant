@@ -2455,5 +2455,134 @@ class Command(unittest.TestCase):
         self.assertFalse(s.inside("/a/bc", "/a/b"))
 
 
+class ShiftFileOutput(unittest.TestCase):
+    """parse-shifts: нормализованный файл смен одной кассы (shifts.jsonl); ожидаемое считается из исходных смен генератора, минуя разборщик."""
+
+    KEY = __import__("hashlib").sha256(u"касса 1".encode("utf-8")).hexdigest()
+
+    def build(self, shifts, **kw):
+        return s.build_shift_file(shift_rows(shifts, **kw))
+
+    def test_lines_and_meta_equal_the_source_shifts(self):
+        shifts = g.synthetic_shifts(n_days=6, double_every=3, night_every=5)
+        meta, lines = self.build(shifts)
+        want = sorted(shifts, key=lambda x: (x.opened, x.closed))
+        self.assertEqual([x["cash_kopecks"] for x in lines], [kop(x.cash) for x in want])
+        self.assertEqual([x["card_kopecks"] for x in lines], [kop(x.card) for x in want])
+        self.assertEqual([x["total_kopecks"] for x in lines], [kop(x.cash + x.card) for x in want])
+        self.assertEqual([x["opened"] for x in lines], [x.opened.strftime("%Y-%m-%dT%H:%M:%S") for x in want])
+        self.assertEqual([x["closed"] for x in lines], [x.closed.strftime("%Y-%m-%dT%H:%M:%S") for x in want])
+        self.assertEqual([x["receipts"] for x in lines], [max(1, int((x.cash + x.card) / 450)) for x in want])
+        self.assertEqual((meta["shifts"], meta["days"], meta["first_day"], meta["last_day"]), (len(shifts), 6, "2026-07-01", "2026-07-06"))
+        self.assertEqual(meta["cash_kopecks"], sum(kop(x.cash) for x in shifts))
+        self.assertEqual(meta["card_kopecks"], sum(kop(x.card) for x in shifts))
+        self.assertEqual(meta["total_kopecks"], meta["cash_kopecks"] + meta["card_kopecks"])
+        self.assertEqual(meta["receipts"], sum(x["receipts"] for x in lines))
+        self.assertTrue(meta["totals_verified"])
+        self.assertEqual((meta["type"], meta["version"], meta["kind"]), ("meta", 1, "shifts"))
+
+    def test_the_register_key_is_a_hash_and_the_name_is_nowhere_in_the_file(self):
+        meta, lines = self.build([sh(1), sh(2)])
+        self.assertEqual(meta["register_key"], self.KEY)
+        text = json.dumps([meta] + lines, ensure_ascii=False).casefold()
+        self.assertNotIn(u"касса", text)
+
+    def test_the_day_of_a_midnight_shift_is_the_day_of_its_opening(self):
+        meta, lines = self.build([sh(1, 23, 3, next_day=True), sh(3, 10, 20)])
+        self.assertEqual((meta["first_day"], meta["last_day"], meta["days"]), ("2026-07-01", "2026-07-03", 2))
+        self.assertEqual(lines[0]["opened"][:10], "2026-07-01")
+        self.assertEqual(lines[0]["closed"][:10], "2026-07-02")
+
+    def test_several_registers_in_one_file_are_refused(self):
+        with self.assertRaises(s.FileError) as cm:
+            self.build([sh(1, register="Касса 1"), sh(2, register="Касса 2")])
+        self.assertIn("2 касс", str(cm.exception))
+
+    def test_the_order_of_rows_in_the_report_does_not_change_the_file(self):
+        shifts = [sh(1), sh(2), sh(3)]
+        self.assertEqual(self.build(shifts), self.build(list(reversed(shifts))))
+
+    def test_a_report_without_the_receipts_column_gives_zero_receipts(self):
+        rows = [r[:4] + r[5:] for r in shift_rows([sh(1), sh(2)])]
+        meta, lines = s.build_shift_file(rows)
+        self.assertEqual([x["receipts"] for x in lines], [0, 0])
+        self.assertEqual(meta["receipts"], 0)
+
+    def test_a_fractional_or_negative_receipt_count_is_refused(self):
+        for bad in (2.5, -1, -3):
+            rows = shift_rows([sh(1), sh(2)])
+            rows[2][4] = bad
+            with self.assertRaises(s.FileError, msg=str(bad)):
+                s.build_shift_file(rows)
+
+    def test_the_average_check_column_is_not_taken_for_the_receipts_column(self):
+        meta, lines = self.build([sh(1, cash="900.00", card="0.00")])
+        self.assertEqual(lines[0]["receipts"], 2)  # 900 / 450 = 2 чека, а средний чек 450 в файл не попал
+
+    def test_two_columns_with_receipts_in_total_give_zero_receipts_not_a_guess(self):
+        rows = shift_rows([sh(1), sh(2)])
+        rows[1][3] = "Кол-во чеков всего"
+        meta, lines = s.build_shift_file(rows)
+        self.assertEqual([x["receipts"] for x in lines], [0, 0])
+
+    def test_a_shift_without_a_register_name_is_refused(self):
+        with self.assertRaises(s.FileError) as cm:
+            self.build([sh(1, register=""), sh(2, register="")])
+        self.assertIn("нет названия кассы", str(cm.exception))
+
+    def test_an_unclosed_shift_keeps_an_empty_closing_moment(self):
+        meta, lines = self.build(g.synthetic_shifts(n_days=3, unclosed_day=2))
+        self.assertEqual([x["closed"] is None for x in lines], [False, True, False])
+
+    def test_a_sales_report_is_not_a_shift_file(self):
+        self.assertIsNone(s.build_shift_file(rows_of(small())))
+
+    def cli(self, args):
+        out, err = io.StringIO(), io.StringIO()
+        return s.main(args, out, err), out.getvalue(), err.getvalue()
+
+    def test_command_writes_a_private_file_and_prints_only_counters(self):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst = os.path.join(t, "смены.xlsx"), os.path.join(t, "out", "shifts.jsonl")
+            g.save_shifts(src, [sh(1), sh(2), sh(3)])
+            code, out, err = self.cli(["parse-shifts", "--input", src, "--out", dst])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(stat.S_IMODE(os.stat(dst).st_mode), 0o600)
+            self.assertIn("смен=3, дней=3, период=2026-07-01…2026-07-03", out)
+            self.assertIn("суммы итоговой строки сверены", out)
+            self.assertNotIn(u"Касса", out + open(dst, encoding="utf-8").read())
+            rows = [json.loads(x) for x in open(dst, encoding="utf-8")]
+            self.assertEqual((rows[0]["type"], len(rows)), ("meta", 4))
+
+    def test_command_with_formula_totals_marks_them_unverified_but_writes_the_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst = os.path.join(t, "a.xlsx"), os.path.join(t, "shifts.jsonl")
+            g.save_shifts(src, [sh(1), sh(2)], formula_totals=True, cached_totals=0)
+            code, out, err = self.cli(["parse-shifts", "--input", src, "--out", dst])
+            self.assertEqual(code, 0, err)
+            self.assertIn("НЕ СВЕРЕНЫ", out)
+            self.assertFalse(json.loads(open(dst, encoding="utf-8").readline())["totals_verified"])
+
+    def test_command_refuses_a_broken_identity_without_writing(self):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst = os.path.join(t, "a.xlsx"), os.path.join(t, "shifts.jsonl")
+            g.save_shifts(src, [sh(1), sh(2)], faults=("row",))
+            code, _out, err = self.cli(["parse-shifts", "--input", src, "--out", dst])
+            self.assertEqual(code, 3)
+            self.assertFalse(os.path.exists(dst))
+
+    def test_command_refuses_a_sales_report_and_a_path_inside_the_repository(self):
+        with tempfile.TemporaryDirectory() as t:
+            src = os.path.join(t, "a.xlsx")
+            g.build_workbook(small(), "A", "item").save(src)
+            code, _o, err = self.cli(["parse-shifts", "--input", src, "--out", os.path.join(t, "x.jsonl")])
+            self.assertEqual(code, 3)
+            self.assertIn("не отчёт по сменам", err)
+            g.save_shifts(src, [sh(1)])
+            code, _o, err = self.cli(["parse-shifts", "--input", src, "--out", os.path.join(s.repo_root(), "x.jsonl")])
+            self.assertEqual(code, 2)
+            self.assertIn("внутри репозитория", err)
+
+
 if __name__ == "__main__":
     unittest.main()

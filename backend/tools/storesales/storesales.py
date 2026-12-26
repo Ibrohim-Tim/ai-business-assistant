@@ -679,9 +679,18 @@ def detect_shifts(rows):
 class Shift:
     """Смена кассы: строка файла, касса (только для подсчёта числа касс), открытие и закрытие, суммы в копейках."""
 
-    def __init__(self, row, register, opened, closed, cash, card, total):
+    def __init__(self, row, register, opened, closed, cash, card, total, receipts=0):
         self.row, self.register, self.opened, self.closed = row, register, opened, closed
         self.cash, self.card, self.total = cash, card, total
+        self.receipts = receipts  # чеков за смену, 0, если колонки «чеков всего» в отчёте нет
+
+
+def receipts_column(rows):
+    """Колонка «число чеков всего» отчёта по сменам: единственная колонка, в последнем слове шапки которой есть «чек» и «всего»; иначе None
+    (колонки нет или она неоднозначна: число чеков необязательно и только хранится, ошибки это не даёт)."""
+    paths = column_paths(rows[:header_end(rows)])
+    found = [j for j, p in enumerate(paths) if p and "чек" in p[-1] and "всего" in p[-1]]
+    return found[0] if len(found) == 1 else None
 
 
 def parse_shifts(rows):
@@ -691,6 +700,7 @@ def parse_shifts(rows):
     if det is None:
         return None
     cols, start = det
+    rcol = receipts_column(rows)
     shifts, total = [], None
     for n, r in enumerate(rows[start:], start + 1):
         def cell(k):
@@ -711,7 +721,14 @@ def parse_shifts(rows):
         if vals["total"] is None:
             raise FileError("строка %d: у смены нет выручки итого" % n)
         reg = norm(r[0]) if r else ""
-        shifts.append(Shift(n, reg, opened, closed, zero(vals["cash"]), zero(vals["card"]), vals["total"]))
+        rc = 0
+        if rcol is not None and rcol < len(r):
+            v = num(r[rcol], "строка %d: чеков" % n)
+            if v is not None:
+                if v < 0 or v != v.to_integral_value():
+                    raise FileError("строка %d: число чеков не целое неотрицательное" % n)
+                rc = int(v)
+        shifts.append(Shift(n, reg, opened, closed, zero(vals["cash"]), zero(vals["card"]), vals["total"], rc))
     if total is None:
         raise FileError("нет строки итога")
     if not shifts:
@@ -876,6 +893,38 @@ def build_shifts(rows, formulas=None):
     info = shifts_info(parsed[0])
     info["unverified"] = [w for k, w in SHIFT_SUMS if k in skip]
     return info
+
+
+SHIFT_FILE_VERSION = 1
+
+
+def build_shift_file(rows, formulas=None):
+    """Нормализованный файл смен одной кассы (docs/design/shift-revenue.md, раздел 3): (шапка, строки смен) или None, если это не отчёт по сменам.
+    Те же тождества, что у check; несколько касс в файле это ошибка (касса определяет магазин, на файл одна касса). Названия кассы в файле нет:
+    только sha256 её нормализованного названия. День смены это день открытия."""
+    parsed = parse_shifts(rows)
+    if parsed is None:
+        return None
+    shifts, total = parsed
+    skip = check_shifts(shifts, total, formulas=formulas)
+    names = {sh.register for sh in shifts}
+    if len(names) != 1:
+        raise FileError("в отчёте по сменам %d касс: загрузка принимает одну кассу на файл" % len(names))
+    name = next(iter(names))
+    if not name:
+        raise FileError("у смен нет названия кассы")
+    import hashlib
+    ordered = sorted(shifts, key=lambda sh: (sh.opened, sh.closed or sh.opened))
+    days = sorted({sh.opened.date() for sh in ordered})
+    lines = [{"type": "shift", "opened": sh.opened.strftime("%Y-%m-%dT%H:%M:%S"),
+              "closed": sh.closed.strftime("%Y-%m-%dT%H:%M:%S") if sh.closed else None, "receipts": sh.receipts,
+              "cash_kopecks": sh.cash, "card_kopecks": sh.card, "total_kopecks": sh.total} for sh in ordered]
+    meta = {"type": "meta", "version": SHIFT_FILE_VERSION, "kind": "shifts", "register_key": hashlib.sha256(name.encode("utf-8")).hexdigest(),
+            "first_day": days[0].isoformat(), "last_day": days[-1].isoformat(), "days": len(days), "shifts": len(lines),
+            "receipts": sum(x["receipts"] for x in lines), "cash_kopecks": sum(x["cash_kopecks"] for x in lines),
+            "card_kopecks": sum(x["card_kopecks"] for x in lines), "total_kopecks": sum(x["total_kopecks"] for x in lines),
+            "totals_verified": not skip}
+    return meta, lines
 
 
 def write_shifts(info, out):
@@ -1267,6 +1316,26 @@ def _check_shifts_dir(a, out, err):
     return code
 
 
+def _parse_shifts_cmd(a, out, err):
+    """parse-shifts: файл смен одной кассы; на экран только счётчики, названия кассы нет нигде."""
+    try:
+        built = build_shift_file(read_rows(a.input), lambda: read_formula_cells(a.input))
+    except FileError as e:
+        err.write("файл не разобран: %s\n" % e)
+        return 3
+    except ImportError:
+        err.write("нужен openpyxl (окружение profile1c)\n")
+        return 2
+    if built is None:
+        err.write("файл не разобран: это не отчёт по сменам (нет колонок даты открытия и закрытия смены)\n")
+        return 3
+    meta, lines = built
+    write_private(a.out, "".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in [meta] + lines))
+    out.write("смен=%d, дней=%d, период=%s…%s, чеков в файле=%d, суммы итоговой строки %s\n" % (
+        meta["shifts"], meta["days"], meta["first_day"], meta["last_day"], meta["receipts"], "сверены" if meta["totals_verified"] else "НЕ СВЕРЕНЫ (формулы с сохранённым нулём)"))
+    return 0
+
+
 def _compare_ofd_cmd(a, out, err):
     """Продажи и возвраты магазинов (каталог отчётов) против выручки смен (каталог ОФД): какая касса какому магазину по дням, как сходятся суммы в
     дни возвратов. Без значений: счётчики, доли и слова; имена файлов замаскированы."""
@@ -1329,6 +1398,9 @@ def main(argv=None, out=None, err=None):
     p = sub.add_parser("parse", help="разобрать отчёт продаж в sales.jsonl")
     p.add_argument("--input", required=True)
     p.add_argument("--out", required=True)
+    ps = sub.add_parser("parse-shifts", help="разобрать отчёт «выручка по сменам» одной кассы в shifts.jsonl")
+    ps.add_argument("--input", required=True)
+    ps.add_argument("--out", required=True)
     c = sub.add_parser("check", help="разобрать отчёт и проверить тождества без записи файлов: на экран только счётчики")
     c.add_argument("--input", required=True)
     c.add_argument("--returns", action="store_true", help="отчёт возвратов: колонка себестоимости не требуется")
@@ -1365,7 +1437,7 @@ def main(argv=None, out=None, err=None):
     if not a.input.lower().endswith(".xlsx"):
         err.write("нужен файл .xlsx\n")
         return 2
-    if not check_paths([a.input] + ([a.out] if a.cmd == "parse" else []), err):
+    if not check_paths([a.input] + ([a.out] if a.cmd in ("parse", "parse-shifts") else []), err):
         return 2
     if a.cmd == "shape":
         if not 1 <= a.rows <= SHAPE_ROWS_MAX:
@@ -1378,6 +1450,8 @@ def main(argv=None, out=None, err=None):
             return 2
         shape(rows, sheet_outline(a.input), a.rows, out)
         return 0
+    if a.cmd == "parse-shifts":
+        return _parse_shifts_cmd(a, out, err)
     if a.cmd == "check":
         return _check_file(a.input, out, err, need_cost=not a.returns)
     try:
