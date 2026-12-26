@@ -397,6 +397,36 @@ func TestOlderCutoffIsRefused(t *testing.T) {
 	}
 }
 
+func TestTheSameBookWithAnotherCutoffOrClosedMonthIsANewLoad(t *testing.T) {
+	db := newDB(t)
+	c := realClient(t, db, "Клиент А")
+	code := loadclient.ConfirmCode(c.ID)
+	first := loadclient.Input{ClientID: c.ID, Rows: base, LedgerSHA: sha('a'), Cutoff: day(2026, 2, 28), ClosedThrough: "2026-01"}
+	if _, err := loadclient.Run(db, first); err != nil {
+		t.Fatal(err)
+	}
+	later := first
+	later.Cutoff = day(2026, 3, 31)
+	later.Confirm = code
+	out, err := loadclient.Run(db, later)
+	if err != nil || out.AlreadyLoaded {
+		t.Fatalf("та же книга с более поздней отсечкой это новая загрузка: %+v %v", out, err)
+	}
+	more := later
+	more.ClosedThrough = "2026-02"
+	out, err = loadclient.Run(db, more)
+	if err != nil || out.AlreadyLoaded {
+		t.Fatalf("тот же набор с другим закрытым месяцем это новая загрузка: %+v %v", out, err)
+	}
+	out, err = loadclient.Run(db, more)
+	if err != nil || !out.AlreadyLoaded {
+		t.Fatalf("полный повтор: %+v %v", out, err)
+	}
+	if n := count(t, db, &models.LoadRun{}, c.ID); n != 3 {
+		t.Errorf("записей журнала %d, ожидалось 3", n)
+	}
+}
+
 func TestAnOlderBookAfterANewerOneIsNotAlreadyLoaded(t *testing.T) {
 	db := newDB(t)
 	c := realClient(t, db, "Клиент А")

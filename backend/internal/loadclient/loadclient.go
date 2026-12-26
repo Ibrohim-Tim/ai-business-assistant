@@ -319,7 +319,8 @@ func Run(db *gorm.DB, in Input) (Outcome, error) {
 			return err
 		}
 		// «уже загружено» это совпадение с ПОСЛЕДНЕЙ загрузкой: в базе лежат её данные. Более старая книга после новой это откат, его ловит отсечка.
-		if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA && runs[0].RulesSHA == in.RulesSHA {
+		if len(runs) > 0 && runs[0].LedgerSHA == in.LedgerSHA && runs[0].RulesSHA == in.RulesSHA &&
+			runs[0].Cutoff.Equal(in.Cutoff) && runs[0].ClosedThrough == in.ClosedThrough {
 			out.AlreadyLoaded = true
 			return nil
 		}
