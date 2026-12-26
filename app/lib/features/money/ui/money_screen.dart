@@ -115,6 +115,8 @@ class MoneyNumbers {
 /// День разрыва берётся из вердикта сервера, чтобы строка не расходилась с плашкой.
 ({String text, bool danger}) runwayLine(MoneyForecast r) {
   final v = r.verdict!;
+  // «Ненадёжен» не обещает «хватает на весь период»: сервер не поручился за прогноз, строка говорит об этом же.
+  if (v.kind == 'unreliable') return (text: 'прогноз ненадёжен', danger: false);
   if (!verdictIsGap(v)) return (text: 'хватает на весь период', danger: false);
   final days = daysBetween(r.asOf!, v.date);
   if (days <= 0) return (text: 'денег уже не хватает', danger: true);
@@ -306,7 +308,8 @@ class _KeyRow extends StatelessWidget {
 }
 
 /// Главный ответ экрана: плашка по виду вердикта. Разрыв в ожидаемом сценарии — красная, только в осторожном — жёлтая, денег хватает —
-/// зелёная и спокойная. Во всех есть значок и слова, цвет не единственный признак. Слова и причину считает сервер.
+/// зелёная и спокойная, «прогноз ненадёжен» — жёлтая с вопросительным значком (прогноз не поручился за «хватает», но и разрыва не нашёл).
+/// Во всех есть значок и слова, цвет не единственный признак. Слова и причину считает сервер.
 class VerdictPlate extends StatelessWidget {
   const VerdictPlate({super.key, required this.verdict});
 
@@ -318,6 +321,7 @@ class VerdictPlate extends StatelessWidget {
     final theme = Theme.of(context);
     final gap = verdict.kind == 'gap';
     final cautious = verdict.kind == 'gap_cautious';
+    final unreliable = verdict.kind == 'unreliable';
     final (bg, border, text, icon, key) = gap
         ? (
             p.error.withValues(alpha: 0.12),
@@ -333,6 +337,14 @@ class VerdictPlate extends StatelessWidget {
             p.alertText,
             Icons.warning_amber_rounded,
             'money-cautious-warning',
+          )
+        : unreliable
+        ? (
+            p.alertBackground,
+            p.alertBorder,
+            p.alertText,
+            Icons.help_outline_rounded,
+            'money-unreliable',
           )
         : (
             p.calmBackground,

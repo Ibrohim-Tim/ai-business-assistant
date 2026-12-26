@@ -54,7 +54,8 @@ class ForecastEvent {
 }
 
 /// Вывод сервера по нижней границе прогноза: `enough` (денег хватает, [amount] — минимум и [date] — его день), `gap` (разрыв в
-/// ожидаемом сценарии) или `gap_cautious` (только в осторожном); у обоих разрывов [date] — первый день минуса, [amount] — низшая точка.
+/// ожидаемом сценарии), `gap_cautious` (только в осторожном) или `unreliable` (прогноз ненадёжен по проверке на прошлых месяцах, вместо
+/// «денег хватает»); у обоих разрывов [date] — первый день минуса, [amount] — низшая точка.
 class ForecastVerdict {
   ForecastVerdict.fromJson(Map<String, dynamic> json)
     : kind = json['kind'] as String,

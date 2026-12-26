@@ -20,8 +20,8 @@ const noMoneyForecastJson = {
   'message': 'Данных пока нет',
 };
 
-/// Что показывает прогноз: денег хватает, разрыв в любом сценарии, разрыв только в осторожном.
-enum MoneyCase { enough, gap, cautious }
+/// Что показывает прогноз: денег хватает, разрыв в любом сценарии, разрыв только в осторожном, прогноз ненадёжен (цифры как при «хватает»).
+enum MoneyCase { enough, gap, cautious, unreliable }
 
 /// Дата данных всех фикстур прогноза.
 final DateTime moneyAsOf = DateTime.utc(2026, 9, 29);
@@ -42,14 +42,14 @@ Map<String, Object?> forecastJson(
   int? runway = 17,
 }) {
   final balance = switch (kind) {
-    MoneyCase.enough => 150000000,
+    MoneyCase.enough || MoneyCase.unreliable => 150000000,
     MoneyCase.gap => 20000000,
     MoneyCase.cautious => 20000000,
   };
   final specs =
       events ??
       switch (kind) {
-        MoneyCase.enough => <MoneyEventSpec>[
+        MoneyCase.enough || MoneyCase.unreliable => <MoneyEventSpec>[
           (1, 'payable', 'Поставщик 017', 12000000),
           (9, 'tax', 'Налог УСН', 25000000),
           (15, 'regular', 'Аренда', 18000000),
@@ -174,6 +174,14 @@ Map<String, Object?> forecastJson(
               'Денег хватает на весь период. Самый низкий остаток: $lowMinShort (${low['min_balance_date'] == _date(moneyAsOf) ? 'сегодня' : day(low['min_balance_date'])}).',
           'reason': '',
         };
+  if (kind == MoneyCase.unreliable) {
+    // Слова сервера (forecast.Backtest.Unreliable): проверенных месяцев мало; цифры прогноза те же, что при «хватает».
+    verdict
+      ..['kind'] = 'unreliable'
+      ..['text'] = 'Прогноз ненадёжен: истории мало: прошлых месяцев для проверки 1 из 3.'
+      ..['headline'] = 'Прогноз ненадёжен'
+      ..['detail'] = 'Истории мало: прошлых месяцев для проверки 1 из 3.';
+  }
   return {
     'as_of': _date(moneyAsOf),
     'horizon': horizon,

@@ -1,0 +1,129 @@
+{
+ "name": "forecast_unreliable_ui",
+ "title": "Dart: плашка «Прогноз ненадёжен» на экране «Деньги»",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/money/ui/money_screens_test.dart",
+ "mutants": [
+  {
+   "id": "U1",
+   "title": "ненадёжный вердикт рисуется зелёной плашкой",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "final unreliable = verdict.kind == 'unreliable';",
+     "new": "final unreliable = false;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U2",
+   "title": "ненадёжный вердикт рисуется красной плашкой",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "final gap = verdict.kind == 'gap';",
+     "new": "final gap = verdict.kind == 'gap' || verdict.kind == 'unreliable';",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U3",
+   "title": "ключ плашки чужой",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "'money-unreliable',",
+     "new": "'money-enough',",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U4",
+   "title": "строка запаса хода обещает «хватает»",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "if (v.kind == 'unreliable') return (text: 'прогноз ненадёжен', danger: false);",
+     "new": "if (v.kind == 'never') return (text: 'прогноз ненадёжен', danger: false);",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U5",
+   "title": "строка запаса хода красная при ненадёжном",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "(text: 'прогноз ненадёжен', danger: false)",
+     "new": "(text: 'прогноз ненадёжен', danger: true)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U6",
+   "title": "плашка ненадёжного берёт цвета спокойной",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "            p.alertBackground,\n            p.alertBorder,\n            p.alertText,\n            Icons.help_outline_rounded,",
+     "new": "            p.calmBackground,\n            p.calmBorder,\n            p.calmText,\n            Icons.help_outline_rounded,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U7",
+   "title": "плашка ненадёжного с чужим значком",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "Icons.help_outline_rounded,",
+     "new": "Icons.check_circle_outline,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U8",
+   "title": "слова плашки без заголовка",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "      verdict.headline,\n      verdict.detail,\n      verdict.reason,\n    ].where",
+     "new": "      verdict.detail,\n      verdict.reason,\n    ].where",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U9",
+   "title": "слова сервера подменены",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "verdict.detail,\n                    key: const Key('money-verdict'),",
+     "new": "'Денег хватает',\n                    key: const Key('money-verdict'),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "title": "заголовок плашки не показывается",
+   "file": "app/lib/features/money/ui/money_screen.dart",
+   "edits": [
+    {
+     "old": "if (verdict.headline.isNotEmpty)",
+     "new": "if (verdict.headline.isNotEmpty && verdict.kind != 'unreliable')",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

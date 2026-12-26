@@ -209,7 +209,7 @@ void main() {
     });
   });
 
-  group('плашка вердикта: три вида, слова считает сервер', () {
+  group('плашка вердикта: четыре вида, слова считает сервер', () {
     testWidgets('разрыв: красная, заголовок, подробность и причина', (t) async {
       await openMoney(t);
       expect(find.byKey(const Key('money-negative-warning')), findsOneWidget);
@@ -239,6 +239,68 @@ void main() {
         'Денег хватает на весь период. Самый низкий остаток: 1,45$nbмлн$nb₽ (30$nbсентября).',
       );
     });
+
+    testWidgets(
+      'прогноз ненадёжен: жёлтая, слова сервера, «хватает» не обещано',
+      (t) async {
+        await openMoney(t, kind: MoneyCase.unreliable);
+        expect(find.byKey(const Key('money-unreliable')), findsOneWidget);
+        expect(find.byKey(const Key('money-enough')), findsNothing);
+        expect(find.byKey(const Key('money-negative-warning')), findsNothing);
+        expect(find.byKey(const Key('money-cautious-warning')), findsNothing);
+        expect(textOf(t, 'money-verdict-headline'), 'Прогноз ненадёжен');
+        expect(
+          textOf(t, 'money-verdict'),
+          'Истории мало: прошлых месяцев для проверки 1 из 3.',
+        );
+        expect(find.byKey(const Key('money-verdict-reason')), findsNothing);
+        // строка запаса хода не говорит «хватает на весь период»
+        expect(find.text('хватает на весь период'), findsNothing);
+        expect(find.text('прогноз ненадёжен'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'прогноз ненадёжен: цвета и значок осторожности, запас хода не красный',
+      (t) async {
+        final handle = t.ensureSemantics();
+        await openMoney(t, kind: MoneyCase.unreliable);
+        final plate = find.byKey(const Key('money-unreliable'));
+        final palette = t.element(plate).palette;
+        final box = t.widget<Container>(plate).decoration! as BoxDecoration;
+        expect(box.color, palette.alertBackground);
+        expect((box.border! as Border).top.color, palette.alertBorder);
+        expect(
+          find.descendant(
+            of: plate,
+            matching: find.byIcon(Icons.help_outline_rounded),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          t
+              .widget<Text>(find.byKey(const Key('money-verdict-headline')))
+              .style
+              ?.color,
+          palette.alertText,
+        );
+        // голос читает заголовок и подробность вместе
+        expect(
+          t.getSemantics(plate).label,
+          'Прогноз ненадёжен Истории мало: прошлых месяцев для проверки 1 из 3.',
+        );
+        await t.ensureVisible(find.byKey(const Key('money-runway')));
+        final runway = t.widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('money-runway')),
+            matching: find.text('прогноз ненадёжен'),
+          ),
+        );
+        expect(runway.style?.color, isNot(palette.error));
+        handle.dispose();
+      },
+    );
 
     testWidgets('разрыв только в осторожном сценарии: жёлтая', (t) async {
       await openMoney(t, kind: MoneyCase.cautious);
@@ -941,6 +1003,14 @@ void main() {
         brightness,
       );
       expect(find.byKey(const Key('money-forecast-range')), findsOneWidget);
+    });
+
+    testWidgets('обе темы, прогноз ненадёжен: ${brightness.name}', (t) async {
+      t.platformDispatcher.platformBrightnessTestValue = brightness;
+      await openMoney(t, kind: MoneyCase.unreliable);
+      expect(find.byKey(const Key('money-unreliable')), findsOneWidget);
+      expect(find.byKey(const Key('money-verdict-headline')), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
   }
 }
