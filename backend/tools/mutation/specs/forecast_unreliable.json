@@ -1,0 +1,273 @@
+{
+ "name": "forecast_unreliable",
+ "title": "Прогноз остатка: вердикт «ненадёжен» по проверке задним числом (internal/forecast)",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/forecast -count=1 -timeout 300s",
+ "mutants": [
+  {
+   "id": "U1",
+   "title": "минимум месяцев 2 вместо 3",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMinMonths = 3",
+     "new": "BacktestMinMonths = 2",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U2",
+   "title": "минимум месяцев 4",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMinMonths = 3",
+     "new": "BacktestMinMonths = 4",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U3",
+   "title": "предел медианы 30 %",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMedianBps = 2_500",
+     "new": "BacktestMedianBps = 3_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U4",
+   "title": "предел медианы 20 %",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMedianBps = 2_500",
+     "new": "BacktestMedianBps = 2_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U5",
+   "title": "предел наибольшего 60 %",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMaxBps    = 5_000",
+     "new": "BacktestMaxBps    = 6_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U6",
+   "title": "предел наибольшего 40 %",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "BacktestMaxBps    = 5_000",
+     "new": "BacktestMaxBps    = 4_000",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U7",
+   "title": "медиана строго больше заменена на не меньше",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "case b.MedianAbsBps > BacktestMedianBps:",
+     "new": "case b.MedianAbsBps >= BacktestMedianBps:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U8",
+   "title": "наибольший строго больше заменён на не меньше",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "case b.MaxAbsBps > BacktestMaxBps:",
+     "new": "case b.MaxAbsBps >= BacktestMaxBps:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U9",
+   "title": "месяцев меньше заменено на не больше",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "case b.Months < BacktestMinMonths:",
+     "new": "case b.Months <= BacktestMinMonths:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "title": "знак промаха важен",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "abs = append(abs, max(m, -m))",
+     "new": "abs = append(abs, m)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U11",
+   "title": "медиана берётся как верхняя",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "b.MedianAbsBps = (abs[(n-1)/2] + abs[n/2]) / 2",
+     "new": "b.MedianAbsBps = abs[n/2]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U12",
+   "title": "медиана берётся как нижняя",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "b.MedianAbsBps = (abs[(n-1)/2] + abs[n/2]) / 2",
+     "new": "b.MedianAbsBps = abs[(n-1)/2]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U13",
+   "title": "наибольший берётся как наименьший",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "b.MaxAbsBps = abs[n-1]",
+     "new": "b.MaxAbsBps = abs[0]",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U14",
+   "title": "месяцы считаются без нуля",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "b := Backtest{Months: len(abs)}",
+     "new": "b := Backtest{Months: max(len(abs), 3)}",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U15",
+   "title": "разрыв тоже заменяется на «ненадёжен»",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if in.Backtest != nil && res.Verdict.Kind == VerdictEnough {",
+     "new": "if in.Backtest != nil {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U16",
+   "title": "без проверки вердикт тоже ненадёжен",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "if in.Backtest != nil && res.Verdict.Kind",
+     "new": "if res.Verdict.Kind",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U17",
+   "title": "проценты без округления вверх",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "strconv.FormatInt((v+50)/100, 10)",
+     "new": "strconv.FormatInt(v/100, 10)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U18",
+   "title": "текст вердикта без причины",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "res.Verdict.Text = \"Прогноз ненадёжен: \" + reason + \".\"",
+     "new": "res.Verdict.Text = \"Прогноз ненадёжен.\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U19",
+   "title": "заголовок плашки пуст",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "res.Verdict.Headline = \"Прогноз ненадёжен\"",
+     "new": "res.Verdict.Headline = \"\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U20",
+   "title": "детали без заглавной буквы",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "res.Verdict.Detail = capitalize(reason) + \".\"",
+     "new": "res.Verdict.Detail = reason + \".\"",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U21",
+   "title": "плашка перезаписывает слова ненадёжного вердикта",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "\tif v.Kind == VerdictUnreliable {\n\t\treturn // the words are set where the verdict was replaced\n\t}\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U22",
+   "title": "заглавная буква по байту",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "return string(unicode.ToUpper(r)) + s[n:]",
+     "new": "_ = r\n\treturn string(unicode.ToUpper(rune(s[0]))) + s[n:]",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

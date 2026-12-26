@@ -7,7 +7,10 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"assistant-backend/internal/format"
 )
@@ -28,7 +31,62 @@ const (
 	VerdictEnough      = "enough"       // the lowest scenario never goes below zero
 	VerdictGap         = "gap"          // the expected scenario goes below zero (so does the lowest one)
 	VerdictGapCautious = "gap_cautious" // only the lowest (cautious) scenario goes below zero
+	// VerdictUnreliable replaces VerdictEnough when the back-test says the forecast of this client can not be trusted: too few past months
+	// to check it, or it missed the real balance by too much. A gap is never softened this way: a warning stays a warning.
+	VerdictUnreliable = "unreliable"
 )
+
+// Reliability limits (decision of the owner, 2026-12-26): the forecast is «ненадёжен» when fewer than BacktestMinMonths past months could
+// be checked, or the median miss is above BacktestMedianBps, or any single month missed by more than BacktestMaxBps (basis points).
+const (
+	BacktestMinMonths = 3
+	BacktestMedianBps = 2_500
+	BacktestMaxBps    = 5_000
+)
+
+// Backtest is the summary of the forecasts made at the ends of past months against the real balance 30 days later.
+type Backtest struct {
+	Months       int   // months that could be checked
+	MedianAbsBps int64 // median of the absolute misses
+	MaxAbsBps    int64 // the largest absolute miss
+}
+
+// NewBacktest summarises the misses (basis points, forecast minus fact over the base; the sign does not matter).
+func NewBacktest(misses []int64) Backtest {
+	abs := make([]int64, 0, len(misses))
+	for _, m := range misses {
+		abs = append(abs, max(m, -m))
+	}
+	slices.Sort(abs)
+	b := Backtest{Months: len(abs)}
+	if n := len(abs); n > 0 {
+		b.MedianAbsBps = (abs[(n-1)/2] + abs[n/2]) / 2
+		b.MaxAbsBps = abs[n-1]
+	}
+	return b
+}
+
+// Unreliable returns the reason in words (with the figures of the check) when the forecast can not be trusted.
+func (b Backtest) Unreliable() (string, bool) {
+	percent := func(v int64) string { return strconv.FormatInt((v+50)/100, 10) + nbsp + "%" }
+	switch {
+	case b.Months < BacktestMinMonths:
+		return "истории мало: прошлых месяцев для проверки " + strconv.Itoa(b.Months) + " из " + strconv.Itoa(BacktestMinMonths), true
+	case b.MedianAbsBps > BacktestMedianBps:
+		return "по прошлым месяцам он расходился с фактом в среднем на " + percent(b.MedianAbsBps), true
+	case b.MaxAbsBps > BacktestMaxBps:
+		return "в одном из прошлых месяцев он расходился с фактом на " + percent(b.MaxAbsBps), true
+	}
+	return "", false
+}
+
+var nbsp = string(rune(0xA0))
+
+// capitalize makes the first letter a capital (by letter, not by byte: the text is Russian).
+func capitalize(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}
 
 // Event kinds.
 const (
@@ -87,6 +145,9 @@ type Input struct {
 	RegularHistory  bool
 	// Receipts is the total of the last ReceiptDays days on the accounts; nil when the window is incomplete.
 	Receipts *int64
+	// Backtest is the check of the forecast on the client's past months; nil means «not assessed» (the back-test itself and the tests of the
+	// pieces): the verdict then never says «ненадёжен».
+	Backtest *Backtest
 	// GoodsPaid is what was paid to goods suppliers over the GoodsDays days of the three completed months (the window of the regular
 	// payments); nil when there is no three-month history. Purchases are the same in all scenarios, like the other payments.
 	GoodsPaid   *int64
@@ -250,6 +311,14 @@ func Run(in Input) (Result, error) {
 		overdueTotal += p.Amount
 	}
 	res.Verdict = verdict(res.Scenarios, in.AsOf)
+	if in.Backtest != nil && res.Verdict.Kind == VerdictEnough {
+		if reason, bad := in.Backtest.Unreliable(); bad {
+			res.Verdict.Kind = VerdictUnreliable
+			res.Verdict.Text = "Прогноз ненадёжен: " + reason + "."
+			res.Verdict.Headline = "Прогноз ненадёжен"
+			res.Verdict.Detail = capitalize(reason) + "."
+		}
+	}
 	res.Verdict.addPlate(in.AsOf, in.Balance, overdueTotal)
 	return res, nil
 }
@@ -380,6 +449,9 @@ func verdict(s []Scenario, asOf time.Time) *Verdict {
 // addPlate fills the words of the plate and the day of the lowest balance. The cause is named only for a gap and only when the
 // overdue debts alone exceed the money on the accounts.
 func (v *Verdict) addPlate(asOf time.Time, balance, overdue int64) {
+	if v.Kind == VerdictUnreliable {
+		return // the words are set where the verdict was replaced
+	}
 	lowest := v.MinDate
 	when := parseDay(lowest)
 	low := format.DayMonth(when)

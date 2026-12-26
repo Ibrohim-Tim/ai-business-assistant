@@ -776,3 +776,92 @@ func TestNoPurchasesWithoutABasis(t *testing.T) {
 		}
 	}
 }
+
+// Проверка прогноза задним числом: «Денег хватает» заменяется словом «ненадёжен», если проверенных месяцев меньше трёх, если медианный
+// промах выше 25 % или любой промах выше 50 %. Разрыв не смягчается никогда. Без проверки (nil) прогноз как раньше.
+func TestUnreliableForecastReplacesEnough(t *testing.T) {
+	nbsp := string(rune(0xA0))
+	cases := []struct {
+		name   string
+		misses []int64
+		reason string
+		detail string
+	}{
+		{"два месяца", []int64{100, -100}, "истории мало: прошлых месяцев для проверки 2 из 3", "Истории мало: прошлых месяцев для проверки 2 из 3."},
+		{"нет месяцев", nil, "истории мало: прошлых месяцев для проверки 0 из 3", "Истории мало: прошлых месяцев для проверки 0 из 3."},
+		{"медиана выше предела", []int64{2_650, -2_650, 100, 2_700}, "по прошлым месяцам он расходился с фактом в среднем на 27" + nbsp + "%", "По прошлым месяцам он расходился с фактом в среднем на 27" + nbsp + "%."},
+		{"один сильный промах", []int64{100, 200, -5_100}, "в одном из прошлых месяцев он расходился с фактом на 51" + nbsp + "%", "В одном из прошлых месяцев он расходился с фактом на 51" + nbsp + "%."},
+	}
+	for _, c := range cases {
+		in := tradingInput(nil)
+		bt := forecast.NewBacktest(c.misses)
+		in.Backtest = &bt
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := got.Verdict
+		if v.Kind != forecast.VerdictUnreliable || v.Text != "Прогноз ненадёжен: "+c.reason+"." || v.Headline != "Прогноз ненадёжен" || v.Detail != c.detail {
+			t.Errorf("%s: %+v", c.name, v)
+		}
+		if strings.Contains(v.Text, "Денег хватает") || v.Reason != "" {
+			t.Errorf("%s: слова «Денег хватает» остались: %+v", c.name, v)
+		}
+	}
+}
+
+func TestReliableBoundariesAndWhatStaysUntouched(t *testing.T) {
+	ok := func(misses []int64) forecast.Verdict {
+		in := tradingInput(nil)
+		bt := forecast.NewBacktest(misses)
+		in.Backtest = &bt
+		got, err := forecast.Run(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *got.Verdict
+	}
+	// ровно на пределах: три месяца, медиана 25 %, наибольший 50 % — прогноз надёжен
+	if v := ok([]int64{2_500, -2_500, 2_500}); v.Kind != forecast.VerdictEnough {
+		t.Errorf("на пределе медианы: %+v", v)
+	}
+	if v := ok([]int64{100, 100, -5_000}); v.Kind != forecast.VerdictEnough {
+		t.Errorf("на пределе наибольшего промаха: %+v", v)
+	}
+	// на копейку выше предела — уже нет
+	if v := ok([]int64{2_501, 2_501, 2_501}); v.Kind != forecast.VerdictUnreliable {
+		t.Errorf("выше предела медианы: %+v", v)
+	}
+	if v := ok([]int64{100, 100, 5_001}); v.Kind != forecast.VerdictUnreliable {
+		t.Errorf("выше предела наибольшего: %+v", v)
+	}
+	// знак промаха не важен
+	if a, b := ok([]int64{3_000, 3_000, 3_000}), ok([]int64{-3_000, -3_000, -3_000}); a.Kind != b.Kind || a.Text != b.Text {
+		t.Errorf("знак промаха: %+v %+v", a, b)
+	}
+	// без проверки (nil) слова прежние
+	if got, _ := forecast.Run(tradingInput(nil)); got.Verdict.Kind != forecast.VerdictEnough || strings.Contains(got.Verdict.Text, "ненадёжен") {
+		t.Errorf("без проверки: %+v", got.Verdict)
+	}
+	// разрыв не смягчается: ненадёжный прогноз с разрывом остаётся разрывом
+	paid := int64(92 * 11_000)
+	in := tradingInput(&paid)
+	bt := forecast.NewBacktest(nil)
+	in.Backtest = &bt
+	if got, _ := forecast.Run(in); got.Verdict.Kind != forecast.VerdictGap || !strings.Contains(got.Verdict.Text, "кассовый разрыв") {
+		t.Errorf("разрыв при ненадёжной проверке: %+v", got.Verdict)
+	}
+}
+
+func TestBacktestMedianAndMax(t *testing.T) {
+	b := forecast.NewBacktest([]int64{-300, 100, 500, -200})
+	if b.Months != 4 || b.MedianAbsBps != 250 || b.MaxAbsBps != 500 { // модули 100, 200, 300, 500: медиана (200+300)/2
+		t.Errorf("%+v", b)
+	}
+	if b := forecast.NewBacktest([]int64{900, -100, 400}); b.MedianAbsBps != 400 || b.MaxAbsBps != 900 {
+		t.Errorf("%+v", b)
+	}
+	if b := forecast.NewBacktest(nil); b != (forecast.Backtest{}) {
+		t.Errorf("пусто: %+v", b)
+	}
+}
