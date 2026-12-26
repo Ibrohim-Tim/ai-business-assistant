@@ -59,7 +59,7 @@ func TestForecastCheckPrintsPercentsAndCounters(t *testing.T) {
 		}
 	}
 	// поступления 28 дней, 3 мес.; закупки 3, 6 мес.; остаток без закупок, 3, 6 мес.
-	want := []string{"0,0 %", "-11,5 %", "0,0 %", "-13,3 %", "22,3 %", "7,1 %", "9,1 %"}
+	want := []string{"0,0 %", "-11,5 %", "0,0 %", "-13,3 %", "20,9 %", "5,7 %", "7,7 %"}
 	cells := strings.Split(june, "|")
 	if len(cells) != 8 {
 		t.Fatalf("строка июня: %q", june)

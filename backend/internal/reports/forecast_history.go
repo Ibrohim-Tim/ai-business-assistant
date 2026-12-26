@@ -27,8 +27,8 @@ type ForecastOptions struct {
 	GoodsMonths int
 	// NoGoods drops the purchases (the forecast as it was before they were counted).
 	NoGoods bool
-	// ReceiptsThreeMonths takes the receipts from the three completed months instead of the last 28 days.
-	ReceiptsThreeMonths bool
+	// Receipts28Days takes the receipts from the last 28 days (the way the forecast was before) instead of the three completed months.
+	Receipts28Days bool
 }
 
 type datedAmount struct {
@@ -90,8 +90,19 @@ func (h *history) sumGoods(first, last time.Time) int64 {
 
 // receipts is the total of the account receipts over first..last when every day of the window has the figure.
 func (h *history) receipts(first, last time.Time) (total int64, days int, ok bool) {
+	return receiptsOver(h.snaps, first, last)
+}
+
+// ScaleReceipts turns the receipts of days days into the figure per forecast.ReceiptDays days (the total is cut toward zero, like the daily figure).
+func ScaleReceipts(total int64, days int) *int64 {
+	v := total * forecast.ReceiptDays / int64(days)
+	return &v
+}
+
+// receiptsOver is the shared sum of the account receipts over first..last: every day of the window must be present with the figure.
+func receiptsOver(snaps map[time.Time]models.BalanceSnapshot, first, last time.Time) (total int64, days int, ok bool) {
 	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-		row, found := h.snaps[d]
+		row, found := snaps[d]
 		if !found || row.AccountReceiptsKopecks == nil {
 			return 0, 0, false
 		}
@@ -108,17 +119,18 @@ func (h *history) input(d time.Time, horizon int, o ForecastOptions) (forecast.I
 		return forecast.Input{}, false
 	}
 	in := forecast.Input{AsOf: d, Balance: row.BalanceKopecks, Horizon: horizon}
-	if o.ReceiptsThreeMonths {
-		first, last := forecast.RegularWindow(d)
-		if total, n, ok := h.receipts(first, last); ok && n > 0 {
-			normalised := total * forecast.ReceiptDays / int64(n)
-			in.Receipts = &normalised
-		}
-	} else if total, _, ok := h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d); ok {
-		in.Receipts = &total
-	}
 	from, last := forecast.RegularWindow(d)
 	in.RegularHistory = h.hasFrom && !h.dataFrom.After(from)
+	if !o.Receipts28Days {
+		if total, n, ok := h.receipts(from, last); ok && n > 0 {
+			in.Receipts, in.ReceiptsThreeMonths = ScaleReceipts(total, n), true
+		}
+	}
+	if in.Receipts == nil {
+		if total, _, ok := h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d); ok {
+			in.Receipts = &total
+		}
+	}
 	if in.RegularHistory {
 		for _, p := range h.regular {
 			if pd := day(p.Date); !pd.Before(from) && !pd.After(last) {
@@ -253,8 +265,8 @@ func (h *history) backtestRow(d time.Time, full bool) BacktestRow {
 	if !full {
 		return row
 	}
-	row.Receipts28Bps = receipts(ForecastOptions{})
-	row.Receipts3mBps = receipts(ForecastOptions{ReceiptsThreeMonths: true})
+	row.Receipts28Bps = receipts(ForecastOptions{Receipts28Days: true})
+	row.Receipts3mBps = receipts(ForecastOptions{})
 	row.Goods3mBps, row.Goods6mBps = goods(3), goods(6)
 	row.Balance3mBps = balance(ForecastOptions{GoodsMonths: 3})
 	row.Balance6mBps = balance(ForecastOptions{GoodsMonths: 6})

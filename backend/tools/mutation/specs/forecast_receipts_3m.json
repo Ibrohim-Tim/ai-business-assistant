@@ -1,0 +1,189 @@
+{
+ "name": "forecast_receipts_3m",
+ "title": "Прогноз остатка: поступления по трём полным месяцам",
+ "lang": "go",
+ "cwd": "backend",
+ "test": "go test ./internal/forecast ./internal/reports -run 'TestReceiptsWords|TestForecastTakes|TestReceiptsFallBack|TestBacktestMatches|TestBacktestBase|TestForecastAt' -count=1 -timeout 400s",
+ "mutants": [
+  {
+   "id": "Q1",
+   "title": "экран не берёт три месяца",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "in.Receipts, in.ReceiptsThreeMonths = three, true",
+     "new": "_ = three",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q2",
+   "title": "экран не говорит про три месяца",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "in.Receipts, in.ReceiptsThreeMonths = three, true",
+     "new": "in.Receipts, in.ReceiptsThreeMonths = three, false",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q3",
+   "title": "окно трёх месяцев без последнего дня",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "s.threeMonthReceipts(ctx, id, from, lastComplete)",
+     "new": "s.threeMonthReceipts(ctx, id, from, lastComplete.AddDate(0, 0, -1))",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q4",
+   "title": "три месяца не возвращаются",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "if total, n, ok := receiptsOver(byDay, first, last); ok && n > 0 {",
+     "new": "if total, n, ok := receiptsOver(byDay, first, last); ok && n > 0 && total < 0 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q5",
+   "title": "окно трёх месяцев читается без последнего дня",
+   "file": "backend/internal/reports/forecast.go",
+   "edits": [
+    {
+     "old": "\"client_id = ? AND date BETWEEN ? AND ?\", id, first, last).Find(&rows)",
+     "new": "\"client_id = ? AND date BETWEEN ? AND ?\", id, first, last.AddDate(0, 0, -1)).Find(&rows)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q6",
+   "title": "масштаб по 30 дням",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "v := total * forecast.ReceiptDays / int64(days)",
+     "new": "v := total * 30 / int64(days)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q7",
+   "title": "масштаб без деления на дни окна",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "v := total * forecast.ReceiptDays / int64(days)",
+     "new": "v := total * forecast.ReceiptDays / 90",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q8",
+   "title": "история игнорирует флаг 28 дней",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !o.Receipts28Days {",
+     "new": "if true {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q9",
+   "title": "история всегда по 28 дням",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !o.Receipts28Days {",
+     "new": "if !o.Receipts28Days && o.GoodsMonths == 99 {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q10",
+   "title": "история не берёт три месяца",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "if !o.Receipts28Days {",
+     "new": "if !o.Receipts28Days && false {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q11",
+   "title": "история не возвращается к 28 дням",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "\tif in.Receipts == nil {\n\t\tif total, _, ok := h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d); ok {",
+     "new": "\tif false {\n\t\tif total, _, ok := h.receipts(d.AddDate(0, 0, -(forecast.ReceiptDays-1)), d); ok {",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q12",
+   "title": "столбец 28 дней в проверке читает три месяца",
+   "file": "backend/internal/reports/forecast_history.go",
+   "edits": [
+    {
+     "old": "row.Receipts28Bps = receipts(ForecastOptions{Receipts28Days: true})",
+     "new": "row.Receipts28Bps = receipts(ForecastOptions{})",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q13",
+   "title": "слова про три месяца утеряны",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "case in.ReceiptsThreeMonths:",
+     "new": "case false && in.ReceiptsThreeMonths:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q14",
+   "title": "слова про три месяца при пустых поступлениях",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "case in.Receipts == nil:",
+     "new": "case in.Receipts == nil && !in.ReceiptsThreeMonths:",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "Q15",
+   "title": "слова называют 28 дней при трёх месяцах",
+   "file": "backend/internal/forecast/forecast.go",
+   "edits": [
+    {
+     "old": "по среднему за три полных месяца (в пересчёте на 28 дней)",
+     "new": "по среднему за последние 28 дней",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

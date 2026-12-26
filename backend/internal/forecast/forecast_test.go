@@ -865,3 +865,35 @@ func TestBacktestMedianAndMax(t *testing.T) {
 		t.Errorf("пусто: %+v", b)
 	}
 }
+
+// Слова «Как посчитано» о поступлениях: три полных месяца, 28 дней или «нет данных» (флаг трёх месяцев без цифры ничего не говорит).
+func TestReceiptsWordsFollowTheirBasis(t *testing.T) {
+	asOf := day(2026, 9, 30)
+	r := int64(28_000)
+	for name, c := range map[string]struct {
+		in       forecast.Input
+		included string
+		excluded string
+	}{
+		"три месяца": {forecast.Input{Receipts: &r, ReceiptsThreeMonths: true}, "Поступления на расчётные счета по среднему за три полных месяца (в пересчёте на 28 дней)", ""},
+		"28 дней":    {forecast.Input{Receipts: &r}, "Поступления на расчётные счета по среднему за последние 28 дней", ""},
+		"нет данных": {forecast.Input{ReceiptsThreeMonths: true}, "", "Поступления: нет полных данных о движении по счетам за последние 28 дней"},
+	} {
+		c.in.AsOf, c.in.Horizon, c.in.Balance = asOf, 30, 1_000
+		got, err := forecast.Run(c.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.included != "" && !slices.Contains(got.Included, c.included) {
+			t.Errorf("%s: в учтённом нет %q: %q", name, c.included, got.Included)
+		}
+		if c.excluded != "" && !slices.Contains(got.Excluded, c.excluded) {
+			t.Errorf("%s: в неучтённом нет %q: %q", name, c.excluded, got.Excluded)
+		}
+		for _, w := range got.Included {
+			if strings.HasPrefix(w, "Поступления") && w != c.included {
+				t.Errorf("%s: лишнее слово %q", name, w)
+			}
+		}
+	}
+}

@@ -143,8 +143,11 @@ type Input struct {
 	Deadlines       []Deadline
 	RegularPayments []RegularPayment
 	RegularHistory  bool
-	// Receipts is the total of the last ReceiptDays days on the accounts; nil when the window is incomplete.
+	// Receipts is the account receipts per ReceiptDays days: the total of the last ReceiptDays days, or, when ReceiptsThreeMonths is set, the
+	// average of the three completed months scaled to ReceiptDays days; nil when the window is incomplete.
 	Receipts *int64
+	// ReceiptsThreeMonths says that Receipts comes from the three completed months (the same window as the regular payments); only the words differ.
+	ReceiptsThreeMonths bool
 	// Backtest is the check of the forecast on the client's past months; nil means «not assessed» (the back-test itself and the tests of the
 	// pieces): the verdict then never says «ненадёжен».
 	Backtest *Backtest
@@ -344,9 +347,12 @@ func (r *Result) addOverdue(asOf time.Time, overdue []Payable) {
 }
 
 func (r *Result) addEstimates(in Input) {
-	if in.Receipts == nil {
+	switch {
+	case in.Receipts == nil:
 		r.Excluded = append(r.Excluded, "Поступления: нет полных данных о движении по счетам за последние 28 дней")
-	} else {
+	case in.ReceiptsThreeMonths:
+		r.Included = append(r.Included, "Поступления на расчётные счета по среднему за три полных месяца (в пересчёте на 28 дней)")
+	default:
 		r.Included = append(r.Included, "Поступления на расчётные счета по среднему за последние 28 дней")
 	}
 	if !in.RegularHistory {

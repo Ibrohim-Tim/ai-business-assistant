@@ -74,7 +74,7 @@ func TestBacktestMatchesTheIndependentCalculation(t *testing.T) {
 	want := map[string]*int64{"Receipts28": june.Receipts28Bps, "Receipts3m": june.Receipts3mBps, "Goods3m": june.Goods3mBps, "Goods6m": june.Goods6mBps,
 		"Balance": june.BalanceBps, "Balance3m": june.Balance3mBps, "Balance6m": june.Balance6mBps, "BalanceNoGoods": june.BalanceNoGoodsBps}
 	expect := map[string]int64{"Receipts28": 0, "Receipts3m": -1153, "Goods3m": 0, "Goods6m": -1325,
-		"Balance": 710, "Balance3m": 710, "Balance6m": 912, "BalanceNoGoods": 2234}
+		"Balance": 570, "Balance3m": 570, "Balance6m": 772, "BalanceNoGoods": 2093}
 	for name, got := range want {
 		if got == nil || *got != expect[name] {
 			t.Errorf("%s: получено %v, ожидалось %d (июнь)", name, got, expect[name])
@@ -151,7 +151,7 @@ func TestBacktestBaseIsMonthlyPaymentsWhenTheBalanceIsLower(t *testing.T) {
 		if r.Month != "2026-06" {
 			continue
 		}
-		if r.BalanceBps == nil || *r.BalanceBps != 3181 || *r.Balance6mBps != 4085 || *r.BalanceNoGoodsBps != 10_000 {
+		if r.BalanceBps == nil || *r.BalanceBps != 2552 || *r.Balance6mBps != 3456 || *r.BalanceNoGoodsBps != 9370 {
 			t.Fatalf("июнь: %v %v %v", r.BalanceBps, r.Balance6mBps, r.BalanceNoGoodsBps)
 		}
 		return
@@ -274,4 +274,47 @@ func TestReliabilityWindowIsSixMonths(t *testing.T) {
 	if reports.ReliabilityMonths != 6 {
 		t.Fatalf("окно надёжности %d месяцев, решение владельца — 6", reports.ReliabilityMonths)
 	}
+}
+
+// Поступления прогноза берутся по трём полным месяцам, как регулярные платежи: в августе поступления вдвое меньше, чем в сентябре–октябре. Окно
+// 1 августа – 31 октября: 31 день по 6 000 и 61 день по 12 000, всего 918 000 на 92 дня, на 28 дней 279 391 (918 000 × 28 / 92, отсечение к нулю);
+// последние 28 дней дали бы 336 000.
+func TestForecastTakesReceiptsFromThreeMonths(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	if err := svc.DB.Model(&models.BalanceSnapshot{}).Where("client_id = ? AND date BETWEEN ? AND ?", c.ID, "2026-08-01", "2026-08-31").
+		Update("account_receipts_kopecks", 6_000).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Forecast(context.Background(), c.ID, 30)
+	if err != nil || got.ReceiptsWindow == nil || *got.ReceiptsWindow != 279_391 {
+		t.Fatalf("%v %v", err, got.ReceiptsWindow)
+	}
+	if !contains(got.Included, "Поступления на расчётные счета по среднему за три полных месяца (в пересчёте на 28 дней)") {
+		t.Fatalf("в «как посчитано» нет трёх месяцев: %q", got.Included)
+	}
+}
+
+// Если в трёх месяцах есть день без цифры по счетам, поступления идут по последним 28 дням, как раньше.
+func TestReceiptsFallBackToTwentyEightDays(t *testing.T) {
+	svc, c := seedBacktest(t, 5_000_000)
+	if err := svc.DB.Model(&models.BalanceSnapshot{}).Where("client_id = ? AND date = ?", c.ID, "2026-08-15").
+		Update("account_receipts_kopecks", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Forecast(context.Background(), c.ID, 30)
+	if err != nil || got.ReceiptsWindow == nil || *got.ReceiptsWindow != 336_000 {
+		t.Fatalf("%v %v", err, got.ReceiptsWindow)
+	}
+	if !contains(got.Included, "Поступления на расчётные счета по среднему за последние 28 дней") {
+		t.Fatalf("в «как посчитано» нет 28 дней: %q", got.Included)
+	}
+}
+
+func hasLine(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }

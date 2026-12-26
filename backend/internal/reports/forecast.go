@@ -78,6 +78,15 @@ func (s *Service) forecast(ctx context.Context, id uuid.UUID, horizon int) (Fore
 
 	from, lastComplete := forecast.RegularWindow(asOf)
 	in.RegularHistory = profit.DataFrom != nil && !profit.DataFrom.Time().After(from)
+	// поступления по среднему за те же три месяца, что и регулярные платежи (проверка задним числом показала, что так точнее); если по
+	// какому-то дню окна нет цифры по счетам, остаётся окно в 28 дней
+	three, err := s.threeMonthReceipts(ctx, id, from, lastComplete)
+	if err != nil {
+		return r, err
+	}
+	if three != nil {
+		in.Receipts, in.ReceiptsThreeMonths = three, true
+	}
 	if in.RegularHistory {
 		if err := s.DB.WithContext(ctx).Raw(`
 			SELECT category, counterparty AS supplier, payroll_part, date, amount_kopecks AS amount
@@ -215,4 +224,20 @@ func (s *Service) withdrawals30d(ctx context.Context, id uuid.UUID, asOf time.Ti
 		return nil, nil
 	}
 	return &total, nil
+}
+
+// threeMonthReceipts is the account receipts of the window first..last scaled to ReceiptDays days; nil when some day of the window has no figure.
+func (s *Service) threeMonthReceipts(ctx context.Context, id uuid.UUID, first, last time.Time) (*int64, error) {
+	var rows []models.BalanceSnapshot
+	if err := s.DB.WithContext(ctx).Where("client_id = ? AND date BETWEEN ? AND ?", id, first, last).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	byDay := make(map[time.Time]models.BalanceSnapshot, len(rows))
+	for _, m := range rows {
+		byDay[day(m.Date)] = m
+	}
+	if total, n, ok := receiptsOver(byDay, first, last); ok && n > 0 {
+		return ScaleReceipts(total, n), nil
+	}
+	return nil, nil
 }
