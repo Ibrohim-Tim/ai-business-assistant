@@ -17,6 +17,7 @@ import '../../money/ui/money_screen.dart' show MoneyEmpty;
 import '../bloc/stores_cubits.dart';
 import '../data/stores_models.dart';
 import 'margin_cards.dart';
+import 'register_cards.dart';
 import 'store_filter.dart';
 import '../../../app/section_view.dart';
 
@@ -133,11 +134,16 @@ class _StoresBody extends StatelessWidget {
                 child: DetailValueRow(
                   key: Key('store-${s.info.code}'),
                   label: context.masked(s.info.name),
-                  value: context.maskedRubles(s.revenue),
+                  value: context.maskedRubles(s.register?.total ?? s.revenue),
                   notes: data.salesBased
                       ? [
                           _closedNote(s.info),
-                          if (s.dataUntil != null) dataUntilNote(s.dataUntil!),
+                          if (s.register != null)
+                            ...registerRowNotes(context, s.register!, s.revenue)
+                          else if (s.dataUntil != null)
+                            dataUntilNote(s.dataUntil!),
+                          if (s.register != null && s.dataUntil != null)
+                            dataUntilNote(s.dataUntil!),
                         ]
                       : [
                           '${_closedNote(s.info)}, сотрудников: ${s.employees}',
@@ -162,8 +168,21 @@ class _StoresBody extends StatelessWidget {
               ? 'Итог по магазинам'
               : 'Итог по компании',
           children: [
+            if (data.register != null)
+              DetailValueRow(
+                key: const Key('stores-total-register'),
+                label: registerLabel,
+                value: context.maskedRubles(data.register!.total),
+                notes: [
+                  registerSplit(
+                    context,
+                    data.register!.cash,
+                    data.register!.card,
+                  ),
+                ],
+              ),
             DetailValueRow(
-              label: 'Выручка',
+              label: data.register != null ? 'Выручка по продажам' : 'Выручка',
               value: context.maskedRubles(data.totalRevenue),
             ),
             if (!data.salesBased) ...[
@@ -443,8 +462,24 @@ class _StoreBody extends StatelessWidget {
               style: muted,
             ),
             const SizedBox(height: 8),
+            if (data.register != null)
+              DetailValueRow(
+                key: const Key('store-register'),
+                label: registerLabel,
+                value: context.maskedRubles(data.register!.total),
+                notes: [
+                  registerSplit(
+                    context,
+                    data.register!.cash,
+                    data.register!.card,
+                  ),
+                  if (data.register!.dataUntil != null)
+                    registerUntilNote(data.register!.dataUntil!),
+                  if (data.register!.salesMissing) noSalesNote,
+                ],
+              ),
             DetailValueRow(
-              label: 'Выручка',
+              label: data.register != null ? 'Выручка по продажам' : 'Выручка',
               value: context.maskedRubles(data.revenue),
               notes: [
                 if (data.salesBased && data.dataUntil != null)
@@ -468,6 +503,10 @@ class _StoreBody extends StatelessWidget {
             ],
           ],
         ),
+        if (data.registerMonths.isNotEmpty) ...[
+          const SizedBox(height: cardGap),
+          RegisterMonthsCard(data: data),
+        ],
         if (data.margin != null) ...[
           const SizedBox(height: cardGap),
           MarginStoreCard(data: data),

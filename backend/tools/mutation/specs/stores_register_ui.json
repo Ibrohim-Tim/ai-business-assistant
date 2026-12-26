@@ -1,0 +1,489 @@
+{
+ "name": "stores_register_ui",
+ "title": "Выручка по смене ОФД, S5: экраны «Магазины» и «Магазин» (register_cards.dart, stores_screens.dart, stores_models.dart)",
+ "lang": "dart",
+ "cwd": "app",
+ "test": "flutter test --no-pub test/features/stores/ui/register_screens_test.dart test/features/stores/ui/sales_screens_test.dart",
+ "mutants": [
+  {
+   "id": "U1",
+   "title": "подпись кассы изменена",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "const String registerLabel = 'Выручка по кассе (ОФД)';",
+     "new": "const String registerLabel = 'Выручка по кассе';",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U2",
+   "title": "пометка без продаж изменена",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "const String noSalesNote = 'Товарных продаж нет, прибыль не считается';",
+     "new": "const String noSalesNote = 'Товарных продаж нет';",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U3",
+   "title": "срок кассы без слова «кассы»",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "'Данные кассы до ${formatLongDate(date)}'",
+     "new": "'Данные до ${formatLongDate(date)}'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U4",
+   "title": "наличные и безналичные перепутаны",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "'Наличные ${context.maskedRubles(cash)}, безналичные ${context.maskedRubles(card)}'",
+     "new": "'Наличные ${context.maskedRubles(card)}, безналичные ${context.maskedRubles(cash)}'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U5",
+   "title": "сумма без маски",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "'Наличные ${context.maskedRubles(cash)}, безналичные ${context.maskedRubles(card)}'",
+     "new": "'Наличные ${cash}, безналичные ${context.maskedRubles(card)}'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U6",
+   "title": "строка продаж с суммой кассы",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "'Выручка по продажам ${context.maskedRubles(salesRevenue)}'",
+     "new": "'Выручка по продажам ${context.maskedRubles(r.total)}'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U7",
+   "title": "пометка «продаж нет» перевёрнута",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "  r.salesMissing\n      ? noSalesNote",
+     "new": "  !r.salesMissing\n      ? noSalesNote",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U8",
+   "title": "срок кассы не показывается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "  if (r.dataUntil != null) registerUntilNote(r.dataUntil!),\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U9",
+   "title": "разбивка кассы не показывается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "  registerSplit(context, r.cash, r.card),\n  if (r.dataUntil",
+     "new": "  if (r.dataUntil",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "title": "месяцы кассы в прямом порядке",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "data.registerMonths.reversed",
+     "new": "data.registerMonths",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U11",
+   "title": "месяц без продаж не помечается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "              if (m.salesMissing) noSalesNote,\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U12",
+   "title": "месяц с продажами помечается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "              if (m.salesMissing) noSalesNote,\n",
+     "new": "              if (!m.salesMissing) noSalesNote,\n",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U13",
+   "title": "месяц показывает наличные вместо итога",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(m.total),",
+     "new": "value: context.maskedRubles(m.cash),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U14",
+   "title": "месяц без названия",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "label: registerMonthTitle(m.month),",
+     "new": "label: m.month,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U15",
+   "title": "пустые месяцы рисуют карточку",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "    if (data.registerMonths.isEmpty) return const SizedBox.shrink();\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U16",
+   "title": "название месяца с маленькой буквы",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "return '${name[0].toUpperCase()}${name.substring(1)} $y';",
+     "new": "return '$name $y';",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U17",
+   "title": "месяц 13 принимается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "if (y == null || m == null || m < 1 || m > 12) return month;",
+     "new": "if (y == null || m == null || m < 1) return month;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U18",
+   "title": "месяц 0 принимается",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "if (y == null || m == null || m < 1 || m > 12) return month;",
+     "new": "if (y == null || m == null || m > 12) return month;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U19",
+   "title": "пояснение кассы изменено",
+   "file": "app/lib/features/stores/ui/register_cards.dart",
+   "edits": [
+    {
+     "old": "Две выручки не складываются.'",
+     "new": "Две выручки складываются.'",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U20",
+   "title": "список: крупно выручка по продажам",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(s.register?.total ?? s.revenue),",
+     "new": "value: context.maskedRubles(s.revenue),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U21",
+   "title": "список: без кассы строка нулевая",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "value: context.maskedRubles(s.register?.total ?? s.revenue),",
+     "new": "value: context.maskedRubles(s.register?.total ?? 0),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U22",
+   "title": "список: заметки кассы не показываются",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                          if (s.register != null)\n                            ...registerRowNotes(context, s.register!, s.revenue)",
+     "new": "                          if (false)\n                            ...registerRowNotes(context, s.register!, s.revenue)",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U23",
+   "title": "список: срок продаж не показывается рядом с кассой",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                          if (s.register != null && s.dataUntil != null)\n                            dataUntilNote(s.dataUntil!),\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U24",
+   "title": "список: срок продаж без кассы пропал",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                          else if (s.dataUntil != null)\n                            dataUntilNote(s.dataUntil!),",
+     "new": "                          else if (false)\n                            dataUntilNote(s.dataUntil!),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U25",
+   "title": "итог: строки кассы нет",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (data.register != null)\n              DetailValueRow(\n                key: const Key('stores-total-register'),",
+     "new": "            if (false)\n              DetailValueRow(\n                key: const Key('stores-total-register'),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U26",
+   "title": "итог: касса показывает продажи",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                key: const Key('stores-total-register'),\n                label: registerLabel,\n                value: context.maskedRubles(data.register!.total),",
+     "new": "                key: const Key('stores-total-register'),\n                label: registerLabel,\n                value: context.maskedRubles(data.totalRevenue),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U27",
+   "title": "итог: подпись продаж всегда «Выручка»",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "label: data.register != null ? 'Выручка по продажам' : 'Выручка',\n              value: context.maskedRubles(data.totalRevenue),",
+     "new": "label: 'Выручка',\n              value: context.maskedRubles(data.totalRevenue),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U28",
+   "title": "карточка: строки кассы нет",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "            if (data.register != null)\n              DetailValueRow(\n                key: const Key('store-register'),",
+     "new": "            if (false)\n              DetailValueRow(\n                key: const Key('store-register'),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U29",
+   "title": "карточка: срок кассы не показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                  if (data.register!.dataUntil != null)\n                    registerUntilNote(data.register!.dataUntil!),\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U30",
+   "title": "карточка: пометка «продаж нет» не показывается",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "                  if (data.register!.salesMissing) noSalesNote,\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U31",
+   "title": "карточка: месяцы кассы не показываются",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "        if (data.registerMonths.isNotEmpty) ...[\n          const SizedBox(height: cardGap),\n          RegisterMonthsCard(data: data),\n        ],\n",
+     "new": "",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U32",
+   "title": "карточка: подпись продаж всегда «Выручка»",
+   "file": "app/lib/features/stores/ui/stores_screens.dart",
+   "edits": [
+    {
+     "old": "label: data.register != null ? 'Выручка по продажам' : 'Выручка',\n              value: context.maskedRubles(data.revenue),",
+     "new": "label: 'Выручка',\n              value: context.maskedRubles(data.revenue),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U33",
+   "title": "модель: безналичные читаются из наличных",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "    : cash = json['cash_kopecks'] as int? ?? 0,\n      card = json['card_kopecks'] as int? ?? 0,\n      total = json['total_kopecks'] as int? ?? 0,\n      dataUntil = _date(json['data_until']),",
+     "new": "    : cash = json['cash_kopecks'] as int? ?? 0,\n      card = json['cash_kopecks'] as int? ?? 0,\n      total = json['total_kopecks'] as int? ?? 0,\n      dataUntil = _date(json['data_until']),",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U34",
+   "title": "модель: срок кассы не читается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      dataUntil = _date(json['data_until']),\n      salesMissing = json['sales_missing'] as bool? ?? false;\n\n  final int cash;",
+     "new": "      dataUntil = null,\n      salesMissing = json['sales_missing'] as bool? ?? false;\n\n  final int cash;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U35",
+   "title": "модель: «продаж нет» по умолчанию истина",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      dataUntil = _date(json['data_until']),\n      salesMissing = json['sales_missing'] as bool? ?? false;\n\n  final int cash;",
+     "new": "      dataUntil = _date(json['data_until']),\n      salesMissing = json['sales_missing'] as bool? ?? true;\n\n  final int cash;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U36",
+   "title": "модель: выручка месяца в столбцах не читается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      register = json['register_kopecks'] as int? ?? 0;",
+     "new": "      register = 0;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U37",
+   "title": "модель: итог кассы не читается",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      register = json['register'] == null\n          ? null\n          : RegisterTotals.fromJson(json['register'] as Map<String, dynamic>),",
+     "new": "      register = null,",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U38",
+   "title": "модель: строка списка без кассы",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      dataUntil = _date(json['data_until']),\n      register = _register(json['register']);",
+     "new": "      dataUntil = _date(json['data_until']),\n      register = null;",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U39",
+   "title": "модель: месяцы кассы карточки не читаются",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      registerMonths = _list(json['register_months'], RegisterMonth.fromJson),",
+     "new": "      registerMonths = const [],",
+     "count": 1
+    }
+   ]
+  },
+  {
+   "id": "U40",
+   "title": "модель: месяц без продаж по умолчанию ложь→истина",
+   "file": "app/lib/features/stores/data/stores_models.dart",
+   "edits": [
+    {
+     "old": "      total = json['total_kopecks'] as int? ?? 0,\n      salesMissing = json['sales_missing'] as bool? ?? false;\n\n  /// «2026-07».",
+     "new": "      total = json['total_kopecks'] as int? ?? 0,\n      salesMissing = json['sales_missing'] as bool? ?? true;\n\n  /// «2026-07».",
+     "count": 1
+    }
+   ]
+  }
+ ]
+}

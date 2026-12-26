@@ -415,6 +415,7 @@ Map<String, Object?> employeesJson({
 Map<String, Object?> asSalesJson(
   Map<String, Object?> json, {
   String? s2DataUntil = '2026-06-20',
+  bool withRegister = false,
 }) {
   Map<String, Object?> row(Object? r) {
     final m = Map<String, Object?>.from(r! as Map<String, Object?>);
@@ -422,6 +423,7 @@ Map<String, Object?> asSalesJson(
     m['profit_kopecks'] = 0;
     m['employees'] = 0;
     m['data_until'] = m['id'] == s2Id ? s2DataUntil : null;
+    if (withRegister) m['register'] = registerJson(m['id']! as String);
     return m;
   }
 
@@ -439,6 +441,31 @@ Map<String, Object?> asSalesJson(
         'expenses_kopecks': 0,
         'profit_kopecks': 0,
       };
+      if (withRegister) {
+        final ids = [
+          for (final r in json['stores']! as List) (r as Map)['id'] as String,
+        ];
+        int sum(String key) =>
+            ids.fold<int>(0, (a, id) => a + (registerJson(id)[key]! as int));
+        out['register'] = {
+          'cash_kopecks': sum('cash_kopecks'),
+          'card_kopecks': sum('card_kopecks'),
+          'total_kopecks': sum('total_kopecks'),
+        };
+        out['months'] = [
+          for (final m in (json['months'] as List? ?? const []))
+            {
+              ...(m as Map<String, Object?>),
+              'by_store': [
+                for (final p in m['by_store'] as List)
+                  {
+                    ...(p as Map<String, Object?>),
+                    'register_kopecks': p['store_id'] == s1Id ? 60000000 : 0,
+                  },
+              ],
+            },
+        ];
+      }
     }
   }
   if (json.containsKey('store') && json['store'] is Map) {
@@ -450,9 +477,46 @@ Map<String, Object?> asSalesJson(
     out['data_until'] = (json['store']! as Map)['id'] == s2Id
         ? s2DataUntil
         : null;
+    if (withRegister) {
+      final id = (json['store']! as Map)['id']! as String;
+      out['register'] = registerJson(id);
+      out['register_months'] = [
+        {
+          'month': '2026-05',
+          'cash_kopecks': 100000000,
+          'card_kopecks': 50000000,
+          'total_kopecks': 150000000,
+          'sales_missing': false,
+        },
+        {
+          'month': '2026-06',
+          'cash_kopecks': 200000000,
+          'card_kopecks': 70000000,
+          'total_kopecks': 270000000,
+          'sales_missing': true,
+        },
+      ];
+    }
   }
   return out;
 }
+
+/// Выручка магазина по кассе ОФД: у первого магазина продажи есть, у второго загружена только касса и она кончается раньше конца периода.
+Map<String, Object?> registerJson(String storeId) => storeId == s1Id
+    ? {
+        'cash_kopecks': 380000000,
+        'card_kopecks': 240000000,
+        'total_kopecks': 620000000,
+        'data_until': null,
+        'sales_missing': false,
+      }
+    : {
+        'cash_kopecks': 150000000,
+        'card_kopecks': 100000000,
+        'total_kopecks': 250000000,
+        'data_until': '2026-06-25',
+        'sales_missing': true,
+      };
 
 /// Подставной сервер «Магазинов»: ответы собраны так же, как у сервера; фильтр магазина читается из [scope], как это делает слой запросов.
 class StoresFixture {
@@ -464,6 +528,7 @@ class StoresFixture {
     int cardNoCost = 12000000,
     Set<String> marginStores = const {},
     bool sales = false,
+    bool withRegister = false,
     String? salesDataUntil = '2026-06-20',
     void Function(Map<String, Object?> json)? spoilOverview,
     void Function(Map<String, Object?> json)? spoilStore,
@@ -472,7 +537,13 @@ class StoresFixture {
       Map<String, Object?> j, [
       void Function(Map<String, Object?> json)? spoil,
     ]) {
-      final out = sales ? asSalesJson(j, s2DataUntil: salesDataUntil) : j;
+      final out = sales
+          ? asSalesJson(
+              j,
+              s2DataUntil: salesDataUntil,
+              withRegister: withRegister,
+            )
+          : j;
       spoil?.call(out);
       return out;
     }

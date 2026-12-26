@@ -139,6 +139,60 @@ class MarginMonth {
 MarginView? _margin(Object? value) =>
     value == null ? null : MarginView.fromJson(value as Map<String, dynamic>);
 
+/// Выручка магазина по кассе ОФД за период (смены связанных касс). Суммы и подписи приходят с сервера; число чеков и смен на экран не выводится.
+class RegisterView {
+  RegisterView.fromJson(Map<String, dynamic> json)
+    : cash = json['cash_kopecks'] as int? ?? 0,
+      card = json['card_kopecks'] as int? ?? 0,
+      total = json['total_kopecks'] as int? ?? 0,
+      dataUntil = _date(json['data_until']),
+      salesMissing = json['sales_missing'] as bool? ?? false;
+
+  final int cash;
+  final int card;
+  final int total;
+
+  /// Последний день смен, если он раньше конца периода («данные кассы до …»).
+  final CalendarDate? dataUntil;
+
+  /// В периоде есть выручка по кассе, а товарных продаж магазина нет: прибыль не считается.
+  final bool salesMissing;
+}
+
+/// Выручка по кассе у показанных магазинов (итог списка).
+class RegisterTotals {
+  RegisterTotals.fromJson(Map<String, dynamic> json)
+    : cash = json['cash_kopecks'] as int? ?? 0,
+      card = json['card_kopecks'] as int? ?? 0,
+      total = json['total_kopecks'] as int? ?? 0;
+
+  final int cash;
+  final int card;
+  final int total;
+}
+
+/// Выручка магазина по кассе за месяц.
+class RegisterMonth {
+  RegisterMonth.fromJson(Map<String, dynamic> json)
+    : month = json['month'] as String,
+      cash = json['cash_kopecks'] as int? ?? 0,
+      card = json['card_kopecks'] as int? ?? 0,
+      total = json['total_kopecks'] as int? ?? 0,
+      salesMissing = json['sales_missing'] as bool? ?? false;
+
+  /// «2026-07».
+  final String month;
+  final int cash;
+  final int card;
+  final int total;
+
+  /// У магазина за этот месяц нет загруженных товарных продаж.
+  final bool salesMissing;
+}
+
+RegisterView? _register(Object? value) =>
+    value == null ? null : RegisterView.fromJson(value as Map<String, dynamic>);
+
 class StoreRow {
   StoreRow.fromJson(Map<String, dynamic> json)
     : info = StoreInfo.fromJson(json),
@@ -147,7 +201,8 @@ class StoreRow {
       profit = json['profit_kopecks'] as int,
       employees = json['employees'] as int,
       margin = _margin(json['margin']),
-      dataUntil = _date(json['data_until']);
+      dataUntil = _date(json['data_until']),
+      register = _register(json['register']);
 
   final StoreInfo info;
   final int revenue;
@@ -160,15 +215,22 @@ class StoreRow {
 
   /// Последний день загруженных продаж, если он раньше конца периода («данные до …»); `null`, когда данные доходят до конца периода.
   final CalendarDate? dataUntil;
+
+  /// Выручка по кассе ОФД за период; `null`, если смен в периоде нет или связь кассы с магазином не подтверждена.
+  final RegisterView? register;
 }
 
 class MonthPart {
   MonthPart.fromJson(Map<String, dynamic> json)
     : storeId = json['store_id'] as String,
-      revenue = json['revenue_kopecks'] as int;
+      revenue = json['revenue_kopecks'] as int,
+      register = json['register_kopecks'] as int? ?? 0;
 
   final String storeId;
   final int revenue;
+
+  /// Выручка по кассе ОФД за месяц (ноль, если смен нет).
+  final int register;
 }
 
 class StoreMonth {
@@ -206,6 +268,9 @@ class StoresOverview {
           0,
       filtered = json['filtered'] as bool? ?? false,
       margin = _margin(json['margin']),
+      register = json['register'] == null
+          ? null
+          : RegisterTotals.fromJson(json['register'] as Map<String, dynamic>),
       message = json['message'] as String?;
 
   final CalendarDate? asOf;
@@ -228,6 +293,9 @@ class StoresOverview {
 
   /// Валовая прибыль выбранного набора магазинов; `null`: данных о себестоимости нет, блок скрыт.
   final MarginView? margin;
+
+  /// Выручка по кассе ОФД у показанных магазинов; `null`: смен в периоде нет.
+  final RegisterTotals? register;
   final String? message;
 }
 
@@ -258,6 +326,8 @@ class StoreCard {
       employees = json['employees'] as int? ?? 0,
       margin = _margin(json['margin']),
       marginMonths = _list(json['margin_months'], MarginMonth.fromJson),
+      register = _register(json['register']),
+      registerMonths = _list(json['register_months'], RegisterMonth.fromJson),
       categories = _list(json['categories'], StoreCategory.fromJson),
       perM2 = _compare(json, 'revenue_per_m2_kopecks'),
       avgPerM2 = _compare(json, 'avg_revenue_per_m2_kopecks'),
@@ -282,6 +352,10 @@ class StoreCard {
   /// Валовая прибыль магазина за период и по месяцам (по возрастанию); `null` и пустой список: данных о себестоимости нет.
   final MarginView? margin;
   final List<MarginMonth> marginMonths;
+
+  /// Выручка по кассе ОФД за период и по месяцам (по возрастанию); `null` и пустой список: смен нет.
+  final RegisterView? register;
+  final List<RegisterMonth> registerMonths;
   final List<StoreCategory> categories;
   final int perM2;
   final int avgPerM2;
