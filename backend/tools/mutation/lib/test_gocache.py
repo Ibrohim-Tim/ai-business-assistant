@@ -363,13 +363,21 @@ class Wrapper(Base):
     def _signal_case(self, shell, sig):
         shutil.rmtree(self.dir, ignore_errors=True)
         env = self.env(MUTATION_GOCACHE_MAX_GB=TINY_LIMIT)
-        child = 'python3 -c "import sys; sys.path.insert(0, %r); import lib.test_gocache as t; t.fill(sys.argv[1], 30)" "$GOCACHE"; sleep %d' % (TOOLS, self.CHILD_SLEEP)
+        # Сигнал посылается, только когда наполнение кончилось и дочерний шелл уже в sleep (метка): bash, получив SIGINT при работающем
+        # python, который сам разобрал сигнал и вышел обычным кодом, считает, что прерывать скрипт не хотели, и идёт дальше (так тест
+        # висел раз в десятки запусков).
+        mark = os.path.join(self.tmp, 'filled')
+        if os.path.exists(mark):
+            os.remove(mark)
+        child = 'python3 -c "import sys; sys.path.insert(0, %r); import lib.test_gocache as t; t.fill(sys.argv[1], 30)" "$GOCACHE" && touch %s; sleep %d' % (TOOLS, mark, self.CHILD_SLEEP)
         p = subprocess.Popen([shell, WRAPPER, 'sh', '-c', child], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True, preexec_fn=restore_signals)
         for _ in range(self.WAIT_SECONDS * 20):
-            if gocache.size(self.dir) >= 30 * KIB if os.path.isdir(self.dir) else False:
+            if os.path.exists(mark):
                 break
             time.sleep(0.05)
+        time.sleep(0.2)  # дочерний шелл успевает дойти до sleep
+        self.assertTrue(os.path.exists(mark), '%s: наполнение не закончилось' % shell)
         self.assertGreaterEqual(gocache.size(self.dir), 30 * KIB, '%s: кэш не наполнен' % shell)
         os.killpg(p.pid, sig)
         p.wait(timeout=self.WAIT_SECONDS)
